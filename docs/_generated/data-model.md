@@ -8,14 +8,18 @@
 
 | Model | 来源 | 字段 |
 |---|---|---|
+| AuthRefreshSession | `server/internal/model/auth_refresh_session.go` | `TokenHash:string`<br>`UserID:uint`<br>`Method:string`<br>`ExpiresAt:time.Time`<br>`ProofAt:time.Time` |
 | SystemTag | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`DimensionKey:DimensionKey`<br>`SortOrder:int`<br>`IsDefault:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | BehaviorEvent | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`EventType:string`<br>`EntityType:string`<br>`EntityID:uint`<br>`SystemTagID:*uint`<br>`DurationMin:int`<br>`OccurredAt:time.Time`<br>`Metadata:string`<br>`IsDeleted:bool`<br>`CreatedAt:time.Time` |
+| HabitGoalRevision | `server/internal/model/habit_goal_revision.go` | `ID:uint`<br>`UserID:uint`<br>`HabitID:uint`<br>`Revision:int`<br>`GoalPeriod:string`<br>`GoalMetric:string`<br>`GoalValue:int`<br>`RecordUnit:string`<br>`RecordType:string`<br>`ScheduleRule:string`<br>`EffectiveAt:time.Time` |
+| IntegrationToken | `server/internal/model/integration_token.go` | `ID:uint`<br>`UserID:uint`<br>`User:User`<br>`TokenHash:string`<br>`Name:string`<br>`Scopes:[]string`<br>`CreatedAt:time.Time`<br>`ExpiresAt:time.Time`<br>`RevokedAt:*time.Time` |
+| InboxWriteReceipt | `server/internal/model/integration_token.go` | `UserID:uint`<br>`User:User`<br>`RequestID:string`<br>`TitleHash:string`<br>`TaskID:uint`<br>`CreatedAt:time.Time` |
 | MigrationReport | `server/internal/model/migration_report.go` | `ID:uint`<br>`UserID:uint`<br>`ConflictPolicy:string`<br>`Status:string`<br>`Fingerprint:string`<br>`Created:string`<br>`SourceID:string`<br>`IDMap:string`<br>`CreatedAt:time.Time` |
 | User | `server/internal/model/models.go` | `ID:uint`<br>`Username:string`<br>`Email:string`<br>`Password:string`<br>`PasswordLoginEnabled:*bool`<br>`Nickname:string`<br>`Avatar:string`<br>`Timezone:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | List | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`SortOrder:int`<br>`IsInbox:bool`<br>`CalDAVURL:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | Task | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`ListID:uint`<br>`List:List`<br>`Title:string`<br>`Description:string`<br>`DueDate:*FlexibleTime`<br>`DueTime:*string`<br>`IsCompleted:bool`<br>`CompletedAt:*time.Time`<br>`Priority:string`<br>`SortOrder:int`<br>`RepeatType:string`<br>`RepeatInterval:int`<br>`RepeatDays:string`<br>`ReminderAt:*FlexibleTime`<br>`ReminderAdvanceMinutes:int`<br>`Tags:[]Tag`<br>`SystemTagID:*uint`<br>`CalDAVUID:string`<br>`CalDAVTag:string`<br>`TaskType:string`<br>`MoodBefore:int`<br>`MoodAfter:int`<br>`IsMilestone:bool`<br>`RelatedQuestID:*uint`<br>`ObsidianLink:string`<br>`OutputLevel:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
-| Habit | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`RecordType:string`<br>`RecordUnit:string`<br>`RecordTimeLabel:string`<br>`Frequency:string`<br>`AllowMultiplePerDay:bool`<br>`GoalPeriod:string`<br>`GoalMetric:string`<br>`GoalValue:int`<br>`TargetDays:int`<br>`StreakCount:int`<br>`PreferredPeriod:string`<br>`SystemTagID:*uint`<br>`GenerateTask:bool`<br>`DurationMin:int`<br>`SpecificTime:string`<br>`ShowCheckinDialog:bool`<br>`ReminderAt:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
-| HabitLog | `server/internal/model/models.go` | `ID:uint`<br>`HabitID:uint`<br>`ClientKey:*string`<br>`Date:string`<br>`Period:string`<br>`CountValue:*int`<br>`OccurredAt:*time.Time`<br>`DurationMin:int`<br>`Note:string`<br>`TaskID:*uint`<br>`CreatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| Habit | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`RecordType:string`<br>`RecordUnit:string`<br>`RecordTimeLabel:string`<br>`Frequency:string`<br>`ScheduleRule:string`<br>`AllowMultiplePerDay:bool`<br>`GoalPeriod:string`<br>`GoalMetric:string`<br>`GoalValue:int`<br>`TargetDays:int`<br>`StreakCount:int`<br>`PreferredPeriod:string`<br>`SystemTagID:*uint`<br>`GenerateTask:bool`<br>`DurationMin:int`<br>`SpecificTime:string`<br>`ShowCheckinDialog:bool`<br>`ReminderAt:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| HabitLog | `server/internal/model/models.go` | `ID:uint`<br>`HabitID:uint`<br>`ClientKey:*string`<br>`OccurrenceKey:*string`<br>`Date:string`<br>`Period:string`<br>`CountValue:*int`<br>`OccurredAt:*time.Time`<br>`DurationMin:int`<br>`Note:string`<br>`TaskID:*uint`<br>`CreatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | UserConfig | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`Key:string`<br>`Value:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | SyncLog | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`LastSyncedAt:time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | CalDAVSyncState | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`ProjectPath:string`<br>`SyncToken:string`<br>`LastSyncedAt:time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
@@ -24,7 +28,7 @@
 | Reflection | `server/internal/model/reflection.go` | `ID:uint`<br>`UserID:uint`<br>`ClientRequestID:*string`<br>`EntryType:string`<br>`QuestionID:string`<br>`DimensionKey:DimensionKey`<br>`Content:string`<br>`Context:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | ReminderConfig | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`WorkMinutes:int`<br>`MicroRestSeconds:int`<br>`LongRestMinutes:int`<br>`MicroRestsBeforeLong:int`<br>`LockScreenMode:string`<br>`NotifyBeforeSec:int`<br>`AutoLoop:bool`<br>`AutoStartOnLaunch:bool`<br>`MicroRestStrict:bool`<br>`LongRestStrict:bool`<br>`AllowPostponeMicro:bool`<br>`AllowPostponeLong:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | ReminderSession | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`StartedAt:time.Time`<br>`WorkEndedAt:*time.Time`<br>`RestEndedAt:*time.Time`<br>`WorkSeconds:int`<br>`RestSeconds:int`<br>`SkippedRest:bool`<br>`Device:string`<br>`CreatedAt:time.Time` |
-| WorkSession | `server/internal/model/session.go` | `ID:uint`<br>`UserID:uint`<br>`SessionType:string`<br>`StartedAt:time.Time`<br>`EndedAt:*time.Time`<br>`DurationSec:int`<br>`PausedAt:*time.Time`<br>`PausedDurationSec:int`<br>`Revision:int`<br>`Device:string`<br>`TaskID:*uint`<br>`SystemTagID:*uint`<br>`CreatedAt:time.Time` |
+| WorkSession | `server/internal/model/session.go` | `ID:uint`<br>`UserID:uint`<br>`SessionType:string`<br>`TargetMinutes:int`<br>`NaturallyCompleted:bool`<br>`StartedAt:time.Time`<br>`EndedAt:*time.Time`<br>`DurationSec:int`<br>`PausedAt:*time.Time`<br>`PausedDurationSec:int`<br>`Revision:int`<br>`Device:string`<br>`TaskID:*uint`<br>`SystemTagID:*uint`<br>`CreatedAt:time.Time` |
 | Subtask | `server/internal/model/subtask.go` | `ID:uint`<br>`TaskID:uint`<br>`Title:string`<br>`IsCompleted:bool`<br>`SortOrder:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | Tag | `server/internal/model/tag.go` | `ID:uint`<br>`Name:string`<br>`Color:string`<br>`UserID:uint`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | TaskTag | `server/internal/model/tag.go` | `TaskID:uint`<br>`TagID:uint` |
@@ -41,6 +45,9 @@
 | User | `server/internal/config/database.go` |
 | OAuthIdentity | `server/internal/config/database.go` |
 | OAuthLoginSession | `server/internal/config/database.go` |
+| AuthRefreshSession | `server/internal/config/database.go` |
+| IntegrationToken | `server/internal/config/database.go` |
+| InboxWriteReceipt | `server/internal/config/database.go` |
 | List | `server/internal/config/database.go` |
 | Task | `server/internal/config/database.go` |
 | Subtask | `server/internal/config/database.go` |
@@ -53,6 +60,7 @@
 | ReflectionTag | `server/internal/config/database.go` |
 | Habit | `server/internal/config/database.go` |
 | HabitLog | `server/internal/config/database.go` |
+| HabitGoalRevision | `server/internal/config/database.go` |
 | UserConfig | `server/internal/config/database.go` |
 | Webhook | `server/internal/config/database.go` |
 | SystemTag | `server/internal/config/database.go` |
@@ -80,6 +88,9 @@
 | User | `server/internal/handler/test_helper.go` |
 | OAuthIdentity | `server/internal/handler/test_helper.go` |
 | OAuthLoginSession | `server/internal/handler/test_helper.go` |
+| AuthRefreshSession | `server/internal/handler/test_helper.go` |
+| IntegrationToken | `server/internal/handler/test_helper.go` |
+| InboxWriteReceipt | `server/internal/handler/test_helper.go` |
 | List | `server/internal/handler/test_helper.go` |
 | Task | `server/internal/handler/test_helper.go` |
 | Subtask | `server/internal/handler/test_helper.go` |
@@ -91,6 +102,7 @@
 | ReflectionTag | `server/internal/handler/test_helper.go` |
 | Habit | `server/internal/handler/test_helper.go` |
 | HabitLog | `server/internal/handler/test_helper.go` |
+| HabitGoalRevision | `server/internal/handler/test_helper.go` |
 | UserConfig | `server/internal/handler/test_helper.go` |
 | SystemTag | `server/internal/handler/test_helper.go` |
 | BehaviorEvent | `server/internal/handler/test_helper.go` |
@@ -102,4 +114,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 63 个 Model/位置组合。
+共扫描到 71 个 Model/位置组合。

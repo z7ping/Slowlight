@@ -17,18 +17,28 @@
 | POST | `/api/auth/github/link/start` |
 | POST | `/api/auth/register` |
 | POST | `/api/auth/login` |
+| POST | `/api/auth/refresh` |
+| POST | `/api/auth/logout` |
+| GET | `/api/tasks/today` |
+| GET | `/api/review/today` |
+| POST | `/api/inbox` |
 | GET | `/api/auth/profile` |
 | PATCH | `/api/auth/profile` |
 | GET | `/api/auth/password/status` |
 | POST | `/api/auth/password/setup` |
 | POST | `/api/auth/password/change` |
 | GET | `/api/auth/providers` |
+| POST | `/api/auth/integration-tokens` |
+| GET | `/api/auth/integration-tokens` |
+| DELETE | `/api/auth/integration-tokens/:id` |
+| GET | `/api/undo-receipt` |
 | GET | `/api/lists` |
 | GET | `/api/lists/stats` |
 | GET | `/api/lists/:id/tasks` |
 | POST | `/api/lists` |
 | PUT | `/api/lists/:id` |
 | DELETE | `/api/lists/:id` |
+| POST | `/api/lists/undo` |
 | GET | `/api/tags` |
 | GET | `/api/tags/stats` |
 | GET | `/api/tags/:id/tasks` |
@@ -40,7 +50,6 @@
 | GET | `/api/tasks` |
 | GET | `/api/tasks/search` |
 | GET | `/api/tasks/:id` |
-| GET | `/api/tasks/today` |
 | GET | `/api/tasks/completed` |
 | POST | `/api/tasks` |
 | PUT | `/api/tasks/:id` |
@@ -70,6 +79,7 @@
 | GET | `/api/reminder/stats` |
 | GET | `/api/reminder/today` |
 | GET | `/api/habits` |
+| GET | `/api/habits/search` |
 | POST | `/api/habits` |
 | PUT | `/api/habits/:id` |
 | DELETE | `/api/habits/:id` |
@@ -80,16 +90,17 @@
 | DELETE | `/api/habits/:id/logs/:logId` |
 | GET | `/api/habits/:id/streak` |
 | GET | `/api/system-tags` |
+| GET | `/api/system-tags/usage` |
 | POST | `/api/system-tags` |
 | PUT | `/api/system-tags/:id` |
 | DELETE | `/api/system-tags/:id` |
+| POST | `/api/system-tags/undo` |
 | GET | `/api/sync/changes` |
 | POST | `/api/migration/preview` |
 | POST | `/api/migration/execute` |
 | POST | `/api/migration/recover` |
 | GET | `/api/migration/reports/latest` |
 | GET | `/api/migration/reports` |
-| GET | `/api/review/today` |
 | GET | `/api/review/today/timeline` |
 | GET | `/api/review/tasks` |
 | GET | `/api/reflections` |
@@ -118,7 +129,6 @@
 | DELETE | `/api/webhooks/:id` |
 | POST | `/api/webhooks/:id/test` |
 | GET | `/api/inbox` |
-| POST | `/api/inbox` |
 | POST | `/api/inbox/:id/move` |
 | GET | `/api/inbox/count` |
 | GET | `/api/caldav/config` |
@@ -128,4 +138,4 @@
 | POST | `/api/caldav/test` |
 | GET | `/api/feishu/config` |
 
-共 121 条路由。
+共 131 条路由。

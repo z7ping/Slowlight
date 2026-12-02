@@ -1,0 +1,102 @@
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import * as z from 'zod/v4';
+import { requestIdPattern, SlowlightApi, SlowlightError } from './api.js';
+
+const noArguments = z.strictObject({});
+const positiveId = z.int().positive();
+const requestId = z.string().regex(requestIdPattern);
+const tasksOutput = z.object({
+  tasks: z.array(z.object({
+    id: positiveId,
+    title: z.string(),
+    is_completed: z.boolean(),
+    due_date: z.string().nullable(),
+  })),
+});
+const reviewOutput = z.object({
+  facts: z.looseObject({
+    task_created: z.int(),
+    task_completed: z.int(),
+    habit_checked: z.int(),
+    habit_total: z.int(),
+    focus_minutes: z.int(),
+  }),
+  patterns: z.looseObject({ task_delta: z.int(), habit_delta: z.int(), focus_delta: z.int() }),
+  questions: z.array(z.looseObject({ content: z.string() })).nullable(),
+});
+const inboxOutput = z.object({
+  id: positiveId,
+  title: z.string(),
+  request_id: requestId,
+  status: z.enum(['created', 'replayed']),
+});
+
+async function toolResult(
+  action: () => Promise<NonNullable<CallToolResult['structuredContent']>>,
+  id?: string,
+): Promise<CallToolResult> {
+  try {
+    const result = await action();
+    return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+  } catch (error) {
+    const known = error instanceof SlowlightError;
+    const result = {
+      code: known ? error.code : 'invalid_response',
+      message: known ? error.message : '无法读取 Slowlight 返回的数据。',
+      ...(known && error.httpStatus !== undefined ? { http_status: error.httpStatus } : {}),
+      ...(id !== undefined ? { request_id: id } : {}),
+    };
+    return { isError: true, content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+  }
+}
+
+export function serveMcp(version: string): void {
+  const api = new SlowlightApi(process.env, 'integration');
+  const handle = serveStdio(() => {
+    const server = new McpServer({ name: 'slowlight', version });
+    const readOnly = { readOnlyHint: true, openWorldHint: false };
+    server.registerTool('get_today_tasks', {
+      description: '读取 Slowlight 今日任务，含无日期和逾期未完成项。按账号时区计算。',
+      inputSchema: noArguments,
+      outputSchema: tasksOutput,
+      annotations: readOnly,
+    }, (_, context) => toolResult(async () => {
+      const tasks = await api.todayTasks(context.mcpReq.signal);
+      return tasksOutput.parse({
+        tasks: tasks.map(({ id, title, is_completed, due_date }) => ({ id, title, is_completed, due_date: due_date ?? null })),
+      });
+    }));
+    server.registerTool('get_today_review', {
+      description: '读取 Slowlight 今日回顾的事实、变化和问题。',
+      inputSchema: noArguments,
+      outputSchema: reviewOutput,
+      annotations: readOnly,
+    }, (_, context) => toolResult(async () => reviewOutput.parse(await api.todayReview(context.mcpReq.signal))));
+    server.registerTool('add_to_inbox', {
+      description: '按用户要求向 Slowlight 收集箱提交一条任务。新提交使用新的 UUID。结果未知时必须在 7 天内沿用原 UUID 和原标题重试。',
+      inputSchema: z.strictObject({
+        title: z.string().trim().refine(
+          value => value.length > 0 && [...value].length <= 500 && !value.includes('\0'),
+          '标题须为 1 至 500 个字符且不能包含空字符。',
+        ),
+        request_id: requestId,
+      }),
+      outputSchema: inboxOutput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, ({ title, request_id: id }, context) => toolResult(
+      async () => inboxOutput.parse(await api.addToInbox(title, id, context.mcpReq.signal)),
+      id,
+    ));
+    return server;
+  }, { onerror: () => console.error('Slowlight MCP 传输错误。') });
+
+  const close = () => {
+    void handle.close().catch(() => {
+      console.error('Slowlight MCP 关闭失败。');
+      process.exitCode = 1;
+    });
+  };
+  process.once('SIGINT', close);
+  process.once('SIGTERM', close);
+}

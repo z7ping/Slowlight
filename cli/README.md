@@ -1,0 +1,125 @@
+# Slowlight CLI 和 MCP
+
+Slowlight CLI 可以查看云端今日任务和回顾，也可以把任务记到收集箱。Codex 通过同一 npm 包启动本机 MCP 子进程，直接访问 Slowlight Server。需要 Node.js 22 或更新版本。集成令牌和 MCP 需要服务端已升级至支持集成授权的版本。
+
+## 打包和安装
+
+在源码的 `cli/` 目录运行 `npm ci`、`npm test` 和 `npm pack`，记下生成的 `.tgz` 路径。切换到独立空目录，在其中安装。
+
+```powershell
+npm init -y
+npm install C:\path\to\z7ping-slowlight-cli-0.2.0.tgz
+$cli = '.\node_modules\.bin\slowlight-cli.cmd'
+& $cli --version
+& $cli --help
+```
+
+## 获取临时管理会话
+
+远程服务器使用 HTTPS。隔离联调可使用 `http://127.0.0.1:<端口>`。CLI 接受服务根地址或以 `/api` 结尾的地址。下面的登录示例使用服务根地址。
+
+```powershell
+$env:SLOWLIGHT_URL = 'https://slowlight.example.com'
+$apiRoot = "$env:SLOWLIGHT_URL/api"
+```
+
+有当前账号的 Slowlight 会话 JWT 时，在 PowerShell 中用 `$env:SLOWLIGHT_SESSION_TOKEN = Read-Host -MaskInput '输入 Slowlight 管理会话'` 临时载入。否则选择一种登录方式。
+
+### 密码登录
+
+```powershell
+$credentials = @{
+    username = Read-Host 'Slowlight 用户名或邮箱'
+    password = Read-Host -MaskInput 'Slowlight 密码'
+} | ConvertTo-Json -Compress
+try {
+    $login = Invoke-RestMethod "$apiRoot/auth/login" -Method Post -ContentType 'application/json; charset=utf-8' -Body $credentials
+    $env:SLOWLIGHT_SESSION_TOKEN = $login.token
+} finally {
+    Remove-Variable credentials, login -ErrorAction SilentlyContinue
+}
+```
+
+### GitHub 登录
+
+仅使用 GitHub 的账号可以通过 Slowlight 的浏览器授权流程登录。服务器须已配置 GitHub 登录和回调。脚本打开授权页，等待你在浏览器批准，再领取 Slowlight 会话。
+
+```powershell
+$challenge = Invoke-RestMethod "$apiRoot/auth/github/start" -Method Post -ContentType 'application/json' -Body '{"platform":"desktop"}'
+$poll = @{
+    session_id = $challenge.session_id
+    poll_token = $challenge.poll_token
+    mode = 'reliable'
+}
+$deadline = [DateTimeOffset]::UtcNow.AddSeconds($challenge.expires_in)
+try {
+    Start-Process $challenge.authorization_url
+    do {
+        Start-Sleep -Seconds 2
+        $result = Invoke-RestMethod "$apiRoot/auth/github/poll" -Method Post -ContentType 'application/json' -Body ($poll | ConvertTo-Json -Compress)
+    } while ($result.status -eq 'pending' -and [DateTimeOffset]::UtcNow -lt $deadline)
+    if ($result.status -ne 'complete' -or !$result.token) { throw 'GitHub 授权未完成，请重新发起。' }
+    $env:SLOWLIGHT_SESSION_TOKEN = $result.token
+    $poll.mode = 'ack'
+    Invoke-RestMethod "$apiRoot/auth/github/poll" -Method Post -ContentType 'application/json' -Body ($poll | ConvertTo-Json -Compress) | Out-Null
+} finally {
+    Remove-Variable challenge, poll, result, deadline -ErrorAction SilentlyContinue
+}
+```
+
+## 签发、使用和撤销集成令牌
+
+`tokens create` 签发 30 天有效的令牌，默认包含 `tasks:read` 与 `review:read`。传入 `--inbox-write` 才授予收集箱写入权限。签发结果只返回一次明文，`tokens list` 只列出名称、ID、权限和有效期等元数据。
+
+```powershell
+$integration = & $cli tokens create 'Codex 只读' --json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '签发失败，请先运行 tokens list 核对。' }
+$env:SLOWLIGHT_TOKEN = $integration.token
+$tokenId = $integration.id
+Remove-Variable integration
+& $cli tokens list
+Remove-Item Env:SLOWLIGHT_SESSION_TOKEN
+```
+
+`--json` 输出 JSON，默认输出适合人阅读的文本。今日任务以账号时区计算，含当日、无截止日期和逾期未完成的任务。
+
+```powershell
+& $cli today --json
+& $cli review today --json
+```
+
+需要写入时重新取得管理会话，用 `tokens create 'Codex 收集箱' --inbox-write --json` 签发令牌，并用新令牌替换当前的 `SLOWLIGHT_TOKEN`。集成写入首次提交会生成请求 ID，写入成功返回任务 ID 和请求 ID。若写入结果未确认，**在 7 天内用原标题和原请求 ID 重试**。超过该时间先检查收集箱，再决定是否提交新任务。
+
+```powershell
+& $cli inbox add '整理课程素材' --json
+& $cli inbox add '整理课程素材' --request-id '01234567-89ab-4cde-8123-456789abcdef' --json
+```
+
+上面的请求 ID 是占位值。实际重试时从首次回执或错误提示复制。重复使用原 ID 返回同一任务 ID，状态为 `replayed`。同 ID 改标题返回 `409`。会话凭据仍可用于原有三条 CLI 业务命令。会话写入沿用旧接口行为，结果未知时先查收集箱。
+
+重新取得管理会话后，执行 `& $cli tokens revoke $tokenId` 撤销指定令牌。同一 MCP 子进程下次调用即返回 `401`。轮换时先创建新令牌，重启 Codex 以载入新值，再撤销旧令牌。
+
+## 在 Codex 中配置 MCP
+
+把下面的路径替换为独立安装目录下实际存在的 `dist/index.js`。Windows 可将 `command` 写为 `node.exe` 的绝对路径。集成令牌留在启动 Codex 的环境中，配置只记录环境变量名。 [Codex MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+
+```toml
+[mcp_servers.slowlight]
+command = "node"
+args = ["C:/tools/slowlight/node_modules/@z7ping/slowlight-cli/dist/index.js", "mcp", "serve"]
+env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
+```
+
+从设置了上述环境变量的终端启动 `codex`，在交互界面用 `/mcp` 查看工具。只读授权可以先试「用 Slowlight 查一下今天的任务和回顾」。授予写权限后，可以说「把整理课程素材记入 Slowlight 收集箱，返回任务 ID 和请求 ID」。读写均可在 Flutter 客户端关闭时执行。
+
+| 工具 | 输入 | 返回 |
+| --- | --- | --- |
+| `get_today_tasks` | 空对象 | 任务 ID、标题、完成状态和截止日期 |
+| `get_today_review` | 空对象 | 今日事实、变化、问题 |
+| `add_to_inbox` | `title`、UUID 格式的 `request_id` | 任务 ID、标题、请求 ID、`created` 或 `replayed` |
+
+`403` 表示令牌权限不足。`401` 表示凭据已失效，检查是否撤销或到期，再更换令牌。使用结束后，从启动终端执行 `Remove-Item Env:SLOWLIGHT_TOKEN` 清除环境变量。
+
+## 开发验证
+
+`src/index.ts` 定义 CLI，`src/api.ts` 负责 HTTP 请求，`src/mcp.ts` 注册三个 MCP 工具。用 `npm test` 验证 CLI 输出、授权凭据、写入中断和 stdio 工具协议。服务端新增表通过启动时的数据库迁移创建。
