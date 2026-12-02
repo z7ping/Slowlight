@@ -188,6 +188,14 @@ func TestGitHubOAuthLoginEndToEnd(t *testing.T) {
 		t.Fatalf("身份未建立: %v", err)
 	}
 	if identity.UserID != id { t.Fatal("外部身份与内部用户不一致") }
+	integration := NewIntegrationTokenHandler(db)
+	r.POST("/integration-tokens", AuthMiddleware(), integration.Create)
+	issued := integrationRequest(t, r, http.MethodPost, "/integration-tokens",
+		ready["token"].(string), `{"name":"GitHub 账号集成"}`, http.StatusCreated)
+	body := parseOAuthBody(t, issued)
+	if value, ok := body["token"].(string); !ok || !strings.HasPrefix(value, integrationTokenPrefix) {
+		t.Fatal("只用 GitHub 登录签发的会话应能创建集成令牌")
+	}
 	var listCount int64
 	db.Model(&model.List{}).Where("user_id = ?", id).Count(&listCount)
 	if listCount != 4 { t.Fatalf("默认清单应初始化 4 个: %d", listCount) }
