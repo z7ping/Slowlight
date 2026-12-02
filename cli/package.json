@@ -1,0 +1,29 @@
+{
+  "name": "@z7ping/slowlight-cli",
+  "version": "0.1.0",
+  "description": "在终端查看 Slowlight 的今日任务和回顾，并快速收集任务",
+  "type": "module",
+  "bin": {
+    "slowlight-cli": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "postbuild": "node -e \"require('node:fs').copyFileSync('../LICENSE', 'dist/LICENSE')\"",
+    "test": "npm run build && node --test",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "commander": "^14.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3"
+  }
+}

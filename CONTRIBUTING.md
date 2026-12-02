@@ -43,6 +43,10 @@ go run ./cmd
 
 `.env.example` 只包含示例值。不要把真实数据库密码、JWT 密钥、第三方 Token 或其它凭据提交到仓库。
 
+### Slowlight CLI
+
+在 `cli/` 目录运行 `npm ci` 和 `npm test`。修改 npm 打包或命令入口时，再运行 `npm pack`，把生成的包安装到独立目录并检查 `slowlight-cli --help`。源码入口、测试账号联调和安装命令见 [CLI 使用指南](cli/README.md)。
+
 ## 提交前检查
 
 根据改动范围至少运行相关检查：

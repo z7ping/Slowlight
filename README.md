@@ -143,6 +143,10 @@ go run ./cmd
 
 更完整的自托管说明见 [`server/README.md`](server/README.md)。
 
+### 可选：使用 Slowlight CLI
+
+Slowlight CLI 原型通过现有 Cloud Data API 查看今日任务、向收集箱添加任务和查看今日回顾。它需要 Node.js，可从源码打包成 npm 安装包。安装、测试账号认证和命令示例见 [CLI 使用指南](cli/README.md)。
+
 ## 云端优先与本地独立使用
 
 新安装默认使用云端账号，核心数据以 Slowlight Server / PostgreSQL 为权威；客户端保留按账号隔离的离线缓存和重试队列。服务端目前提供自托管运行方式，普通源码构建默认连接 localhost，远程正式构建必须提供实际 HTTPS 服务地址。
@@ -254,6 +258,7 @@ Slowlight 使用统一的集成提供者（Integration Provider）边界接入�
 Slowlight/
 ├── client/                 # Flutter 客户端
 ├── server/                 # Go 后端与自托管说明
+├── cli/                    # TypeScript CLI 与 npm 打包
 ├── docs/                   # 品牌、设计与生成工程文档
 ├── scripts/                # 构建、安全与一致性检查
 ├── .github/workflows/      # GitHub CI / 预览构建 / Release 工作流
