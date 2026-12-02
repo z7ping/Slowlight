@@ -1,10 +1,14 @@
 #!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Command, CommanderError, InvalidArgumentError } from 'commander';
-import { SlowlightApi } from './api.js';
+import { requestIdPattern, SlowlightApi } from './api.js';
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const program = new Command()
   .name('slowlight-cli')
   .description('从终端访问 Slowlight 云端数据')
+  .version(version)
   .exitOverride();
 
 function output(data: unknown, json: boolean | undefined, text: () => string): void {
@@ -26,15 +30,77 @@ inbox.command('add')
   .description('快速创建一条收集箱任务')
   .argument('<title>', '任务标题', (value: string) => {
     const title = value.trim();
-    if (!title || [...title].length > 500) {
+    if (!title || [...title].length > 500 || title.includes('\0')) {
       throw new InvalidArgumentError('任务标题须为 1 至 500 个字符。');
     }
     return title;
   })
+  .option('--request-id <uuid>', '使用集成令牌时沿用原请求 ID', (value: string) => {
+    if (!requestIdPattern.test(value)) throw new InvalidArgumentError('请求 ID 必须为 UUID。');
+    return value.toLowerCase();
+  })
   .option('--json', '输出 JSON')
-  .action(async (title: string, { json }: { json?: boolean }) => {
-    const task = await new SlowlightApi(process.env).addToInbox(title);
-    output(task, json, () => `已加入收集箱 #${task.id} ${task.title}`);
+  .action(async (title: string, options: { json?: boolean; requestId?: string }) => {
+    const api = new SlowlightApi(process.env);
+    const requestId = options.requestId ?? (api.usesIntegrationToken ? randomUUID() : undefined);
+    const task = await api.addToInbox(title, requestId);
+    output(task, options.json, () => {
+      if (!('request_id' in task)) return `已加入收集箱 #${task.id} ${task.title}`;
+      const state = task.status === 'replayed' ? '原写入已确认' : '已加入收集箱';
+      return `${state} #${task.id} ${task.title}\n请求 ID ${task.request_id}`;
+    });
+  });
+
+const tokens = program.command('tokens').description('使用账户会话管理集成令牌');
+tokens.command('create')
+  .description('创建 30 天有效的集成令牌，明文仅显示一次')
+  .argument('<name>', '令牌名称', (value: string) => {
+    const name = value.trim();
+    if (!name || [...name].length > 100 || name.includes('\0')) {
+      throw new InvalidArgumentError('名称须为 1 至 100 个字符。');
+    }
+    return name;
+  })
+  .option('--inbox-write', '同时授予收集箱写入权限')
+  .option('--json', '输出 JSON，包含明文令牌')
+  .action(async (name: string, { inboxWrite, json }: { inboxWrite?: boolean; json?: boolean }) => {
+    const token = await new SlowlightApi(process.env, 'session').createToken(name, inboxWrite === true);
+    output(token, json, () => [
+      `已创建集成令牌 #${token.id}，权限 ${token.scopes.join('、')}，到期 ${token.expires_at}`,
+      '请立即妥善保存以下令牌，明文只显示一次。',
+      token.token,
+    ].join('\n'));
+  });
+tokens.command('list')
+  .description('列出当前账号的令牌元数据')
+  .option('--json', '输出 JSON')
+  .action(async ({ json }: { json?: boolean }) => {
+    const list = await new SlowlightApi(process.env, 'session').listTokens();
+    output(list, json, () => list.length
+      ? list.map(token => {
+        const state = token.revoked_at ? '已撤销' : Date.parse(token.expires_at) <= Date.now() ? '已到期' : '有效';
+        return `#${token.id} ${token.name} · ${state} · ${token.scopes.join('、')} · 到期 ${token.expires_at}`;
+      }).join('\n')
+      : '暂无集成令牌。');
+  });
+tokens.command('revoke')
+  .description('撤销当前账号的指定令牌')
+  .argument('<id>', '令牌 ID', (value: string) => {
+    if (!/^[1-9][0-9]{0,18}$/.test(value)) throw new InvalidArgumentError('令牌 ID 必须是正整数。');
+    return value;
+  })
+  .option('--json', '输出 JSON')
+  .action(async (id: string, { json }: { json?: boolean }) => {
+    await new SlowlightApi(process.env, 'session').revokeToken(id);
+    output({ id, status: 'revoked' }, json, () => `已撤销集成令牌 #${id}`);
+  });
+
+program.command('mcp').description('启动本机 MCP 集成')
+  .command('serve')
+  .description('以 stdio 运行 MCP 服务')
+  .action(async () => {
+    const { serveMcp } = await import('./mcp.js');
+    serveMcp(version);
   });
 
 const review = program.command('review').description('查看回顾');

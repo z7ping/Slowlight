@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -28,14 +29,17 @@ async function withServer(context, handler) {
     SLOWLIGHT_URL: `http://127.0.0.1:${server.address().port}`,
     SLOWLIGHT_TOKEN: token,
   };
-  return (args, overrides = {}) => run(process.execPath, [entry, ...args], {
-    env: { ...env, ...overrides },
-  });
+  return {
+    command: (args, overrides = {}) => run(process.execPath, [entry, ...args], {
+      env: { ...env, ...overrides },
+    }),
+    env,
+  };
 }
 
 test('三个命令使用正式路由，支持 JSON 和可读输出', async context => {
   const requests = [];
-  const command = await withServer(context, async (req, res) => {
+  const { command } = await withServer(context, async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString();
@@ -66,7 +70,7 @@ test('三个命令使用正式路由，支持 JSON 和可读输出', async conte
 
 test('写入连接断开时报告结果未确认，且只发一次请求', async context => {
   let writes = 0;
-  const command = await withServer(context, async (req, res) => {
+  const { command } = await withServer(context, async (req, res) => {
     for await (const _chunk of req) { /* 等待接收完整请求 */ }
     writes++;
     res.destroy();
@@ -82,7 +86,7 @@ test('写入连接断开时报告结果未确认，且只发一次请求', async
 
 test('认证失败、缺少配置与重定向使用非零退出码，且错误输出不包含令牌', async context => {
   const requests = [];
-  const command = await withServer(context, (req, res) => {
+  const { command } = await withServer(context, (req, res) => {
     requests.push(req.url);
     if (req.url === '/api/tasks/today') {
       res.writeHead(401).end(JSON.stringify({ error: token }));
@@ -105,4 +109,123 @@ test('认证失败、缺少配置与重定向使用非零退出码，且错误�
     });
   }
   assert.deepEqual(requests, ['/api/tasks/today', '/api/inbox']);
+});
+
+const integrationToken = 'sl_int_test-token';
+const knownRequestId = 'f1f2d3c4-a1b2-4c3d-8e9f-a0b1c2d3e4f5';
+
+test('集成写入断开时保留请求 ID，手动重试发送原 ID', async context => {
+  const seen = [];
+  const { command } = await withServer(context, async (req, res) => {
+    for await (const _chunk of req) { /* 等待完整请求 */ }
+    const id = req.headers['idempotency-key'];
+    seen.push(id);
+    if (seen.length === 1) {
+      res.destroy();
+      return;
+    }
+    res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      id: task.id, title: task.title, request_id: id, status: 'replayed',
+    }));
+  });
+  const env = { SLOWLIGHT_TOKEN: integrationToken };
+  await assert.rejects(command(['inbox', 'add', task.title, '--json'], env), error => {
+    assert.match(seen[0], /^[0-9a-f-]{36}$/);
+    assert.ok(error.stderr.includes(seen[0]));
+    assert.equal(error.stdout, '');
+    return true;
+  });
+  const { stdout } = await command(['inbox', 'add', task.title, '--request-id', seen[0], '--json'], env);
+  assert.equal(JSON.parse(stdout).status, 'replayed');
+  assert.equal(seen[0], seen[1]);
+  await assert.rejects(command(['inbox', 'add', task.title, '--request-id', knownRequestId]), /集成令牌/);
+  assert.equal(seen.length, 2);
+});
+
+test('令牌管理使用独立会话凭据，签发、列表、撤销保持输出契约', async context => {
+  const responses = [];
+  const record = {
+    id: 2, name: 'Codex', scopes: ['tasks:read', 'review:read', 'inbox:write'],
+    expires_at: '2030-01-01T00:00:00Z', revoked_at: null,
+  };
+  const { command } = await withServer(context, async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    responses.push([req.method, req.url, req.headers.authorization, raw ? JSON.parse(raw) : null]);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST') res.writeHead(201).end(JSON.stringify({ ...record, token: integrationToken }));
+    if (req.method === 'GET') res.end(JSON.stringify([record]));
+    if (req.method === 'DELETE') res.writeHead(204).end();
+  });
+  const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
+  assert.equal(JSON.parse((await command(['tokens', 'create', 'Codex', '--inbox-write', '--json'], env)).stdout).token, integrationToken);
+  assert.deepEqual(JSON.parse((await command(['tokens', 'list', '--json'], env)).stdout), [record]);
+  assert.match((await command(['tokens', 'revoke', '2'], env)).stdout, /已撤销/);
+  assert.deepEqual(responses, [
+    ['POST', '/api/auth/integration-tokens', 'Bearer management-session', { name: 'Codex', inbox_write: true }],
+    ['GET', '/api/auth/integration-tokens', 'Bearer management-session', null],
+    ['DELETE', '/api/auth/integration-tokens/2', 'Bearer management-session', null],
+  ]);
+});
+
+test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { timeout: 15000 }, async context => {
+  let deny = false;
+  const { env } = await withServer(context, async (req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/tasks/today') {
+      res.writeHead(deny ? 401 : 200).end(JSON.stringify(deny ? { error: integrationToken } : [task]));
+    } else if (req.url === '/api/review/today') {
+      res.end(JSON.stringify(review));
+    } else {
+      res.writeHead(403).end(JSON.stringify({ error: integrationToken }));
+    }
+  });
+  const child = spawn(process.execPath, [entry, 'mcp', 'serve'], {
+    env: { ...env, SLOWLIGHT_TOKEN: integrationToken },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  context.after(() => { if (child.exitCode === null) child.kill(); });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let sequence = 0;
+  async function request(method, params) {
+    const id = ++sequence;
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    for (;;) {
+      const line = await lines.next();
+      assert.equal(line.done, false, 'stdio 提前结束');
+      const message = JSON.parse(line.value);
+      if (message.id === id) {
+        assert.equal(message.error, undefined, JSON.stringify(message.error));
+        return message.result;
+      }
+    }
+  }
+  const init = await request('initialize', {
+    protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'slowlight-test', version: '1' },
+  });
+  assert.equal(init.serverInfo.name, 'slowlight');
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  const inventory = await request('tools/list');
+  assert.deepEqual(inventory.tools.map(tool => tool.name).sort(), [
+    'add_to_inbox', 'get_today_review', 'get_today_tasks',
+  ]);
+  assert.ok(inventory.tools.every(tool => tool.outputSchema.type === 'object'));
+  const call = (name, args = {}) => request('tools/call', { name, arguments: args });
+  assert.deepEqual((await call('get_today_tasks')).structuredContent.tasks, [{ ...task, due_date: null }]);
+  assert.deepEqual((await call('get_today_review')).structuredContent, review);
+  const denied = await call('add_to_inbox', { title: task.title, request_id: knownRequestId });
+  assert.equal(denied.isError, true);
+  assert.equal(denied.structuredContent.http_status, 403);
+  assert.equal(denied.structuredContent.request_id, knownRequestId);
+  deny = true;
+  const revoked = await call('get_today_tasks');
+  assert.equal(revoked.isError, true);
+  assert.equal(revoked.structuredContent.http_status, 401);
+  assert.ok(!JSON.stringify(revoked).includes(integrationToken));
+  const closed = once(child, 'exit');
+  child.stdin.end();
+  assert.deepEqual(await closed, [0, null]);
+  assert.equal(stderr, '');
 });

@@ -62,6 +62,14 @@ func main() {
 	r.POST("/api/auth/refresh", authHandler.Refresh)
 	r.POST("/api/auth/logout", authHandler.Logout)
 
+	integrationTokens := handler.NewIntegrationTokenHandler(db)
+	taskHandler := handler.NewTaskHandler(db)
+	reviewHandler := handler.NewReviewHandler(db)
+	inboxHandler := handler.NewInboxHandler(db)
+	r.GET("/api/tasks/today", integrationTokens.Authorize(handler.ScopeTasksRead), taskHandler.GetTodayTasks)
+	r.GET("/api/review/today", integrationTokens.Authorize(handler.ScopeReviewRead), reviewHandler.GetTodayReview)
+	r.POST("/api/inbox", integrationTokens.Authorize(handler.ScopeInboxWrite), inboxHandler.QuickAdd)
+
 	api := r.Group("/api")
 	api.Use(handler.AuthMiddleware())
 	{
@@ -71,9 +79,11 @@ func main() {
 		api.POST("/auth/password/setup", authHandler.SetupPassword)
 		api.POST("/auth/password/change", authHandler.ChangePassword)
 		api.GET("/auth/providers", authHandler.GetLinkedProviders)
+		api.POST("/auth/integration-tokens", integrationTokens.Create)
+		api.GET("/auth/integration-tokens", integrationTokens.List)
+		api.DELETE("/auth/integration-tokens/:id", integrationTokens.Revoke)
 		api.GET("/undo-receipt", handler.GetDeletionUndoReceipt(db))
 
-		taskHandler := handler.NewTaskHandler(db)
 		listHandler := handler.NewListHandler(db)
 		subtaskHandler := handler.NewSubtaskHandler(db)
 		sessionHandler := handler.NewSessionHandler(db)
@@ -100,7 +110,6 @@ func main() {
 		api.GET("/tasks", taskHandler.GetTasks)
 		api.GET("/tasks/search", taskHandler.SearchTasks)
 		api.GET("/tasks/:id", taskHandler.GetTask)
-		api.GET("/tasks/today", taskHandler.GetTodayTasks)
 		api.GET("/tasks/completed", taskHandler.GetCompletedTasks)
 		api.POST("/tasks", taskHandler.CreateTask)
 		api.PUT("/tasks/:id", taskHandler.UpdateTask)
@@ -165,8 +174,6 @@ func main() {
 		api.GET("/migration/reports/latest", migrationHandler.GetLatestReport)
 		api.GET("/migration/reports", migrationHandler.GetReports)
 
-		reviewHandler := handler.NewReviewHandler(db)
-		api.GET("/review/today", reviewHandler.GetTodayReview)
 		api.GET("/review/today/timeline", reviewHandler.GetTodayTimeline)
 		api.GET("/review/tasks", reviewHandler.GetTasksReview)
 
@@ -204,9 +211,7 @@ func main() {
 		api.DELETE("/webhooks/:id", webhookHandler.Delete)
 		api.POST("/webhooks/:id/test", webhookHandler.Test)
 
-		inboxHandler := handler.NewInboxHandler(db)
 		api.GET("/inbox", inboxHandler.GetInbox)
-		api.POST("/inbox", inboxHandler.QuickAdd)
 		api.POST("/inbox/:id/move", inboxHandler.MoveTo)
 		api.GET("/inbox/count", inboxHandler.GetCount)
 
@@ -225,6 +230,7 @@ func main() {
 
 	caldav.StartCron(db, 5*time.Minute)
 	caldav.SyncOnStartup(db)
+	handler.StartInboxReceiptCleanup(db)
 
 	port := os.Getenv("PORT")
 	if port == "" {

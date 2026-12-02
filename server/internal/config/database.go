@@ -99,6 +99,8 @@ func InitDB() (*gorm.DB, error) {
 		&model.OAuthIdentity{},
 		&model.OAuthLoginSession{},
 		&model.AuthRefreshSession{},
+		&model.IntegrationToken{},
+		&model.InboxWriteReceipt{},
 		&model.List{},
 		&model.Task{},
 		&model.Subtask{},

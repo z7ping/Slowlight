@@ -1,5 +1,5 @@
-type Task = { id: number; title: string; is_completed: boolean };
-type Review = {
+export type Task = { id: number; title: string; is_completed: boolean; due_date?: string | null };
+export type Review = {
   facts: {
     task_created: number;
     task_completed: number;
@@ -11,15 +11,51 @@ type Review = {
   questions: { content: string }[] | null;
 };
 
+export type InboxReceipt = {
+  id: number;
+  title: string;
+  request_id: string;
+  status: 'created' | 'replayed';
+};
+type TokenMetadata = {
+  id: number;
+  name: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+};
+
+export const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const integrationPrefix = 'sl_int_';
+
+export class SlowlightError extends Error {
+  constructor(message: string, readonly code: string, readonly httpStatus?: number) {
+    super(message);
+  }
+}
+
+type RequestOptions = {
+  method?: 'GET' | 'POST' | 'DELETE';
+  body?: object;
+  requestId?: string;
+  inboxWrite?: boolean;
+  signal?: AbortSignal;
+};
+
 export class SlowlightApi {
   private readonly baseUrl: string;
   private readonly token: string;
 
-  constructor(env: NodeJS.ProcessEnv) {
+  constructor(env: NodeJS.ProcessEnv, mode: 'business' | 'session' | 'integration' = 'business') {
     const endpoint = env.SLOWLIGHT_URL?.trim();
-    const token = env.SLOWLIGHT_TOKEN?.trim();
+    const tokenVariable = mode === 'session' ? 'SLOWLIGHT_SESSION_TOKEN' : 'SLOWLIGHT_TOKEN';
+    const token = env[tokenVariable]?.trim();
     if (!endpoint || !token) {
-      throw new Error('请设置 SLOWLIGHT_URL 和 SLOWLIGHT_TOKEN。');
+      throw new Error(`请设置 SLOWLIGHT_URL 和 ${tokenVariable}。`);
+    }
+    if (mode === 'integration' && !token.startsWith(integrationPrefix)) {
+      throw new Error('MCP 需要在 SLOWLIGHT_TOKEN 中配置集成令牌。');
     }
     if (!URL.canParse(endpoint)) {
       throw new Error('SLOWLIGHT_URL 必须是有效的服务器地址。');
@@ -37,64 +73,125 @@ export class SlowlightApi {
     this.token = token;
   }
 
-  async todayTasks(): Promise<Task[]> {
-    const tasks = await this.request<Task[] | null>('/tasks/today');
+  get usesIntegrationToken(): boolean {
+    return this.token.startsWith(integrationPrefix);
+  }
+
+  async todayTasks(signal?: AbortSignal): Promise<Task[]> {
+    const tasks = await this.request<Task[] | null>('/tasks/today', { signal });
     if (tasks !== null && !Array.isArray(tasks)) {
-      throw new Error('今日任务响应格式有误。');
+      throw new SlowlightError('今日任务响应格式有误。', 'invalid_response');
     }
     return tasks ?? [];
   }
 
-  async addToInbox(title: string): Promise<Task> {
-    const task = await this.request<Task>('/inbox', { title });
-    if (!Number.isSafeInteger(task?.id) || task.id < 1) {
-      throw new Error('写入结果未确认，请先检查收集箱再重试。');
+  async addToInbox(title: string, requestId: string, signal?: AbortSignal): Promise<InboxReceipt>;
+  async addToInbox(title: string, requestId?: string, signal?: AbortSignal): Promise<Task | InboxReceipt>;
+  async addToInbox(title: string, requestId?: string, signal?: AbortSignal): Promise<Task | InboxReceipt> {
+    if (requestId !== undefined && (!this.usesIntegrationToken || !requestIdPattern.test(requestId))) {
+      throw new SlowlightError('安全重试需要集成令牌和 UUID 格式的请求 ID。', 'invalid_request_id');
+    }
+    if (this.usesIntegrationToken && !requestId) {
+      throw new SlowlightError('集成写入需要请求 ID。', 'invalid_request_id');
+    }
+
+    const task = await this.request<Task | InboxReceipt>('/inbox', {
+      method: 'POST', body: { title }, requestId, inboxWrite: true, signal,
+    });
+    if (!Number.isSafeInteger(task?.id) || task.id < 1 ||
+        (requestId && (!('request_id' in task) || task.request_id !== requestId.toLowerCase() ||
+          (task.status !== 'created' && task.status !== 'replayed') ||
+          task.title !== title.trim()))) {
+      throw this.unknownInboxWrite(requestId);
     }
     return task;
   }
 
-  async todayReview(): Promise<Review> {
-    const review = await this.request<Review>('/review/today');
+  async todayReview(signal?: AbortSignal): Promise<Review> {
+    const review = await this.request<Review>('/review/today', { signal });
     if (!review?.facts || !review.patterns || !(review.questions === null || Array.isArray(review.questions))) {
-      throw new Error('今日回顾响应格式有误。');
+      throw new SlowlightError('今日回顾响应格式有误。', 'invalid_response');
     }
     return review;
   }
 
-  private async request<T>(path: string, body?: { title: string }): Promise<T> {
-    const writing = body !== undefined;
-    const unknown = '写入结果未确认，请先检查收集箱再重试。';
+  async createToken(name: string, inboxWrite: boolean): Promise<TokenMetadata & { token: string }> {
+    const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
+      method: 'POST', body: { name, inbox_write: inboxWrite },
+    });
+    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id)) {
+      throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
+    }
+    return result;
+  }
+
+  async listTokens(): Promise<TokenMetadata[]> {
+    const tokens = await this.request<TokenMetadata[]>('/auth/integration-tokens');
+    if (!Array.isArray(tokens)) {
+      throw new SlowlightError('令牌列表响应格式有误。', 'invalid_response');
+    }
+    return tokens;
+  }
+
+  async revokeToken(id: string): Promise<void> {
+    await this.request<void>(`/auth/integration-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  private unknownInboxWrite(requestId?: string, status?: number): SlowlightError {
+    const next = requestId
+      ? `请在 7 天内用原始标题和请求 ID ${requestId} 重试，CLI 可传 --request-id ${requestId}。`
+      : '请先检查收集箱再重试。';
+    return new SlowlightError(`写入结果未确认。${next}`, 'write_unconfirmed', status);
+  }
+
+  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const { method = 'GET', body, requestId, inboxWrite, signal } = options;
+    const expected = method === 'GET' ? 200 : method === 'POST' ? 201 : 204;
+    const timeout = AbortSignal.timeout(8000);
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {
-        method: writing ? 'POST' : 'GET',
+        method,
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${this.token}`,
-          ...(writing ? { 'Content-Type': 'application/json' } : {}),
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(requestId ? { 'Idempotency-Key': requestId } : {}),
         },
-        body: writing ? JSON.stringify(body) : undefined,
+        body: body ? JSON.stringify(body) : undefined,
         redirect: 'manual',
-        signal: AbortSignal.timeout(8000),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
     } catch {
-      throw new Error(writing ? unknown : '无法连接 Slowlight 或请求超时。');
+      if (inboxWrite) throw this.unknownInboxWrite(requestId);
+      throw new SlowlightError('无法连接 Slowlight 或请求超时。', 'network_error');
     }
-    if (response.status === 401 || response.status === 403) {
-      throw new Error(`认证失败或权限不足（HTTP ${response.status}）。`);
+    const status = response.status;
+    if (status !== expected) {
+      await response.body?.cancel().catch(() => {});
+      if (status === 401) {
+        throw new SlowlightError('认证失败、凭据已到期或已撤销（HTTP 401）。', 'unauthorized', status);
+      }
+      if (status === 403) {
+        throw new SlowlightError('权限不足（HTTP 403）。', 'forbidden', status);
+      }
+      if (status === 409 && requestId) {
+        throw new SlowlightError(`请求 ID ${requestId} 已用于不同标题，请核对原请求（HTTP 409）。`, 'request_conflict', status);
+      }
+      if (status >= 300 && status < 400) {
+        throw new SlowlightError('服务器返回重定向，请检查 SLOWLIGHT_URL。', 'redirect', status);
+      }
+      if (inboxWrite && (response.ok || status >= 500)) {
+        throw this.unknownInboxWrite(requestId, status);
+      }
+      throw new SlowlightError(`Slowlight 请求失败（HTTP ${status}）。`, 'http_error', status);
     }
-    if (response.status >= 300 && response.status < 400) {
-      throw new Error('服务器返回重定向，请检查 SLOWLIGHT_URL。');
-    }
-    if (response.status !== (writing ? 201 : 200)) {
-      throw new Error(writing && (response.ok || response.status >= 500)
-        ? unknown
-        : `Slowlight 请求失败（HTTP ${response.status}）。`);
-    }
+    if (expected === 204) return undefined as T;
     try {
       return await response.json() as T;
     } catch {
-      throw new Error(writing ? unknown : '无法读取 Slowlight 的 JSON 响应。');
+      if (inboxWrite) throw this.unknownInboxWrite(requestId, status);
+      throw new SlowlightError('无法读取 Slowlight 的 JSON 响应。', 'invalid_response');
     }
   }
 }
