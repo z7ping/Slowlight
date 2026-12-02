@@ -57,6 +57,8 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.OAuthIdentity{},
 		&model.OAuthLoginSession{},
 		&model.AuthRefreshSession{},
+		&model.IntegrationToken{},
+		&model.InboxWriteReceipt{},
 		&model.List{},
 		&model.Task{},
 		&model.Subtask{},

@@ -45,7 +45,7 @@ go run ./cmd
 
 ### Slowlight CLI
 
-在 `cli/` 目录运行 `npm ci` 和 `npm test`。修改 npm 打包或命令入口时，再运行 `npm pack`，把生成的包安装到独立目录并检查 `slowlight-cli --help`。源码入口、测试账号联调和安装命令见 [CLI 使用指南](cli/README.md)。
+在 `cli/` 目录运行 `npm ci` 和 `npm test`。修改打包或命令入口时，运行 `npm pack`，在独立目录安装后检查 `slowlight-cli --help`。修改 MCP 时，验证 Codex 能启动包内的 `mcp serve` 并发现和调用工具。安装和联调方法见 [CLI 与 MCP 使用指南](cli/README.md)。
 
 ## 提交前检查
 

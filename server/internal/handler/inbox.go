@@ -2,10 +2,12 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -29,37 +31,39 @@ func (h *InboxHandler) getOrCreateInbox(userID uint) (*model.List, error) {
 		return nil, err
 	}
 
-	// 不存在才补齐。若旧账号已有同名普通清单，保留用户清单及任务。
-	name := "收集箱"
-	var sameName model.List
-	nameErr := h.DB.Unscoped().Where("user_id = ? AND name = ?", userID, name).
-		First(&sameName).Error
-	if nameErr == nil {
-		if sameName.IsInbox && !sameName.DeletedAt.Valid {
-			return &sameName, nil
+	// 同名的旧清单或软删除清单继续占用名称；逐个尝试，保留原有数据。
+	for attempt := 0; ; attempt++ {
+		name := "收集箱"
+		switch {
+		case attempt == 1:
+			name = "默认收集箱"
+		case attempt > 1:
+			name = fmt.Sprintf("默认收集箱 %d", attempt)
 		}
-		name = "默认收集箱"
-	} else if !errors.Is(nameErr, gorm.ErrRecordNotFound) {
-		return nil, nameErr
-	}
-	list = model.List{
-		UserID:    userID,
-		Name:      name,
-		Icon:      "📥",
-		Color:     "#909399",
-		SortOrder: -1, // 排在最前面
-		IsInbox:   true,
-	}
-	if err := h.DB.Create(&list).Error; err != nil {
-		// 同账号多端同时首次读取可能并发补齐；重查后复用已创建的记录。
-		var existing model.List
-		if h.DB.Where("user_id = ? AND is_inbox = ?", userID, true).
-			First(&existing).Error == nil {
-			return &existing, nil
+		list = model.List{
+			UserID:    userID,
+			Name:      name,
+			Icon:      "📥",
+			Color:     "#909399",
+			SortOrder: -1,
+			IsInbox:   true,
 		}
-		return nil, err
+		created := h.DB.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "name"}},
+			DoNothing: true,
+		}).Create(&list)
+		if created.Error != nil {
+			return nil, created.Error
+		}
+		if created.RowsAffected == 1 {
+			return &list, nil
+		}
+		// 并发补齐时复用已提交的收集箱，事务仍可继续。
+		err := h.DB.Where("user_id = ? AND is_inbox = ?", userID, true).First(&list).Error
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return &list, err
+		}
 	}
-	return &list, nil
 }
 
 // GetInbox 获取收集箱任务列表
@@ -91,6 +95,10 @@ func (h *InboxHandler) GetInbox(c *gin.Context) {
 
 // QuickAdd 快速添加到收集箱（只需标题）
 func (h *InboxHandler) QuickAdd(c *gin.Context) {
+	if c.GetBool(integrationContextKey) {
+		h.quickAddWithReceipt(c)
+		return
+	}
 	userID := c.GetUint("userID")
 
 	var req struct {
@@ -108,20 +116,27 @@ func (h *InboxHandler) QuickAdd(c *gin.Context) {
 		return
 	}
 
-	task := model.Task{
-		UserID:      userID,
-		ListID:      inbox.ID,
-		Title:       req.Title,
-		Priority:    "none",
-		SystemTagID: req.SystemTagID,
-	}
-	if err := h.DB.Create(&task).Error; err != nil {
+	task, err := h.createInboxTask(userID, inbox, req.Title, req.SystemTagID)
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	task.List = *inbox
 	c.JSON(http.StatusCreated, task)
+}
+
+func (h *InboxHandler) createInboxTask(userID uint, inbox *model.List, title string, systemTagID *uint) (*model.Task, error) {
+	task := &model.Task{
+		UserID:      userID,
+		ListID:      inbox.ID,
+		Title:       title,
+		Priority:    "none",
+		SystemTagID: systemTagID,
+	}
+	if err := h.DB.Create(task).Error; err != nil {
+		return nil, err
+	}
+	task.List = *inbox
+	return task, nil
 }
 
 // MoveTo 将收集箱中的任务移动到其他清单
