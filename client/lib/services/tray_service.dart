@@ -33,7 +33,8 @@ class TrayService {
   TrayService._();
 
   bool _initialized = false;
-  bool _autoStartEnabled = false;
+  bool _autoStartChanging = false;
+  bool _autoStartFailed = false;
   // 菜单重建节流：ReminderService 每秒 tick 都会 notify，
   // 若每次都重建原生菜单，右键弹出的 HMENU 会在 1s 内被销毁，
   // 表现为“右键菜单弹不出来”。只在状态迁移或 30s 到期时重建。
@@ -67,8 +68,6 @@ class TrayService {
       await _trace('init.icon', 'created=$trayCreated path=$iconPath');
       if (!trayCreated) return false;
       await _systemTray.setToolTip(kBrandFullName);
-
-      _autoStartEnabled = await AutoStartService().isEnabled();
 
       _systemTray.registerSystemTrayEventHandler((eventName) {
         _trace('event', eventName);
@@ -162,6 +161,16 @@ class TrayService {
       statusText = '待机中';
     }
 
+    // Read on menu rebuild, not in the right-click hot path. A registry
+    // read failure must not stop the rest of the tray menu from working.
+    bool? autoStartEnabled;
+    try {
+      autoStartEnabled = await AutoStartService().isEnabled();
+    } catch (error, stackTrace) {
+      await _log('Tray.autoStart.read', error, stackTrace);
+    }
+    final confirmedAutoStart = autoStartEnabled;
+
     final menuCreated = await _menu.buildFrom([
       MenuItemLabel(label: '打开主窗口', onClicked: (_) => _showWindow()),
       MenuSeparator(),
@@ -251,11 +260,17 @@ class TrayService {
         },
       ),
       MenuSeparator(),
-      MenuItemCheckbox(
-        label: '开机自启',
-        checked: _autoStartEnabled,
-        onClicked: (_) => _toggleAutoStart(),
-      ),
+      if (confirmedAutoStart == null)
+        MenuItemLabel(
+          label: '开机自启（状态未确认，点击重试）',
+          onClicked: (_) => _buildNativeMenu(),
+        )
+      else
+        MenuItemCheckbox(
+          label: _autoStartFailed ? '开机自启（上次操作失败）' : '开机自启',
+          checked: confirmedAutoStart,
+          onClicked: (_) => _toggleAutoStart(!confirmedAutoStart),
+        ),
       MenuSeparator(),
       MenuItemLabel(label: '退出', onClicked: (_) => _quitApp()),
     ]);
@@ -319,16 +334,20 @@ class TrayService {
     _reminder.pauseRestUntil(morning);
   }
 
-  Future<void> _toggleAutoStart() async {
-    bool success;
-    if (_autoStartEnabled) {
-      success = await AutoStartService().disable();
-    } else {
-      success = await AutoStartService().enable();
-    }
-    if (success) {
-      _autoStartEnabled = !_autoStartEnabled;
+  Future<void> _toggleAutoStart(bool enabled) async {
+    if (_autoStartChanging) return;
+    _autoStartChanging = true;
+    try {
+      final service = AutoStartService();
+      final success = await (enabled ? service.enable() : service.disable());
+      _autoStartFailed = !success;
+      if (!success) {
+        await _trace('autoStart.write', 'Registration change not confirmed.');
+      }
+      // Always rebuild from the OS, even if a write failed or partially succeeded.
       await _buildNativeMenu();
+    } finally {
+      _autoStartChanging = false;
     }
   }
 
