@@ -27,7 +27,7 @@ type DailyTodoHabitConfig struct {
 }
 
 func (c DailyTodoConfig) Validate() error {
-	if c.WindowDays<1 || c.WindowDays>366 || len(c.Habits)==0 || len(c.Habits)>500 {
+	if c.WindowDays<1 || c.WindowDays>90 || len(c.Habits)>500 {
 		return fmt.Errorf("每日 TODO 窗口或启用习惯无效")
 	}
 	ids:=map[uint]bool{}
@@ -82,10 +82,10 @@ func (s DailyTodoStore) SetAuto(ctx context.Context,userID,targetID uint,revisio
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
 		var target model.DailyTodoTarget
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return err}
-		if target.Revision!=revision||target.RunToken!=""{return fmt.Errorf("每日 TODO 配置已变化或同步正在执行")}
+		if target.Revision!=revision||(enabled&&target.RunToken!=""){return fmt.Errorf("每日 TODO 配置已变化或同步正在执行")}
 		if enabled {
 			var c DailyTodoConfig
-			if json.Unmarshal([]byte(target.ConfigJSON),&c)!=nil||c.Validate()!=nil||!c.ExclusiveConfirmed||!target.ManualVerified{return fmt.Errorf("每日 TODO 首次手动成功并确认唯一执行端后才能开启自动同步")}
+			if json.Unmarshal([]byte(target.ConfigJSON),&c)!=nil||c.Validate()!=nil||len(c.Habits)==0||!c.ExclusiveConfirmed||!target.ManualVerified{return fmt.Errorf("每日 TODO 首次手动成功并确认唯一执行端后才能开启自动同步")}
 			var unresolved int64
 			if err:=tx.Model(&model.DailyTodoAttempt{}).Where("target_id = ? AND state IN ?",target.ID,[]string{DailyTodoPendingAttempt,DailyTodoUnknown}).Count(&unresolved).Error;err!=nil{return err}
 			if unresolved!=0{return fmt.Errorf("每日 TODO 存在未确认记录")}

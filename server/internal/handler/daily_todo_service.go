@@ -37,6 +37,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	var p DailyTodoPrepared
 	if err:=json.Unmarshal([]byte(target.ConfigJSON),&p.config);err!=nil{return p,fmt.Errorf("每日 TODO 配置无效")}
 	if err:=p.config.Validate();err!=nil{return p,err}
+	if len(p.config.Habits)==0{return p,fmt.Errorf("每日 TODO 尚未启用习惯")}
 	db:=s.DB.WithContext(ctx)
 	var user model.User
 	if err:=db.Select("timezone").First(&user,target.UserID).Error;err!=nil{return p,err}
@@ -54,6 +55,18 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	active:=[]dailyTodoHabitSelection{}
 	for _,h:=range owned{if !h.DeletedAt.Valid{active=append(active,dailyTodoHabitSelection{HabitID:h.ID,Title:enabled[h.ID].Title})}}
 	var slots []dailyTodoSlot
+	if p.config.CategoryField!=""{
+		spec,_:=resolveTagLinkSpec("habit")
+		h:=NewTagLinksHandler(db)
+		for _,selection:=range active{
+			cfg:=enabled[selection.HabitID]
+			if cfg.Category!=""{continue}
+			tags,err:=h.list(db,spec,selection.HabitID,target.UserID);if err!=nil{return p,err}
+			if len(tags)>1{return p,fmt.Errorf("每日 TODO 习惯 %d 存在多个分类，请确认飞书分类映射",selection.HabitID)}
+			if len(tags)==1{cfg.Category=tags[0].Name}
+			enabled[selection.HabitID]=cfg
+		}
+	}
 	if len(active)>0{
 		var err error
 		slots,err=loadDailyTodoSlots(db,target.UserID,active,from,through,now,false)
@@ -187,12 +200,13 @@ func StartDailyTodoCron(db *gorm.DB){
 func(s DailyTodoService) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c integration.DailyTodoConfig)(model.DailyTodoTarget,error){
 	var empty model.DailyTodoTarget
 	if userID==0{return empty,fmt.Errorf("每日 TODO 账号未确认")}
+	if c.WindowDays==0{c.WindowDays=14}
 	if err:=c.Validate();err!=nil{return empty,err}
 	db:=s.DB.WithContext(ctx)
 	ids:=make([]uint,0,len(c.Habits))
 	for _,h:=range c.Habits{ids=append(ids,h.HabitID)}
 	var count int64
-	if err:=db.Model(&model.Habit{}).Where("user_id = ? AND id IN ?",userID,ids).Count(&count).Error;err!=nil{return empty,err}
+	if len(ids)>0{if err:=db.Model(&model.Habit{}).Where("user_id = ? AND id IN ?",userID,ids).Count(&count).Error;err!=nil{return empty,err}}
 	if count!=int64(len(ids)){return empty,fmt.Errorf("每日 TODO 存在无权访问或已删除的习惯")}
 	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),userID,app,table);if err!=nil{return empty,err}
 	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return empty,err}
