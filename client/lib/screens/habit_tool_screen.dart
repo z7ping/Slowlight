@@ -236,7 +236,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   void _refreshAtNextSlot() {
     _nextSlotRefresh?.cancel();
     final now=DateTime.now();
-    DateTime? next;
+    // Refresh the day-scoped ordering at midnight even when the next slot
+    // is later than midnight. Legacy-only lists have no day-scoped order.
+    DateTime? next = _controller.habits.any((h) => h.scheduleRule.isNotEmpty)
+        ? DateTime(now.year, now.month, now.day + 1)
+        : null;
     for (final habit in _controller.habits) {
       if (habit.scheduleRule.isEmpty) continue;
       final rule=HabitScheduleRule.fromJson(habit.scheduleRule,
