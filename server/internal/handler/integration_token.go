@@ -91,6 +91,30 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 					return
 				}
 			}
+			// Observation tags may mutate canonical tags and four types of associations.
+			// Require the full affected permission set, even when current usage is zero.
+			if route == "DELETE /api/system-tags/:id" || route == "POST /api/system-tags/undo" {
+				required := []string{"mcp:tasks:write", "mcp:habits:write", "mcp:sessions:write", "mcp:reflections:write", "mcp:tag-links:write"}
+				if c.Request.Method == "DELETE" {
+					required = append(required, "mcp:tags:delete")
+				} else {
+					required = append(required, "mcp:tags:write")
+				}
+				for _, needed := range required {
+					if !slices.Contains(token.Scopes, needed) {
+						c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "集成令牌缺少观察标签关联操作权限"})
+						return
+					}
+				}
+				if c.Request.Method == "DELETE" {
+					for _, field := range []string{"expected_tasks", "expected_habits", "expected_sessions", "expected_reflections"} {
+						if _, ok := c.GetQuery(field); !ok {
+							c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "删除观察标签须核对四类关联数量"})
+							return
+						}
+					}
+				}
+			}
 			if !validateIntegrationRouteInput(c) {
 				return
 			}
@@ -105,7 +129,14 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 // Some legacy handlers bind GORM models rather than request DTOs.
 // Reject identity/association fields for integration callers before binding.
 var integrationBodyFields = map[string][]string{
-	"POST /api/tasks": {"title", "list_id", "description", "due_date", "due_time", "is_completed", "completed_at", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level"},
+	"POST /api/tasks": {"title", "list_id", "description", "due_date", "due_time", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level"},
+	"PUT /api/tasks/:id": {"title", "list_id", "description", "due_date", "due_time", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level", "expected_due_date"},
+	"PATCH /api/tasks/:id/complete": {"is_completed", "expected_completed", "expected_completed_at"},
+	"POST /api/sessions/start": {"session_type", "target_minutes", "task_id", "device", "require_inactive"},
+	"POST /api/sessions/end": {"session_id", "expected_revision", "system_tag_id", "naturally_completed"},
+	"POST /api/sessions/pause": {"session_id", "expected_revision"},
+	"POST /api/sessions/resume": {"session_id", "expected_revision"},
+	"POST /api/habits/:id/checkin": {"date", "note", "duration_min", "count_value", "occurred_at", "period", "client_key", "occurrence_key", "confirmed_off_schedule_date"},
 	"POST /api/tags": {"name", "color"},
 	"PUT /api/tags/:id": {"name", "color"},
 	"POST /api/tasks/:id/subtasks": {"title", "is_completed", "sort_order"},
@@ -137,6 +168,33 @@ func validateIntegrationRouteInput(c *gin.Context) bool {
 			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "集成写入包含不支持的字段"})
 			return false
 		}
+	}
+	// These invariants are enforced for any integration client, not just MCP.
+	valid := true
+	switch c.Request.Method + " " + c.FullPath() {
+	case "POST /api/sessions/start":
+		var guard bool
+		valid = json.Unmarshal(fields["require_inactive"], &guard) == nil && guard
+	case "POST /api/sessions/end", "POST /api/sessions/pause", "POST /api/sessions/resume":
+		var sessionID *uint
+		var revision *int
+		valid = json.Unmarshal(fields["session_id"], &sessionID) == nil && sessionID != nil && *sessionID > 0 &&
+			json.Unmarshal(fields["expected_revision"], &revision) == nil && revision != nil && *revision >= 0
+	case "PATCH /api/tasks/:id/complete":
+		var desired, expected *bool
+		valid = json.Unmarshal(fields["is_completed"], &desired) == nil && desired != nil &&
+			json.Unmarshal(fields["expected_completed"], &expected) == nil && expected != nil && *desired != *expected
+		if valid && *expected {
+			var at *time.Time
+			valid = json.Unmarshal(fields["expected_completed_at"], &at) == nil && at != nil
+		}
+	case "POST /api/habits/:id/checkin":
+		var key string
+		valid = json.Unmarshal(fields["client_key"], &key) == nil && len(key) >= 16 && len(key) <= 64 && validIntegrationText(strings.TrimSpace(key), 64) && key == strings.TrimSpace(key)
+	}
+	if !valid {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "集成写入缺少安全条件或稳定记录标识"})
+		return false
 	}
 	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
 	return true

@@ -147,3 +147,65 @@ func TestAdditionalIntegrationScopes(t *testing.T) {
 	integrationRequest(t, r, "DELETE", "/api/lists/42?delete_tasks=true&expected_tasks=1", cascade, "", 200)
 	integrationRequest(t, r, "POST", "/tokens", session, `{"name":"invalid","scopes":["auth:write"]}`, 400)
 }
+
+func TestIntegrationBusinessGuards(t *testing.T) {
+	db := beginTx(t, setupTestDB(t))
+	t.Setenv("JWT_SECRET", "integration-contract-test")
+	owner := createTestUser(t, db)
+	list := createTestList(t, db, owner.ID, "contract")
+	task := createTestTask(t, db, owner.ID, list.ID, "task")
+	session, err := generateToken(owner.ID)
+	require.NoError(t, err)
+	h := NewIntegrationTokenHandler(db)
+	tasks := NewTaskHandler(db)
+	reminder := &ReminderHandler{DB: db}
+	r := newTestGin()
+	r.POST("/tokens", AuthMiddleware(), h.Create)
+	r.PUT("/api/tasks/:id", h.Authorize("mcp:tasks:write"), tasks.UpdateTask)
+	r.PATCH("/api/tasks/:id/complete", h.Authorize("mcp:tasks:write"), tasks.CompleteTask)
+	r.POST("/api/reminder/start-work", h.Authorize("mcp:reminder:write"), reminder.StartWork)
+	r.POST("/api/reminder/start-rest", h.Authorize("mcp:reminder:write"), reminder.StartRest)
+	r.POST("/api/reminder/end-rest", h.Authorize("mcp:reminder:write"), reminder.EndRest)
+	ok := func(c *gin.Context) { c.JSON(200, gin.H{"ok": true}) }
+	r.POST("/api/habits/:id/checkin", h.Authorize("mcp:habits:write"), ok)
+	r.POST("/api/sessions/start", h.Authorize("mcp:sessions:write"), ok)
+	r.POST("/api/sessions/end", h.Authorize("mcp:sessions:write"), ok)
+	r.DELETE("/api/system-tags/:id", h.Authorize("mcp:system-tags:delete"), ok)
+	r.POST("/api/system-tags/undo", h.Authorize("mcp:system-tags:write"), ok)
+	issue := func(body string) string {
+		response := integrationRequest(t, r, "POST", "/tokens", session, body, 201)
+		var result struct { Token string `json:"token"` }
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+		return result.Token
+	}
+	token := issue(`{"name":"business","scopes":["mcp:tasks:write","mcp:reminder:write","mcp:habits:write","mcp:sessions:write","mcp:system-tags:delete","mcp:system-tags:write"]}`)
+	path := "/api/tasks/" + strconv.FormatUint(uint64(task.ID), 10)
+	integrationRequest(t, r, "PUT", path, token, `{"is_completed":true}`, 400)
+	integrationRequest(t, r, "PATCH", path+"/complete", token, "", 400)
+	integrationRequest(t, r, "PATCH", path+"/complete", token, `{"is_completed":true,"expected_completed":false}`, 200)
+	var stored model.Task
+	require.NoError(t, db.First(&stored, task.ID).Error)
+	require.True(t, stored.IsCompleted)
+	var events int64
+	require.NoError(t, db.Model(&model.BehaviorEvent{}).Where("user_id = ? AND entity_id = ? AND event_type = ?", owner.ID, task.ID, "task_completed").Count(&events).Error)
+	require.EqualValues(t, 1, events)
+	integrationRequest(t, r, "POST", "/api/reminder/start-work", token, "{}", 200)
+	integrationRequest(t, r, "POST", "/api/reminder/start-work", token, "{}", 409)
+	integrationRequest(t, r, "POST", "/api/reminder/start-rest", token, "", 200)
+	integrationRequest(t, r, "POST", "/api/reminder/end-rest", token, "", 200)
+	integrationRequest(t, r, "POST", "/api/reminder/end-rest", token, "", 409)
+	var reminders int64
+	require.NoError(t, db.Model(&model.ReminderSession{}).Where("user_id = ?", owner.ID).Count(&reminders).Error)
+	require.EqualValues(t, 1, reminders)
+	integrationRequest(t, r, "POST", "/api/habits/42/checkin", token, "{}", 400)
+	integrationRequest(t, r, "POST", "/api/habits/42/checkin", token, `{"client_key":"1234567890123456"}`, 200)
+	integrationRequest(t, r, "POST", "/api/sessions/start", token, `{"session_type":"work"}`, 400)
+	integrationRequest(t, r, "POST", "/api/sessions/start", token, `{"session_type":"work","require_inactive":true}`, 200)
+	integrationRequest(t, r, "POST", "/api/sessions/end", token, `{"session_id":1}`, 400)
+	integrationRequest(t, r, "POST", "/api/sessions/end", token, `{"session_id":1,"expected_revision":0}`, 200)
+	integrationRequest(t, r, "DELETE", "/api/system-tags/42", token, "", 403)
+	integrationRequest(t, r, "POST", "/api/system-tags/undo", token, `{"token":"x"}`, 403)
+	full := issue(`{"name":"tag","scopes":["mcp:system-tags:delete","mcp:tasks:write","mcp:habits:write","mcp:sessions:write","mcp:reflections:write","mcp:tag-links:write","mcp:tags:delete"]}`)
+	integrationRequest(t, r, "DELETE", "/api/system-tags/42", full, "", 400)
+	integrationRequest(t, r, "DELETE", "/api/system-tags/42?expected_tasks=0&expected_habits=0&expected_sessions=0&expected_reflections=0", full, "", 200)
+}
