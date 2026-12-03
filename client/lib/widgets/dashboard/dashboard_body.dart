@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -216,7 +217,8 @@ class _DashboardBodyState extends State<DashboardBody> {
   @override
   Widget build(BuildContext context) {
     // 首次进入时核心任务与习惯立即可用，辅助数据缓慢/失败不挡主页面。
-    final desktop = ResponsiveLayout.isDesktopOrWider(context);
+    final desktop = ResponsiveLayout.isDesktopOrWider(context) ||
+        (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows);
     return FxRefresh(
       onRefresh: () async {
         // The owning HomeScreen reloads core facts and advances refreshTick,
@@ -236,7 +238,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           bottom: desktop ? 40 : 112,
         ),
         children: [
-          _header(desktop),
+          if (!desktop) _mobileHeader(),
           if (widget.listsError) ...[
             const SizedBox(height: SlowlightSpacing.md),
             const Text('清单读取失败；已加载的任务、习惯和工具仍可使用。'),
@@ -245,124 +247,95 @@ class _DashboardBodyState extends State<DashboardBody> {
                 variant: FxButtonVariant.outline,
                 onPressed: widget.onRefresh),
           ],
-          const SizedBox(height: SlowlightSpacing.xl),
+          if (!desktop || widget.listsError)
+            const SizedBox(height: SlowlightSpacing.xl),
           desktop ? _desktop() : _mobile(),
         ],
       ),
     );
   }
 
-  Widget _header(bool desktop) {
-    final theme = Theme.of(context);
+  Widget _mobileHeader() {
     final now = DateTime.now();
     const weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    if (!desktop) {
-      // The Android prototype has one compact date/focus line. The shell owns
-      // the page title; do not insert a second descriptive heading here.
-      final date = Text(
-        '${now.month}月${now.day}日 · ${weekdays[now.weekday - 1]}',
-        key: const ValueKey('today.mobile.date'),
-        style: SlowlightTypography.sectionTitle(context)
-            .copyWith(fontWeight: FontWeight.w700),
-      );
-      final focus = widget.onStartFocus == null
-          ? null
-          : FxButton(
-              label: '开始专注',
-              icon: LucideIcons.timer,
-              variant: FxButtonVariant.outline,
-              size: FxButtonSize.sm,
-              onPressed: widget.onStartFocus,
-            );
-      if (focus == null) return date;
-      return OverflowBar(
-        alignment: MainAxisAlignment.spaceBetween,
-        overflowAlignment: OverflowBarAlignment.end,
-        spacing: SlowlightSpacing.md,
-        overflowSpacing: SlowlightSpacing.xs,
-        children: [date, focus],
-      );
-    }
-
-    final subtitle =
-        '${now.month} 月 ${now.day} 日 ${weekdays[now.weekday - 1]} · 记录真实发生的事';
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '今天，发生了什么',
-                style: SlowlightTypography.pageTitle(context)
-                    .copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: SlowlightTypography.caption(context)
-                    .copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-        ),
-        if (widget.onWriteObservation != null)
-          FxButton(
-            label: '记录观察',
-            icon: LucideIcons.penLine,
+    // The Android prototype has one compact date/focus line. The shell owns
+    // the page title; do not insert a second descriptive heading here.
+    final date = Text(
+      '${now.month}月${now.day}日 · ${weekdays[now.weekday - 1]}',
+      key: const ValueKey('today.mobile.date'),
+      style: SlowlightTypography.sectionTitle(context)
+          .copyWith(fontWeight: FontWeight.w700),
+    );
+    final focus = widget.onStartFocus == null
+        ? null
+        : FxButton(
+            label: '开始专注',
+            icon: LucideIcons.timer,
             variant: FxButtonVariant.outline,
             size: FxButtonSize.sm,
-            onPressed: widget.onWriteObservation,
-          ),
-        if (widget.onWriteObservation != null && widget.onQuickAdd != null)
-          const SizedBox(width: SlowlightSpacing.md),
-        if (widget.onQuickAdd != null)
-          FxButton(
-            label: '添加任务',
-            icon: LucideIcons.plus,
-            size: FxButtonSize.sm,
-            onPressed: widget.onQuickAdd,
-          ),
-      ],
+            onPressed: widget.onStartFocus,
+          );
+    if (focus == null) return date;
+    return OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      overflowAlignment: OverflowBarAlignment.end,
+      spacing: SlowlightSpacing.md,
+      overflowSpacing: SlowlightSpacing.xs,
+      children: [date, focus],
     );
   }
 
   // 主工作台：事实优先、行动就近，所有数据使用现有 Review/Analytics 边界。
   Widget _desktop() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _overviewCard(),
-          const SizedBox(height: SlowlightSpacing.xl),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 5,
-                child: Column(
-                  children: [
-                    _timelineCard(),
-                    if (_shouldShowQuestion) ...[
-                      const SizedBox(height: SlowlightSpacing.xl),
-                      _questionCard(),
-                    ],
+          const SizedBox(height: SlowlightSpacing.xxxl),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final action = Column(
+                key: const ValueKey('today.desktop.action'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _taskCard(maxItems: 4, mobile: false),
+                  const SizedBox(height: SlowlightSpacing.xxxl),
+                  _habitCard(maxItems: 4, mobile: false),
+                ],
+              );
+              final review = Column(
+                key: const ValueKey('today.desktop.review'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _timelineCard(),
+                  if (_shouldShowQuestion) ...[
+                    const SizedBox(height: SlowlightSpacing.xxxl),
+                    _questionCard(),
                   ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                flex: 4,
-                child: Column(
+                  const SizedBox(height: SlowlightSpacing.xxxl),
+                  _dimensionCard(mobile: false),
+                ],
+              );
+              // This is the available content width, not the shell breakpoint.
+              if (constraints.maxWidth <= 660) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _taskCard(maxItems: 4, mobile: false),
-                    const SizedBox(height: SlowlightSpacing.xl),
-                    _habitCard(maxItems: 4, mobile: false),
+                    action,
+                    const SizedBox(height: SlowlightSpacing.xxxl),
+                    review,
                   ],
-                ),
-              ),
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 6, child: action),
+                  const SizedBox(width: SlowlightSpacing.xxxl),
+                  Expanded(flex: 5, child: review),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: SlowlightSpacing.xl),
-          _dimensionCard(mobile: false),
         ],
       );
 
@@ -437,7 +410,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           ],
         ],
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xl),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
@@ -464,20 +437,32 @@ class _DashboardBodyState extends State<DashboardBody> {
             )
           : null,
       trailing: mobile && widget.onViewReview != null ? null : status,
-      trailingWidget: widget.onViewReview == null
-          ? null
-          : mobile
-              ? _mobileSectionActions(
-                  status,
-                  '进入回顾 →',
-                  widget.onViewReview!,
-                )
-              : FxButton(
-                  label: '进入回顾',
-                  variant: FxButtonVariant.ghost,
-                  size: FxButtonSize.sm,
-                  onPressed: widget.onViewReview,
-                ),
+      trailingWidget: mobile
+          ? (widget.onViewReview == null
+              ? null
+              : _mobileSectionActions(status, '进入回顾 →', widget.onViewReview!))
+          : Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: SlowlightSpacing.md,
+              runSpacing: SlowlightSpacing.xs,
+              children: [
+                if (widget.onViewReview != null)
+                  FxButton(
+                    label: '进入回顾',
+                    variant: FxButtonVariant.ghost,
+                    size: FxButtonSize.sm,
+                    onPressed: widget.onViewReview,
+                  ),
+                if (widget.onWriteObservation != null &&
+                    (_timeline.isNotEmpty || _timelineLoading || _timelineLoadFailed))
+                  FxIconButton(
+                    icon: LucideIcons.penLine,
+                    tooltip: '记录观察',
+                    onPressed: widget.onWriteObservation,
+                  ),
+              ],
+            ),
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -582,7 +567,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           content,
         ],
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xl),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
@@ -693,7 +678,8 @@ class _DashboardBodyState extends State<DashboardBody> {
               builder: (context, constraints) {
                 // 四维卡片只根据当前组件真实宽度决定列数；
                 // 字体放大通过内容自然增高处理，不在 130% 强制单列。
-                final columns = constraints.maxWidth >= 320 ? 2 : 1;
+                final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                final columns = constraints.maxWidth >= 320 * textScale ? 2 : 1;
                 final gap = 8.0;
                 final width =
                     (constraints.maxWidth - gap * (columns - 1)) / columns;
@@ -713,7 +699,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             ),
         ],
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xl),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
@@ -806,14 +792,9 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   Widget _taskCard({required int maxItems, required bool mobile}) {
     final completed = widget.tasks.where((task) => task.isCompleted).length;
-    // Android: pending tasks must not be pushed out of the short Today preview
-    // by completed tasks returned first from the repository. Preserve the
-    // source order within each group and keep desktop ordering unchanged.
-    final previewTasks = mobile
-        ? widget.tasks.where((task) => !task.isCompleted).followedBy(
-              widget.tasks.where((task) => task.isCompleted),
-            )
-        : widget.tasks;
+    // Pending tasks take priority; keep completed rows available for undo.
+    final previewTasks = widget.tasks.where((task) => !task.isCompleted)
+        .followedBy(widget.tasks.where((task) => task.isCompleted));
     final visible = previewTasks.take(maxItems).toList(growable: false);
     final status = widget.tasksLoading
         ? '读取中'
@@ -828,20 +809,32 @@ class _DashboardBodyState extends State<DashboardBody> {
             )
           : null,
       trailing: mobile && widget.onViewAllTasks != null ? null : status,
-      trailingWidget: widget.onViewAllTasks == null
-          ? null
-          : mobile
-              ? _mobileSectionActions(
-                  status,
-                  '查看全部 →',
-                  widget.onViewAllTasks!,
-                )
-              : FxButton(
-                  label: '查看全部',
-                  variant: FxButtonVariant.ghost,
-                  size: FxButtonSize.sm,
-                  onPressed: widget.onViewAllTasks,
-                ),
+      trailingWidget: mobile
+          ? (widget.onViewAllTasks == null
+              ? null
+              : _mobileSectionActions(status, '查看全部 →', widget.onViewAllTasks!))
+          : Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: SlowlightSpacing.md,
+              runSpacing: SlowlightSpacing.xs,
+              children: [
+                if (widget.onViewAllTasks != null)
+                  FxButton(
+                    label: '查看全部',
+                    variant: FxButtonVariant.ghost,
+                    size: FxButtonSize.sm,
+                    onPressed: widget.onViewAllTasks,
+                  ),
+                if (widget.onQuickAdd != null)
+                  FxButton(
+                    label: '添加任务',
+                    variant: FxButtonVariant.outline,
+                    size: FxButtonSize.sm,
+                    onPressed: widget.onQuickAdd,
+                  ),
+              ],
+            ),
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -882,13 +875,6 @@ class _DashboardBodyState extends State<DashboardBody> {
                           style: SlowlightTypography.caption(context).copyWith(
                             color: Theme.of(context).colorScheme.onSurfaceVariant,
                           )),
-                      if (widget.onQuickAdd != null)
-                        FxButton(
-                          label: '添加任务',
-                          variant: FxButtonVariant.outline,
-                          size: FxButtonSize.sm,
-                          onPressed: widget.onQuickAdd,
-                        ),
                     ],
                   ),
                 )
@@ -923,12 +909,7 @@ class _DashboardBodyState extends State<DashboardBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [header, content],
       ),
-      padding: const EdgeInsets.fromLTRB(
-        SlowlightSpacing.xl,
-        SlowlightSpacing.xl,
-        SlowlightSpacing.xl,
-        SlowlightSpacing.md,
-      ),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
@@ -1122,6 +1103,17 @@ class _DashboardBodyState extends State<DashboardBody> {
         if (widget.habitsLoading || widget.habitsError)
           _coreStatus('习惯', widget.habitsLoading, widget.habitsError,
               visible.isNotEmpty),
+        if (!mobile && !widget.habitsLoading && !widget.habitsError &&
+            widget.habits.isNotEmpty) ...[
+          const SizedBox(height: SlowlightSpacing.xs),
+          FxProgress(
+            value: checked / widget.habits.length,
+            height: 4,
+            semanticsLabel: '今日有记录的习惯',
+            semanticsValue: status,
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+        ],
         if (visible.isEmpty && !widget.habitsLoading && !widget.habitsError)
           mobile
               ? Padding(
@@ -1161,7 +1153,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             _habitRow(
               visible[i],
               mobile,
-              last: mobile && i == visible.length - 1,
+              last: i == visible.length - 1,
             ),
       ],
     );
@@ -1187,12 +1179,7 @@ class _DashboardBodyState extends State<DashboardBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [header, content],
       ),
-      padding: const EdgeInsets.fromLTRB(
-        SlowlightSpacing.xl,
-        SlowlightSpacing.xl,
-        SlowlightSpacing.xl,
-        SlowlightSpacing.md,
-      ),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
@@ -1340,86 +1327,125 @@ class _DashboardBodyState extends State<DashboardBody> {
         ),
       );
     }
-    return FxInkWell(
-      borderRadius: BorderRadius.circular(SlowlightRadius.md),
-      onTap: pending || widget.onHabitToggle == null
-          ? null
-          : () {
-              if (mobile) HapticFeedback.lightImpact();
-              widget.onHabitToggle?.call(habit);
-            },
-      onLongPress: !mobile || widget.onHabitLongPress == null
-          ? null
-          : () {
-              HapticFeedback.mediumImpact();
-              widget.onHabitLongPress?.call(habit);
-            },
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: fxDivider(context))),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(SlowlightRadius.md),
-              ),
-              child: Text(habit.icon,
-                  style:
-                      const TextStyle(fontSize: SlowlightTypography.bodySize)),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                habit.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: SlowlightTypography.secondary(
-                  context,
-                ).copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (habit.streakCount > 0)
-              Text(
-                '🔥 ${habit.streakCount}',
-                style: SlowlightTypography.caption(
-                  context,
-                ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            const SizedBox(width: 8),
-            Container(
-              width: 26,
-              height: 26,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: habit.checkedToday ? color : Colors.transparent,
-                border: Border.all(
-                  color: habit.checkedToday
-                      ? color
-                      : theme.colorScheme.outlineVariant,
-                  width: 1.5,
-                ),
-              ),
-              child: pending
-                  ? const Center(child: FxSpinner(size: 14, semanticsLabel: '处理中'))
-                  : Icon(
-                      LucideIcons.check,
-                      size: 13,
-                      color: habit.checkedToday
-                          ? Colors.white
-                          : theme.colorScheme.outline,
-                    ),
-            ),
-            const SizedBox(width: 9),
-          ],
+    // The circular action uses the existing V3 callback, not a separate
+    // completion toggle. Multi-record habits retain their append behavior.
+    final recordAction = pending || widget.onHabitToggle == null
+        ? null
+        : () => widget.onHabitToggle!.call(habit);
+    return Container(
+      key: ValueKey('today.desktop.habit.${habit.id}'),
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: last ? BorderSide.none : BorderSide(color: fxDivider(context)),
         ),
       ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+            ),
+            child: Text(habit.icon,
+                style: const TextStyle(fontSize: SlowlightTypography.bodySize)),
+          ),
+          const SizedBox(width: SlowlightSpacing.xl),
+          Expanded(
+            child: FxInkWell(
+              onTap: recordAction,
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    habit.name,
+                    style: SlowlightTypography.body(context).copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: habit.checkedToday && !canAppend
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.xs),
+                  Wrap(
+                    spacing: SlowlightSpacing.md,
+                    runSpacing: SlowlightSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (habit.frequencyText.isNotEmpty)
+                        Text(habit.frequencyText,
+                            style: SlowlightTypography.caption(context).copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )),
+                      _habitRecentDays(habit),
+                      if (habit.streakCount > 0)
+                        Text('连续 ${habit.streakCount}',
+                            style: SlowlightTypography.caption(context).copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: SlowlightSpacing.md),
+          FxIconButton(
+            key: ValueKey('today.desktop.habit.record.${habit.id}'),
+            icon: canAppend
+                ? LucideIcons.circlePlus
+                : habit.checkedToday
+                    ? LucideIcons.circleCheck
+                    : LucideIcons.circle,
+            iconSize: SlowlightIconSize.lg,
+            foregroundColor: habit.checkedToday && !canAppend
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurfaceVariant,
+            tooltip: pending
+                ? '处理中'
+                : canAppend
+                    ? '为「${habit.name}」新增一次记录'
+                    : habit.checkedToday
+                        ? '已记录「${habit.name}」，点击可取消今天的打卡'
+                        : '记录「${habit.name}」今天的打卡',
+            busy: pending,
+            onPressed: recordAction,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _habitRecentDays(Habit habit) {
+    final days = _lastSevenDays();
+    final checked = habit.checkedDays.toSet();
+    return Wrap(
+      key: ValueKey('today.desktop.habit.days.${habit.id}'),
+      spacing: SlowlightSpacing.xs,
+      runSpacing: SlowlightSpacing.xs,
+      children: [
+        for (var i = 0; i < days.length; i++)
+          Semantics(
+            label: '${days[i].month}月${days[i].day}日${checked.contains(_dateKey(days[i])) || (i == days.length - 1 && habit.checkedToday) ? '有记录' : '无记录'}',
+            child: Container(
+              key: ValueKey('today.desktop.habit.day.${habit.id}.$i'),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: checked.contains(_dateKey(days[i])) ||
+                        (i == days.length - 1 && habit.checkedToday)
+                    ? Theme.of(context).colorScheme.primary
+                    : fxSubtleSurface(context),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1495,7 +1521,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           ],
         ),
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xl),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
     );
   }
 
