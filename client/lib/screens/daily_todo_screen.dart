@@ -42,7 +42,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   int get _revision => _target['revision'] as int? ?? 0;
   bool get _targetBusy => _target['busy'] == true;
   bool get _ready => _targetId != null && !_dirty && !_targetBusy &&
-      !_writeUncertain && !_blocked && _draft.habits.isNotEmpty;
+      !_writeUncertain && !_blocked && _unresolved == 0 && _draft.habits.isNotEmpty;
   String get _targetLink => _app.isEmpty || _table.isEmpty
       ? '' : 'https://feishu.cn/base/$_app?table=$_table';
 
@@ -82,7 +82,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   bool _current(int epoch) => mounted && !_blocked && epoch == _epoch;
 
   Future<void> _assertAccount() async {
-    if (!DataModeManager().isCloud || _blocked) {
+    if (!mounted || !DataModeManager().isCloud || _blocked) {
       throw StateError('每日 TODO 仅支持当前云端账户');
     }
     final user = await AuthService.getUser();
@@ -127,6 +127,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       _account = (await AuthService.getUser())?.id;
       if (_account == null) throw StateError('请先登录云端账号');
       await _refreshWorkspace(selectInitial: true);
+      if (_targetId != null) await _loadRecords();
       if (_current(epoch)) setState(() => _loaded = true);
     } catch (error) {
       if (_current(epoch)) setState(() => _error = '$error');
@@ -143,10 +144,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       await action();
     } catch (error) {
       if (_current(epoch)) {
-        final rejected = error is DailyTodoRequestRejected;
         setState(() {
           _error = '$error';
-          if (write && (!rejected || (error.result?['Unknown'] as int? ?? 0) > 0)) {
+          if (write && (error is! DailyTodoRequestRejected || (error.result?['Unknown'] as int? ?? 0) > 0)) {
             _writeUncertain = true;
             _error = '操作结果未确认。请刷新工作区并核对同步记录，勿重复提交。\n$error';
           }
@@ -175,6 +175,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             _selectTarget(latest);
           } else if (latest['revision'] != _revision && _dirty) {
             _error = '云端配置已变化；草稿保留。请放弃草稿并重新选择目标。';
+            _invalidate();
           } else {
             _target = latest;
           }
@@ -232,7 +233,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   Future<void> _switchTarget(int? id) async {
-    if (_busy || !await _discardIfDirty() || !mounted || _blocked) return;
+    if (_busy || (_writeUncertain && _targetId != null) || !await _discardIfDirty() || !mounted || _blocked) return;
     setState(() {
       if (id == 0 || id == null) {
         _selectTarget({});
@@ -242,12 +243,21 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       _tab = 0;
       _error = null;
       _notice = null;
+      _writeUncertain = false;
     });
+    if (_targetId != null) await _perform(_loadRecords);
   }
 
   Future<void> _inspect() async {
     final link = _link.text.trim();
     if (link.isEmpty) { setState(() => _error = '请填写实际待办表链接'); return; }
+    if (_targetId != null && link != _targetLink && _dirty) {
+      final confirmed = await FxDialog.confirm(context: context,
+        title: '检查其他目标表？', content: '其他目标表将使用独立配置，当前未保存的映射草稿会丢失。',
+        confirmText: '检查目标');
+      if (confirmed != true || !mounted || _blocked) return;
+    }
+    if (_writeUncertain && _targetId != null) return;
     await _perform(() async {
       final data = await _request('inspect', body: {'link': link});
       final app = todoText(data['app_token']), table = todoText(data['table_id']);
@@ -295,6 +305,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         _notice = '配置已保存，自动同步尚未开启。';
       });
       await _refreshWorkspace();
+      await _loadRecords();
     }, write: true);
   }
 
@@ -353,9 +364,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _notice = '已确认 ${result['Confirmed'] ?? 0} 行 · 无变更 ${result['Unchanged'] ?? 0} · 跳过 ${result['Skipped'] ?? 0}';
         });
       } on DailyTodoRequestRejected catch (error) {
+        if (!mounted || _blocked) return;
         final result = error.result;
         setState(() {
-          _writeUncertain = (result?['Unknown'] as int? ?? 0) > 0;
+          _writeUncertain = result == null || (result['Unknown'] as int? ?? 0) > 0;
           _error = '${error.message}\n已确认 ${result?['Confirmed'] ?? 0} · 失败 ${result?['Rejected'] ?? 0} · 未确认 ${result?['Unknown'] ?? 0}';
         });
       }
@@ -367,7 +379,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   Future<void> _auto(bool enabled) async {
-    if (_busy || _targetId == null || _dirty || _writeUncertain) return;
+    if (_busy || _targetId == null || _dirty || (enabled && _writeUncertain)) return;
     if (enabled) {
       final confirmed = await FxDialog.confirm(
         context: context, title: '开启自动同步？',
@@ -398,7 +410,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         _unresolved = data['unresolved'] as int?;
         _recordsLoaded = true;
         _recordError = null;
-        if (!_targetBusy && _unresolved == 0) _writeUncertain = false;
+        _writeUncertain = _targetBusy || (_unresolved ?? 1) > 0;
       });
     } catch (error) {
       if (mounted && !_blocked) setState(() => _recordError = '$error');
@@ -408,7 +420,14 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   Future<void> _refresh() async {
     await _perform(() async {
       await _refreshWorkspace();
-      if (_targetId != null) await _loadRecords();
+      if (_targetId != null) {
+        await _loadRecords();
+      } else if (_writeUncertain) {
+        setState(() {
+          _writeUncertain = false;
+          _notice = '已刷新云端目标列表，请选择实际已保存的目标。';
+        });
+      }
       setState(() { _digest = null; _items = []; _choices.clear(); _retryIds = []; });
     });
   }
@@ -647,20 +666,32 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             constraints: const BoxConstraints(maxWidth: 1120),
             child: Padding(
               padding: const EdgeInsets.all(SlowlightSpacing.xl),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _workspaceHeader(),
-                const SizedBox(height: SlowlightSpacing.md),
-                FxSegmented(labels: const ['概览', '字段', '习惯', '预览', '记录'],
-                    selectedIndex: _tab, onChanged: _changeTab),
-                if (_error != null) _feedback(_error!, error: true),
-                if (_notice != null) _feedback(_notice!),
-                if (_busy) const Padding(
-                  padding: EdgeInsets.all(SlowlightSpacing.md),
-                  child: Center(child: FxCircularProgress())),
-                const SizedBox(height: SlowlightSpacing.md),
-                Expanded(child: _tabBody()),
-                if (_dirty) _draftFooter(),
-              ]),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final stickyFooter = constraints.maxHeight >= 400;
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  FxSegmented(labels: const ['概览', '字段', '习惯', '预览', '记录'],
+                      selectedIndex: _tab, onChanged: _changeTab),
+                  const SizedBox(height: SlowlightSpacing.md),
+                  Expanded(child: NestedScrollView(
+                    headerSliverBuilder: (context, innerScrolled) => [
+                      SliverToBoxAdapter(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          _workspaceHeader(),
+                          if (_error != null) _feedback(_error!, error: true),
+                          if (_notice != null) _feedback(_notice!),
+                          if (_busy) const Padding(
+                            padding: EdgeInsets.all(SlowlightSpacing.md),
+                            child: Center(child: FxCircularProgress())),
+                          if (_dirty && !stickyFooter) _draftFooter(),
+                          const SizedBox(height: SlowlightSpacing.md),
+                        ],
+                      )),
+                    ],
+                    body: KeyedSubtree(key: ValueKey(_tab), child: _tabBody()),
+                  )),
+                  if (_dirty && stickyFooter) _draftFooter(),
+                ]);
+              }),
             ),
           ))),
       ],

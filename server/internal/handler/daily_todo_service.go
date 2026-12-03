@@ -65,7 +65,12 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	today:=habitCivilDay(now.In(loc))
 	day:=today.Format("2006-01-02")
 	from,through:=day,today.AddDate(0,0,p.config.WindowDays-1).Format("2006-01-02")
-	if o.historical(){from,through=o.From,o.Through}
+	if o.historical(){
+		from,through=o.From,o.Through
+		start,e1:=time.ParseInLocation("2006-01-02",from,loc)
+		end,e2:=time.ParseInLocation("2006-01-02",through,loc)
+		if e1!=nil||e2!=nil||start.Format("2006-01-02")!=from||end.Format("2006-01-02")!=through||end.Before(start)||!end.Before(today)||habitCivilDiff(end,start)>=366{return p,fmt.Errorf("每日 TODO 历史日期范围无效")}
+	}
 	enabled:=map[uint]integration.DailyTodoHabitConfig{}
 	ids:=make([]uint,0,len(p.config.Habits))
 	for _,h:=range p.config.Habits{enabled[h.HabitID]=h;ids=append(ids,h.HabitID)}
@@ -198,7 +203,11 @@ func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision u
 }
 func(s DailyTodoService) withDailyTodoFence(ctx context.Context,targetID uint,fn func()error)error{
 	if targetID==0||s.DB.Dialector.Name()!="postgres"{return fmt.Errorf("每日 TODO 执行锁不可用")}
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
+	// Keep the fence alive while a cancelled request finalizes its durable
+	// receipt and releases the claim. The actual work remains context-bound.
+	fenceCtx,cancel:=context.WithTimeout(context.WithoutCancel(ctx),5*time.Minute)
+	defer cancel()
+	return s.DB.WithContext(fenceCtx).Transaction(func(tx *gorm.DB)error{
 		var locked bool
 		if err:=tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))",fmt.Sprintf("slowlight:daily-todo:%d",targetID)).Scan(&locked).Error;err!=nil{return err}
 		if !locked{return fmt.Errorf("每日 TODO 目标正在执行")}

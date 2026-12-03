@@ -38,7 +38,9 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     child: _card(_actions([
       FxButton(label: '放弃草稿', variant: FxButtonVariant.outline, onPressed: _busy ? null : () async {
         if (!await _discardIfDirty() || !mounted || _blocked) return;
-        setState(() { _selectTarget(_target); _tab = 0; _error = null; });
+        final latest = _targets.where((t) => t['id'] == _targetId).toList();
+        setState(() { _selectTarget(latest.isEmpty ? {} : latest.single); _tab = 0; _error = null; });
+        if (_targetId != null) await _perform(_loadRecords);
       }),
       FxButton(label: '保存配置', onPressed: _busy || !_inspected || _writeUncertain ? null : _save),
     ])),
@@ -59,7 +61,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (_targets.isNotEmpty) ...[
         FxSelect<int>(
-          value: _targetId ?? 0, enabled: !_busy,
+          value: _targetId ?? 0, enabled: !_busy && (!_writeUncertain || _targetId == null),
           options: [
             for (final t in _targets)
               FxSelectOption(value: t['id'] as int,
@@ -72,13 +74,13 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       ],
       FxInput(label: '实际待办表链接', controller: _link,
         placeholder: 'https://…feishu.cn/base/…?table=…',
-        enabled: !_busy,
+        enabled: !_busy && (!_writeUncertain || _targetId == null),
         onChanged: (_) => _edit(() {
           _inspected = false;
         })),
       _gap(),
       _actions([
-        FxButton(label: '确认并检查映射', onPressed: _busy ? null : _inspect),
+        FxButton(label: '确认并检查映射', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : _inspect),
         if (_targetId != null) FxButton(label: '查看同步记录', variant: FxButtonVariant.outline,
             onPressed: _busy ? null : () => _changeTab(4)),
       ]),
@@ -100,9 +102,9 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       _gap(),
       FxSwitch(value: _target['auto_enabled'] == true, label: '自动同步',
         description: '云端每 5 分钟核对；首次手动完整成功后可开启。',
-        onChanged: _busy || _dirty || _writeUncertain || _targetId == null ||
-            (_target['auto_enabled'] != true &&
-              (_target['manual_verified'] != true || _targetBusy))
+        onChanged: _busy || _dirty || _targetId == null ||
+            (_target['auto_enabled'] != true && (_writeUncertain ||
+              (_target['manual_verified'] != true || _targetBusy)))
             ? null : _auto),
       _gap(),
       _caption('最近结果：${_resultName(todoText(_target['last_result']))}'),
