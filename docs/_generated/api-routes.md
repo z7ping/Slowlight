@@ -19,6 +19,8 @@
 | POST | `/api/auth/login` |
 | POST | `/api/auth/refresh` |
 | POST | `/api/auth/logout` |
+| POST | `/api/auth/cli/start` |
+| POST | `/api/auth/cli/poll` |
 | GET | `/api/tasks/today` |
 | GET | `/api/review/today` |
 | POST | `/api/inbox` |
@@ -28,6 +30,7 @@
 | POST | `/api/auth/password/setup` |
 | POST | `/api/auth/password/change` |
 | GET | `/api/auth/providers` |
+| POST | `/api/auth/cli/approve` |
 | POST | `/api/auth/integration-tokens` |
 | GET | `/api/auth/integration-tokens` |
 | DELETE | `/api/auth/integration-tokens/:id` |
@@ -138,4 +141,4 @@
 | POST | `/api/caldav/test` |
 | GET | `/api/feishu/config` |
 
-共 131 条路由。
+共 134 条路由。

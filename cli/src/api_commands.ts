@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Command } from 'commander';
-import { SlowlightApi } from './api.js';
+import { cliApi } from './cli_session.js';
 import { apiRoutes, routeCommand, routePath } from './routes.js';
 
 type Options = {
@@ -144,9 +144,9 @@ export function registerApiCommands(program: Command): void {
         ? 'session'
         : route.auth === 'public' ? 'public'
           : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';
-      const client = new SlowlightApi(process.env, mode);
       const body = options.bodyFile ? readObject(options.bodyFile) : undefined;
       guardBusinessWrite(route.method, route.path, body);
+      const client = await cliApi(process.env, mode);
       const result = await client.callRoute(route.method, path, body, callback, timeout * 1000);
       console.log(JSON.stringify(result));
     });
