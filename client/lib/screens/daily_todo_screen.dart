@@ -43,7 +43,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   int get _revision => _target['revision'] as int? ?? 0;
   bool get _targetBusy => _target['busy'] == true;
   bool get _ready => _targetId != null && !_dirty && !_targetBusy &&
-      !_writeUncertain && !_blocked && _unresolved == 0 && _draft.habits.isNotEmpty;
+      !_writeUncertain && !_blocked && _recordError == null &&
+      _unresolved == 0 && _draft.habits.isNotEmpty;
   String get _targetLink => _app.isEmpty || _table.isEmpty
       ? '' : 'https://feishu.cn/base/$_app?table=$_table';
 
@@ -420,7 +421,12 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         _writeUncertain = _targetBusy || (_unresolved ?? 1) > 0;
       });
     } catch (error) {
-      if (mounted && !_blocked) setState(() => _recordError = '$error');
+      if (mounted && !_blocked) {
+        setState(() {
+          _recordError = '$error';
+          if (!more) _unresolved = null;
+        });
+      }
     }
   }
 
