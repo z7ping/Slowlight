@@ -3,6 +3,7 @@ package integration
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 )
@@ -30,6 +31,7 @@ type DailyTodoOccurrence struct {
 	State            DailyTodoState
 	Fields           map[string]any
 	RestoreConfirmed bool
+	Historical bool
 }
 
 type DailyTodoRow struct {
@@ -54,9 +56,21 @@ type DailyTodoOperation struct {
 	Action   string // create, bind, update, cancel, unchanged, conflict
 	Changes  map[string]DailyTodoChange
 	Reason   string
+	Candidates []string
+	CanCreate bool
+}
+
+// Choices apply to one manual preview only; they never grant future automatic authorization.
+type DailyTodoChoice struct {
+	Key DailyTodoKey
+	RecordID string
+	Restore bool
+	Skip bool
+	Create bool
 }
 
 type DailyTodoPlanInput struct {
+	Choices []DailyTodoChoice
 	Today string
 	// CompleteSnapshot must only be set after all remote pages were read successfully.
 	CompleteSnapshot bool
@@ -150,6 +164,19 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 		}
 		seen[r.Key] = true
 	}
+	choices := make(map[DailyTodoKey]DailyTodoChoice)
+	for _, c := range in.Choices {
+		if !seen[c.Key] || choices[c.Key].Key.HabitID != 0 || (c.Skip && (c.RecordID != "" || c.Restore || c.Create)) || (c.Create && (c.RecordID!="" || c.Restore)) || (!c.Skip && !c.Create && c.RecordID == "") {
+			return nil, fmt.Errorf("每日 TODO 人工处理选项无效或已过期")
+		}
+		choices[c.Key] = c
+		if c.RecordID != "" {
+			if owner, exists := reserved[c.RecordID]; exists && owner != c.Key {
+				return nil, fmt.Errorf("每日 TODO 人工选择的原行已被占用")
+			}
+			reserved[c.RecordID] = c.Key
+		}
+	}
 	out := make([]DailyTodoOperation, 0, len(in.Desired)+len(in.Removals))
 	conflict := func(key DailyTodoKey, id, reason string) DailyTodoOperation {
 		return DailyTodoOperation{Key: key, RecordID: id, Action: "conflict", Reason: reason}
@@ -161,19 +188,49 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 	}
 	for _, d := range in.Desired {
 		id, bound := in.Bindings[d.Key]
+		choice := choices[d.Key]
+		if choice.Skip {
+			out = append(out, DailyTodoOperation{Key:d.Key, Action:"skip", Reason:"本次手动跳过"})
+			continue
+		}
+		if bound && (choice.Create || choice.RecordID != "" && choice.RecordID != id) {
+			return nil, fmt.Errorf("每日 TODO 不允许迁移已有原行绑定")
+		}
 		if !bound {
 			m := match{d.Date, d.Title}
 			ids := candidates[m]
-			if counts[m] > 1 || len(ids) > 1 {
-				out = append(out, conflict(d.Key, "", "同日同标题存在多个候选，需要人工确认"))
+			if choice.Create {
+				for _,candidate:=range ids{
+					if owner,occupied:=reserved[candidate];!occupied||owner==d.Key{return nil,fmt.Errorf("每日 TODO 仍有未绑定候选，不能直接创建")}
+				}
+				out=append(out,DailyTodoOperation{Key:d.Key,Action:"create",Changes:todoChanges(nil,d.Fields)})
 				continue
+			} else if choice.RecordID != "" {
+				row, exists := rows[choice.RecordID]
+				if !exists || row.Date != d.Date || row.Title != d.Title {
+					return nil, fmt.Errorf("每日 TODO 选择的候选日期或标题已变化")
+				}
+				id = choice.RecordID
+			} else {
+				if counts[m] > 1 || len(ids) > 1 {
+					op := conflict(d.Key, "", "同日同标题存在多个候选，需要人工确认")
+					for _, candidate := range ids {
+						if owner, occupied := reserved[candidate]; !occupied || owner == d.Key {
+							op.Candidates = append(op.Candidates, candidate)
+						}
+					}
+					sort.Strings(op.Candidates)
+					op.CanCreate = len(op.Candidates)==0
+					out = append(out, op)
+					continue
+				}
+				if len(ids) == 0 {
+					out = append(out, DailyTodoOperation{Key: d.Key, Action: "create", Changes: todoChanges(nil, d.Fields)})
+					continue
+				}
+				id = ids[0]
 			}
-			if len(ids) == 0 {
-				out = append(out, DailyTodoOperation{Key: d.Key, Action: "create", Changes: todoChanges(nil, d.Fields)})
-				continue
-			}
-			id = ids[0]
-			if _, occupied := reserved[id]; occupied {
+			if owner, occupied := reserved[id]; occupied && owner != d.Key {
 				out = append(out, conflict(d.Key, id, "候选记录已绑定其他实例"))
 				continue
 			}
@@ -191,15 +248,20 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 			out = append(out, conflict(d.Key, id, "原行状态未知或映射失效"))
 			continue
 		}
-		if r.State == DailyTodoCancelled && !d.RestoreConfirmed {
+		if r.State == DailyTodoCancelled && !d.RestoreConfirmed && !(choice.Restore && choice.RecordID == id) {
 			out = append(out, conflict(d.Key, id, "已取消原行需要明确恢复"))
 			continue
 		}
-		if !bound && r.State == DailyTodoCompleted && d.State != DailyTodoCompleted {
+		if !bound && r.State == DailyTodoCompleted && d.State != DailyTodoCompleted && choice.RecordID != id {
 			out = append(out, conflict(d.Key, id, "已有完成记录，需要确认绑定"))
 			continue
 		}
-		changes := todoChanges(r.Fields, d.Fields)
+		reserved[id] = d.Key
+		desired := d.Fields
+		// Historical facts may complete an existing record but must not
+		// rewrite the title, time, duration or classification of a past row.
+		if d.Historical { desired = map[string]any{in.StatusField:d.Fields[in.StatusField]} }
+		changes := todoChanges(r.Fields, desired)
 		action := "unchanged"
 		if !bound {
 			action = "bind"
@@ -211,6 +273,10 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 	}
 	for _, r := range in.Removals {
 		id, bound := in.Bindings[r.Key]
+		if choice := choices[r.Key]; choice.Skip {
+			out = append(out, DailyTodoOperation{Key:r.Key, Action:"skip", Reason:"本次手动跳过"})
+			continue
+		} else if choice.RecordID != "" || choice.Create { return nil,fmt.Errorf("每日 TODO 取消冲突不可强制覆盖") }
 		if !bound {
 			continue
 		}

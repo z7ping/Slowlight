@@ -14,6 +14,14 @@ import 'local_api_service.dart';
 import 'review_local_service.dart';
 import 'api/task_api.dart';
 
+class DailyTodoRequestRejected implements Exception {
+  final String message;
+  final Map<String, dynamic>? result;
+  const DailyTodoRequestRejected(this.message, this.result);
+  @override
+  String toString() => message;
+}
+
 class MigrationCommitRejected implements Exception {
   final String message;
   const MigrationCommitRejected(this.message);
@@ -143,6 +151,44 @@ class ApiService {
       return data;
     }
     throw Exception(data['error'] ?? '请求失败');
+  }
+
+  /// Daily TODO uses its own target and longer bounded remote I/O window.
+  /// A transport failure during execute is not a confirmed remote failure.
+  static Future<Map<String, dynamic>> dailyTodoRequest(
+    String operation, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+  }) async {
+    validateCloudEndpoint();
+    const reads = {'workspace', 'records'};
+    const writes = {
+      'inspect', 'config', 'preview', 'execute', 'auto', 'reconcile',
+      'recover', 'templates',
+    };
+    if (!reads.contains(operation) && !writes.contains(operation)) {
+      throw ArgumentError('不支持的每日 TODO 操作');
+    }
+    final uri = Uri.parse('$baseUrl/feishu/daily-todo/$operation')
+        .replace(queryParameters: query);
+    final headers = await _authHeaders();
+    final timeout = Duration(seconds: operation == 'execute' ? 250 : 100);
+    final response = reads.contains(operation)
+        ? await HttpUtil.get(uri, headers: headers, timeout: timeout)
+        : await HttpUtil.post(uri, headers: headers,
+            body: jsonEncode(body ?? const <String, dynamic>{}),
+            timeout: timeout);
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('每日 TODO 响应格式无效');
+    }
+    if (response.statusCode == 200) return decoded;
+    throw DailyTodoRequestRejected(
+      decoded['error']?.toString() ?? '每日 TODO 请求未完成',
+      decoded['result'] is Map
+          ? Map<String, dynamic>.from(decoded['result'] as Map)
+          : null,
+    );
   }
 
   /// 迁移预览只进行云端比对，不会写入任何记录。

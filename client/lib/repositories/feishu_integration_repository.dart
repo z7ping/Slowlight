@@ -26,6 +26,19 @@ class FeishuIntegrationRepository {
         tableUrl: tableUrl);
   }
 
+  /// The daily TODO workflow has one cloud execution owner. Never silently
+  /// route Local Data to the cloud service or the legacy standard table.
+  Future<Map<String, dynamic>> dailyTodo(
+    String operation, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+  }) {
+    if (_local) {
+      return Future.error(StateError('每日 TODO 同步目前仅支持云端数据模式'));
+    }
+    return ApiService.dailyTodoRequest(operation, body: body, query: query);
+  }
+
   Future<Map<String, dynamic>> syncTasks() => _local
       ? LocalFeishuIntegrationService().syncTasks()
       : ApiService.syncToFeishu();
