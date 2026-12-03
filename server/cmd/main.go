@@ -207,6 +207,18 @@ func main() {
 		api.GET("/integration/:platform/calendars", integrationHandler.ListCalendars)
 		api.POST("/integration/:platform/sync-calendar", integrationHandler.SyncToCalendar)
 
+		dailyTodoHandler := handler.NewDailyTodoHandler(db)
+		api.GET("/integration/feishu/daily-todo/workspace", dailyTodoHandler.Workspace)
+		api.POST("/integration/feishu/daily-todo/inspect", dailyTodoHandler.Inspect)
+		api.POST("/integration/feishu/daily-todo/config", dailyTodoHandler.Save)
+		api.POST("/integration/feishu/daily-todo/preview", dailyTodoHandler.Preview)
+		api.POST("/integration/feishu/daily-todo/execute", dailyTodoHandler.Execute)
+		api.POST("/integration/feishu/daily-todo/auto", dailyTodoHandler.Auto)
+		api.GET("/integration/feishu/daily-todo/records", dailyTodoHandler.Records)
+		api.POST("/integration/feishu/daily-todo/reconcile", dailyTodoHandler.Reconcile)
+		api.POST("/integration/feishu/daily-todo/recover", dailyTodoHandler.Recover)
+		api.POST("/integration/feishu/daily-todo/templates", dailyTodoHandler.SaveTemplate)
+
 		webhookHandler := handler.NewWebhookHandler(db)
 		api.GET("/webhooks", webhookHandler.List)
 		api.POST("/webhooks", webhookHandler.Create)

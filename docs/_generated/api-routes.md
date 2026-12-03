@@ -126,6 +126,16 @@
 | POST | `/api/integration/:platform/import` |
 | GET | `/api/integration/:platform/calendars` |
 | POST | `/api/integration/:platform/sync-calendar` |
+| GET | `/api/integration/feishu/daily-todo/workspace` |
+| POST | `/api/integration/feishu/daily-todo/inspect` |
+| POST | `/api/integration/feishu/daily-todo/config` |
+| POST | `/api/integration/feishu/daily-todo/preview` |
+| POST | `/api/integration/feishu/daily-todo/execute` |
+| POST | `/api/integration/feishu/daily-todo/auto` |
+| GET | `/api/integration/feishu/daily-todo/records` |
+| POST | `/api/integration/feishu/daily-todo/reconcile` |
+| POST | `/api/integration/feishu/daily-todo/recover` |
+| POST | `/api/integration/feishu/daily-todo/templates` |
 | GET | `/api/webhooks` |
 | POST | `/api/webhooks` |
 | PUT | `/api/webhooks/:id` |
@@ -141,4 +151,4 @@
 | POST | `/api/caldav/test` |
 | GET | `/api/feishu/config` |
 
-共 134 条路由。
+共 144 条路由。
