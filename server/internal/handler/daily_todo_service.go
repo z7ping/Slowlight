@@ -15,6 +15,17 @@ const dailyTodoInterval=5*time.Minute
 
 type DailyTodoService struct{ DB *gorm.DB }
 
+type DailyTodoOptions struct {
+	From, Through string
+	Choices []integration.DailyTodoChoice
+}
+func(o DailyTodoOptions) historical()bool{return o.From!=""||o.Through!=""}
+func(o DailyTodoOptions) validate()error{
+	if o.historical()&&(o.From==""||o.Through==""){return fmt.Errorf("每日 TODO 历史范围必须完整")}
+	if len(o.Choices)>1000{return fmt.Errorf("每日 TODO 人工处理项过多")}
+	return nil
+}
+
 type DailyTodoPrepared struct{
 	Digest string
 	day string
@@ -32,9 +43,18 @@ func(s DailyTodoService) Preview(ctx context.Context,userID,targetID uint,now ti
 	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行或需核对上次结果")}
 	return s.prepare(ctx,target,now)
 }
+func(s DailyTodoService) PreviewOptions(ctx context.Context,userID,targetID uint,now time.Time,o DailyTodoOptions)(DailyTodoPrepared,error){
+	var target model.DailyTodoTarget
+	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
+	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行或需核对上次结果")}
+	return s.prepare(ctx,target,now,o)
+}
 
-func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarget,now time.Time)(DailyTodoPrepared,error){
+func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarget,now time.Time,options ...DailyTodoOptions)(DailyTodoPrepared,error){
 	var p DailyTodoPrepared
+	var o DailyTodoOptions
+	if len(options)>0{o=options[0]}
+	if err:=o.validate();err!=nil{return p,err}
 	if err:=json.Unmarshal([]byte(target.ConfigJSON),&p.config);err!=nil{return p,fmt.Errorf("每日 TODO 配置无效")}
 	if err:=p.config.Validate();err!=nil{return p,err}
 	if len(p.config.Habits)==0{return p,fmt.Errorf("每日 TODO 尚未启用习惯")}
@@ -43,7 +63,9 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	if err:=db.Select("timezone").First(&user,target.UserID).Error;err!=nil{return p,err}
 	loc:=model.UserLocation(user.Timezone)
 	today:=habitCivilDay(now.In(loc))
-	from,through:=today.Format("2006-01-02"),today.AddDate(0,0,p.config.WindowDays-1).Format("2006-01-02")
+	day:=today.Format("2006-01-02")
+	from,through:=day,today.AddDate(0,0,p.config.WindowDays-1).Format("2006-01-02")
+	if o.historical(){from,through=o.From,o.Through}
 	enabled:=map[uint]integration.DailyTodoHabitConfig{}
 	ids:=make([]uint,0,len(p.config.Habits))
 	for _,h:=range p.config.Habits{enabled[h.HabitID]=h;ids=append(ids,h.HabitID)}
@@ -55,7 +77,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	active:=[]dailyTodoHabitSelection{}
 	for _,h:=range owned{if !h.DeletedAt.Valid{active=append(active,dailyTodoHabitSelection{HabitID:h.ID,Title:enabled[h.ID].Title})}}
 	var slots []dailyTodoSlot
-	if p.config.CategoryField!=""{
+	if p.config.CategoryField!=""&&!o.historical(){
 		spec,_:=resolveTagLinkSpec("habit")
 		h:=NewTagLinksHandler(db)
 		for _,selection:=range active{
@@ -69,7 +91,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	}
 	if len(active)>0{
 		var err error
-		slots,err=loadDailyTodoSlots(db,target.UserID,active,from,through,now,false)
+		slots,err=loadDailyTodoSlots(db,target.UserID,active,from,through,now,o.historical())
 		if err!=nil{return p,err}
 	}
 	store:=integration.DailyTodoStore{DB:s.DB}
@@ -77,8 +99,10 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),target.UserID,target.AppToken,target.TableID);if err!=nil{return p,err}
 	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return p,err}
 	_,states,err:=integration.ResolveDailyTodoFields(snapshot,p.config.Mapping.FieldTypes,p.config.Mapping.StatusField,p.config.Mapping.StatusOptionIDs);if err!=nil{return p,err}
-	input:=integration.DailyTodoPlanInput{Today:from,Bindings:map[integration.DailyTodoKey]string{}}
+	input:=integration.DailyTodoPlanInput{Today:day,Bindings:map[integration.DailyTodoKey]string{},Choices:o.Choices}
 	dates:=map[integration.DailyTodoKey]string{}
+	titles:=map[integration.DailyTodoKey]string{}
+	for _,h:=range owned{titles[integration.DailyTodoKey{HabitID:h.ID}]=h.Name}
 	for _,b:=range bindings{input.Bindings[integration.DailyTodoKey{HabitID:b.HabitID,Occurrence:b.OccurrenceKey}]=b.RecordID}
 	m:=p.config.Mapping
 	for _,slot:=range slots{
@@ -90,22 +114,24 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 			if p.config.DurationField!=""{fields[p.config.DurationField]=slot.DurationMin}
 			if p.config.CategoryField!=""{fields[p.config.CategoryField]=enabled[slot.Key.HabitID].Category}
 		}
-		input.Desired=append(input.Desired,integration.DailyTodoOccurrence{Key:slot.Key,Date:slot.Date,Title:slot.Title,State:state,Fields:fields})
+		input.Desired=append(input.Desired,integration.DailyTodoOccurrence{Key:slot.Key,Date:slot.Date,Title:slot.Title,State:state,Fields:fields,Historical:o.historical()})
 		dates[slot.Key]=slot.Date
+		titles[slot.Key]=slot.Title
 	}
 	for _,b:=range bindings{
 		key:=integration.DailyTodoKey{HabitID:b.HabitID,Occurrence:b.OccurrenceKey}
 		// Never interpret a disabled habit or a row outside the current
 		// complete window as removal. Only cancel future, previously bound rows.
-		if _,ok:=enabled[b.HabitID];ok&&b.Date>from&&b.Date<=through&&dates[key]==""{
+		if _,ok:=enabled[b.HabitID];ok&&!o.historical()&&b.Date>from&&b.Date<=through&&dates[key]==""{
 			input.Removals=append(input.Removals,integration.DailyTodoRemoval{Key:key,Date:b.Date})
 			dates[key]=b.Date
+			titles[key]=titles[integration.DailyTodoKey{HabitID:b.HabitID}]
 		}
 	}
 	ops,err:=integration.PreviewDailyTodoSnapshot(snapshot,m,input,loc);if err!=nil{return p,err}
-	for _,op:=range ops{p.Items=append(p.Items,integration.DailyTodoMutation{Operation:op,Date:dates[op.Key]})}
-	p.day=from
-	p.Digest,err=integration.DailyTodoPlanDigest(target.ID,target.Revision,from,p.Items)
+	for _,op:=range ops{p.Items=append(p.Items,integration.DailyTodoMutation{Operation:op,Date:dates[op.Key],Title:titles[op.Key]})}
+	p.day=day
+	p.Digest,err=integration.DailyTodoPlanDigest(target.ID,target.Revision,day,p.Items)
 	if err!=nil{return p,err}
 	p.remote,p.snapshot=remote,snapshot
 	return p,nil
@@ -119,11 +145,11 @@ func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision u
 
 // PreviewRetry and RunRetry select only the latest explicitly rejected
 // attempts; a fresh plan supplies the values instead of replaying old payloads.
-func(s DailyTodoService) PreviewRetry(ctx context.Context,userID,targetID uint,now time.Time,attemptIDs []uint)(DailyTodoPrepared,error){
+func(s DailyTodoService) PreviewRetry(ctx context.Context,userID,targetID uint,now time.Time,attemptIDs []uint,options ...DailyTodoOptions)(DailyTodoPrepared,error){
 	var target model.DailyTodoTarget
 	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
 	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行")}
-	p,err:=s.prepare(ctx,target,now);if err!=nil{return p,err}
+	p,err:=s.prepare(ctx,target,now,options...);if err!=nil{return p,err}
 	err=s.filterRetry(ctx,target,&p,attemptIDs)
 	return p,err
 }
@@ -152,7 +178,34 @@ func(s DailyTodoService) filterRetry(ctx context.Context,target model.DailyTodoT
 	p.Digest=digest
 	return nil
 }
-func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time,attemptIDs []uint)(result integration.DailyTodoExecutionResult,err error){
+func(s DailyTodoService) RunOptions(ctx context.Context,userID,targetID uint,revision uint64,approved string,now time.Time,o DailyTodoOptions,attemptIDs []uint)(integration.DailyTodoExecutionResult,error){
+	return s.run(ctx,userID,targetID,revision,approved,false,now,attemptIDs,o)
+}
+func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time,attemptIDs []uint,options ...DailyTodoOptions)(result integration.DailyTodoExecutionResult,err error){
+	var o DailyTodoOptions
+	if len(options)>0{o=options[0]}
+	if err:=o.validate();err!=nil{return result,err}
+	if automatic&&(o.historical()||len(o.Choices)>0||len(attemptIDs)>0){return result,fmt.Errorf("每日 TODO 自动同步禁止人工选择或历史补录")}
+	// The transaction-level advisory lock is held for the duration of the run.
+	// It is only a fence; durable journals still use independent transactions.
+	// Recovery uses the same lock and never treats an expired timer as proof.
+	err=s.withDailyTodoFence(ctx,targetID,func()error{
+		var runErr error
+		result,runErr=s.runClaimed(ctx,userID,targetID,revision,approved,automatic,now,attemptIDs,o)
+		return runErr
+	})
+	return result,err
+}
+func(s DailyTodoService) withDailyTodoFence(ctx context.Context,targetID uint,fn func()error)error{
+	if targetID==0||s.DB.Dialector.Name()!="postgres"{return fmt.Errorf("每日 TODO 执行锁不可用")}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
+		var locked bool
+		if err:=tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))",fmt.Sprintf("slowlight:daily-todo:%d",targetID)).Scan(&locked).Error;err!=nil{return err}
+		if !locked{return fmt.Errorf("每日 TODO 目标正在执行")}
+		return fn()
+	})
+}
+func(s DailyTodoService) runClaimed(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time,attemptIDs []uint,o DailyTodoOptions)(result integration.DailyTodoExecutionResult,err error){
 	store:=integration.DailyTodoStore{DB:s.DB}
 	if !automatic&&approved==""{return result,fmt.Errorf("每日 TODO 缺少已确认预览")}
 	target,err:=store.Claim(ctx,userID,targetID,revision,automatic,now);if err!=nil{return result,err}
@@ -160,9 +213,9 @@ func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision u
 	defer func(){
 		c,cancel:=context.WithTimeout(context.WithoutCancel(ctx),10*time.Second)
 		defer cancel()
-		if releaseErr:=store.Release(c,target,!automatic&&len(attemptIDs)==0,outcome,time.Now().Add(dailyTodoInterval));releaseErr!=nil&&err==nil{err=releaseErr}
+		if releaseErr:=store.Release(c,target,!automatic&&len(attemptIDs)==0&&!o.historical()&&result.Skipped==0,outcome,time.Now().Add(dailyTodoInterval));releaseErr!=nil&&err==nil{err=releaseErr}
 	}()
-	p,err:=s.prepare(ctx,target,now);if err!=nil{return result,err}
+	p,err:=s.prepare(ctx,target,now,o);if err!=nil{return result,err}
 	if len(attemptIDs)>0{if err:=s.filterRetry(ctx,target,&p,attemptIDs);err!=nil{return result,err}}
 	if !p.config.ExclusiveConfirmed{return result,fmt.Errorf("每日 TODO 尚未确认同一批行的唯一执行端")}
 	if !automatic&&approved!=p.Digest{return result,fmt.Errorf("每日 TODO 预览已变化，请重新确认")}
