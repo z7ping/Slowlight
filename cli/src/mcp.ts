@@ -93,9 +93,15 @@ export function serveMcp(version: string): void {
       const { name, ...definition } = mcpRouteDefinition(route);
       server.registerTool(name, definition, (args, context) => toolResult(async () => {
         const { path, body } = mcpRequest(route, args as Record<string, unknown>);
-        return definition.outputSchema.parse(await api.callRoute(
-          route.method, path, body, false, 8000, context.mcpReq.signal,
-        ));
+        const result = await api.callRoute(route.method, path, body, false, 8000, context.mcpReq.signal);
+        const parsed = definition.outputSchema.safeParse(result);
+        if (!parsed.success) {
+          if (route.method !== 'GET') {
+            throw new SlowlightError('写入回执格式不符，结果未确认；先查询核对，不要盲目重试。', 'write_unconfirmed', result.status);
+          }
+          throw new SlowlightError('服务端响应不符合业务契约。', 'invalid_response', result.status);
+        }
+        return parsed.data;
       }));
     }
     return server;
