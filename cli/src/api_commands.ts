@@ -8,6 +8,7 @@ type Options = {
   queryFile?: string;
   bodyFile?: string;
   confirm?: boolean;
+  timeout?: string;
 };
 
 function collect(value: string, previous: string[]): string[] {
@@ -81,6 +82,7 @@ export function registerApiCommands(program: Command): void {
       .description(route.method + ' ' + route.path + ' [' + (sessionInbox ? 'session; integration: inbox add' : route.auth) + ']')
       .option('--query <key=value>', '查询参数（可重复；敏感参数使用文件）', collect, [])
       .option('--query-file <file>', '查询参数 JSON 对象；- 表示标准输入')
+      .option('--timeout <seconds>', '请求超时秒数（1–600，默认 8）', '8')
       .option('--json', '输出 JSON（默认）');
     if (route.method !== 'GET') {
       command.option('--body-file <file>', '请求体 JSON 对象；- 表示标准输入');
@@ -101,6 +103,10 @@ export function registerApiCommands(program: Command): void {
       if (callback && options.query?.length) {
         throw new Error('OAuth 回调的敏感参数必须使用 --query-file，勿放在命令行。');
       }
+      const timeout = Number(options.timeout ?? '8');
+      if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600) {
+        throw new Error('请求超时必须为 1 至 600 秒的整数。');
+      }
       const path = routePath(route, values) + queryString(options);
       const mode = sessionInbox || route.auth === 'session'
         ? 'session'
@@ -108,7 +114,7 @@ export function registerApiCommands(program: Command): void {
           : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';
       const client = new SlowlightApi(process.env, mode);
       const body = options.bodyFile ? readObject(options.bodyFile) : undefined;
-      const result = await client.callRoute(route.method, path, body, callback);
+      const result = await client.callRoute(route.method, path, body, callback, timeout * 1000);
       console.log(JSON.stringify(result));
     });
   }
