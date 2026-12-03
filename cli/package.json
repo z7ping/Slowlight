@@ -1,7 +1,7 @@
 {
   "name": "@z7ping/slowlight-cli",
   "version": "0.2.0",
-  "description": "在终端查看 Slowlight 的今日任务和回顾，并快速收集任务",
+  "description": "Slowlight 云端完整 HTTP API 命令行客户端与受限 MCP 集成",
   "type": "module",
   "bin": {
     "slowlight-cli": "dist/index.js"
