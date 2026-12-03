@@ -498,7 +498,15 @@ class _DashboardBodyState extends State<DashboardBody> {
               ? const FxSkeletonGroup(
                   child: FxSkeletonList(kind: FxSkeletonRowKind.timeline),
                 )
-              : _empty('正在读取今天的轨迹…')
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _empty('正在读取今天的轨迹…'),
+                    const FxSkeletonGroup(
+                      child: FxSkeletonList(kind: FxSkeletonRowKind.timeline),
+                    ),
+                  ],
+                )
         else if (_timeline.isEmpty && !_timelineLoadFailed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
@@ -1188,15 +1196,13 @@ class _DashboardBodyState extends State<DashboardBody> {
       padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (loading && !hasData)
-          SlowlightPlatformDensity.usesMobileTouchTargets
-              ? FxSkeletonGroup(
-                  child: FxSkeletonList(
-                    kind: name == '任务'
-                        ? FxSkeletonRowKind.task
-                        : FxSkeletonRowKind.habit,
-                  ),
-                )
-              : const FxCircularProgress()
+          FxSkeletonGroup(
+            child: FxSkeletonList(
+              kind: name == '任务'
+                  ? FxSkeletonRowKind.task
+                  : FxSkeletonRowKind.habit,
+            ),
+          )
         else if (!loading) ...[
           Text(hasData ? '${name}刷新失败，以下为上次数据。' : '${name}暂时无法加载，当前数量未知。'),
           FxButton(
@@ -1358,6 +1364,8 @@ class _DashboardBodyState extends State<DashboardBody> {
           Expanded(
             child: FxInkWell(
               onTap: recordAction,
+              canRequestFocus: false,
+              excludeFromSemantics: true,
               borderRadius: BorderRadius.circular(SlowlightRadius.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -16,6 +16,8 @@ TARGETS = (
     "test/widgets/fx_form_size_contract_test.dart",
     # Real consumers of the shared navigation, segmented controls and menus.
     "test/screens/home_screen_test.dart",
+    "test/screens/today_workspace_test.dart",
+    "test/screens/dashboard_partial_loading_test.dart",
     "test/screens/task_compact_layout_test.dart",
     "test/screens/habit_tool_screen_test.dart",
     "test/screens/calendar_screen_test.dart",
