@@ -245,6 +245,7 @@ func (h *Handler) ConnectExisting(c *gin.Context) {
 
 	result, err := provider.ConnectExisting(credentials, req.TableURL)
 	if err != nil {
+		log.Printf("[integration] connect-existing userID=%d platform=%s err=%v", userID, platform, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "绑定失败: " + err.Error()})
 		return
 	}
@@ -399,6 +400,7 @@ func (h *Handler) ListCalendars(c *gin.Context) {
 
 	calendars, err := provider.ListCalendars(credentials)
 	if err != nil {
+		log.Printf("[integration] calendars userID=%d platform=%s err=%v", userID, platform, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取日历列表失败: " + err.Error()})
 		return
 	}
