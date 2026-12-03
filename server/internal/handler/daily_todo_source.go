@@ -65,6 +65,9 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 			return fmt.Errorf("每日 TODO 存在已删除或无权访问的习惯，需要重新确认启用范围")
 		}
 		lastLogDay := through
+		// A late hourly check-in can belong to an earlier canonical slot.
+		// The V3 maximum interval is 999 hours (<42 days).
+		if historical { lastLogDay = lastLogDay.AddDate(0,0,42) }
 		if lastLogDay.After(today) {
 			lastLogDay = today
 		}
@@ -81,7 +84,7 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 			if log.OccurrenceKey != nil {
 				key = *log.OccurrenceKey
 			}
-			byHabit[log.HabitID] = append(byHabit[log.HabitID], dailyTodoLog{ID: log.ID, Date: log.Date, Key: key})
+			byHabit[log.HabitID] = append(byHabit[log.HabitID], dailyTodoLog{ID: log.ID, Date: log.Date, Key: key,OccurredAt:log.OccurredAt,DurationMin:log.DurationMin})
 		}
 		byID := make(map[uint]model.Habit)
 		for _, habit := range habits {
@@ -93,11 +96,12 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 			if title == "" {
 				title = habit.Name
 			}
-			source := dailyTodoSource{HabitID: id, Rule: habit.ScheduleRule, Frequency: habit.Frequency, Title: title, SpecificTime: habit.SpecificTime, CreatedAt: habit.CreatedAt, DurationMin: habit.DurationMin, Multiple: habit.AllowMultiplePerDay, Logs: byHabit[id]}
+			source := dailyTodoSource{HabitID: id, Rule: habit.ScheduleRule, Frequency: habit.Frequency, Title: title,HabitName:habit.Name, SpecificTime: habit.SpecificTime, CreatedAt: habit.CreatedAt, DurationMin: habit.DurationMin, Multiple: habit.AllowMultiplePerDay, Logs: byHabit[id]}
 			items, err := dailyTodoSlots(source, from, through, today, historical)
 			if err != nil {
 				return fmt.Errorf("每日 TODO 习惯 %d：%w", id, err)
 			}
+			if len(slots)+len(items)>5000{return fmt.Errorf("每日 TODO 预览超过5000个实例，请缩短窗口或减少启用习惯")}
 			slots = append(slots, items...)
 		}
 		return nil

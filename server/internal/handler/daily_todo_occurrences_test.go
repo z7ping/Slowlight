@@ -80,8 +80,6 @@ func TestDailyTodoHistoricalFactsOnly(t *testing.T) {
 func TestDailyTodoRefusesAmbiguousSchedule(t *testing.T) {
 	d := todoDate(t, "2026-12-03", time.UTC)
 	for _, src := range []dailyTodoSource{
-		{HabitID: 1, Title: "目标", Rule: todoRule("goal", "week", "2026-12-01", `,"target_count":3`)},
-		{HabitID: 1, Title: "小时", Rule: todoRule("interval", "hour", "2026-12-01", `,"hour_mode":"rolling","window_start":"08:00","window_end":"20:00"`)},
 		{HabitID: 1, Title: "旧周", Frequency: "weekly", CreatedAt: d},
 		{HabitID: 1, Title: "旧多次", Frequency: "daily", CreatedAt: d, Multiple: true},
 		{HabitID: 1, Title: "无效", Rule: "null"},
@@ -99,4 +97,17 @@ func TestDailyTodoLegacyDaily(t *testing.T) {
 	if err != nil || len(slots) != 2 || !slots[0].Completed || slots[0].PlannedTime != "06:30" || slots[1].Completed {
 		t.Fatal(slots, err)
 	}
+}
+
+func TestDailyTodoHourSlotsAndPeriodFacts(t *testing.T){
+	loc:=time.FixedZone("CST",8*3600)
+	day:=todoDate(t,"2026-12-03",loc)
+	rule:=todoRule("interval","hour","2026-12-02",`,"hour_mode":"window","window_start":"22:00","window_end":"02:00"`)
+	src:=dailyTodoSource{HabitID:1,Title:"{name} {time}",HabitName:"复盘",Rule:rule,Logs:[]dailyTodoLog{{ID:1,Date:"2026-12-03",Key:"slot:20261202T160000Z"}}}
+	slots,err:=dailyTodoSlots(src,day,day,day,false)
+	if err!=nil||len(slots)!=5{t.Fatal(slots,err)}
+	if slots[0].PlannedTime!="00:00"||!slots[0].Completed||slots[0].Title!="复盘 00:00"||slots[4].PlannedTime!="23:00"{t.Fatal(slots)}
+	src=dailyTodoSource{HabitID:2,Title:"目标",Rule:todoRule("goal","week","2026-12-01",`,"target_count":3`),Logs:[]dailyTodoLog{{ID:2,Date:"2026-12-03",Key:"day:2026-12-03"}}}
+	slots,err=dailyTodoSlots(src,day,day.AddDate(0,0,13),day,false)
+	if err!=nil||len(slots)!=1||slots[0].HasPlan||!slots[0].Completed{t.Fatal(slots,err)}
 }
