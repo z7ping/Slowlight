@@ -145,7 +145,7 @@ go run ./cmd
 
 ### 可选：使用 Slowlight CLI
 
-Slowlight CLI 通过 Cloud Data API 查看今日任务和回顾、向收集箱添加任务。Node.js 22 及以上可从源码打包安装，也可用同一安装包为 Codex 提供本机 MCP。集成授权和使用示例见 [CLI 与 MCP 使用指南](cli/README.md)。
+Slowlight CLI 提供完整 Cloud Data HTTP API 命令（`slowlight-cli api list` 查看目录），并保留今日任务、回顾和收集箱便捷命令。Node.js 22 及以上可从源码打包安装，也可用同一安装包为 Codex 提供本机 MCP。集成授权和使用示例见 [CLI 与 MCP 使用指南](cli/README.md)。
 
 ## 云端优先与本地独立使用
 
