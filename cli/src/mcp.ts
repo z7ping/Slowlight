@@ -46,6 +46,7 @@ async function toolResult(
       code: known ? error.code : 'invalid_response',
       message: known ? error.message : '无法读取 Slowlight 返回的数据。',
       ...(known && error.httpStatus !== undefined ? { http_status: error.httpStatus } : {}),
+      ...(known && error.date !== undefined ? { date: error.date } : {}),
       ...(id !== undefined ? { request_id: id } : {}),
     };
     return { isError: true, content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
