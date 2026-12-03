@@ -7,7 +7,7 @@ const text = z.string();
 const nonempty = z.string().trim().min(1);
 const flag = z.boolean();
 const date = z.string().describe('日历日期 YYYY-MM-DD；时间戳使用 RFC3339');
-const dimension = z.enum(['body', 'cognition', 'output', 'relationship']);
+const dimension = z.enum(['', 'body', 'cognition', 'output', 'relationship']);
 const period = z.enum(['week', 'month', 'all']);
 const jsonObject = z.record(z.string(), z.unknown());
 const optional = (shape: Record<string, z.ZodType>): Record<string, z.ZodType> =>
@@ -15,7 +15,7 @@ const optional = (shape: Record<string, z.ZodType>): Record<string, z.ZodType> =
 const partial = (shape: Record<string, z.ZodType>) => z.strictObject(optional(shape));
 const taskFields = {
   title: nonempty, list_id: id, description: text, due_date: date.nullable(), due_time: text.nullable(),
-  is_completed: flag, completed_at: date.nullable(), priority: text, sort_order: z.int(),
+  priority: text, sort_order: z.int(),
   repeat_type: text, repeat_interval: id, repeat_days: text, reminder_at: date.nullable(),
   reminder_advance_minutes: count, tag_ids: z.array(id), system_tag_id: id.nullable(), task_type: text,
   mood_before: count, mood_after: count, is_milestone: flag, related_quest_id: id.nullable(),
@@ -48,7 +48,7 @@ const bodySchemas: Record<string, z.ZodType> = {
   tasks_patch_complete: z.strictObject({ is_completed: flag, expected_completed: flag, expected_completed_at: date.optional() }).describe('先读取任务当前状态，再提交目标及预期状态；完成撤销须含原完成时间'),
   tasks_post_subtasks: z.strictObject({ ...optional(subtaskFields), title: nonempty }),
   tasks_put_subtasks: partial(subtaskFields),
-  sessions_post_start: z.strictObject({ session_type: z.enum(['work', 'break', 'long_break']), target_minutes: count.optional(), task_id: id.optional(), device: text.optional(), require_inactive: z.literal(true).default(true) }),
+  sessions_post_start: z.strictObject({ session_type: z.enum(['work', 'break', 'long_break']), target_minutes: z.int().min(0).max(180).optional(), task_id: id.optional(), device: text.optional(), require_inactive: z.literal(true).default(true) }),
   sessions_post_end: z.strictObject({ ...revision, system_tag_id: id.optional(), naturally_completed: flag.optional() }),
   sessions_post_pause: z.strictObject(revision),
   sessions_post_resume: z.strictObject(revision),
@@ -60,7 +60,7 @@ const bodySchemas: Record<string, z.ZodType> = {
   reminder_post_start_work: partial({ device: text }),
   habits_create: z.strictObject({ ...optional(habitFields), name: nonempty }),
   habits_update: partial(habitFields),
-  habits_post_checkin: partial({ ...logFields, date, client_key: nonempty, occurrence_key: nonempty, confirmed_off_schedule_date: date }),
+  habits_post_checkin: z.strictObject({ ...optional({ ...logFields, date, occurrence_key: nonempty, confirmed_off_schedule_date: date }), client_key: z.string().trim().min(16).max(64) }),
   habits_put_logs: partial(logFields),
   system_tags_create: z.strictObject({ ...optional(systemTagFields), name: nonempty }),
   system_tags_update: partial(systemTagFields),
@@ -81,13 +81,67 @@ const querySchemas: Record<string, z.ZodType> = {
   habits_list: partial({ search: text }),
   habits_get_search: z.strictObject({ search: nonempty }),
   habits_get_logs: partial({ month: z.string().regex(/^\d{4}-\d{2}$/).describe('YYYY-MM') }),
-  system_tags_delete: partial({ expected_tasks: count, expected_habits: count, expected_sessions: count, expected_reflections: count, undoable: flag, undo_token: nonempty }),
+  system_tags_delete: z.strictObject({ expected_tasks: count, expected_habits: count, expected_sessions: count, expected_reflections: count, undoable: flag.optional(), undo_token: nonempty.optional() }),
   review_get_today_timeline: partial({ period: text, offset: count, limit: z.int().min(1).max(40) }),
   review_get_tasks: partial({ days: id }),
   reflections_list: partial({ limit: z.int().min(1).max(100), offset: count, start_at: date, end_at: date, search: text, question_id: text, legacy_week_start: date, legacy_week_end: date, dimension_key: dimension }),
   analytics_get_output: partial({ period }),
   analytics_get_daily_trend: partial({ days: z.int().min(1).max(365) }),
 };
+// Response contracts preserve additional server fields while checking the
+// fields needed for subsequent business actions. Go nil slices are valid null.
+const listOf = (schema: z.ZodType) => z.array(schema).nullable();
+const taskResult = z.looseObject({ id, title: text, is_completed: flag });
+const namedResult = z.looseObject({ id, name: text });
+const subtaskResult = z.looseObject({ id, task_id: id, title: text, is_completed: flag });
+const habitLog = z.looseObject({ id, habit_id: id, date: text });
+const reflection = z.looseObject({ id, entry_type: text, content: text, created_at: text });
+const workSession = z.looseObject({ id, revision: count, session_type: text });
+const reminderSession = z.looseObject({ id, started_at: text, work_ended_at: text.nullable(), rest_ended_at: text.nullable() });
+const reminderConfig = z.looseObject({ work_minutes: count, micro_rest_seconds: count, long_rest_minutes: count, auto_loop: flag });
+const message = z.looseObject({ message: text });
+const messageUndo = z.looseObject({ message: text, undo_token: text });
+const sessionStats = z.looseObject({ total_work_seconds: count, total_break_seconds: count, work_count: count, break_count: count });
+const reminderStats = z.looseObject({ total_work_seconds: count, total_rest_seconds: count, session_count: count, skip_count: count });
+const usage = z.looseObject({ tasks: count, habits: count, sessions: count, reflections: count });
+
+const responseSchemas: Record<string, z.ZodType> = {
+  lists_list: listOf(namedResult), lists_get_stats: listOf(z.looseObject({ list_id: id, total: count, completed: count })),
+  lists_get_tasks: listOf(taskResult), lists_create: namedResult, lists_update: namedResult, lists_delete: messageUndo, lists_post_undo: message,
+  tags_list: listOf(namedResult), tags_get_stats: listOf(z.looseObject({ tag_id: id, task_num: count })),
+  tags_get_tasks: listOf(taskResult), tags_create: namedResult, tags_update: namedResult, tags_delete: message,
+  tag_links_get: z.looseObject({ tag_ids: listOf(id), tags: listOf(namedResult) }),
+  tag_links_update: z.looseObject({ tag_ids: listOf(id), tags: listOf(namedResult) }),
+  tasks_list: listOf(taskResult), tasks_get_search: listOf(taskResult), tasks_get: taskResult, tasks_get_completed: listOf(taskResult),
+  tasks_create: taskResult, tasks_update: taskResult, tasks_delete: message, tasks_patch_complete: taskResult, tasks_patch_postpone: taskResult,
+  tasks_get_stats: z.looseObject({ total: count, completed: count, rate: z.number() }),
+  tasks_get_subtasks: listOf(subtaskResult), tasks_get_subtasks_progress: z.looseObject({ task_id: id, total: count, completed: count }),
+  tasks_post_subtasks: subtaskResult, tasks_put_subtasks: subtaskResult, tasks_patch_subtasks_toggle: subtaskResult, tasks_delete_subtasks: message,
+  sessions_post_start: z.looseObject({ session: workSession }), sessions_post_end: z.looseObject({ session: workSession, completed_work_rounds: count }),
+  sessions_post_pause: z.looseObject({ session: workSession }), sessions_post_resume: z.looseObject({ session: workSession }),
+  sessions_get_active: z.union([z.looseObject({ active: z.literal(false), completed_work_rounds: count }), z.looseObject({ active: z.literal(true), session: workSession, completed_work_rounds: count })]),
+  sessions_get_stats: sessionStats, sessions_get_today: sessionStats,
+  reminder_get_config: reminderConfig, reminder_put_config: z.looseObject({ config: reminderConfig }),
+  reminder_post_start_work: z.looseObject({ session: reminderSession }), reminder_post_start_rest: z.looseObject({ session: reminderSession }),
+  reminder_post_end_rest: z.looseObject({ session: reminderSession }), reminder_post_skip_rest: z.looseObject({ session: reminderSession }),
+  reminder_get_stats: reminderStats, reminder_get_today: reminderStats,
+  habits_list: listOf(namedResult), habits_get_search: listOf(namedResult), habits_create: namedResult, habits_update: namedResult, habits_delete: message,
+  habits_post_checkin: z.looseObject({ log: habitLog, streak_count: count }), habits_delete_checkin: message,
+  habits_get_logs: z.looseObject({ habit: namedResult, logs: listOf(habitLog) }), habits_put_logs: habitLog, habits_delete_logs: message,
+  habits_get_streak: z.looseObject({ habit_id: id, streak_count: count }),
+  system_tags_list: listOf(namedResult), system_tags_get_usage: z.looseObject({ counts: z.record(z.string(), usage) }),
+  system_tags_create: namedResult, system_tags_update: namedResult, system_tags_delete: messageUndo, system_tags_post_undo: message,
+  review_get_today_timeline: z.looseObject({ items: listOf(z.looseObject({ id: text, kind: text, title: text, occurred_at: text })), observation_count: count, has_more: flag }),
+  review_get_tasks: z.looseObject({ summary: z.looseObject({ completed_count: count, created_count: count, total_days: count }), completed_tasks: listOf(z.looseObject({ id, title: text })), distribution: jsonObject }),
+  reflections_list: z.looseObject({ items: listOf(reflection) }), reflections_create: reflection,
+  analytics_get_output: z.looseObject({ total_count: count, milestones: count, this_week: count, this_month: count }),
+  analytics_get_time_distribution: z.looseObject({ today_date: text, total_min: count, total_work_seconds: count }),
+  analytics_get_weekly_review: z.looseObject({ week_start: text, week_end: text, habit_checked: count, task_completed: count, focus_minutes: count }),
+  analytics_get_daily_trend: z.looseObject({ days: listOf(z.looseObject({ date: text, task_completed: count, habit_checked: count, focus_minutes: count })) }),
+  analytics_get_dimension_summary: z.looseObject({ dimensions: listOf(z.looseObject({ key: dimension, name: text, value: count })) }),
+  inbox_list: z.looseObject({ inbox: namedResult, tasks: listOf(taskResult) }), inbox_post_move: taskResult, inbox_get_count: z.looseObject({ count }),
+};
+
 const groups: Record<string, string> = {
   tasks: '任务与子任务', lists: '清单', tags: '标签', 'tag-links': '记录标签关联', sessions: '专注会话',
   reminder: '工作与休息提醒', habits: '习惯及打卡记录', 'system-tags': '观察标签', review: '回顾',
@@ -107,7 +161,9 @@ const descriptions: Record<string, string> = {
   habits_delete_logs: '按习惯 ID 和日志 ID 精确撤销一条打卡。',
   lists_delete: '删除清单，可能影响关联任务；先核对影响范围，级联删除还需要 mcp:tasks:delete 和已核对的 expected_tasks；只有用户明确授权才传 delete_tasks=true。',
   lists_post_undo: '按撤销凭据恢复清单及关联任务；同时需要 mcp:tasks:write。',
-  system_tags_delete: '删除非默认观察标签；先核对 usage，涉及关联数据时需用户明确授权。',
+  system_tags_delete: '删除非默认观察标签；必须先核对四类 usage 数量，并具有任务、习惯、专注、反思、标签关联写权限及普通标签删除权限。',
+  system_tags_post_undo: '恢复观察标签及关联记录；须具备所有受影响资源写权限。',
+  tasks_update: '修改任务属性；完成状态必须走 tasks_patch_complete，不能直接修改。',
   reflections_create: '保存用户明确提供的观察或反思；不得代写为用户亲历事实，client_request_id 用于安全核对。',
   reminder_put_config: '修改真实云端休息提醒配置；不等于控制本机 Flutter 窗口。',
 };
@@ -133,8 +189,10 @@ export function mcpRouteDefinition(route: ApiRoute) {
   }
   const body = bodySchemas[name];
   const query = querySchemas[name];
+  const response = responseSchemas[name];
+  if (!response) throw new Error('缺少 MCP 响应契约：' + name);
   if (body) shape.body = body;
-  if (query) shape.query = ['tasks_get_search', 'habits_get_search'].includes(name) ? query : query.optional();
+  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete'].includes(name) ? query : query.optional();
   if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
   return {
     name,
@@ -142,7 +200,7 @@ export function mcpRouteDefinition(route: ApiRoute) {
       ' HTTP ' + route.method + ' ' + route.path + '；需要权限 ' + route.mcpScope + '。' +
       (readOnly ? '' : ' 写入结果未知时先查询核对，不自动重试。'),
     inputSchema: z.strictObject(shape),
-    outputSchema: z.object({ status: z.int(), body: z.unknown() }),
+    outputSchema: z.object({ status: z.int().min(200).max(299), body: response }),
     annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: false },
   };
 }
