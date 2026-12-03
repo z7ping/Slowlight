@@ -1,0 +1,235 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"slowlight/internal/integration"
+	"slowlight/internal/model"
+)
+
+const dailyTodoTemplateKey="daily_todo_templates"
+
+type DailyTodoHandler struct{ DB *gorm.DB }
+func NewDailyTodoHandler(db *gorm.DB)*DailyTodoHandler{return &DailyTodoHandler{DB:db}}
+func(h *DailyTodoHandler) service()DailyTodoService{return DailyTodoService{DB:h.DB}}
+func(h *DailyTodoHandler) store()integration.DailyTodoStore{return integration.DailyTodoStore{DB:h.DB}}
+
+type dailyTodoTemplate struct {
+	Name string
+	Fields map[string]string
+	Statuses map[integration.DailyTodoState]string
+}
+
+func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate,error){
+	var row model.UserConfig
+	err:=db.Where("user_id = ? AND key = ?",userID,dailyTodoTemplateKey).First(&row).Error
+	if errors.Is(err,gorm.ErrRecordNotFound){return []dailyTodoTemplate{},nil}
+	if err!=nil{return nil,err}
+	var items []dailyTodoTemplate
+	if err:=json.Unmarshal([]byte(row.Value),&items);err!=nil{return nil,err}
+	return items,nil
+}
+
+func todoAPIError(c *gin.Context,err error){
+	if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(http.StatusNotFound,gin.H{"error":"每日 TODO 目标或记录不存在"});return}
+	msg:="每日 TODO 操作未完成，请刷新记录后重试"
+	if err!=nil&&strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
+	c.JSON(http.StatusConflict,gin.H{"error":msg})
+}
+func(h *DailyTodoHandler) target(ctx context.Context,userID,id uint)(model.DailyTodoTarget,error){
+	var t model.DailyTodoTarget
+	if userID==0||id==0{return t,fmt.Errorf("每日 TODO 目标未确认")}
+	err:=h.DB.WithContext(ctx).Where("id = ? AND user_id = ?",id,userID).First(&t).Error
+	return t,err
+}
+func todoTargetJSON(t model.DailyTodoTarget)(gin.H,error){
+	var config integration.DailyTodoConfig
+	if err:=json.Unmarshal([]byte(t.ConfigJSON),&config);err!=nil{return nil,err}
+	return gin.H{"id":t.ID,"app_token":t.AppToken,"table_id":t.TableID,"revision":t.Revision,"config":config,"auto_enabled":t.AutoEnabled,"manual_verified":t.ManualVerified,"busy":t.RunToken!="","started_at":t.RunStartedAt,"last_result":t.LastResult,"next_run_at":t.NextRunAt},nil
+}
+func(h *DailyTodoHandler) Workspace(c *gin.Context){
+	userID:=c.GetUint("userID")
+	db:=h.DB.WithContext(c.Request.Context())
+	var targets []model.DailyTodoTarget
+	if err:=db.Where("user_id = ?",userID).Order("id").Find(&targets).Error;err!=nil{todoAPIError(c,err);return}
+	out:=make([]gin.H,0,len(targets))
+	for _,t:=range targets{
+		item,err:=todoTargetJSON(t);if err!=nil{todoAPIError(c,err);return}
+		out=append(out,item)
+	}
+	var habits []struct{ID uint `json:"id"`;Name string `json:"name"`}
+	if err:=db.Model(&model.Habit{}).Select("id, name").Where("user_id = ?",userID).Order("id").Scan(&habits).Error;err!=nil{todoAPIError(c,err);return}
+	templates,err:=h.templates(db,userID);if err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"targets":out,"habits":habits,"templates":templates})
+}
+
+func dailyTodoTargetFromLink(raw string)(string,string,error){
+	u,err:=url.Parse(strings.TrimSpace(raw))
+	if err!=nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""{return "","",fmt.Errorf("每日 TODO 请输入飞书多维表格 HTTPS 链接")}
+	host:=strings.ToLower(u.Hostname())
+	if host!="feishu.cn"&&host!="feishu.com"&&!strings.HasSuffix(host,".feishu.cn")&&!strings.HasSuffix(host,".feishu.com"){return "","",fmt.Errorf("每日 TODO 链接不是飞书域名")}
+	path:=strings.Split(strings.Trim(u.Path,"/"),"/")
+	table:=u.Query().Get("table")
+	valid:=func(s string)bool{
+		if s==""||len(s)>128{return false}
+		for _,r:=range s{if !(r>='a'&&r<='z'||r>='A'&&r<='Z'||r>='0'&&r<='9'||r=='_'||r=='-'){return false}}
+		return true
+	}
+	if len(path)!=2||path[0]!="base"||!valid(path[1])||!valid(table)||len(u.Query()["table"])!=1{return "","",fmt.Errorf("每日 TODO 链接必须明确包含 base 和 table ID，请打开实际待办表后复制链接")}
+	return path[1],table,nil
+}
+func(h *DailyTodoHandler) Inspect(c *gin.Context){
+	var req struct{Link string `json:"link"`}
+	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 链接无效"));return}
+	app,table,err:=dailyTodoTargetFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
+	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(h.DB.WithContext(ctx)),c.GetUint("userID"),app,table)
+	if err!=nil{todoAPIError(c,err);return}
+	snapshot,err:=remote.Snapshot(ctx);if err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":snapshot.Fields})
+}
+func(h *DailyTodoHandler) Save(c *gin.Context){
+	var req struct{
+		Link string `json:"link"`
+		Revision uint64 `json:"revision"`
+		Config integration.DailyTodoConfig `json:"config"`
+	}
+	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 配置格式无效"));return}
+	app,table,err:=dailyTodoTargetFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
+	target,err:=h.service().SaveConfig(ctx,c.GetUint("userID"),app,table,req.Revision,req.Config)
+	if err!=nil{todoAPIError(c,err);return}
+	out,err:=todoTargetJSON(target);if err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,out)
+}
+type dailyTodoRequest struct{
+	TargetID uint `json:"target_id"`
+	Revision uint64 `json:"revision"`
+	Digest string `json:"digest"`
+	Options DailyTodoOptions `json:"options"`
+	AttemptIDs []uint `json:"attempt_ids"`
+	AttemptID uint `json:"attempt_id"`
+	RecordID string `json:"record_id"`
+	Enabled bool `json:"enabled"`
+	Confirmed bool `json:"confirmed"`
+}
+func todoRequest(c *gin.Context)(dailyTodoRequest,bool){
+	var r dailyTodoRequest
+	if c.ShouldBindJSON(&r)!=nil||r.TargetID==0||r.Revision==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标或版本无效"));return r,false}
+	return r,true
+}
+func(h *DailyTodoHandler) Preview(c *gin.Context){
+	r,ok:=todoRequest(c);if !ok{return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
+	userID:=c.GetUint("userID")
+	t,err:=h.target(ctx,userID,r.TargetID);if err!=nil{todoAPIError(c,err);return}
+	if t.Revision!=r.Revision{todoAPIError(c,fmt.Errorf("每日 TODO 配置已变化，请重新加载"));return}
+	var p DailyTodoPrepared
+	if len(r.AttemptIDs)>0{p,err=h.service().PreviewRetry(ctx,userID,t.ID,time.Now(),r.AttemptIDs,r.Options)}else{p,err=h.service().PreviewOptions(ctx,userID,t.ID,time.Now(),r.Options)}
+	if err!=nil{todoAPIError(c,err);return}
+	// Recheck revision after remote I/O so a concurrent configuration save
+	// cannot be displayed as a current approved preview.
+	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
+	if latest.Revision!=r.Revision||latest.RunToken!=""{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
+	c.JSON(http.StatusOK,gin.H{"digest":p.Digest,"items":p.Items,"revision":t.Revision,"fields":p.snapshot.Fields})
+}
+func(h *DailyTodoHandler) Execute(c *gin.Context){
+	r,ok:=todoRequest(c);if !ok{return}
+	if r.Digest==""||!r.Confirmed{todoAPIError(c,fmt.Errorf("每日 TODO 请先确认当前预览"));return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),4*time.Minute);defer cancel()
+	result,err:=h.service().RunOptions(ctx,c.GetUint("userID"),r.TargetID,r.Revision,r.Digest,time.Now(),r.Options,r.AttemptIDs)
+	if err!=nil{
+		msg:="每日 TODO 本次结果未完全确认，请先刷新同步记录"
+		if strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
+		c.JSON(http.StatusConflict,gin.H{"error":msg,"result":result});return
+	}
+	c.JSON(http.StatusOK,gin.H{"result":result})
+}
+func(h *DailyTodoHandler) Auto(c *gin.Context){
+	r,ok:=todoRequest(c);if !ok{return}
+	if err:=h.store().SetAuto(c.Request.Context(),c.GetUint("userID"),r.TargetID,r.Revision,r.Enabled);err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"enabled":r.Enabled})
+}
+func(h *DailyTodoHandler) Records(c *gin.Context){
+	id,err:=strconv.ParseUint(c.Query("target_id"),10,64);if err!=nil||id==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标无效"));return}
+	ctx:=c.Request.Context()
+	t,err:=h.target(ctx,c.GetUint("userID"),uint(id));if err!=nil{todoAPIError(c,err);return}
+	db:=h.DB.WithContext(ctx)
+	query:=db.Where("target_id = ?",t.ID)
+	if raw:=c.Query("before_id");raw!=""{before,e:=strconv.ParseUint(raw,10,64);if e!=nil||before==0{todoAPIError(c,fmt.Errorf("每日 TODO 记录游标无效"));return};query=query.Where("id < ?",before)}
+	var rows []model.DailyTodoAttempt
+	if err:=query.Order("id DESC").Limit(101).Find(&rows).Error;err!=nil{todoAPIError(c,err);return}
+	more:=len(rows)>100
+	if more{rows=rows[:100]}
+	out:=make([]gin.H,0,len(rows))
+	for _,row:=range rows{
+		var mutation integration.DailyTodoMutation
+		if err:=json.Unmarshal([]byte(row.OperationJSON),&mutation);err!=nil{todoAPIError(c,err);return}
+		out=append(out,gin.H{"id":row.ID,"date":row.Date,"record_id":row.RecordID,"state":row.State,"item":mutation,"created_at":row.CreatedAt})
+	}
+	var next uint
+	if more{next=rows[len(rows)-1].ID}
+	var unresolved int64
+	if err:=db.Model(&model.DailyTodoAttempt{}).Where("target_id = ? AND state IN ?",t.ID,[]string{integration.DailyTodoPendingAttempt,integration.DailyTodoUnknown}).Count(&unresolved).Error;err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"items":out,"next":next,"unresolved":unresolved})
+}
+func(h *DailyTodoHandler) Reconcile(c *gin.Context){
+	r,ok:=todoRequest(c);if !ok{return}
+	if !r.Confirmed||r.AttemptID==0||r.RecordID==""{todoAPIError(c,fmt.Errorf("每日 TODO 请明确确认核对的原行"));return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
+	if err:=h.service().Reconcile(ctx,c.GetUint("userID"),r.TargetID,r.AttemptID,r.Revision,r.RecordID);err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"confirmed":true})
+}
+func(h *DailyTodoHandler) Recover(c *gin.Context){
+	r,ok:=todoRequest(c);if !ok{return}
+	if !r.Confirmed{todoAPIError(c,fmt.Errorf("每日 TODO 请确认所有旧服务实例已停止或升级"));return}
+	if _,err:=h.target(c.Request.Context(),c.GetUint("userID"),r.TargetID);err!=nil{todoAPIError(c,err);return}
+	if err:=h.service().Recover(c.Request.Context(),c.GetUint("userID"),r.TargetID,r.Revision,time.Now());err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"recovered":true})
+}
+
+func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
+	var r struct{TargetID uint `json:"target_id"`;Revision uint64 `json:"revision"`;Name string `json:"name"`}
+	if c.ShouldBindJSON(&r)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 模板无效"));return}
+	r.Name=strings.TrimSpace(r.Name)
+	if r.Name==""||len([]rune(r.Name))>60{todoAPIError(c,fmt.Errorf("每日 TODO 模板名称应为1–60个字符"));return}
+	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
+	userID:=c.GetUint("userID")
+	t,err:=h.target(ctx,userID,r.TargetID);if err!=nil{todoAPIError(c,err);return}
+	if t.Revision!=r.Revision||t.RunToken!=""{todoAPIError(c,fmt.Errorf("每日 TODO 配置已变化或正在同步"));return}
+	var cfg integration.DailyTodoConfig
+	if json.Unmarshal([]byte(t.ConfigJSON),&cfg)!=nil||cfg.Validate()!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 配置无效"));return}
+	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(h.DB.WithContext(ctx)),userID,t.AppToken,t.TableID);if err!=nil{todoAPIError(c,err);return}
+	snapshot,err:=remote.Snapshot(ctx);if err!=nil{todoAPIError(c,err);return}
+	m:=cfg.Mapping
+	names,states,err:=integration.ResolveDailyTodoFields(snapshot,m.FieldTypes,m.StatusField,m.StatusOptionIDs);if err!=nil{todoAPIError(c,err);return}
+	tpl:=dailyTodoTemplate{Name:r.Name,Fields:map[string]string{},Statuses:map[integration.DailyTodoState]string{}}
+	for role,id:=range map[string]string{"title":m.TitleField,"date":m.DateField,"status":m.StatusField,"time":cfg.TimeField,"duration":cfg.DurationField,"category":cfg.CategoryField}{if id!=""{tpl.Fields[role]=names[id]}}
+	for state,v:=range states{tpl.Statuses[state]=fmt.Sprint(v)}
+	err=h.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
+		var user model.User
+		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").First(&user,userID).Error;err!=nil{return err}
+		var current model.DailyTodoTarget
+		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND user_id = ?",t.ID,userID).First(&current).Error;err!=nil{return err}
+		if current.Revision!=r.Revision||current.RunToken!=""{return fmt.Errorf("每日 TODO 配置已变化")}
+		list,err:=h.templates(tx,userID);if err!=nil{return err}
+		found:=false
+		for i:=range list{if list[i].Name==r.Name{list[i]=tpl;found=true;break}}
+		if !found{if len(list)>=50{return fmt.Errorf("每日 TODO 个人模板最多50个")};list=append(list,tpl)}
+		raw,err:=json.Marshal(list);if err!=nil{return err}
+		return tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"key"}},DoUpdates:clause.Assignments(map[string]any{"value":string(raw),"deleted_at":nil})}).Create(&model.UserConfig{UserID:userID,Key:dailyTodoTemplateKey,Value:string(raw)}).Error
+	})
+	if err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"template":tpl})
+}
