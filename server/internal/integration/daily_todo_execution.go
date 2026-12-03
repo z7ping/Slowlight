@@ -21,6 +21,7 @@ const (
 type DailyTodoMutation struct {
 	Operation DailyTodoOperation
 	Date      string
+	Title string
 }
 
 type DailyTodoReceipt struct {
@@ -29,7 +30,7 @@ type DailyTodoReceipt struct {
 }
 
 type DailyTodoExecutionResult struct {
-	Confirmed, Rejected, Unknown, Unchanged int
+	Confirmed, Rejected, Unknown, Unchanged, Skipped int
 }
 
 type DailyTodoJournal interface {
@@ -84,6 +85,8 @@ func validateDailyTodoMutations(items []DailyTodoMutation) error {
 		}
 		keys[op.Key] = true
 		switch op.Action {
+		case "skip":
+			if op.RecordID!="" || len(op.Changes)!=0 { return fmt.Errorf("每日 TODO 跳过计划无效") }
 		case "create":
 			if op.RecordID != "" || len(op.Changes)==0 { return fmt.Errorf("每日 TODO 新建计划无效") }
 		case "update", "cancel":
@@ -113,6 +116,7 @@ func ExecuteDailyTodoMutations(ctx context.Context, items []DailyTodoMutation, j
 		if err:=ctx.Err(); err!=nil { return result, err }
 		op:=item.Operation
 		if op.Action=="unchanged" { result.Unchanged++; continue }
+		if op.Action=="skip" { result.Skipped++; continue }
 		token, err:=DailyTodoUUID()
 		if err!=nil { return result, err }
 		if err:=journal.Begin(ctx,item,token); err!=nil { return result, err }

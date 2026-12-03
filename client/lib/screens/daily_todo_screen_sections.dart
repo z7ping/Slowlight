@@ -1,0 +1,412 @@
+part of 'daily_todo_screen.dart';
+
+extension _DailyTodoSections on _DailyTodoScreenState {
+  Widget _card(Widget child) => FxCard(
+    expanded: true, padding: const EdgeInsets.all(SlowlightSpacing.xl), child: child);
+  Widget _gap() => const SizedBox(height: SlowlightSpacing.md);
+  Widget _caption(String text) => Text(text, style: SlowlightTypography.caption(context));
+  Widget _feedback(String text, {bool error = false}) => Padding(
+    padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+    child: _card(Text(text, style: error
+        ? TextStyle(color: Theme.of(context).colorScheme.error) : null)),
+  );
+  Widget _actions(List<Widget> children) => Wrap(
+      spacing: SlowlightSpacing.md, runSpacing: SlowlightSpacing.md, children: children);
+
+  Widget _workspaceHeader() => _card(Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Slowlight → 飞书', style: TextStyle(fontWeight: FontWeight.w600)),
+          _caption('云端模式 · ${_draft.habits.length} 个习惯 · ${_draft.windowDays} 天'),
+        ])),
+        FxButton(label: '刷新', size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
+          onPressed: _busy ? null : _refresh),
+      ]),
+      _actions([
+        FxChip(label: _targetId == null ? '未绑定' : _targetBusy ? '执行中 / 待核对' :
+          _target['auto_enabled'] == true ? '自动同步开启' : '自动同步关闭'),
+        if (_dirty) const FxChip(label: '未保存草稿'),
+        if (_writeUncertain) const FxChip(label: '结果未确认'),
+      ]),
+    ],
+  ));
+
+  Widget _draftFooter() => Padding(
+    padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+    child: _card(_actions([
+      FxButton(label: '放弃草稿', variant: FxButtonVariant.outline, onPressed: _busy ? null : () async {
+        if (!await _discardIfDirty() || !mounted || _blocked) return;
+        final latest = _targets.where((t) => t['id'] == _targetId).toList();
+        setState(() { _selectTarget(latest.isEmpty ? {} : latest.single); _tab = 0; _error = null; });
+        if (_targetId != null) await _perform(_loadRecords);
+      }),
+      FxButton(label: '保存配置', onPressed: _busy || !_inspected || _writeUncertain ? null : _save),
+    ])),
+  );
+
+  Widget _tabBody() {
+    switch (_tab) {
+      case 1: return _fieldsView();
+      case 2: return _habitsView();
+      case 3: return _previewView();
+      case 4: return _recordsView();
+      default: return _overview();
+    }
+  }
+
+  Widget _overview() => ListView(padding: EdgeInsets.zero, children: [
+    const FxSectionHeader(title: '目标表'),
+    _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (_targets.isNotEmpty) ...[
+        FxSelect<int>(
+          value: _targetId ?? 0, enabled: !_busy && (!_writeUncertain || _targetId == null),
+          options: [
+            for (final t in _targets)
+              FxSelectOption(value: t['id'] as int,
+                  label: '每日 TODO · ${todoText(t['table_id'])}'),
+            const FxSelectOption(value: 0, label: '绑定其他目标表'),
+          ],
+          onChanged: _switchTarget,
+        ),
+        _gap(),
+      ],
+      FxInput(label: '实际待办表链接', controller: _link,
+        placeholder: 'https://…feishu.cn/base/…?table=…',
+        enabled: !_busy && (!_writeUncertain || _targetId == null),
+        onChanged: (_) => _edit(() {
+          _inspected = false;
+        })),
+      _gap(),
+      _actions([
+        FxButton(label: '确认并检查映射', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : _inspect),
+        if (_targetId != null) FxButton(label: '查看同步记录', variant: FxButtonVariant.outline,
+            onPressed: _busy ? null : () => _changeTab(4)),
+      ]),
+      _gap(),
+      _caption('必须包含明确的表 ID；不会自动选择第一张表，也不会创建标准模板。'),
+    ])),
+    _gap(),
+    const FxSectionHeader(title: '维护策略'),
+    _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FxInput(label: '滚动窗口（含当天，1–90 天）', controller: _days,
+        enabled: !_busy && _inspected,
+        keyboardType: TextInputType.number,
+        onChanged: (value) => _edit(() => _draft.windowDays = int.tryParse(value) ?? 0)),
+      _gap(),
+      FxCheckbox(value: _draft.exclusive, enabled: !_busy && _inspected,
+        label: '已确认同一批行由 Slowlight 唯一执行',
+        onChanged: (value) => _edit(() => _draft.exclusive = value)),
+      _caption('原飞书工作流可以继续运行，但不要与 Slowlight 重复创建或改写同一批行。'),
+      _gap(),
+      FxSwitch(value: _target['auto_enabled'] == true, label: '自动同步',
+        description: '云端每 5 分钟核对；首次手动完整成功后可开启。',
+        onChanged: _busy || _dirty || _targetId == null ||
+            (_target['auto_enabled'] != true && (_writeUncertain ||
+              (_target['manual_verified'] != true || _targetBusy)))
+            ? null : _auto),
+      _gap(),
+      _caption('最近结果：${_resultName(todoText(_target['last_result']))}'),
+      if (_targetBusy) ...[
+        _gap(),
+        FxButton(label: '恢复遗留执行锁', variant: FxButtonVariant.outline,
+          onPressed: _busy || _dirty ? null : _recover),
+      ],
+    ])),
+    _gap(),
+    const FxSectionHeader(title: '手动同步'),
+    _card(_actions([
+      FxButton(label: '预览变更', onPressed: _ready && !_busy ? () {
+        setState(() { _history = false; _invalidate(); }); return _preview();
+      } : null),
+      FxButton(label: '历史补录', variant: FxButtonVariant.outline,
+        onPressed: _ready && !_busy ? () {
+          setState(() { _history = true; _invalidate(); _tab = 3; });
+        } : null),
+    ])),
+  ]);
+
+  Widget _fieldsView() {
+    if (!_inspected) return ListView(children: [
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('请先读取真实目标表字段'),
+        _gap(),
+        FxButton(label: '前往目标表', onPressed: _busy ? null : () => _changeTab(0)),
+      ])),
+    ]);
+    final validation = _draft.validate(_fields);
+    final options = _draft.statusOptions(_fields);
+    return ListView(padding: EdgeInsets.zero, children: [
+      const FxSectionHeader(title: '当前表字段映射'),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy,
+          options: [
+            const FxSelectOption(value: '__preset', label: '已有待办表（内置预设）'),
+            for (var i = 0; i < _templates.length; i++)
+              FxSelectOption(value: '$i', label: todoText(_templates[i]['Name'])),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            _edit(() {
+              if (value == '__preset') {
+                _draft.applyTemplate(_fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
+              } else {
+                final tpl = _templates[int.parse(value)];
+                _draft.applyTemplate(_fields, todoMap(tpl['Fields']), todoMap(tpl['Statuses']));
+              }
+            });
+          }),
+        _gap(),
+        _caption('模板仅提供建议，实际字段 ID 与类型须重新确认。'),
+        for (final entry in DailyTodoDraft.roles.entries) ...[
+          const SizedBox(height: SlowlightSpacing.xl),
+          _fieldSelector(entry.key, entry.value),
+        ],
+      ])),
+      _gap(),
+      const FxSectionHeader(title: '状态规则'),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final entry in DailyTodoDraft.states.entries) ...[
+          Text(entry.value),
+          _gap(),
+          FxSelect<String>(
+            value: options.any((o) => o['id'] == _draft.statuses[entry.key])
+                ? _draft.statuses[entry.key] : null,
+            placeholder: '请选择真实状态选项', enabled: !_busy,
+            options: [for (final o in options)
+              FxSelectOption(value: todoText(o['id']), label: todoText(o['name']))],
+            onChanged: (value) => _edit(() {
+              if (value != null) _draft.statuses[entry.key] = value;
+            }),
+          ),
+          _gap(),
+          _caption(_draft.statuses[entry.key] ?? '未绑定'),
+          _gap(),
+        ],
+        if (validation != null) Text(validation,
+            style: TextStyle(color: Theme.of(context).colorScheme.error))
+        else const Text('字段和状态选项已识别，保存后生效。'),
+        _gap(),
+        FxButton(label: '保存为我的模板', variant: FxButtonVariant.outline,
+          onPressed: _busy || _dirty || _targetId == null || validation != null
+              ? null : _saveTemplate),
+      ])),
+    ]);
+  }
+
+  Widget _fieldSelector(String role, String label) {
+    final choices = _draft.optionsFor(_fields, role);
+    final id = _draft.fields[role] ?? '';
+    final optional = role == 'time' || role == 'duration' || role == 'category';
+    final exists = choices.any((f) => f['field_id'] == id);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('$label · ${optional ? '选填 / 写入' : '必填 / 读写'}'),
+      _gap(),
+      FxSelect<String>(
+        value: exists ? id : (optional && id.isEmpty ? '' : null),
+        placeholder: '选择实际字段', enabled: !_busy,
+        options: [
+          if (optional) const FxSelectOption(value: '', label: '不映射'),
+          for (final f in choices)
+            FxSelectOption(value: todoText(f['field_id']), label: todoText(f['field_name'])),
+        ],
+        onChanged: (value) => _edit(() {
+          _draft.fields[role] = value ?? '';
+          if (role == 'status') _draft.statuses.clear();
+        }),
+      ),
+      _caption(id.isEmpty ? '未绑定' : exists ? id : '$id · 字段已失效'),
+    ]);
+  }
+
+  Widget _habitsView() {
+    if (!_inspected) return _fieldsView();
+    final habits = <Map<String, dynamic>>[
+      ..._habits,
+      for (final id in _draft.habits.keys)
+        if (!_habits.any((h) => h['id'] == id))
+          {'id': id, 'name': '已删除的习惯 #$id', 'deleted': true},
+    ];
+    return ListView.builder(
+      padding: EdgeInsets.zero, itemCount: habits.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const FxSectionHeader(title: '习惯映射'),
+          _caption('逐项启用；首次按日期和标题找原行，以后按记录 ID 更新。'),
+          _gap(),
+          if (habits.isEmpty) const Text('当前云端没有可选习惯。'),
+        ]);
+        final habit = habits[index - 1];
+        final id = habit['id'] as int;
+        final selected = _draft.habits[id];
+        return Padding(padding: const EdgeInsets.only(bottom: SlowlightSpacing.md),
+          child: _card(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              ConstrainedBox(constraints: BoxConstraints(
+                minHeight: SlowlightPlatformDensity.usesMobileTouchTargets
+                    ? SlowlightControlSize.minTouchTarget : SlowlightControlSize.buttonSm),
+                child: FxCheckbox(value: selected != null,
+                  label: todoText(habit['name']), enabled: !_busy,
+                  onChanged: (value) => _edit(() {
+                    if (value) _draft.habits[id] = {'HabitID': id, 'Title': '', 'Category': ''};
+                    else _draft.habits.remove(id);
+                  }))),
+              if (selected != null) _caption(todoText(selected['Title']).isEmpty
+                  ? '标题跟随习惯名称' : todoText(selected['Title'])),
+              if (habit['deleted'] == true) _caption('删除后保留历史绑定，请核对未来取消预览。'),
+            ])),
+            if (selected != null && habit['deleted'] != true)
+              FxButton(label: '编辑', size: FxButtonSize.sm, variant: FxButtonVariant.outline,
+                  onPressed: _busy ? null : () => _editHabit(id)),
+          ])),
+        );
+      },
+    );
+  }
+
+  String _actionName(String action) => const {
+    'create': '新建', 'bind': '绑定', 'update': '更新', 'cancel': '取消',
+    'unchanged': '无变更', 'conflict': '冲突', 'skip': '跳过',
+  }[action] ?? action;
+
+  String _resultName(String state) => const {
+    'confirmed': '已确认', 'rejected': '明确失败', 'unknown': '结果未确认',
+    'pending': '待核对', 'partial': '部分成功', 'failed': '未完成',
+  }[state] ?? (state.isEmpty ? '尚未执行' : state);
+
+  String _fieldName(String id) {
+    for (final field in _fields) {
+      if (field['field_id'] == id) return todoText(field['field_name']);
+    }
+    return id;
+  }
+
+  Widget _previewView() {
+    final filtered = _filter == 'all' ? _items :
+        _items.where((item) => _op(item)['Action'] == _filter).toList();
+    final conflicts = _items.where((item) => _op(item)['Action'] == 'conflict').length;
+    return ListView.builder(
+      padding: EdgeInsets.zero, itemCount: filtered.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const FxSectionHeader(title: '差异预览'),
+          _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FxSegmented(labels: const ['滚动维护', '历史补录'],
+                selectedIndex: _history ? 1 : 0,
+                onChanged: (i) {
+                  if (_busy) return;
+                  setState(() { _history = i == 1; _invalidate(); });
+                }),
+            if (_history) ...[
+              _gap(),
+              FxInput(label: '起始日期 YYYY-MM-DD', controller: _from, enabled: !_busy,
+                  onChanged: (_) => setState(_invalidate)),
+              _gap(),
+              FxInput(label: '截止日期 YYYY-MM-DD', controller: _through, enabled: !_busy,
+                  onChanged: (_) => setState(_invalidate)),
+              _caption('历史仅补录实际打卡事实，保留旧行计划字段。'),
+            ],
+            _gap(),
+            if (_retryIds.isNotEmpty) _caption('本次仅重试选定失败行'),
+            _actions([
+              FxButton(label: '生成预览', onPressed: _ready && !_busy
+                  ? () => _preview(preserveRetry: _retryIds.isNotEmpty) : null),
+              FxButton(label: '确认执行', onPressed: _ready && !_busy && _digest != null &&
+                  conflicts == 0 && _draft.exclusive ? _execute : null),
+            ]),
+            if (!_ready) _caption('请先保存配置，开启至少一个习惯并核对执行状态。'),
+            if (!_draft.exclusive) _caption('确认唯一执行端后才能写入。'),
+            if (_digest != null) ...[
+              _gap(),
+              _actions([
+                for (final action in ['create','bind','update','cancel','conflict','unchanged','skip'])
+                  FxChip(label: '${_actionName(action)} ${_items.where((i) => _op(i)['Action'] == action).length}'),
+              ]),
+              _gap(),
+              FxSelect<String>(value: _filter, enabled: !_busy,
+                options: [
+                  const FxSelectOption(value: 'all', label: '全部'),
+                  for (final action in ['create','bind','update','cancel','conflict','unchanged','skip'])
+                    FxSelectOption(value: action, label: _actionName(action)),
+                ],
+                onChanged: (value) => setState(() => _filter = value ?? 'all')),
+              if (_items.isEmpty) _caption('当前范围无差异。'),
+            ],
+          ])),
+          _gap(),
+        ]);
+        final item = filtered[index - 1];
+        final op = _op(item);
+        final action = todoText(op['Action']);
+        final changes = todoMap(op['Changes']);
+        return Padding(padding: const EdgeInsets.only(bottom: SlowlightSpacing.md),
+          child: _card(FxExpansionTile(
+            key: ValueKey('${todoMap(op['Key'])['HabitID']}:${todoMap(op['Key'])['Occurrence']}'),
+            title: Text('${todoText(item['Date'])} · ${todoText(item['Title'])}'),
+            subtitle: Text('${_actionName(action)} · ${todoText(op['RecordID']).isEmpty ? '尚未绑定' : op['RecordID']}'),
+            dense: true,
+            children: [
+              if (todoText(op['Reason']).isNotEmpty) Text(todoText(op['Reason'])),
+              for (final change in changes.entries) Padding(
+                padding: const EdgeInsets.only(bottom: SlowlightSpacing.xs),
+                child: Text('${_fieldName(change.key)}：${todoMap(change.value)['Before'] ?? '空'} → ${todoMap(change.value)['After'] ?? '空'}')),
+              if (action == 'conflict')
+                FxButton(label: '处理冲突', variant: FxButtonVariant.outline,
+                  onPressed: _busy ? null : () => _resolve(item)),
+            ],
+          )),
+        );
+      },
+    );
+  }
+
+  Widget _recordsView() => ListView.builder(
+    padding: EdgeInsets.zero, itemCount: _records.length + 2,
+    itemBuilder: (context, index) {
+      if (index == 0) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const FxSectionHeader(title: '同步记录'),
+        _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_unresolved == null ? '未确认数量未知' : '待核对 $_unresolved 行'),
+          _gap(),
+          if (_recordError != null) Text(_recordError!, style: TextStyle(
+            color: Theme.of(context).colorScheme.error)),
+          _actions([
+            FxButton(label: '刷新记录', variant: FxButtonVariant.outline,
+              onPressed: _busy || _targetId == null ? null : _refresh),
+            if (_targetBusy) FxButton(label: '恢复遗留执行锁', variant: FxButtonVariant.outline,
+              onPressed: _busy || _dirty ? null : _recover),
+          ]),
+          if (_recordsLoaded && _records.isEmpty) _caption('尚无执行记录'),
+          if (!_recordsLoaded && _recordError == null) _caption('尚未读取同步记录'),
+        ])),
+        _gap(),
+      ]);
+      if (index == _records.length + 1) return _nextRecord > 0
+          ? FxButton(label: '加载更多', variant: FxButtonVariant.outline,
+            onPressed: _busy ? null : () => _perform(() => _loadRecords(more: true)))
+          : const SizedBox.shrink();
+      final record = _records[index - 1], item = todoMap(record['item']);
+      final op = _op(item), state = todoText(record['state']);
+      return Padding(padding: const EdgeInsets.only(bottom: SlowlightSpacing.md),
+        child: _card(FxExpansionTile(
+          key: ValueKey(record['id']),
+          title: Text('${record['date']} · ${todoText(item['Title']).isEmpty ? '习惯 #${todoMap(op['Key'])['HabitID']}' : item['Title']}'),
+          subtitle: Text('${_actionName(todoText(op['Action']))} · ${_resultName(state)}'),
+          dense: true,
+          children: [
+            _caption('原行：${todoText(record['record_id']).isEmpty ? '未知' : record['record_id']}'),
+            _caption('执行时间：${todoText(record['created_at'])}'),
+            for (final entry in todoMap(op['Changes']).entries)
+              Text('${_fieldName(entry.key)}：${todoMap(entry.value)['Before'] ?? '空'} → ${todoMap(entry.value)['After'] ?? '空'}'),
+            if (state == 'rejected') FxButton(label: '重试此失败行', variant: FxButtonVariant.outline,
+              onPressed: _busy || !_ready ? null : () => _retry(record)),
+            if (state == 'unknown' || state == 'pending')
+              FxButton(label: '核对结果', variant: FxButtonVariant.outline,
+                onPressed: _busy || _targetBusy || _dirty ? null : () => _reconcile(record)),
+          ],
+        )),
+      );
+    },
+  );
+}

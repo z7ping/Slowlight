@@ -1,0 +1,716 @@
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../models/daily_todo_draft.dart';
+import '../repositories/feishu_integration_repository.dart';
+import '../services/api_service.dart';
+import '../services/auth_service.dart';
+import '../services/data_mode_manager.dart';
+import '../ui/fx.dart';
+
+part 'daily_todo_screen_sections.dart';
+
+class DailyTodoScreen extends StatefulWidget {
+  final FeishuIntegrationRepository repository;
+  final Future<int?> Function()? accountId;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId});
+
+  @override
+  State<DailyTodoScreen> createState() => _DailyTodoScreenState();
+}
+
+class _DailyTodoScreenState extends State<DailyTodoScreen> {
+  final _link = TextEditingController();
+  final _days = TextEditingController(text: '14');
+  final _from = TextEditingController();
+  final _through = TextEditingController();
+  final _choices = <Map<String, dynamic>>[];
+  List<int> _retryIds = [];
+  List<Map<String, dynamic>> _targets = [], _habits = [], _templates = [];
+  List<Map<String, dynamic>> _fields = [], _items = [], _records = [];
+  Map<String, dynamic> _target = {};
+  DailyTodoDraft _draft = DailyTodoDraft();
+  int _tab = 0, _epoch = 0, _nextRecord = 0;
+  int? _account;
+  int? _unresolved;
+  bool _busy = false, _loaded = false, _dirty = false, _inspected = false;
+  bool _history = false, _recordsLoaded = false, _blocked = false;
+  bool _leaving = false, _confirmingExit = false, _writeUncertain = false;
+  String? _error, _notice, _recordError, _digest;
+  String _app = '', _table = '', _today = '', _filter = 'all';
+
+  int? get _targetId => _target['id'] as int?;
+  int get _revision => _target['revision'] as int? ?? 0;
+  bool get _targetBusy => _target['busy'] == true;
+  bool get _ready => _targetId != null && !_dirty && !_targetBusy &&
+      !_writeUncertain && !_blocked && _recordError == null &&
+      _unresolved == 0 && _draft.habits.isNotEmpty;
+  String get _targetLink => _app.isEmpty || _table.isEmpty
+      ? '' : 'https://feishu.cn/base/$_app?table=$_table';
+
+  @override
+  void initState() {
+    super.initState();
+    DataModeManager().addListener(_modeChanged);
+    _initialize();
+  }
+
+  @override
+  void dispose() {
+    DataModeManager().removeListener(_modeChanged);
+    for (final controller in [_link, _days, _from, _through]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _modeChanged() {
+    if (!mounted || DataModeManager().isCloud) return;
+    ++_epoch;
+    setState(() {
+      _blocked = true;
+      _writeUncertain = _writeUncertain || _busy;
+      _busy = false;
+      _targets = []; _habits = []; _templates = []; _target = {};
+      _fields = []; _items = []; _records = [];
+      _draft = DailyTodoDraft();
+      _link.clear();
+      _digest = null;
+      _dirty = false;
+      _error = '数据模式已变化，请返回飞书设置。云端自动同步不会因本机模式切换而停止。';
+    });
+  }
+
+  bool _current(int epoch) => mounted && !_blocked && epoch == _epoch;
+
+  Future<int?> _readAccount() async => widget.accountId != null
+      ? await widget.accountId!() : (await AuthService.getUser())?.id;
+
+  Future<void> _assertAccount() async {
+    if (!mounted || !DataModeManager().isCloud || _blocked) {
+      throw StateError('每日 TODO 仅支持当前云端账户');
+    }
+    final userId = await _readAccount();
+    if (userId == null || userId != _account) {
+      if (mounted) {
+        ++_epoch;
+        setState(() {
+          _blocked = true;
+          _busy = false;
+          _targets = []; _habits = []; _templates = []; _target = {};
+          _fields = []; _items = []; _records = [];
+          _draft = DailyTodoDraft(); _digest = null; _link.clear();
+          _dirty = false;
+          _error = '云端账户已变化，请返回后重新进入。';
+        });
+      }
+      throw StateError('云端账户已变化');
+    }
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String operation, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+  }) async {
+    await _assertAccount();
+    final epoch = _epoch;
+    final response = await widget.repository.dailyTodo(operation,
+        body: body,
+        query: {...?query, 'account_id': '$_account'});
+    await _assertAccount();
+    if (!_current(epoch)) throw StateError('请求所属工作区已变化');
+    return response;
+  }
+
+  Future<void> _initialize() async {
+    if (_busy) return;
+    setState(() { _busy = true; _error = null; });
+    final epoch = _epoch;
+    try {
+      if (!DataModeManager().isCloud) throw StateError('本机模式不支持每日 TODO');
+      _account = await _readAccount();
+      if (_account == null) throw StateError('请先登录云端账号');
+      await _refreshWorkspace(selectInitial: true);
+      if (_targetId != null) await _loadRecords();
+      if (_current(epoch)) setState(() => _loaded = true);
+    } catch (error) {
+      if (_current(epoch)) setState(() => _error = '$error');
+    } finally {
+      if (_current(epoch)) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _perform(Future<void> Function() action, {bool write = false}) async {
+    if (_busy || _blocked) return;
+    final epoch = _epoch;
+    setState(() { _busy = true; _error = null; _notice = null; });
+    try {
+      await action();
+    } catch (error) {
+      if (_current(epoch)) {
+        setState(() {
+          _error = '$error';
+          if (write && (error is! DailyTodoRequestRejected || (error.result?['Unknown'] as int? ?? 0) > 0)) {
+            _writeUncertain = true;
+            _error = '操作结果未确认。请刷新工作区并核对同步记录，勿重复提交。\n$error';
+          }
+        });
+        FxNotice.showContent(context, Text(_error ?? '每日 TODO 操作未完成'),
+            variant: FxNoticeVariant.warning);
+      }
+    } finally {
+      if (_current(epoch)) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _refreshWorkspace({bool selectInitial = false}) async {
+    final data = await _request('workspace');
+    if (!mounted || _blocked) return;
+    setState(() {
+      _targets = todoList(data['targets']);
+      _habits = todoList(data['habits']);
+      _templates = todoList(data['templates']);
+      _today = todoText(data['today']);
+      if (selectInitial && _targets.isNotEmpty) {
+        _selectTarget(_targets.first);
+      } else if (_targetId != null) {
+        final matches = _targets.where((t) => t['id'] == _targetId).toList();
+        if (matches.isNotEmpty) {
+          final latest = matches.single;
+          if (latest['revision'] != _revision && !_dirty) {
+            _selectTarget(latest);
+          } else if (latest['revision'] != _revision && _dirty) {
+            _error = '云端配置已变化；草稿保留。请放弃草稿并重新选择目标。';
+            _invalidate();
+          } else {
+            _target = latest;
+          }
+        } else {
+          _error = '当前目标已不存在，请重新选择。';
+          _target = {};
+          _invalidate();
+        }
+      }
+    });
+  }
+
+  void _selectTarget(Map<String, dynamic> target) {
+    _target = target;
+    _app = todoText(target['app_token']);
+    _table = todoText(target['table_id']);
+    _draft = DailyTodoDraft.fromConfig(todoMap(target['config']));
+    _link.text = _targetLink;
+    _days.text = '${_draft.windowDays}';
+    _fields = [];
+    _inspected = false;
+    _dirty = false;
+    _records = [];
+    _recordsLoaded = false;
+    _recordError = null;
+    _nextRecord = 0;
+    _unresolved = null;
+    _invalidate();
+  }
+
+  void _invalidate({bool keepChoices = false}) {
+    _digest = null;
+    _items = [];
+    _filter = 'all';
+    if (!keepChoices) _choices.clear();
+    _retryIds = [];
+  }
+
+  void _edit(VoidCallback change) {
+    if (_busy || _blocked) return;
+    setState(() {
+      change();
+      _dirty = true;
+      _invalidate();
+    });
+  }
+
+  Future<bool> _discardIfDirty() async {
+    if (!_dirty) return true;
+    return await FxDialog.confirm(
+      context: context, title: '放弃未保存的映射？',
+      content: '当前配置草稿将丢失，已保存的配置和原行绑定不变。',
+      confirmText: '放弃修改', draftDiscard: true,
+    ) == true;
+  }
+
+  Future<void> _switchTarget(int? id) async {
+    if (_busy || (_writeUncertain && _targetId != null) || !await _discardIfDirty() || !mounted || _blocked) return;
+    setState(() {
+      if (id == 0 || id == null) {
+        _selectTarget({});
+      } else {
+        _selectTarget(_targets.firstWhere((t) => t['id'] == id));
+      }
+      _tab = 0;
+      _error = null;
+      _notice = null;
+      _writeUncertain = false;
+    });
+    if (_targetId != null) await _perform(_loadRecords);
+  }
+
+  Future<void> _inspect() async {
+    final link = _link.text.trim();
+    if (link.isEmpty) { setState(() => _error = '请填写实际待办表链接'); return; }
+    if (_targetId != null && link != _targetLink && _dirty) {
+      final confirmed = await FxDialog.confirm(context: context,
+        title: '检查其他目标表？', content: '其他目标表将使用独立配置，当前未保存的映射草稿会丢失。',
+        confirmText: '检查目标');
+      if (confirmed != true || !mounted || _blocked) return;
+    }
+    if (_writeUncertain && _targetId != null) return;
+    await _perform(() async {
+      final data = await _request('inspect', body: {'link': link});
+      final app = todoText(data['app_token']), table = todoText(data['table_id']);
+      final fields = todoList(data['fields']);
+      setState(() {
+        if (app != _app || table != _table) {
+          final matches = _targets.where((t) =>
+              t['app_token'] == app && t['table_id'] == table).toList();
+          _selectTarget(matches.isEmpty ? {} : matches.single);
+          _app = app; _table = table; _link.text = link;
+          if (matches.isEmpty) {
+            _draft.applyTemplate(fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
+            _dirty = true;
+          }
+        }
+        _fields = fields;
+        _inspected = true;
+        _tab = 1;
+        _invalidate();
+      });
+      if (_targetId != null) await _loadRecords();
+    });
+  }
+
+  Future<void> _save() async {
+    if (_busy || !_dirty || !_inspected) return;
+    final validation = _draft.validate(_fields);
+    if (validation != null) { setState(() { _error = validation; _tab = 1; }); return; }
+    if (int.tryParse(_days.text.trim()) != _draft.windowDays) {
+      setState(() => _error = '维护窗口必须是 1–90 天'); return;
+    }
+    final confirmed = await FxDialog.confirm(
+      context: context, title: '保存每日 TODO 配置',
+      content: '保存后旧预览失效，自动同步暂停；已有飞书记录及原行绑定保留。',
+      confirmText: '保存配置',
+    );
+    if (confirmed != true || !mounted || _busy || _blocked) return;
+    await _perform(() async {
+      final data = await _request('config', body: {
+        'link': _targetLink, 'revision': _revision, 'config': _draft.toConfig(),
+      });
+      setState(() {
+        _target = data;
+        _dirty = false;
+        _invalidate();
+        _notice = '配置已保存，自动同步尚未开启。';
+      });
+      await _refreshWorkspace();
+      await _loadRecords();
+    }, write: true);
+  }
+
+  Map<String, dynamic> _requestContext() => {
+    'target_id': _targetId, 'revision': _revision,
+  };
+
+  Map<String, dynamic> _options() => {
+    'From': _history ? _from.text.trim() : '',
+    'Through': _history ? _through.text.trim() : '',
+    'Choices': _choices,
+  };
+
+  Future<void> _preview({bool preserveRetry = false}) async {
+    if (!_ready || _busy) return;
+    if (_history && (_from.text.trim().isEmpty || _through.text.trim().isEmpty)) {
+      setState(() => _error = '请选择历史起止日期'); return;
+    }
+    if (!preserveRetry) _retryIds = [];
+    await _perform(() async {
+      setState(() { _digest = null; _items = []; _tab = 3; });
+      final data = await _request('preview', body: {
+        ..._requestContext(), 'options': _options(), 'attempt_ids': _retryIds,
+      });
+      setState(() {
+        _items = todoList(data['items']);
+        _fields = todoList(data['fields']);
+        _inspected = true;
+        _digest = todoText(data['digest']);
+        _filter = 'all';
+        _notice = '预览已更新，尚未写入飞书。';
+      });
+    });
+  }
+
+  Future<void> _execute() async {
+    if (!_ready || _digest == null || _items.any((i) => _op(i)['Action'] == 'conflict')) return;
+    final approval = _digest!;
+    final confirmed = await FxDialog.confirm(
+      context: context, title: '确认同步至每日 TODO',
+      content: '将执行当前已确认的${_history ? '历史补录' : '滚动维护'}预览。'
+          '取消排期只修改状态，不删除原行；外部工作流应避免同时写入同一批行。',
+      confirmText: '确认执行',
+    );
+    if (confirmed != true || !mounted || _busy || _blocked || _digest != approval) return;
+    await _perform(() async {
+      setState(() { _digest = null; _writeUncertain = true; });
+      try {
+        final data = await _request('execute', body: {
+          ..._requestContext(), 'digest': approval, 'options': _options(),
+          'attempt_ids': _retryIds, 'confirmed': true,
+        });
+        final result = todoMap(data['result']);
+        setState(() {
+          _writeUncertain = false;
+          _notice = '已确认 ${result['Confirmed'] ?? 0} 行 · 无变更 ${result['Unchanged'] ?? 0} · 跳过 ${result['Skipped'] ?? 0}';
+        });
+      } on DailyTodoRequestRejected catch (error) {
+        if (!mounted || _blocked) return;
+        final result = error.result;
+        setState(() {
+          _writeUncertain = result == null || (result['Unknown'] as int? ?? 0) > 0;
+          _error = '${error.message}\n已确认 ${result?['Confirmed'] ?? 0} · 失败 ${result?['Rejected'] ?? 0} · 未确认 ${result?['Unknown'] ?? 0}';
+        });
+      }
+      if (_blocked || !mounted) return;
+      setState(() { _invalidate(); _tab = 4; });
+      await _refreshWorkspace();
+      await _loadRecords();
+    }, write: true);
+  }
+
+  Future<void> _auto(bool enabled) async {
+    if (_busy || _targetId == null || _dirty || (enabled && _writeUncertain)) return;
+    if (enabled) {
+      final confirmed = await FxDialog.confirm(
+        context: context, title: '开启自动同步？',
+        content: '云端服务每 5 分钟核对滚动排期与打卡。关闭客户端后仍会同步。'
+            '请确认原飞书工作流不与 Slowlight 写入同一批行。',
+        confirmText: '开启',
+      );
+      if (confirmed != true || !mounted || _busy || _blocked) return;
+    }
+    await _perform(() async {
+      await _request('auto', body: {..._requestContext(), 'enabled': enabled});
+      await _refreshWorkspace();
+      setState(() => _notice = enabled ? '自动同步已开启' : '自动同步已关闭，原行及绑定保留');
+    }, write: true);
+  }
+
+  Future<void> _loadRecords({bool more = false}) async {
+    if (_targetId == null) return;
+    try {
+      final data = await _request('records', query: {
+        'target_id': '$_targetId',
+        if (more && _nextRecord > 0) 'before_id': '$_nextRecord',
+      });
+      setState(() {
+        final rows = todoList(data['items']);
+        _records = more ? [..._records, ...rows] : rows;
+        _nextRecord = data['next'] as int? ?? 0;
+        _unresolved = data['unresolved'] as int?;
+        _recordsLoaded = true;
+        _recordError = null;
+        _writeUncertain = _targetBusy || (_unresolved ?? 1) > 0;
+      });
+    } catch (error) {
+      if (mounted && !_blocked) {
+        setState(() {
+          _recordError = '$error';
+          if (!more) _unresolved = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _refresh() async {
+    await _perform(() async {
+      await _refreshWorkspace();
+      if (_targetId != null) {
+        await _loadRecords();
+      } else if (_writeUncertain) {
+        setState(() {
+          _writeUncertain = false;
+          _notice = '已刷新云端目标列表，请选择实际已保存的目标。';
+        });
+      }
+      setState(() { _digest = null; _items = []; _choices.clear(); _retryIds = []; });
+    });
+  }
+
+  Future<void> _changeTab(int index) async {
+    if (_busy || _blocked) return;
+    setState(() => _tab = index);
+    if (index == 4 && !_recordsLoaded && _targetId != null) {
+      await _perform(_loadRecords);
+    }
+  }
+
+  Map<String, dynamic> _op(Map<String, dynamic> item) => todoMap(item['Operation']);
+
+  Future<void> _resolve(Map<String, dynamic> item) async {
+    final op = _op(item);
+    final candidates = <String>{
+      ...((op['Candidates'] as List?) ?? const []).map(todoText),
+      if (todoText(op['RecordID']).isNotEmpty) todoText(op['RecordID']),
+    }.where((id) => id.isNotEmpty).toList();
+    String? selected;
+    bool restore = false;
+    final choice = await _editor<Map<String, dynamic>>(
+      '处理匹配冲突',
+      (ctx) => StatefulBuilder(builder: (ctx, update) => Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(todoText(op['Reason'])),
+          const SizedBox(height: SlowlightSpacing.xl),
+          FxSelect<String>(
+            value: selected, placeholder: '选择处理方式',
+            options: [
+              const FxSelectOption(value: '__skip', label: '本次跳过此行'),
+              if (op['CanCreate'] == true) const FxSelectOption(value: '__create', label: '确认新建此实例'),
+              for (final id in candidates) FxSelectOption(value: id, label: '绑定 / 确认 $id'),
+            ],
+            onChanged: (value) => update(() => selected = value),
+          ),
+          if (selected != null && selected != '__skip' && selected != '__create') ...[
+            const SizedBox(height: SlowlightSpacing.md),
+            FxCheckbox(value: restore, label: '若原行已取消，明确恢复',
+                onChanged: (value) => update(() => restore = value)),
+            Text('如原行已完成，选择确认表示同意按当前 Slowlight 状态同步。',
+                style: SlowlightTypography.caption(ctx)),
+          ],
+          const SizedBox(height: SlowlightSpacing.xl),
+          _editorActions(ctx, selected == null ? null : () {
+            Navigator.of(ctx).pop({
+              'Key': todoMap(op['Key']),
+              'RecordID': selected == '__skip' || selected == '__create' ? '' : selected,
+              'Skip': selected == '__skip',
+              'Create': selected == '__create',
+              'Restore': selected != '__skip' && selected != '__create' && restore,
+            });
+          }),
+        ],
+      )),
+    );
+    if (choice == null || !mounted || _blocked || _busy) return;
+    setState(() {
+      final key = todoMap(choice['Key']);
+      _choices.removeWhere((x) {
+        final existing = todoMap(x['Key']);
+        return existing['HabitID'] == key['HabitID'] && existing['Occurrence'] == key['Occurrence'];
+      });
+      _choices.add(choice);
+      _digest = null;
+    });
+    await _preview(preserveRetry: true);
+  }
+
+  Future<void> _retry(Map<String, dynamic> record) async {
+    if (!_ready || _busy) return;
+    final id = record['id'];
+    if (id is! int) return;
+    setState(() {
+      _invalidate();
+      _retryIds = [id];
+      final date = todoText(record['date']);
+      _history = _today.isNotEmpty && date.compareTo(_today) < 0;
+      _from.text = _history ? date : '';
+      _through.text = _history ? date : '';
+    });
+    await _preview(preserveRetry: true);
+  }
+
+  Future<void> _reconcile(Map<String, dynamic> record) async {
+    if (_busy || _targetBusy || _dirty) return;
+    final id = await _textEditor('核对未确认结果', '飞书原行 Record ID',
+      todoText(record['record_id']),
+      description: '请先在飞书中找到对应原行。系统将重新读取并核对日期与写入值，不会重发原请求。');
+    if (id == null || id.isEmpty || !mounted || _blocked) return;
+    await _perform(() async {
+      await _request('reconcile', body: {
+        ..._requestContext(), 'attempt_id': record['id'], 'record_id': id,
+        'confirmed': true,
+      });
+      await _refreshWorkspace();
+      await _loadRecords();
+      setState(() => _notice = '原行已核对，绑定已确认。');
+    }, write: true);
+  }
+
+  Future<void> _recover() async {
+    final confirmed = await FxDialog.confirm(
+      context: context, title: '恢复遗留执行锁',
+      content: '仅在所有旧版本服务实例已经停止或升级、上次执行超过 10 分钟后使用。'
+          '未确认行会进入待核对状态，不会自动重发。',
+      confirmText: '确认恢复', destructive: true,
+    );
+    if (confirmed != true || !mounted || _busy || _blocked) return;
+    await _perform(() async {
+      await _request('recover', body: {..._requestContext(), 'confirmed': true});
+      await _refreshWorkspace();
+      await _loadRecords();
+      setState(() => _notice = '执行锁已恢复；请核对所有未确认行。');
+    }, write: true);
+  }
+
+  Future<void> _saveTemplate() async {
+    if (_dirty || _targetId == null || _busy) return;
+    final name = await _textEditor('保存为我的模板', '模板名称', '',
+      description: '仅保存字段语义和状态名称，不保存目标表或原行 ID。');
+    if (name == null || name.isEmpty || !mounted || _blocked) return;
+    if (_templates.any((t) => t['Name'] == name)) {
+      final replace = await FxDialog.confirm(
+        context: context, title: '覆盖同名模板？', content: '将更新「$name」的字段与状态规则。',
+        confirmText: '覆盖模板',
+      );
+      if (replace != true || !mounted || _blocked) return;
+    }
+    await _perform(() async {
+      await _request('templates', body: {..._requestContext(), 'name': name});
+      await _refreshWorkspace();
+      setState(() => _notice = '个人模板已保存');
+    }, write: true);
+  }
+
+  Future<T?> _editor<T>(String title, WidgetBuilder builder) {
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      return FxSheet.show<T>(context: context, title: Text(title),
+        builder: builder, dismissible: false, draggable: false,
+        showCloseButton: false, scrollable: true, useSafeArea: true);
+    }
+    return FxDialog.show<T>(context: context, title: title,
+      child: Builder(builder: builder), width: 480,
+      barrierDismissible: false, showCloseButton: false);
+  }
+
+  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => Wrap(
+    alignment: WrapAlignment.end, spacing: SlowlightSpacing.md,
+    runSpacing: SlowlightSpacing.md,
+    children: [
+      FxButton(label: '取消', variant: FxButtonVariant.outline,
+          onPressed: () => Navigator.of(ctx).pop()),
+      FxButton(label: '确认', onPressed: confirm),
+    ],
+  );
+
+  Future<String?> _textEditor(String title, String label, String initial,
+      {String? description}) async {
+    final controller = TextEditingController(text: initial);
+    try {
+      return await _editor<String>(title, (ctx) => Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (description != null) Text(description),
+          const SizedBox(height: SlowlightSpacing.md),
+          FxInput(label: label, controller: controller),
+          const SizedBox(height: SlowlightSpacing.xl),
+          _editorActions(ctx, () => Navigator.of(ctx).pop(controller.text.trim())),
+        ],
+      ));
+    } finally { controller.dispose(); }
+  }
+
+  Future<void> _editHabit(int id) async {
+    final current = _draft.habits[id];
+    if (current == null) return;
+    final title = TextEditingController(text: todoText(current['Title']));
+    final category = TextEditingController(text: todoText(current['Category']));
+    try {
+      final next = await _editor<Map<String, dynamic>>('编辑习惯映射', (ctx) => Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FxInput(label: '飞书标题规则', controller: title,
+              placeholder: '留空则跟随习惯名称'),
+          Text('可用 {name}、{time}、{duration}；小时排期建议包含时间。', style: SlowlightTypography.caption(ctx)),
+          const SizedBox(height: SlowlightSpacing.xl),
+          FxInput(label: '飞书分类', controller: category, placeholder: '留空使用当前唯一标签'),
+          const SizedBox(height: SlowlightSpacing.md),
+          const Text('已有原行按记录 ID 更新，改名不会丢失绑定。'),
+          const SizedBox(height: SlowlightSpacing.xl),
+          _editorActions(ctx, () => Navigator.of(ctx).pop({
+            'HabitID': id, 'Title': title.text.trim(), 'Category': category.text.trim(),
+          })),
+        ],
+      ));
+      if (next != null && mounted) _edit(() => _draft.habits[id] = next);
+    } finally { title.dispose(); category.dispose(); }
+  }
+
+  Future<void> _leave() async {
+    if (_confirmingExit || _leaving) return;
+    _confirmingExit = true;
+    try {
+      if (_busy) {
+        final confirmed = await FxDialog.confirm(context: context,
+          title: '离开同步工作区？',
+          content: '正在进行的云端请求可能继续执行。再次进入后先刷新并核对同步记录。',
+          confirmText: '离开');
+        if (confirmed != true) return;
+      } else if (!await _discardIfDirty()) { return; }
+      if (!mounted) return;
+      setState(() => _leaving = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).maybePop();
+      });
+    } finally { _confirmingExit = false; }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: _leaving || (!_dirty && !_busy),
+    onPopInvoked: (didPop) { if (!didPop) _leave(); },
+    child: Scaffold(body: SafeArea(child: Column(
+      children: [
+        FxPageHeader(title: '每日 TODO 同步', onBack: _leave),
+        if (_blocked)
+          Expanded(child: Center(child: Padding(
+            padding: const EdgeInsets.all(SlowlightSpacing.page), child: Text(_error ?? '工作区已失效'))))
+        else if (!_loaded)
+          Expanded(child: Center(child: _busy ? const FxCircularProgress() :
+              FxEmptyState(icon: LucideIcons.cloudOff, title: '无法读取每日 TODO',
+                subtitle: _error ?? '请检查云端连接',
+                action: FxButton(label: '重新加载', onPressed: _initialize))))
+        else
+          Expanded(child: Center(child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: Padding(
+              padding: const EdgeInsets.all(SlowlightSpacing.xl),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final stickyFooter = constraints.maxHeight >= 400;
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  FxSegmented(labels: const ['概览', '字段', '习惯', '预览', '记录'],
+                      selectedIndex: _tab, onChanged: _changeTab),
+                  const SizedBox(height: SlowlightSpacing.md),
+                  Expanded(child: NestedScrollView(
+                    headerSliverBuilder: (context, innerScrolled) => [
+                      SliverToBoxAdapter(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          _workspaceHeader(),
+                          if (_error != null) _feedback(_error!, error: true),
+                          if (_notice != null) _feedback(_notice!),
+                          if (_busy) const Padding(
+                            padding: EdgeInsets.all(SlowlightSpacing.md),
+                            child: Center(child: FxCircularProgress())),
+                          if (_dirty && !stickyFooter) _draftFooter(),
+                          const SizedBox(height: SlowlightSpacing.md),
+                        ],
+                      )),
+                    ],
+                    body: KeyedSubtree(key: ValueKey(_tab), child: _tabBody()),
+                  )),
+                  if (_dirty && stickyFooter) _draftFooter(),
+                ]);
+              }),
+            ),
+          ))),
+      ],
+    ))),
+  );
+}
