@@ -31,8 +31,57 @@ type TokenMetadata = {
 export const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const integrationPrefix = 'sl_int_';
 
+// Only forward known business errors. Legacy handlers sometimes include raw
+// database errors or reflected input, so arbitrary server strings stay private.
+const safeBusinessErrors = new Set([
+  '起算日不能晚于已有最早记录', '已有记录，不能修改记录类型或单位',
+  '集成写入缺少安全条件或稳定记录标识', '集成写入包含不支持的字段',
+  '目标状态与预期状态相同', '完成状态参数无效', '撤销缺少原完成时间',
+  '目标会话不存在、已变更或已结束，请核对当前状态',
+  '其他设备已有活动专注，请重新核对', '会话已结束或不属于当前账号，请刷新',
+  '已有进行中的工作或休息，请先核对状态', '当前阶段不存在或已变化，请重新核对',
+  '清单关联任务已变化，请重新核对删除范围', '清单下有任务，删除任务须明确确认',
+  '删除观察标签须核对四类关联数量', '集成令牌缺少观察标签关联操作权限',
+  '标签关联已变化，请重新核对删除范围', '标签撤销未执行：关联或凭据已变化',
+  '撤销未执行：原记录已变化或凭据失效', '任务日期已变化，无法撤销顺延',
+  '级联删除须先核对任务数量', '集成令牌缺少关联任务权限',
+  '任务标题不能为空', '清单不存在', '习惯不存在', '任务不存在', '标签不存在',
+  '子任务不存在', '打卡记录不存在', '关联任务不存在', '观察标签不存在',
+  '完成次数必须大于 0', '多次记录需要稳定的记录标识', '记录标识过长',
+  'month 应为 YYYY-MM', '标签名称已存在', '无效的轨迹分页参数',
+]);
+
+async function businessError(response: Response): Promise<{ message: string; code?: string; date?: string } | undefined> {
+  // Bound bytes even if the server omits Content-Length.
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 16384) return undefined;
+      chunks.push(value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { error?: unknown; code?: unknown; date?: unknown };
+    if (response.status === 400 && body.code === 'habit_off_schedule' && typeof body.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+      return { message: body.date + ' 没有安排打卡，确认后可以记录。', code: 'habit_off_schedule', date: body.date };
+    }
+    if (typeof body.error === 'string' && safeBusinessErrors.has(body.error)) return { message: body.error };
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export class SlowlightError extends Error {
-  constructor(message: string, readonly code: string, readonly httpStatus?: number) {
+  constructor(message: string, readonly code: string, readonly httpStatus?: number, readonly date?: string) {
     super(message);
   }
 }
@@ -206,12 +255,13 @@ export class SlowlightApi {
       }
     }
     if (raw || status !== expected) {
-      await response.body?.cancel().catch(() => {});
+      const detail = raw && status >= 400 && status < 500 ? await businessError(response) : undefined;
+      if (!response.bodyUsed) await response.body?.cancel().catch(() => {});
       if (status === 401) {
         throw new SlowlightError('认证失败、凭据已到期或已撤销（HTTP 401）。', 'unauthorized', status);
       }
       if (status === 403) {
-        throw new SlowlightError('权限不足（HTTP 403）。', 'forbidden', status);
+        throw new SlowlightError(detail ? detail.message + '（HTTP 403）。' : '权限不足（HTTP 403）。', 'forbidden', status);
       }
       if (status === 409 && requestId) {
         throw new SlowlightError(`请求 ID ${requestId} 已用于不同标题，请核对原请求（HTTP 409）。`, 'request_conflict', status);
@@ -223,7 +273,8 @@ export class SlowlightApi {
       if (inboxWrite && (response.ok || status >= 500)) {
         throw this.unknownInboxWrite(requestId, status);
       }
-      throw new SlowlightError(`Slowlight 请求失败（HTTP ${status}）。`, 'http_error', status);
+      const code = raw && status === 409 ? 'conflict' : raw && status === 400 ? 'invalid_request' : raw && status === 404 ? 'not_found' : 'http_error';
+      throw new SlowlightError(detail ? `${detail.message}（HTTP ${status}）。` : `Slowlight 请求失败（HTTP ${status}）。`, detail?.code ?? code, status, detail?.date);
     }
     if (expected === 204) return undefined as T;
     try {
