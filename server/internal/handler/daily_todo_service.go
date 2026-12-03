@@ -36,7 +36,6 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	var p DailyTodoPrepared
 	if err:=json.Unmarshal([]byte(target.ConfigJSON),&p.config);err!=nil{return p,fmt.Errorf("每日 TODO 配置无效")}
 	if err:=p.config.Validate();err!=nil{return p,err}
-	if !p.config.ExclusiveConfirmed{return p,fmt.Errorf("每日 TODO 尚未确认同一批行的唯一执行端")}
 	db:=s.DB.WithContext(ctx)
 	var user model.User
 	if err:=db.Select("timezone").First(&user,target.UserID).Error;err!=nil{return p,err}
@@ -110,10 +109,12 @@ func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision u
 		if releaseErr:=store.Release(c,target,!automatic,outcome,time.Now().Add(dailyTodoInterval));releaseErr!=nil&&err==nil{err=releaseErr}
 	}()
 	p,err:=s.prepare(ctx,target,now);if err!=nil{return result,err}
+	if !p.config.ExclusiveConfirmed{return result,fmt.Errorf("每日 TODO 尚未确认同一批行的唯一执行端")}
 	if !automatic&&approved!=p.Digest{return result,fmt.Errorf("每日 TODO 预览已变化，请重新确认")}
 	writer,err:=p.remote.Writer(p.snapshot,p.config.Mapping);if err!=nil{return result,err}
 	result,err=integration.ExecuteDailyTodoMutations(ctx,p.Items,integration.DailyTodoDBJournal{Store:store,Target:target},writer)
 	if result.Unknown>0{outcome="unknown"}else if err==nil&&result.Rejected==0{outcome="confirmed"}else if result.Confirmed>0{outcome="partial"}
+	if err==nil&&result.Rejected>0{err=fmt.Errorf("每日 TODO 有明确失败的行，请重新预览后重试")}
 	return result,err
 }
 
@@ -137,4 +138,46 @@ func StartDailyTodoCron(db *gorm.DB){
 			}
 		}
 	}()
+}
+
+// SaveConfig verifies the real target and selected habit ownership before
+// reserving it. It does not grant write permission or enable automatic sync.
+func(s DailyTodoService) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c integration.DailyTodoConfig)(model.DailyTodoTarget,error){
+	var empty model.DailyTodoTarget
+	if userID==0{return empty,fmt.Errorf("每日 TODO 账号未确认")}
+	if err:=c.Validate();err!=nil{return empty,err}
+	db:=s.DB.WithContext(ctx)
+	ids:=make([]uint,0,len(c.Habits))
+	for _,h:=range c.Habits{ids=append(ids,h.HabitID)}
+	var count int64
+	if err:=db.Model(&model.Habit{}).Where("user_id = ? AND id IN ?",userID,ids).Count(&count).Error;err!=nil{return empty,err}
+	if count!=int64(len(ids)){return empty,fmt.Errorf("每日 TODO 存在无权访问或已删除的习惯")}
+	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),userID,app,table);if err!=nil{return empty,err}
+	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return empty,err}
+	if _,_,err:=integration.ResolveDailyTodoFields(snapshot,c.Mapping.FieldTypes,c.Mapping.StatusField,c.Mapping.StatusOptionIDs);err!=nil{return empty,err}
+	return (integration.DailyTodoStore{DB:s.DB}).SaveConfig(ctx,userID,app,table,revision,c)
+}
+
+// Reconcile verifies the selected remote record against the persisted attempt.
+// Absence or mismatching values are not proof that a previous write failed.
+func(s DailyTodoService) Reconcile(ctx context.Context,userID,targetID,attemptID uint,revision uint64,recordID string)error{
+	db:=s.DB.WithContext(ctx)
+	var target model.DailyTodoTarget
+	if err:=db.Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return err}
+	if target.RunToken!=""||target.Revision!=revision{return fmt.Errorf("每日 TODO 执行权尚未释放或配置已变化")}
+	var attempt model.DailyTodoAttempt
+	if err:=db.Where("id = ? AND target_id = ? AND state IN ?",attemptID,targetID,[]string{integration.DailyTodoPendingAttempt,integration.DailyTodoUnknown}).First(&attempt).Error;err!=nil{return err}
+	if attempt.RecordID!=""&&attempt.RecordID!=recordID{return fmt.Errorf("每日 TODO 核对记录与原始回执不一致")}
+	var c integration.DailyTodoConfig
+	if err:=json.Unmarshal([]byte(target.ConfigJSON),&c);err!=nil{return err}
+	if err:=c.Validate();err!=nil{return err}
+	var item integration.DailyTodoMutation
+	if err:=json.Unmarshal([]byte(attempt.OperationJSON),&item);err!=nil{return err}
+	if item.Operation.Key.HabitID!=attempt.HabitID||item.Operation.Key.Occurrence!=attempt.OccurrenceKey||item.Date!=attempt.Date||item.Operation.Action!=attempt.Action{return fmt.Errorf("每日 TODO 持久化执行记录不一致")}
+	var user model.User
+	if err:=db.Select("timezone").First(&user,userID).Error;err!=nil{return err}
+	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),userID,target.AppToken,target.TableID);if err!=nil{return err}
+	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return err}
+	if err:=integration.VerifyDailyTodoReceipt(snapshot,c.Mapping,item,recordID,model.UserLocation(user.Timezone));err!=nil{return err}
+	return (integration.DailyTodoStore{DB:s.DB}).ConfirmReconciled(ctx,userID,targetID,attemptID,revision,recordID)
 }

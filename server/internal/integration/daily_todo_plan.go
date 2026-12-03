@@ -183,6 +183,10 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 			out = append(out, conflict(d.Key, id, "绑定记录不存在，不能自动重建"))
 			continue
 		}
+		if r.Date != d.Date {
+			out = append(out, conflict(d.Key, id, "原行日期与排期实例不一致，需要确认"))
+			continue
+		}
 		if !knownState(r) {
 			out = append(out, conflict(d.Key, id, "原行状态未知或映射失效"))
 			continue

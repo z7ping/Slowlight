@@ -69,6 +69,9 @@ func (s DailyTodoStore) SaveConfig(ctx context.Context,userID uint,app,table str
 		}
 		if err!=nil{return err}
 		if target.UserID!=userID||target.Revision!=revision||target.RunToken!="" {return fmt.Errorf("每日 TODO 目标已占用、版本过期或正在执行")}
+		var unresolved int64
+		if err:=tx.Model(&model.DailyTodoAttempt{}).Where("target_id = ? AND state IN ?",target.ID,[]string{DailyTodoPendingAttempt,DailyTodoUnknown}).Count(&unresolved).Error;err!=nil{return err}
+		if unresolved!=0{return fmt.Errorf("每日 TODO 存在未确认记录，先核对再修改配置")}
 		if err:=tx.Model(&target).Updates(map[string]any{"config_json":string(raw),"revision":revision+1,"manual_verified":false,"auto_enabled":false}).Error;err!=nil{return err}
 		return tx.First(&target,target.ID).Error
 	})
@@ -143,7 +146,9 @@ func(j DailyTodoDBJournal) Finish(ctx context.Context,item DailyTodoMutation,tok
 	op:=item.Operation
 	return j.Store.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
 		if err:=j.locked(tx);err!=nil{return err}
+		if receipt.State!=DailyTodoConfirmed&&receipt.State!=DailyTodoRejected&&receipt.State!=DailyTodoUnknown{return fmt.Errorf("每日 TODO 回执状态无效")}
 		if receipt.State==DailyTodoConfirmed{
+			if !todoIdentifier(receipt.RecordID)||(op.RecordID!=""&&op.RecordID!=receipt.RecordID){return fmt.Errorf("每日 TODO 回执记录 ID 无效")}
 			// Existing bindings may never silently move to a different record.
 			var existing model.DailyTodoBinding
 			err:=tx.Where("target_id = ? AND habit_id = ? AND occurrence_key = ?",j.Target.ID,op.Key.HabitID,op.Key.Occurrence).First(&existing).Error
@@ -160,4 +165,27 @@ func(s DailyTodoStore) Due(ctx context.Context,now time.Time)([]model.DailyTodoT
 	var targets []model.DailyTodoTarget
 	err:=s.DB.WithContext(ctx).Where("auto_enabled = ? AND manual_verified = ? AND run_token = '' AND next_run_at <= ?",true,true,now.UTC()).Order("next_run_at, id").Limit(100).Find(&targets).Error
 	return targets,err
+}
+
+// ConfirmReconciled commits an explicitly verified remote record for an
+// unresolved attempt. The service must first verify the current remote fields.
+// It never reissues the original mutation. Config revisions cannot change
+// while unresolved attempts exist.
+func(s DailyTodoStore) ConfirmReconciled(ctx context.Context,userID,targetID,attemptID uint,revision uint64,recordID string)error{
+	if !todoIdentifier(recordID){return fmt.Errorf("每日 TODO 原行 ID 无效")}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
+		var target model.DailyTodoTarget
+		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return err}
+		if target.Revision!=revision||target.RunToken!=""{return fmt.Errorf("每日 TODO 配置已变化或执行权尚未释放")}
+		var a model.DailyTodoAttempt
+		if err:=tx.Where("id = ? AND target_id = ? AND state IN ?",attemptID,targetID,[]string{DailyTodoPendingAttempt,DailyTodoUnknown}).First(&a).Error;err!=nil{return err}
+		if a.RecordID!=""&&a.RecordID!=recordID{return fmt.Errorf("每日 TODO 核对记录与原始回执不一致")}
+		var existing model.DailyTodoBinding
+		err:=tx.Where("target_id = ? AND habit_id = ? AND occurrence_key = ?",targetID,a.HabitID,a.OccurrenceKey).First(&existing).Error
+		if errors.Is(err,gorm.ErrRecordNotFound){
+			if err:=tx.Create(&model.DailyTodoBinding{TargetID:targetID,HabitID:a.HabitID,OccurrenceKey:a.OccurrenceKey,Date:a.Date,RecordID:recordID}).Error;err!=nil{return err}
+		}else if err!=nil{return err}else if existing.RecordID!=recordID||existing.Date!=a.Date{return fmt.Errorf("每日 TODO 原行绑定冲突")}
+		r:=tx.Model(&a).Where("state IN ?",[]string{DailyTodoPendingAttempt,DailyTodoUnknown}).Updates(map[string]any{"state":DailyTodoConfirmed,"record_id":recordID})
+		if r.Error!=nil{return r.Error};if r.RowsAffected!=1{return fmt.Errorf("每日 TODO 核对结果已变化")};return nil
+	})
 }
