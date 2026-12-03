@@ -38,7 +38,7 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 - `api list` 为实时随包发布的命令目录，列出方法、路径、参数和授权类型。基础 CRUD 使用 list/get/create/update/delete，其他操作带 HTTP 方法前缀；每个子命令均支持 `--help`。
 - 完整 API 模式以 HTTP 协议为边界，JSON 请求体和查询字段使用当前服务端 handler 的契约，不额外假设字段、默认值或业务成功。上述文件名是示例，请按对应接口准备 JSON 对象。查询支持重复 `--query key=value` 或 `--query-file`（JSON 对象，数组对应重复键）。
 - 写入、认证动作及手动 OAuth callback 需要显式 `--confirm`。`--body-file -` 或 `--query-file -` 从标准输入读取 JSON；不可同时使用两个标准输入。敏感字段（密码、refresh token、OAuth code 等）不要写入命令行或提交到仓库，优先使用标准输入。登录/签发响应可能含敏感凭据，不要公开输出。
-- 公共接口只需 `SLOWLIGHT_URL`，账户接口必须配置 `SLOWLIGHT_SESSION_TOKEN`。集成令牌权限没有扩大，两个已有读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
+- 公共接口只需 `SLOWLIGHT_URL`，账户接口必须配置 `SLOWLIGHT_SESSION_TOKEN`。集成令牌权限没有扩大，两个兼容读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
 - 长耗时接口可以使用 `--timeout 120`（秒，1–600，默认 8）；超时不会自动重试。
 - 输出为 JSON 对象 `{status, body}`，HTTP 2xx 不等于业务全部成功；检查响应体中的状态。非 2xx 返回非零退出码及安全错误摘要，写入结果未知时先查证，不自动重试。GitHub callback 仅用于协议调试，正常登录仍走下文的浏览器授权；手动回调只接受查询文件，并返回重定向 Location，不自动跟随。
 - CLI 覆盖表示能按当前路由调用，不代表服务端尚未开放的集成操作已经启用，也不代表离线 SQLite 或 Flutter 本地功能由 CLI 接管。
@@ -129,6 +129,21 @@ Remove-Item Env:SLOWLIGHT_SESSION_TOKEN
 
 重新取得管理会话后，执行 `& $cli tokens revoke $tokenId` 撤销指定令牌。同一 MCP 子进程下次调用即返回 `401`。轮换时先创建新令牌，重启 Codex 以载入新值，再撤销旧令牌。
 
+## MCP 业务工具与授权
+
+MCP 工具与 CLI 共用 `src/routes.ts` 和 HTTP 客户端。当前登记 78 个工具（原有 3 个 + 75 个业务工具），覆盖任务/子任务、清单、标签/关联、习惯/打卡、专注、休息、观察/反思、回顾、统计与收集箱。其余路由（健康/版本、账号认证、令牌管理、同步/迁移、第三方集成/配置及撤销回执查询）只保留 CLI；不向 MCP 暴露任意 HTTP 请求入口。
+
+```powershell
+& $cli tokens scopes
+& $cli tokens create 'Codex 业务' --scope mcp:tasks:read --scope mcp:habits:read --scope mcp:habits:write --json
+```
+
+新权限为 `mcp:<资源>:read|write|delete`，按工具所需的实际权限逐项授权，共 27 种新增权限。旧令牌权限不变：默认仍只有今日任务/回顾读取；收集箱新增需 `--inbox-write`。升级服务端和 CLI 后重新签发并替换令牌，旧令牌不会自动获得新增权限。不要使用账号 JWT 启动 MCP。工具目录可见不等于拥有权限，服务器逐次校验账号归属、令牌、到期、撤销和 scope，未授权返回 403。
+
+每个工具带路径参数、查询/请求体 Schema、权限与读写标记；例如 `tasks_list`、`tasks_get`、`tasks_create`、`habits_post_checkin`、`reflections_create`。新增工具的结构化输出为 `{status, body}`，原有三个工具返回结构不变。写操作需要 `confirm: true` 表达明确执行意图（不是独立的人机授权证明），删除和不可逆操作应先向用户核对影响；未知结果先读回核对，不自动重试。习惯打卡、反思提交优先沿用稳定请求标识；会话变更读取真实 revision；任务完成读取真实原状态，不盲目切换。权限不能跨模块推导；写权限不含删除权限。
+
+完整 CLI 仍使用账户会话调用新增业务接口；MCP 使用集成令牌。覆盖门禁校验 Go 路由、CLI 目录、MCP 工具及 scope 白名单一致，另外校验 stdio 返回与后端权限隔离。此范围为云端接口，不能操作本机 SQLite、桌面窗口或 Android 本地状态。
+
 ## 在 Codex 中配置 MCP
 
 把下面的路径替换为独立安装目录下实际存在的 `dist/index.js`。Windows 可将 `command` 写为 `node.exe` 的绝对路径。集成令牌留在启动 Codex 的环境中，配置只记录环境变量名。 [Codex MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
@@ -152,4 +167,4 @@ env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 
 ## 开发验证
 
-`src/index.ts` 定义 CLI，`src/api.ts` 负责 HTTP 请求，`src/mcp.ts` 注册三个 MCP 工具。用 `npm test` 验证 CLI 输出、授权凭据、写入中断和 stdio 工具协议。服务端新增表通过启动时的数据库迁移创建。
+`src/index.ts` 定义 CLI，`src/api.ts` 负责 HTTP 请求，`src/mcp.ts` 保留三个兼容工具并注册 `src/mcp_routes.ts` 的新增业务工具。用 `npm test` 验证 CLI 输出、授权凭据、写入中断和 stdio 工具协议。服务端新增表通过启动时的数据库迁移创建。
