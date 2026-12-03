@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { test } from 'node:test';
+import { Command } from 'commander';
+import { apiRoutes, routeCommand, routePath } from '../dist/routes.js';
+import { registerApiCommands } from '../dist/api_commands.js';
+
+test('every registered server HTTP route has exactly one CLI command and the correct auth mode', () => {
+  const go = readFileSync(new URL('../../server/cmd/main.go', import.meta.url), 'utf8');
+  const expected = [...go.matchAll(/^\s*(r|api)\.(GET|POST|PUT|PATCH|DELETE)\("([^"]+)"([^\n]*)/gm)]
+    .map(([, receiver, method, path, args]) => ({
+      method,
+      path: (receiver === 'api' ? '/api' : '') + path,
+      auth: receiver === 'api' || args.includes('AuthMiddleware()') ? 'session'
+        : args.includes('integrationTokens.Authorize') ? 'business' : 'public',
+    }));
+  assert.ok(expected.length > 100);
+  assert.deepEqual(apiRoutes, expected);
+  const program = new Command();
+  registerApiCommands(program);
+  const api = program.commands.find(c => c.name() === 'api');
+  const registered = api.commands.filter(c => c.name() !== 'list')
+    .flatMap(group => group.commands.map(command => group.name() + ' ' + command.name()));
+  const wanted = apiRoutes.map(route => {
+    const { group, action, params } = routeCommand(route);
+    assert.ok(!routePath(route, params.map(() => '123')).includes(':'));
+    return group + ' ' + action;
+  });
+  assert.equal(new Set(wanted).size, wanted.length);
+  assert.deepEqual(registered.sort(), wanted.sort());
+});
+
+test('path values cannot redirect a request to a different route', () => {
+  const route = apiRoutes.find(r => r.path === '/api/tasks/:id' && r.method === 'GET');
+  assert.equal(routePath(route, ['123']), '/api/tasks/123');
+  for (const value of ['../auth/profile', '/', '\\', '.', '..', '']) {
+    assert.throws(() => routePath(route, [value]));
+  }
+});
+
+test('full commands preserve method, query, JSON body, auth and actual response', async t => {
+  const received = [];
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    received.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+    if (req.url === '/api/auth/github/callback?code=test') {
+      res.writeHead(302, { location: '/done' }).end();
+      return;
+    }
+    if (req.url === '/api/tasks/999') {
+      req.socket.destroy();
+      return;
+    }
+    if (req.method === 'DELETE') {
+      res.writeHead(204).end();
+      return;
+    }
+    res.writeHead(req.method === 'POST' ? 201 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ status: 'server-result' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const run = (args, input = '', extra = {}) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['dist/index.js', ...args], {
+      env: { ...process.env, SLOWLIGHT_URL: url + '/api', SLOWLIGHT_SESSION_TOKEN: 'session-test',
+        SLOWLIGHT_TOKEN: 'sl_int_test', ...extra },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '', err = '';
+    child.stdout.on('data', chunk => out += chunk);
+    child.stderr.on('data', chunk => err += chunk);
+    child.on('error', reject);
+    child.on('close', code => resolve({ code, out, err }));
+    child.stdin.end(input);
+  });
+  const catalog = await run(['api', 'list', '--json']);
+  assert.equal(catalog.code, 0);
+  assert.equal(JSON.parse(catalog.out).length, apiRoutes.length);
+  const publicHealth = await run(['api', 'health', 'list'], '', { SLOWLIGHT_SESSION_TOKEN: '', SLOWLIGHT_TOKEN: '' });
+  assert.equal(publicHealth.code, 0, publicHealth.err);
+  assert.equal(received.at(-1).url, '/health');
+  assert.equal(received.at(-1).auth, undefined);
+  const read = await run(['api', 'tasks', 'list', '--query', 'q=a b', '--query', 'page=2']);
+  assert.equal(read.code, 0, read.err);
+  assert.equal(received.at(-1).url, '/api/tasks?q=a+b&page=2');
+  assert.equal(received.at(-1).auth, 'Bearer session-test');
+  assert.equal(JSON.parse(read.out).status, 200);
+
+  const before = received.length;
+  const refused = await run(['api', 'tasks', 'delete', '1']);
+  assert.notEqual(refused.code, 0);
+  assert.equal(received.length, before);
+  const badAuth = await run(['api', 'tasks', 'list'], '', { SLOWLIGHT_SESSION_TOKEN: 'sl_int_test' });
+  assert.notEqual(badAuth.code, 0);
+  assert.equal(received.length, before);
+
+  const update = await run(['api', 'tasks', 'update', '42', '--confirm', '--body-file', '-'], '{"title":"changed"}');
+  assert.equal(update.code, 0, update.err);
+  assert.equal(received.at(-1).method, 'PUT');
+  assert.equal(received.at(-1).url, '/api/tasks/42');
+  assert.deepEqual(JSON.parse(received.at(-1).body), { title: 'changed' });
+  const checkin = await run(['api', 'habits', 'post-checkin', '42', '--confirm', '--body-file', '-'], '{"value":1}');
+  assert.equal(checkin.code, 0, checkin.err);
+  assert.equal(JSON.parse(checkin.out).status, 201);
+  assert.equal(received.at(-1).url, '/api/habits/42/checkin');
+  const patch = await run(['api', 'tasks', 'patch-complete', '42', '--confirm']);
+  assert.equal(patch.code, 0, patch.err);
+  assert.equal(received.at(-1).method, 'PATCH');
+  const deleted = await run(['api', 'tasks', 'delete', '42', '--confirm']);
+  assert.equal(deleted.code, 0, deleted.err);
+  assert.deepEqual(JSON.parse(deleted.out), { status: 204, body: null });
+
+  const callback = await run(['api', 'auth', 'get-github-callback', '--confirm', '--query-file', '-'], '{"code":"test"}');
+  assert.equal(callback.code, 0, callback.err);
+  assert.deepEqual(JSON.parse(callback.out), { status: 302, body: null, location: '/done' });
+  assert.equal(received.at(-1).auth, undefined);
+  const beforeFailure = received.length;
+  const failed = await run(['api', 'tasks', 'update', '999', '--confirm']);
+  assert.notEqual(failed.code, 0);
+  assert.match(failed.err, /写入结果未确认/);
+  assert.equal(received.length, beforeFailure + 1);
+});
