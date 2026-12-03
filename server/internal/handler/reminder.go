@@ -240,7 +240,9 @@ func (h *ReminderHandler) transition(c *gin.Context, action string) {
 	})
 	if err != nil {
 		if errors.Is(err, errReminderStateConflict) {
-			c.JSON(http.StatusConflict, gin.H{"error": "当前阶段不存在或已变化，请重新核对"})
+			status := http.StatusBadRequest
+			if c.GetBool(integrationContextKey) { status = http.StatusConflict }
+			c.JSON(status, gin.H{"error": "当前阶段不存在或已变化，请重新核对"})
 		} else {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "更新休息阶段失败"})
 		}
@@ -259,8 +261,14 @@ func (h *ReminderHandler) GetStats(c *gin.Context) {
 	userID := c.GetUint("userID")
 	period := c.DefaultQuery("period", "week") // week, month, all
 
+	var tzUser model.User
+	if err := h.DB.Select("timezone").First(&tzUser, userID).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询账号时区失败"})
+		return
+	}
+	loc := model.UserLocation(tzUser.Timezone)
 	var since time.Time
-	now := time.Now()
+	now := time.Now().In(loc)
 	switch period {
 	case "month":
 		since = now.AddDate(0, -1, 0)
@@ -282,7 +290,7 @@ func (h *ReminderHandler) GetStats(c *gin.Context) {
 	dailyMap := make(map[string]*model.DailyReminderStats)
 
 	for _, s := range sessions {
-		dateKey := s.CreatedAt.Format("2006-01-02")
+		dateKey := s.CreatedAt.In(loc).Format("2006-01-02")
 		if _, ok := dailyMap[dateKey]; !ok {
 			dailyMap[dateKey] = &model.DailyReminderStats{Date: dateKey}
 		}
