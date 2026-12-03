@@ -17,6 +17,7 @@ type DailyTodoService struct{ DB *gorm.DB }
 
 type DailyTodoPrepared struct{
 	Digest string
+	day string
 	Items []integration.DailyTodoMutation
 	remote *integration.DailyTodoRemote
 	snapshot *integration.DailyTodoSnapshot
@@ -90,6 +91,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	}
 	ops,err:=integration.PreviewDailyTodoSnapshot(snapshot,m,input,loc);if err!=nil{return p,err}
 	for _,op:=range ops{p.Items=append(p.Items,integration.DailyTodoMutation{Operation:op,Date:dates[op.Key]})}
+	p.day=from
 	p.Digest,err=integration.DailyTodoPlanDigest(target.ID,target.Revision,from,p.Items)
 	if err!=nil{return p,err}
 	p.remote,p.snapshot=remote,snapshot
@@ -98,7 +100,46 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 
 // Run accepts a digest for manual execution. Automatic execution is allowed
 // only by the store's verified/enabled/due guard and uses the fresh plan.
-func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time)(result integration.DailyTodoExecutionResult,err error){
+func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time)(integration.DailyTodoExecutionResult,error){
+	return s.run(ctx,userID,targetID,revision,approved,automatic,now,nil)
+}
+
+// PreviewRetry and RunRetry select only the latest explicitly rejected
+// attempts; a fresh plan supplies the values instead of replaying old payloads.
+func(s DailyTodoService) PreviewRetry(ctx context.Context,userID,targetID uint,now time.Time,attemptIDs []uint)(DailyTodoPrepared,error){
+	var target model.DailyTodoTarget
+	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
+	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行")}
+	p,err:=s.prepare(ctx,target,now);if err!=nil{return p,err}
+	err=s.filterRetry(ctx,target,&p,attemptIDs)
+	return p,err
+}
+func(s DailyTodoService) RunRetry(ctx context.Context,userID,targetID uint,revision uint64,approved string,now time.Time,attemptIDs []uint)(integration.DailyTodoExecutionResult,error){
+	if len(attemptIDs)==0{return integration.DailyTodoExecutionResult{},fmt.Errorf("每日 TODO 未选择失败行")}
+	return s.run(ctx,userID,targetID,revision,approved,false,now,attemptIDs)
+}
+func(s DailyTodoService) filterRetry(ctx context.Context,target model.DailyTodoTarget,p *DailyTodoPrepared,attemptIDs []uint)error{
+	if len(attemptIDs)==0||len(attemptIDs)>1000{return fmt.Errorf("每日 TODO 失败行选择无效")}
+	db:=s.DB.WithContext(ctx)
+	var attempts []model.DailyTodoAttempt
+	if err:=db.Where("target_id = ? AND id IN ? AND state = ?",target.ID,attemptIDs,integration.DailyTodoRejected).Find(&attempts).Error;err!=nil{return err}
+	if len(attempts)!=len(attemptIDs){return fmt.Errorf("每日 TODO 存在无效、重复或非明确失败的重试记录")}
+	keys:=map[integration.DailyTodoKey]string{}
+	for _,a:=range attempts{
+		var newer int64
+		if err:=db.Model(&model.DailyTodoAttempt{}).Where("target_id = ? AND habit_id = ? AND occurrence_key = ? AND id > ?",target.ID,a.HabitID,a.OccurrenceKey,a.ID).Count(&newer).Error;err!=nil{return err}
+		if newer!=0{return fmt.Errorf("每日 TODO 重试记录不是该实例的最新尝试")}
+		keys[integration.DailyTodoKey{HabitID:a.HabitID,Occurrence:a.OccurrenceKey}]=a.Date
+	}
+	items:=make([]integration.DailyTodoMutation,0,len(keys))
+	for _,item:=range p.Items{if date,ok:=keys[item.Operation.Key];ok&&date==item.Date{items=append(items,item)}}
+	if len(items)!=len(keys){return fmt.Errorf("每日 TODO 部分失败实例已不在当前预览范围")}
+	p.Items=items
+	digest,err:=integration.DailyTodoPlanDigest(target.ID,target.Revision,p.day,p.Items);if err!=nil{return err}
+	p.Digest=digest
+	return nil
+}
+func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time,attemptIDs []uint)(result integration.DailyTodoExecutionResult,err error){
 	store:=integration.DailyTodoStore{DB:s.DB}
 	if !automatic&&approved==""{return result,fmt.Errorf("每日 TODO 缺少已确认预览")}
 	target,err:=store.Claim(ctx,userID,targetID,revision,automatic,now);if err!=nil{return result,err}
@@ -106,9 +147,10 @@ func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision u
 	defer func(){
 		c,cancel:=context.WithTimeout(context.WithoutCancel(ctx),10*time.Second)
 		defer cancel()
-		if releaseErr:=store.Release(c,target,!automatic,outcome,time.Now().Add(dailyTodoInterval));releaseErr!=nil&&err==nil{err=releaseErr}
+		if releaseErr:=store.Release(c,target,!automatic&&len(attemptIDs)==0,outcome,time.Now().Add(dailyTodoInterval));releaseErr!=nil&&err==nil{err=releaseErr}
 	}()
 	p,err:=s.prepare(ctx,target,now);if err!=nil{return result,err}
+	if len(attemptIDs)>0{if err:=s.filterRetry(ctx,target,&p,attemptIDs);err!=nil{return result,err}}
 	if !p.config.ExclusiveConfirmed{return result,fmt.Errorf("每日 TODO 尚未确认同一批行的唯一执行端")}
 	if !automatic&&approved!=p.Digest{return result,fmt.Errorf("每日 TODO 预览已变化，请重新确认")}
 	writer,err:=p.remote.Writer(p.snapshot,p.config.Mapping);if err!=nil{return result,err}
