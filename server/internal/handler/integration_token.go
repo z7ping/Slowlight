@@ -76,6 +76,21 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 		case !slices.Contains(token.Scopes, scope):
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "集成令牌缺少所需权限"})
 		default:
+			// A list cascade also deletes tasks. A list undo can restore tasks.
+			// Do not allow the list scope to bypass the separate task permissions.
+			route := c.Request.Method + " " + c.FullPath()
+			if (route == "DELETE /api/lists/:id" && c.Query("delete_tasks") == "true" &&
+				!slices.Contains(token.Scopes, "mcp:tasks:delete")) ||
+				(route == "POST /api/lists/undo" && !slices.Contains(token.Scopes, "mcp:tasks:write")) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "集成令牌缺少关联任务权限"})
+				return
+			}
+			if route == "DELETE /api/lists/:id" && c.Query("delete_tasks") == "true" {
+				if _, ok := c.GetQuery("expected_tasks"); !ok {
+					c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "级联删除须先核对任务数量"})
+					return
+				}
+			}
 			if !validateIntegrationRouteInput(c) {
 				return
 			}
