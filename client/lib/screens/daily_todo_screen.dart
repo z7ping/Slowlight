@@ -278,6 +278,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         _tab = 1;
         _invalidate();
       });
+      if (_targetId != null) await _loadRecords();
     });
   }
 
@@ -461,11 +462,12 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             value: selected, placeholder: '选择处理方式',
             options: [
               const FxSelectOption(value: '__skip', label: '本次跳过此行'),
+              if (op['CanCreate'] == true) const FxSelectOption(value: '__create', label: '确认新建此实例'),
               for (final id in candidates) FxSelectOption(value: id, label: '绑定 / 确认 $id'),
             ],
             onChanged: (value) => update(() => selected = value),
           ),
-          if (selected != null && selected != '__skip') ...[
+          if (selected != null && selected != '__skip' && selected != '__create') ...[
             const SizedBox(height: SlowlightSpacing.md),
             FxCheckbox(value: restore, label: '若原行已取消，明确恢复',
                 onChanged: (value) => update(() => restore = value)),
@@ -476,9 +478,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _editorActions(ctx, selected == null ? null : () {
             Navigator.of(ctx).pop({
               'Key': todoMap(op['Key']),
-              'RecordID': selected == '__skip' ? '' : selected,
+              'RecordID': selected == '__skip' || selected == '__create' ? '' : selected,
               'Skip': selected == '__skip',
-              'Restore': selected != '__skip' && restore,
+              'Create': selected == '__create',
+              'Restore': selected != '__skip' && selected != '__create' && restore,
             });
           }),
         ],
@@ -613,6 +616,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         children: [
           FxInput(label: '飞书标题规则', controller: title,
               placeholder: '留空则跟随习惯名称'),
+          Text('可用 {name}、{time}、{duration}；小时排期建议包含时间。', style: SlowlightTypography.caption(ctx)),
           const SizedBox(height: SlowlightSpacing.xl),
           FxInput(label: '飞书分类', controller: category, placeholder: '留空使用当前唯一标签'),
           const SizedBox(height: SlowlightSpacing.md),
