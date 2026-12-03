@@ -181,6 +181,8 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
       res.end(JSON.stringify({ unexpected: true }));
     } else if (req.url === '/api/tasks/42/complete') {
       res.end(JSON.stringify({ message: 'wrong receipt' }));
+    } else if (req.url === '/api/habits/43/checkin') {
+      res.writeHead(400).end(JSON.stringify({ error: 'untrusted message', code: 'habit_off_schedule', date: '2026-12-03' }));
     } else if (req.url === '/api/habits/42/checkin') {
       res.writeHead(409).end(JSON.stringify({ error: '起算日不能晚于已有最早记录' }));
     } else if (req.url === '/api/review/today') {
@@ -233,6 +235,11 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
   assert.equal(conflict.isError, true);
   assert.equal(conflict.structuredContent.code, 'conflict');
   assert.match(conflict.structuredContent.message, /起算日不能晚于已有最早记录/);
+  const offSchedule = await call('habits_post_checkin', { id: 43, confirm: true, body: { client_key: knownRequestId } });
+  assert.equal(offSchedule.isError, true);
+  assert.equal(offSchedule.structuredContent.code, 'habit_off_schedule');
+  assert.equal(offSchedule.structuredContent.date, '2026-12-03');
+  assert.ok(!JSON.stringify(offSchedule).includes('untrusted message'));
   const scopedDenied = await call('habits_list');
   assert.equal(scopedDenied.isError, true);
   assert.equal(scopedDenied.structuredContent.http_status, 403);
