@@ -99,10 +99,42 @@ func (h *IntegrationTokenHandler) accountDB(c *gin.Context) *gorm.DB {
 	return nil
 }
 
+// Additional scopes are opt-in; the legacy defaults never expand.
+var allowedAdditionalIntegrationScopes = map[string]bool{
+	"mcp:analytics:read": true,
+	"mcp:habits:delete": true,
+	"mcp:habits:read": true,
+	"mcp:habits:write": true,
+	"mcp:inbox:read": true,
+	"mcp:inbox:write": true,
+	"mcp:lists:delete": true,
+	"mcp:lists:read": true,
+	"mcp:lists:write": true,
+	"mcp:reflections:read": true,
+	"mcp:reflections:write": true,
+	"mcp:reminder:read": true,
+	"mcp:reminder:write": true,
+	"mcp:review:read": true,
+	"mcp:sessions:read": true,
+	"mcp:sessions:write": true,
+	"mcp:system-tags:delete": true,
+	"mcp:system-tags:read": true,
+	"mcp:system-tags:write": true,
+	"mcp:tag-links:read": true,
+	"mcp:tag-links:write": true,
+	"mcp:tags:delete": true,
+	"mcp:tags:read": true,
+	"mcp:tags:write": true,
+	"mcp:tasks:delete": true,
+	"mcp:tasks:read": true,
+	"mcp:tasks:write": true,
+}
+
 func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 	var req struct {
 		Name       string `json:"name"`
 		InboxWrite bool   `json:"inbox_write"`
+		Scopes     []string `json:"scopes"`
 	}
 	if err := decodeIntegrationJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "集成令牌参数无效"})
@@ -112,6 +144,20 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 	if !validIntegrationText(name, 100) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "名称须为 1 至 100 个字符"})
 		return
+	}
+
+	scopes := []string{ScopeTasksRead, ScopeReviewRead}
+	if req.InboxWrite {
+		scopes = append(scopes, ScopeInboxWrite)
+	}
+	for _, scope := range req.Scopes {
+		if !allowedAdditionalIntegrationScopes[scope] {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的集成权限"})
+			return
+		}
+		if !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
 	}
 
 	db := h.accountDB(c)
@@ -130,12 +176,9 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		UserID:    c.GetUint("userID"),
 		TokenHash: refreshHash(value),
 		Name:      name,
-		Scopes:    []string{ScopeTasksRead, ScopeReviewRead},
+		Scopes:    scopes,
 		CreatedAt: now,
 		ExpiresAt: now.Add(integrationTokenTTL),
-	}
-	if req.InboxWrite {
-		token.Scopes = append(token.Scopes, ScopeInboxWrite)
 	}
 	if err := db.Create(&token).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存集成令牌失败"})
