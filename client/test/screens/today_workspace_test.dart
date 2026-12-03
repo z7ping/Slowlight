@@ -951,6 +951,9 @@ void main() {
   });
 
   testWidgets('首次轨迹读取失败后重试要显示进度，成功后恢复事实', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final waiting = Completer<List<TodayTimelineItem>>();
     var calls = 0;
     await tester.pumpWidget(buildFxTestHost(
