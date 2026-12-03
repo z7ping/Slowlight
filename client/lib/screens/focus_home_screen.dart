@@ -790,7 +790,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                             : theme.colorScheme.primary),
                   ),
                 ),
-              if (_navigation.isToday) ...[
+              if (_navigation.isToday &&
+                  (kIsWeb || defaultTargetPlatform != TargetPlatform.windows)) ...[
                 FxIconButton(
                   icon: LucideIcons.pencil,
                   iconSize: 18,
@@ -964,7 +965,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                   onTap: () => _habitToolKey.currentState?.createHabit(),
                 ),
               ),
-            if (_navigation.isToday)
+            if (_navigation.isToday &&
+                (kIsWeb || defaultTargetPlatform != TargetPlatform.windows))
               Positioned(
                 left: left,
                 top: top,

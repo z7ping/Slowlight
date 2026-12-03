@@ -40,6 +40,7 @@ void main() {
     VoidCallback? onViewAllTasks,
     VoidCallback? onViewAllHabits,
     VoidCallback? onCreateHabit,
+    VoidCallback? onQuickAdd,
     VoidCallback? onWriteObservation,
     VoidCallback? onStartFocus,
     double textScale = 1,
@@ -58,6 +59,7 @@ void main() {
         onViewAllTasks: onViewAllTasks,
         onViewAllHabits: onViewAllHabits,
         onCreateHabit: onCreateHabit,
+        onQuickAdd: onQuickAdd,
         onWriteObservation: onWriteObservation,
         onStartFocus: onStartFocus,
         reviewLoader: () async => {
@@ -81,6 +83,70 @@ void main() {
       ),
     )),
   );
+
+  for (final width in [1280.0, 620.0]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('Windows Today ${width.toInt()} / $scale: action and review layout',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        var adds = 0;
+        final records = <int>[];
+        await tester.pumpWidget(host(
+          width: width,
+          textScale: scale,
+          onQuickAdd: () => adds++,
+          onViewAllTasks: () {},
+          onViewAllHabits: () {},
+          onReview: () {},
+          onWriteObservation: () {},
+          onHabitToggle: (habit) => records.add(habit.id),
+          tasks: [
+            for (var id = 1; id <= 5; id++)
+              Task(id: id, listId: 1, title: '需要认真核对的较长任务标题 $id',
+                  isCompleted: id <= 2, priority: 'none', createdAt: now),
+          ],
+          habits: [
+            Habit(id: 76, userId: 1, name: '通勤听播客并整理学习笔记',
+                icon: '📖', frequency: 'daily', checkedToday: false,
+                checkedDays: [now.subtract(const Duration(days: 1))
+                    .toIso8601String().substring(0, 10)], createdAt: now),
+          ],
+        ));
+        await tester.pumpAndSettle();
+        final action = find.byKey(const ValueKey('today.desktop.action'));
+        final review = find.byKey(const ValueKey('today.desktop.review'));
+        final facts = find.text('今日事实');
+        expect(facts, findsOneWidget);
+        expect(find.text('今天，发生了什么'), findsNothing);
+        expect(find.text('添加任务'), findsOneWidget);
+        expect(find.text('2/5 完成'), findsOneWidget);
+        expect(find.byKey(const ValueKey('today-task-3')), findsOneWidget);
+        final a = tester.getRect(action);
+        final r = tester.getRect(review);
+        if (width > 660) {
+          expect(a.right + 15, lessThanOrEqualTo(r.left));
+          expect(a.top, closeTo(r.top, 1));
+        } else {
+          expect(a.bottom + 15, lessThanOrEqualTo(r.top));
+        }
+        await tester.ensureVisible(find.text('添加任务'));
+        await tester.tap(find.text('添加任务'));
+        expect(adds, 1);
+        final record = find.byKey(const ValueKey('today.desktop.habit.record.76'));
+        await tester.ensureVisible(record);
+        expect(find.byKey(const ValueKey('today.desktop.habit.days.76')), findsOneWidget);
+        await tester.tap(record);
+        await tester.pumpAndSettle();
+        expect(records, [76]);
+        expect(tester.takeException(), isNull);
+        await disposeFxTestHost(tester);
+      });
+    }
+  }
 
   testWidgets('P02 Android 今日任务详情、打卡、查看全部和专注入口可达', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -885,6 +951,9 @@ void main() {
   });
 
   testWidgets('首次轨迹读取失败后重试要显示进度，成功后恢复事实', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final waiting = Completer<List<TodayTimelineItem>>();
     var calls = 0;
     await tester.pumpWidget(buildFxTestHost(
