@@ -2,6 +2,7 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { requestIdPattern, SlowlightApi, SlowlightError } from './api.js';
+import { additionalMcpRoutes, mcpRouteDefinition, mcpRequest } from './mcp_routes.js';
 
 const noArguments = z.strictObject({});
 const positiveId = z.int().positive();
@@ -88,6 +89,15 @@ export function serveMcp(version: string): void {
       async () => inboxOutput.parse(await api.addToInbox(title, id, context.mcpReq.signal)),
       id,
     ));
+    for (const route of additionalMcpRoutes) {
+      const { name, ...definition } = mcpRouteDefinition(route);
+      server.registerTool(name, definition, (args, context) => toolResult(async () => {
+        const { path, body } = mcpRequest(route, args as Record<string, unknown>);
+        return definition.outputSchema.parse(await api.callRoute(
+          route.method, path, body, false, 8000, context.mcpReq.signal,
+        ));
+      }));
+    }
     return server;
   }, { onerror: () => console.error('Slowlight MCP 传输错误。') });
 
