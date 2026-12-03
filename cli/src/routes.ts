@@ -154,7 +154,7 @@ export function routePath(route: ApiRoute, values: readonly string[]): string {
   const entries = new Map(params.map((name, index) => [name, values[index]]));
   return route.path.replace(/:([a-zA-Z][a-zA-Z0-9]*)/g, (_, name: string) => {
     const value = entries.get(name);
-    if (!value || /[\\/\\\\\u0000-\u001f\u007f]/.test(value) || value === '.' || value === '..') {
+    if (!value || value.includes('/') || value.includes('\\') || /[\u0000-\u001f\u007f]/.test(value) || value === '.' || value === '..') {
       throw new Error(`无效路径参数：${name}`);
     }
     return encodeURIComponent(value);
