@@ -50,6 +50,38 @@ function queryString(options: Options): string {
   return encoded ? '?' + encoded : '';
 }
 
+// Keep the account CLI on the same guarded business transitions as MCP.
+// Other HTTP fields remain pass-through for compatibility.
+function guardBusinessWrite(method: string, path: string, body: Record<string, unknown> | undefined): void {
+  const data = body ?? {};
+  if ((method === 'POST' && path === '/api/tasks') || (method === 'PUT' && path === '/api/tasks/:id')) {
+    if ('is_completed' in data || 'completed_at' in data) throw new Error('任务完成状态须通过 tasks patch-complete 修改。');
+  }
+  if (path === '/api/tasks/:id/complete') {
+    if (typeof data.is_completed !== 'boolean' || typeof data.expected_completed !== 'boolean' ||
+        data.is_completed === data.expected_completed ||
+        (data.expected_completed && typeof data.expected_completed_at !== 'string')) {
+      throw new Error('任务完成变更须提供目标状态、原状态及撤销时的原完成时间。');
+    }
+  }
+  if (method === 'POST' && path === '/api/habits/:id/checkin') {
+    const key = data.client_key;
+    if (typeof key !== 'string' || key !== key.trim() || key.includes('\0') ||
+        Buffer.byteLength(key) < 16 || Buffer.byteLength(key) > 64) {
+      throw new Error('打卡须提供稳定 client_key（16–64 字节）。');
+    }
+  }
+  if (path === '/api/sessions/start' && data.require_inactive !== true) {
+    throw new Error('开始专注须明确设置 require_inactive=true。');
+  }
+  if (['/api/sessions/end', '/api/sessions/pause', '/api/sessions/resume'].includes(path)) {
+    if (typeof data.session_id !== 'number' || !Number.isSafeInteger(data.session_id) || data.session_id <= 0 ||
+        typeof data.expected_revision !== 'number' || !Number.isSafeInteger(data.expected_revision) || data.expected_revision < 0) {
+      throw new Error('会话变更须提供会话 ID 和预期 revision。');
+    }
+  }
+}
+
 export function registerApiCommands(program: Command): void {
   const api = program.command('api').description('完整服务端 API 命令');
   api.command('list')
@@ -114,6 +146,7 @@ export function registerApiCommands(program: Command): void {
           : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';
       const client = new SlowlightApi(process.env, mode);
       const body = options.bodyFile ? readObject(options.bodyFile) : undefined;
+      guardBusinessWrite(route.method, route.path, body);
       const result = await client.callRoute(route.method, path, body, callback, timeout * 1000);
       console.log(JSON.stringify(result));
     });
