@@ -116,6 +116,8 @@ func TestAdditionalIntegrationScopes(t *testing.T) {
 	r.POST("/api/tasks", h.Authorize("mcp:tasks:write"), ok)
 	r.DELETE("/api/tasks/:id", h.Authorize("mcp:tasks:delete"), ok)
 	r.PUT("/api/tags/:id", h.Authorize("mcp:tags:write"), ok)
+	r.DELETE("/api/lists/:id", h.Authorize("mcp:lists:delete"), ok)
+	r.POST("/api/lists/undo", h.Authorize("mcp:lists:write"), ok)
 	r.GET("/api/auth/profile", AuthMiddleware(), ok)
 
 	issue := func(body string) string {
@@ -137,5 +139,11 @@ func TestAdditionalIntegrationScopes(t *testing.T) {
 	integrationRequest(t, r, "POST", "/api/tasks", write, `{"title":"x","tags":[{"user_id":2}]}`, 400)
 	integrationRequest(t, r, "PUT", "/api/tags/42", write, `{"user_id":2}`, 400)
 	integrationRequest(t, r, "DELETE", "/api/tasks/42", write, "", 403)
+	listDelete := issue(`{"name":"list","scopes":["mcp:lists:delete","mcp:lists:write"]}`)
+	integrationRequest(t, r, "DELETE", "/api/lists/42?delete_tasks=true&expected_tasks=1", listDelete, "", 403)
+	integrationRequest(t, r, "POST", "/api/lists/undo", listDelete, `{"token":"undo"}`, 403)
+	cascade := issue(`{"name":"cascade","scopes":["mcp:lists:delete","mcp:tasks:delete"]}`)
+	integrationRequest(t, r, "DELETE", "/api/lists/42?delete_tasks=true", cascade, "", 400)
+	integrationRequest(t, r, "DELETE", "/api/lists/42?delete_tasks=true&expected_tasks=1", cascade, "", 200)
 	integrationRequest(t, r, "POST", "/tokens", session, `{"name":"invalid","scopes":["auth:write"]}`, 400)
 }
