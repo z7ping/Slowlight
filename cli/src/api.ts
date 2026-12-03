@@ -42,6 +42,7 @@ type RequestOptions = {
   raw?: boolean;
   absolutePath?: boolean;
   allowCallbackRedirect?: boolean;
+  timeoutMs?: number;
   body?: object;
   requestId?: string;
   inboxWrite?: boolean;
@@ -150,9 +151,9 @@ export class SlowlightApi {
   // Full API mode: return the actual HTTP status and payload, not a
   // domain-level success assertion. Paths are supplied by the route catalog.
   async callRoute(method: HttpMethod, path: string, body?: object,
-      allowCallbackRedirect = false): Promise<{ status: number; body: unknown; location?: string }> {
+      allowCallbackRedirect = false, timeoutMs = 8000): Promise<{ status: number; body: unknown; location?: string }> {
     return this.request(path, {
-      method, body, raw: true, absolutePath: true, allowCallbackRedirect,
+      method, body, raw: true, absolutePath: true, allowCallbackRedirect, timeoutMs,
     });
   }
 
@@ -164,11 +165,11 @@ export class SlowlightApi {
   }
 
   private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { method = 'GET', body, requestId, inboxWrite, signal, raw, absolutePath, allowCallbackRedirect } = options;
+    const { method = 'GET', body, requestId, inboxWrite, signal, raw, absolutePath, allowCallbackRedirect, timeoutMs = 8000 } = options;
     const unknownWrite = () => new SlowlightError('写入结果未确认，请先查询核对，不要盲目重试。', 'write_unconfirmed');
     const mutates = method !== 'GET' || allowCallbackRedirect;
     const expected = method === 'GET' ? 200 : method === 'POST' ? 201 : 204;
-    const timeout = AbortSignal.timeout(8000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
     try {
       response = await fetch(`${absolutePath ? this.rootUrl : this.baseUrl}${path}`, {
