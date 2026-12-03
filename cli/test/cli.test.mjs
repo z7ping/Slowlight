@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { mcpRoutes, mcpToolName } from '../dist/mcp_routes.js';
 
 const run = promisify(execFile);
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
@@ -174,6 +175,8 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/api/tasks/today') {
       res.writeHead(deny ? 401 : 200).end(JSON.stringify(deny ? { error: integrationToken } : [task]));
+    } else if (req.url === '/api/tasks/42' && req.method === 'GET') {
+      res.end(JSON.stringify(task));
     } else if (req.url === '/api/review/today') {
       res.end(JSON.stringify(review));
     } else {
@@ -208,13 +211,15 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
   assert.equal(init.serverInfo.name, 'slowlight');
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const inventory = await request('tools/list');
-  assert.deepEqual(inventory.tools.map(tool => tool.name).sort(), [
-    'add_to_inbox', 'get_today_review', 'get_today_tasks',
-  ]);
+  assert.deepEqual(inventory.tools.map(tool => tool.name).sort(), mcpRoutes.map(mcpToolName).sort());
   assert.ok(inventory.tools.every(tool => tool.outputSchema.type === 'object'));
   const call = (name, args = {}) => request('tools/call', { name, arguments: args });
   assert.deepEqual((await call('get_today_tasks')).structuredContent.tasks, [{ ...task, due_date: null }]);
   assert.deepEqual((await call('get_today_review')).structuredContent, review);
+  assert.deepEqual((await call('tasks_get', { id: 42 })).structuredContent, { status: 200, body: task });
+  const scopedDenied = await call('habits_list');
+  assert.equal(scopedDenied.isError, true);
+  assert.equal(scopedDenied.structuredContent.http_status, 403);
   const denied = await call('add_to_inbox', { title: task.title, request_id: knownRequestId });
   assert.equal(denied.isError, true);
   assert.equal(denied.structuredContent.http_status, 403);
