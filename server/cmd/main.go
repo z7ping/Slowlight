@@ -234,6 +234,7 @@ func main() {
 	caldav.StartCron(db, 5*time.Minute)
 	caldav.SyncOnStartup(db)
 	handler.StartInboxReceiptCleanup(db)
+	handler.StartDailyTodoCron(db)
 
 	port := os.Getenv("PORT")
 	if port == "" {
