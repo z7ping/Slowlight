@@ -12,7 +12,8 @@ part 'daily_todo_screen_sections.dart';
 
 class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
-  const DailyTodoScreen({super.key, required this.repository});
+  final Future<int?> Function()? accountId;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId});
 
   @override
   State<DailyTodoScreen> createState() => _DailyTodoScreenState();
@@ -81,12 +82,15 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
 
   bool _current(int epoch) => mounted && !_blocked && epoch == _epoch;
 
+  Future<int?> _readAccount() async => widget.accountId != null
+      ? await widget.accountId!() : (await AuthService.getUser())?.id;
+
   Future<void> _assertAccount() async {
     if (!mounted || !DataModeManager().isCloud || _blocked) {
       throw StateError('每日 TODO 仅支持当前云端账户');
     }
-    final user = await AuthService.getUser();
-    if (user == null || user.id != _account) {
+    final userId = await _readAccount();
+    if (userId == null || userId != _account) {
       if (mounted) {
         ++_epoch;
         setState(() {
@@ -124,7 +128,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     final epoch = _epoch;
     try {
       if (!DataModeManager().isCloud) throw StateError('本机模式不支持每日 TODO');
-      _account = (await AuthService.getUser())?.id;
+      _account = await _readAccount();
       if (_account == null) throw StateError('请先登录云端账号');
       await _refreshWorkspace(selectInitial: true);
       if (_targetId != null) await _loadRecords();
@@ -151,6 +155,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             _error = '操作结果未确认。请刷新工作区并核对同步记录，勿重复提交。\n$error';
           }
         });
+        FxNotice.showContent(context, Text(_error ?? '每日 TODO 操作未完成'),
+            variant: FxNoticeVariant.warning);
       }
     } finally {
       if (_current(epoch)) setState(() => _busy = false);

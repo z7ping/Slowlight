@@ -169,7 +169,7 @@ class ApiService {
     if (!reads.contains(operation) && !writes.contains(operation)) {
       throw ArgumentError('不支持的每日 TODO 操作');
     }
-    final uri = Uri.parse('$baseUrl/integration/feishu/daily-todo/$operation')
+    final uri = Uri.parse('$baseUrl/feishu/daily-todo/$operation')
         .replace(queryParameters: query);
     final headers = await _authHeaders();
     final timeout = Duration(seconds: operation == 'execute' ? 250 : 100);

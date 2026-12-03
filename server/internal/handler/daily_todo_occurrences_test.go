@@ -103,7 +103,7 @@ func TestDailyTodoHourSlotsAndPeriodFacts(t *testing.T){
 	loc:=time.FixedZone("CST",8*3600)
 	day:=todoDate(t,"2026-12-03",loc)
 	rule:=todoRule("interval","hour","2026-12-02",`,"hour_mode":"window","window_start":"22:00","window_end":"02:00"`)
-	src:=dailyTodoSource{HabitID:1,Title:"{name} {time}",HabitName:"复盘",Rule:rule,Logs:[]dailyTodoLog{{ID:1,Date:"2026-12-03",Key:"slot:20261202T160000Z"}}}
+	src:=dailyTodoSource{HabitID:1,Title:"{name} {time}",HabitName:"复盘",TitleTemplate:true,Rule:rule,Logs:[]dailyTodoLog{{ID:1,Date:"2026-12-03",Key:"slot:20261202T160000Z"}}}
 	slots,err:=dailyTodoSlots(src,day,day,day,false)
 	if err!=nil||len(slots)!=5{t.Fatal(slots,err)}
 	if slots[0].PlannedTime!="00:00"||!slots[0].Completed||slots[0].Title!="复盘 00:00"||slots[4].PlannedTime!="23:00"{t.Fatal(slots)}

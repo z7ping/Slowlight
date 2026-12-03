@@ -18,6 +18,7 @@ type dailyTodoSource struct {
 	CreatedAt                            time.Time
 	DurationMin                          int
 	HabitName string
+	TitleTemplate bool
 	Multiple                             bool
 	Logs                                 []dailyTodoLog
 }
@@ -75,6 +76,7 @@ func dailyTodoSlots(src dailyTodoSource, from, through, today time.Time, histori
 			return nil, fmt.Errorf("每日 TODO 打卡日期无效")
 		}
 		key := log.Key
+		if !strings.HasPrefix(key,"slot:") && (date.Before(from)||date.After(through)){continue}
 		if key == "" {
 			if src.Multiple || (rule != nil && rule.SameDayMultiple) {
 				return nil, fmt.Errorf("每日 TODO 旧多次打卡缺少明确实例标识")
@@ -220,6 +222,7 @@ func dailyTodoTitle(src dailyTodoSource,slot dailyTodoSlot)(string,error){
 	if name==""{name=src.Title}
 	title:=src.Title
 	if strings.TrimSpace(title)==""{title=name}
+	if src.HabitName!="" && !src.TitleTemplate{return name,nil}
 	clock,duration:=slot.ActualTime,slot.ActualDuration
 	if slot.HasPlan{clock,duration=slot.PlannedTime,slot.DurationMin}
 	if strings.Contains(title,"{time}")&&clock==""{return "",fmt.Errorf("每日 TODO 标题规则需要明确的时间，当前实例没有时间")}

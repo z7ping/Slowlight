@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"slowlight/internal/model"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Handler 通用集成 Handler
@@ -123,37 +125,49 @@ func (h *Handler) SaveConfig(c *gin.Context) {
 		return
 	}
 
-	// 读取已有配置，保留 tables 等字段
-	var existingConfig model.UserConfig
-	h.DB.Where("user_id = ? AND key = ?", userID, platform).First(&existingConfig)
-
-	var merged map[string]interface{}
-	if existingConfig.ID != 0 {
-		json.Unmarshal([]byte(existingConfig.Value), &merged)
-	} else {
-		merged = map[string]interface{}{}
-	}
-
 	encryptedSecret, err := secureconfig.Encrypt(req.AppSecret)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法安全保存凭据: " + err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法安全保存凭据"})
 		return
 	}
-	merged["app_id"] = req.AppID
-	merged["app_secret"] = encryptedSecret
-	if req.TableURL != "" {
-		merged["table_url"] = req.TableURL
-	}
 
-	configJSON, _ := json.Marshal(merged)
-	existingConfig.UserID = userID
-	existingConfig.Key = platform
-	existingConfig.Value = string(configJSON)
-
-	if existingConfig.ID == 0 {
-		h.DB.Create(&existingConfig)
-	} else {
-		h.DB.Save(&existingConfig)
+	// Configuration changes and daily TODO execution must not cross. Lock the
+	// daily targets before rotating credentials, invalidate their previews and
+	// pause their automatic schedules, but keep all bindings and old tables.
+	err = h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if platform == "feishu" {
+			var targets []model.DailyTodoTarget
+			if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("user_id = ?", userID).Order("id").Find(&targets).Error; err != nil {return err}
+			for _, target := range targets {
+				if target.RunToken != "" {return fmt.Errorf("每日 TODO 正在执行或需要恢复，请先核对后再修改飞书凭据")}
+			}
+			if len(targets)>0 {
+				if err:=tx.Model(&model.DailyTodoTarget{}).Where("user_id = ?",userID).Updates(map[string]any{"revision":gorm.Expr("revision + 1"),"manual_verified":false,"auto_enabled":false}).Error;err!=nil{return err}
+			}
+		}
+		var existingConfig model.UserConfig
+		queryErr:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("user_id = ? AND key = ?",userID,platform).First(&existingConfig).Error
+		if queryErr!=nil && queryErr!=gorm.ErrRecordNotFound{return queryErr}
+		merged:=map[string]interface{}{}
+		if existingConfig.ID!=0{
+			if err:=json.Unmarshal([]byte(existingConfig.Value),&merged);err!=nil{return err}
+		}
+		if merged==nil {merged=map[string]interface{}{}}
+		merged["app_id"]=req.AppID
+		merged["app_secret"]=encryptedSecret
+		if req.TableURL!=""{merged["table_url"]=req.TableURL}
+		configJSON,err:=json.Marshal(merged);if err!=nil{return err}
+		existingConfig.UserID=userID
+		existingConfig.Key=platform
+		existingConfig.Value=string(configJSON)
+		if existingConfig.ID==0{return tx.Create(&existingConfig).Error}
+		return tx.Save(&existingConfig).Error
+	})
+	if err!=nil{
+		message:="飞书凭据保存未完成，请重试"
+		if strings.HasPrefix(err.Error(),"每日 TODO"){message=err.Error()}
+		c.JSON(http.StatusConflict,gin.H{"error":message})
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{

@@ -96,7 +96,7 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 			if title == "" {
 				title = habit.Name
 			}
-			source := dailyTodoSource{HabitID: id, Rule: habit.ScheduleRule, Frequency: habit.Frequency, Title: title,HabitName:habit.Name, SpecificTime: habit.SpecificTime, CreatedAt: habit.CreatedAt, DurationMin: habit.DurationMin, Multiple: habit.AllowMultiplePerDay, Logs: byHabit[id]}
+			source := dailyTodoSource{HabitID: id, Rule: habit.ScheduleRule, Frequency: habit.Frequency, Title: title,HabitName:habit.Name,TitleTemplate:titles[id]!="", SpecificTime: habit.SpecificTime, CreatedAt: habit.CreatedAt, DurationMin: habit.DurationMin, Multiple: habit.AllowMultiplePerDay, Logs: byHabit[id]}
 			items, err := dailyTodoSlots(source, from, through, today, historical)
 			if err != nil {
 				return fmt.Errorf("每日 TODO 习惯 %d：%w", id, err)
