@@ -1,0 +1,158 @@
+import * as z from 'zod/v4';
+import { apiRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+
+const id = z.int().positive();
+const count = z.int().nonnegative();
+const text = z.string();
+const nonempty = z.string().trim().min(1);
+const flag = z.boolean();
+const date = z.string().describe('日历日期 YYYY-MM-DD；时间戳使用 RFC3339');
+const dimension = z.enum(['body', 'cognition', 'output', 'relationship']);
+const period = z.enum(['week', 'month', 'all']);
+const jsonObject = z.record(z.string(), z.unknown());
+const optional = (shape: Record<string, z.ZodType>): Record<string, z.ZodType> =>
+  Object.fromEntries(Object.entries(shape).map(([key, schema]) => [key, schema.optional()]));
+const partial = (shape: Record<string, z.ZodType>) => z.strictObject(optional(shape));
+const taskFields = {
+  title: nonempty, list_id: id, description: text, due_date: date.nullable(), due_time: text.nullable(),
+  is_completed: flag, completed_at: date.nullable(), priority: text, sort_order: z.int(),
+  repeat_type: text, repeat_interval: id, repeat_days: text, reminder_at: date.nullable(),
+  reminder_advance_minutes: count, tag_ids: z.array(id), system_tag_id: id.nullable(), task_type: text,
+  mood_before: count, mood_after: count, is_milestone: flag, related_quest_id: id.nullable(),
+  obsidian_link: text, output_level: text,
+};
+const habitFields = {
+  name: nonempty, icon: text, color: text, frequency: text,
+  record_type: z.enum(['legacy', 'check', 'duration', 'count']), record_unit: text,
+  record_time_label: text, schedule_rule: z.union([jsonObject, text]).describe('V3 频率规则；使用实际规则契约，不猜测起算日'),
+  allow_multiple_per_day: flag, goal_period: text, goal_metric: text, goal_value: count,
+  target_days: count, preferred_period: text, system_tag_id: id.nullable(), generate_task: flag,
+  duration_min: count, specific_time: text, show_checkin_dialog: flag, reminder_at: z.union([jsonObject, text]),
+};
+const logFields = { note: text, duration_min: count, count_value: id, occurred_at: date, period: text };
+const tagFields = { name: nonempty, color: text };
+const systemTagFields = { name: nonempty, icon: text, color: text, dimension_key: dimension, sort_order: z.int() };
+const listFields = { name: nonempty, icon: text, color: text };
+const subtaskFields = { title: nonempty, is_completed: flag, sort_order: z.int() };
+const revision = { session_id: id, expected_revision: count };
+const undo = z.strictObject({ token: nonempty });
+const bodySchemas: Record<string, z.ZodType> = {
+  lists_create: z.strictObject({ ...optional(listFields), name: nonempty, is_inbox: flag.optional() }),
+  lists_update: partial(listFields),
+  lists_post_undo: undo,
+  tags_create: z.strictObject({ name: nonempty, color: text.optional() }),
+  tags_update: partial(tagFields),
+  tag_links_update: z.strictObject({ tag_ids: z.array(id).max(64).describe('替换全部标签关联；空数组清除') }),
+  tasks_create: z.strictObject({ ...optional(taskFields), title: nonempty, list_id: id }),
+  tasks_update: partial({ ...taskFields, expected_due_date: date }),
+  tasks_patch_complete: z.strictObject({ is_completed: flag, expected_completed: flag, expected_completed_at: date.optional() }).describe('先读取任务当前状态，再提交目标及预期状态；完成撤销须含原完成时间'),
+  tasks_post_subtasks: z.strictObject({ ...optional(subtaskFields), title: nonempty }),
+  tasks_put_subtasks: partial(subtaskFields),
+  sessions_post_start: z.strictObject({ session_type: z.enum(['work', 'break', 'long_break']), target_minutes: count.optional(), task_id: id.optional(), device: text.optional(), require_inactive: z.literal(true).default(true) }),
+  sessions_post_end: z.strictObject({ ...revision, system_tag_id: id.optional(), naturally_completed: flag.optional() }),
+  sessions_post_pause: z.strictObject(revision),
+  sessions_post_resume: z.strictObject(revision),
+  reminder_put_config: partial({
+    work_minutes: id, micro_rest_seconds: id, long_rest_minutes: id, micro_rests_before_long: id,
+    lock_screen_mode: text, notify_before_seconds: count, auto_loop: flag, auto_start_on_launch: flag,
+    micro_rest_strict: flag, long_rest_strict: flag, allow_postpone_micro: flag, allow_postpone_long: flag,
+  }),
+  reminder_post_start_work: partial({ device: text }),
+  habits_create: z.strictObject({ ...optional(habitFields), name: nonempty }),
+  habits_update: partial(habitFields),
+  habits_post_checkin: partial({ ...logFields, date, client_key: nonempty, occurrence_key: nonempty, confirmed_off_schedule_date: date }),
+  habits_put_logs: partial(logFields),
+  system_tags_create: z.strictObject({ ...optional(systemTagFields), name: nonempty }),
+  system_tags_update: partial(systemTagFields),
+  system_tags_post_undo: undo,
+  reflections_create: z.strictObject({
+    content: nonempty, client_request_id: nonempty, entry_type: z.enum(['observation', 'reflection']),
+    question_id: text.optional(), dimension_key: dimension.optional(), tag_ids: z.array(id).optional(),
+    context: jsonObject.optional(),
+  }),
+  inbox_post_move: z.strictObject({ list_id: id }),
+};
+const querySchemas: Record<string, z.ZodType> = {
+  tasks_list: partial({ list_id: id, is_completed: flag }),
+  tasks_get_search: z.strictObject({ q: nonempty }),
+  lists_delete: partial({ delete_tasks: flag, undoable: flag, undo_token: nonempty, expected_tasks: count }),
+  sessions_get_stats: partial({ period }),
+  reminder_get_stats: partial({ period }),
+  habits_list: partial({ search: text }),
+  habits_get_search: z.strictObject({ search: nonempty }),
+  habits_get_logs: partial({ month: z.string().regex(/^\d{4}-\d{2}$/).describe('YYYY-MM') }),
+  system_tags_delete: partial({ expected_tasks: count, expected_habits: count, expected_sessions: count, expected_reflections: count, undoable: flag, undo_token: nonempty }),
+  review_get_today_timeline: partial({ period: text, offset: count, limit: z.int().min(1).max(40) }),
+  review_get_tasks: partial({ days: id }),
+  reflections_list: partial({ limit: z.int().min(1).max(100), offset: count, start_at: date, end_at: date, search: text, question_id: text, legacy_week_start: date, legacy_week_end: date, dimension_key: dimension }),
+  analytics_get_output: partial({ period }),
+  analytics_get_daily_trend: partial({ days: z.int().min(1).max(365) }),
+};
+const groups: Record<string, string> = {
+  tasks: '任务与子任务', lists: '清单', tags: '标签', 'tag-links': '记录标签关联', sessions: '专注会话',
+  reminder: '工作与休息提醒', habits: '习惯及打卡记录', 'system-tags': '观察标签', review: '回顾',
+  reflections: '观察和反思', analytics: '统计分析', inbox: '收集箱',
+};
+const descriptions: Record<string, string> = {
+  tasks_patch_complete: '设置或撤销任务完成状态；先读取任务状态和完成时间，避免盲目切换。',
+  tasks_patch_postpone: '将指定未完成任务按服务端规则顺延。',
+  tasks_patch_subtasks_toggle: '切换指定子任务完成状态；非幂等，结果未知先读取子任务。',
+  tag_links_update: '替换指定记录的全部标签关联，不是追加。',
+  sessions_post_start: '开启专注或休息会话；已有活跃会话时拒绝覆盖。',
+  sessions_post_end: '结束指定会话，须先读取活跃会话 ID 和 revision。',
+  sessions_post_pause: '暂停指定会话，须先读取当前 revision。',
+  sessions_post_resume: '恢复指定会话，须先读取当前 revision。',
+  habits_post_checkin: '记录习惯打卡或补卡；先读取习惯规则，使用稳定 client_key，按记录类型填写时长或次数。',
+  habits_delete_checkin: '撤销今日打卡；多条记录优先用 logs 的精确 ID 删除。',
+  habits_delete_logs: '按习惯 ID 和日志 ID 精确撤销一条打卡。',
+  lists_delete: '删除清单，可能影响关联任务；先核对影响范围，只有用户明确授权才传 delete_tasks=true。',
+  system_tags_delete: '删除非默认观察标签；先核对 usage，涉及关联数据时需用户明确授权。',
+  reflections_create: '保存用户明确提供的观察或反思；不得代写为用户亲历事实，client_request_id 用于安全核对。',
+  reminder_put_config: '修改真实云端休息提醒配置；不等于控制本机 Flutter 窗口。',
+};
+
+export function mcpToolName(route: ApiRoute): string {
+  if (route.path === '/api/tasks/today') return 'get_today_tasks';
+  if (route.path === '/api/review/today') return 'get_today_review';
+  if (route.path === '/api/inbox' && route.method === 'POST') return 'add_to_inbox';
+  const { group, action } = routeCommand(route);
+  return (group + '_' + action).replaceAll('-', '_');
+}
+
+export const mcpRoutes = apiRoutes.filter(route => route.mcpScope !== undefined);
+export const additionalMcpRoutes = mcpRoutes.filter(route => route.mcpScope?.startsWith('mcp:'));
+
+export function mcpRouteDefinition(route: ApiRoute) {
+  const { group, action, params } = routeCommand(route);
+  const name = mcpToolName(route);
+  const readOnly = route.method === 'GET';
+  const shape: Record<string, z.ZodType> = {};
+  for (const param of params) {
+    shape[param] = param === 'entity' ? z.enum(['task', 'habit', 'session', 'observation', 'reflection']) : id.describe(param + '：先查询真实记录 ID');
+  }
+  const body = bodySchemas[name];
+  const query = querySchemas[name];
+  if (body) shape.body = body;
+  if (query) shape.query = query.optional();
+  if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
+  return {
+    name,
+    description: (descriptions[name] ?? groups[group] + '：' + action + '。') +
+      ' HTTP ' + route.method + ' ' + route.path + '；需要权限 ' + route.mcpScope + '。' +
+      (readOnly ? '' : ' 写入结果未知时先查询核对，不自动重试。'),
+    inputSchema: z.strictObject(shape),
+    outputSchema: z.object({ status: z.int(), body: z.unknown() }),
+    annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: false },
+  };
+}
+
+export function mcpRequest(route: ApiRoute, args: Record<string, unknown>): { path: string; body?: object } {
+  const { params } = routeCommand(route);
+  const path = routePath(route, params.map(param => String(args[param])));
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries((args.query ?? {}) as Record<string, unknown>)) {
+    if (value !== undefined) search.append(key, String(value));
+  }
+  const query = search.toString();
+  return { path: path + (query ? '?' + query : ''), body: args.body as object | undefined };
+}
