@@ -1,0 +1,162 @@
+// Route inventory from server/cmd/main.go. The test compares this to Go routes.
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type RouteAuth = 'public' | 'session' | 'business';
+export type ApiRoute = { method: HttpMethod; path: string; auth: RouteAuth };
+
+export const apiRoutes: readonly ApiRoute[] = [
+  { method: 'GET', path: '/health', auth: 'public' },
+  { method: 'GET', path: '/api/version', auth: 'public' },
+  { method: 'POST', path: '/api/auth/github/start', auth: 'public' },
+  { method: 'GET', path: '/api/auth/github/callback', auth: 'public' },
+  { method: 'POST', path: '/api/auth/github/poll', auth: 'public' },
+  { method: 'POST', path: '/api/auth/github/device/status', auth: 'public' },
+  { method: 'POST', path: '/api/auth/github/device/start', auth: 'public' },
+  { method: 'POST', path: '/api/auth/github/device/link/start', auth: 'session' },
+  { method: 'POST', path: '/api/auth/github/link/start', auth: 'session' },
+  { method: 'POST', path: '/api/auth/register', auth: 'public' },
+  { method: 'POST', path: '/api/auth/login', auth: 'public' },
+  { method: 'POST', path: '/api/auth/refresh', auth: 'public' },
+  { method: 'POST', path: '/api/auth/logout', auth: 'public' },
+  { method: 'GET', path: '/api/tasks/today', auth: 'business' },
+  { method: 'GET', path: '/api/review/today', auth: 'business' },
+  { method: 'POST', path: '/api/inbox', auth: 'business' },
+  { method: 'GET', path: '/api/auth/profile', auth: 'session' },
+  { method: 'PATCH', path: '/api/auth/profile', auth: 'session' },
+  { method: 'GET', path: '/api/auth/password/status', auth: 'session' },
+  { method: 'POST', path: '/api/auth/password/setup', auth: 'session' },
+  { method: 'POST', path: '/api/auth/password/change', auth: 'session' },
+  { method: 'GET', path: '/api/auth/providers', auth: 'session' },
+  { method: 'POST', path: '/api/auth/integration-tokens', auth: 'session' },
+  { method: 'GET', path: '/api/auth/integration-tokens', auth: 'session' },
+  { method: 'DELETE', path: '/api/auth/integration-tokens/:id', auth: 'session' },
+  { method: 'GET', path: '/api/undo-receipt', auth: 'session' },
+  { method: 'GET', path: '/api/lists', auth: 'session' },
+  { method: 'GET', path: '/api/lists/stats', auth: 'session' },
+  { method: 'GET', path: '/api/lists/:id/tasks', auth: 'session' },
+  { method: 'POST', path: '/api/lists', auth: 'session' },
+  { method: 'PUT', path: '/api/lists/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/lists/:id', auth: 'session' },
+  { method: 'POST', path: '/api/lists/undo', auth: 'session' },
+  { method: 'GET', path: '/api/tags', auth: 'session' },
+  { method: 'GET', path: '/api/tags/stats', auth: 'session' },
+  { method: 'GET', path: '/api/tags/:id/tasks', auth: 'session' },
+  { method: 'POST', path: '/api/tags', auth: 'session' },
+  { method: 'PUT', path: '/api/tags/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/tags/:id', auth: 'session' },
+  { method: 'GET', path: '/api/tag-links/:entity/:id', auth: 'session' },
+  { method: 'PUT', path: '/api/tag-links/:entity/:id', auth: 'session' },
+  { method: 'GET', path: '/api/tasks', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/search', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/:id', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/completed', auth: 'session' },
+  { method: 'POST', path: '/api/tasks', auth: 'session' },
+  { method: 'PUT', path: '/api/tasks/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/tasks/:id', auth: 'session' },
+  { method: 'PATCH', path: '/api/tasks/:id/complete', auth: 'session' },
+  { method: 'PATCH', path: '/api/tasks/:id/postpone', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/stats', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/:id/subtasks', auth: 'session' },
+  { method: 'GET', path: '/api/tasks/:id/subtasks/progress', auth: 'session' },
+  { method: 'POST', path: '/api/tasks/:id/subtasks', auth: 'session' },
+  { method: 'PUT', path: '/api/tasks/:id/subtasks/:subtaskId', auth: 'session' },
+  { method: 'PATCH', path: '/api/tasks/:id/subtasks/:subtaskId/toggle', auth: 'session' },
+  { method: 'DELETE', path: '/api/tasks/:id/subtasks/:subtaskId', auth: 'session' },
+  { method: 'POST', path: '/api/sessions/start', auth: 'session' },
+  { method: 'POST', path: '/api/sessions/end', auth: 'session' },
+  { method: 'POST', path: '/api/sessions/pause', auth: 'session' },
+  { method: 'POST', path: '/api/sessions/resume', auth: 'session' },
+  { method: 'GET', path: '/api/sessions/active', auth: 'session' },
+  { method: 'GET', path: '/api/sessions/stats', auth: 'session' },
+  { method: 'GET', path: '/api/sessions/today', auth: 'session' },
+  { method: 'GET', path: '/api/reminder/config', auth: 'session' },
+  { method: 'PUT', path: '/api/reminder/config', auth: 'session' },
+  { method: 'POST', path: '/api/reminder/start-work', auth: 'session' },
+  { method: 'POST', path: '/api/reminder/start-rest', auth: 'session' },
+  { method: 'POST', path: '/api/reminder/end-rest', auth: 'session' },
+  { method: 'POST', path: '/api/reminder/skip-rest', auth: 'session' },
+  { method: 'GET', path: '/api/reminder/stats', auth: 'session' },
+  { method: 'GET', path: '/api/reminder/today', auth: 'session' },
+  { method: 'GET', path: '/api/habits', auth: 'session' },
+  { method: 'GET', path: '/api/habits/search', auth: 'session' },
+  { method: 'POST', path: '/api/habits', auth: 'session' },
+  { method: 'PUT', path: '/api/habits/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/habits/:id', auth: 'session' },
+  { method: 'POST', path: '/api/habits/:id/checkin', auth: 'session' },
+  { method: 'DELETE', path: '/api/habits/:id/checkin', auth: 'session' },
+  { method: 'GET', path: '/api/habits/:id/logs', auth: 'session' },
+  { method: 'PUT', path: '/api/habits/:id/logs/:logId', auth: 'session' },
+  { method: 'DELETE', path: '/api/habits/:id/logs/:logId', auth: 'session' },
+  { method: 'GET', path: '/api/habits/:id/streak', auth: 'session' },
+  { method: 'GET', path: '/api/system-tags', auth: 'session' },
+  { method: 'GET', path: '/api/system-tags/usage', auth: 'session' },
+  { method: 'POST', path: '/api/system-tags', auth: 'session' },
+  { method: 'PUT', path: '/api/system-tags/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/system-tags/:id', auth: 'session' },
+  { method: 'POST', path: '/api/system-tags/undo', auth: 'session' },
+  { method: 'GET', path: '/api/sync/changes', auth: 'session' },
+  { method: 'POST', path: '/api/migration/preview', auth: 'session' },
+  { method: 'POST', path: '/api/migration/execute', auth: 'session' },
+  { method: 'POST', path: '/api/migration/recover', auth: 'session' },
+  { method: 'GET', path: '/api/migration/reports/latest', auth: 'session' },
+  { method: 'GET', path: '/api/migration/reports', auth: 'session' },
+  { method: 'GET', path: '/api/review/today/timeline', auth: 'session' },
+  { method: 'GET', path: '/api/review/tasks', auth: 'session' },
+  { method: 'GET', path: '/api/reflections', auth: 'session' },
+  { method: 'POST', path: '/api/reflections', auth: 'session' },
+  { method: 'GET', path: '/api/analytics/output', auth: 'session' },
+  { method: 'GET', path: '/api/analytics/time-distribution', auth: 'session' },
+  { method: 'GET', path: '/api/analytics/weekly-review', auth: 'session' },
+  { method: 'GET', path: '/api/analytics/daily-trend', auth: 'session' },
+  { method: 'GET', path: '/api/analytics/dimension-summary', auth: 'session' },
+  { method: 'GET', path: '/api/integration/platforms', auth: 'session' },
+  { method: 'GET', path: '/api/integration/:platform/config', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/config', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/create-template', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/connect-existing', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-all', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-tasks', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-sessions', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-reminders', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-tags', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/import', auth: 'session' },
+  { method: 'GET', path: '/api/integration/:platform/calendars', auth: 'session' },
+  { method: 'POST', path: '/api/integration/:platform/sync-calendar', auth: 'session' },
+  { method: 'GET', path: '/api/webhooks', auth: 'session' },
+  { method: 'POST', path: '/api/webhooks', auth: 'session' },
+  { method: 'PUT', path: '/api/webhooks/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/webhooks/:id', auth: 'session' },
+  { method: 'POST', path: '/api/webhooks/:id/test', auth: 'session' },
+  { method: 'GET', path: '/api/inbox', auth: 'session' },
+  { method: 'POST', path: '/api/inbox/:id/move', auth: 'session' },
+  { method: 'GET', path: '/api/inbox/count', auth: 'session' },
+  { method: 'GET', path: '/api/caldav/config', auth: 'session' },
+  { method: 'POST', path: '/api/caldav/config', auth: 'session' },
+  { method: 'POST', path: '/api/caldav/sync', auth: 'session' },
+  { method: 'GET', path: '/api/caldav/status', auth: 'session' },
+  { method: 'POST', path: '/api/caldav/test', auth: 'session' },
+  { method: 'GET', path: '/api/feishu/config', auth: 'session' },
+];
+
+export function routeCommand(route: ApiRoute): { group: string; action: string; params: string[] } {
+  const [group, ...tail] = route.path.replace(/^\/api\//, '/').slice(1).split('/');
+  const params = tail.filter(segment => segment.startsWith(':')).map(segment => segment.slice(1));
+  const staticTail = tail.filter(segment => !segment.startsWith(':')).join('-');
+  const baseAction = route.method === 'GET'
+    ? (params.length ? 'get' : 'list')
+    : ({ POST: 'create', PUT: 'update', PATCH: 'patch', DELETE: 'delete' } as const)[route.method];
+  const action = staticTail ? `${route.method.toLowerCase()}-${staticTail}` : baseAction;
+  return { group, action, params };
+}
+
+export function routePath(route: ApiRoute, values: readonly string[]): string {
+  const { params } = routeCommand(route);
+  if (params.length !== values.length) throw new Error('路径参数数量错误。');
+  const entries = new Map(params.map((name, index) => [name, values[index]]));
+  return route.path.replace(/:([a-zA-Z][a-zA-Z0-9]*)/g, (_, name: string) => {
+    const value = entries.get(name);
+    if (!value || /[\\/\\\\\u0000-\u001f\u007f]/.test(value) || value === '.' || value === '..') {
+      throw new Error(`无效路径参数：${name}`);
+    }
+    return encodeURIComponent(value);
+  });
+}
