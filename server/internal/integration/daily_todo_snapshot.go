@@ -1,0 +1,323 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// DailyTodoField and DailyTodoRemoteRecord preserve the real field/record IDs.
+// The record API returns field names, not field IDs.
+type DailyTodoField struct {
+	ID       string `json:"field_id"`
+	Name     string `json:"field_name"`
+	Type     int    `json:"type"`
+	Property struct {
+		Options []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"options"`
+	} `json:"property"`
+}
+
+type DailyTodoRemoteRecord struct {
+	ID     string                     `json:"record_id"`
+	Fields map[string]json.RawMessage `json:"fields"`
+}
+
+type DailyTodoSnapshot struct {
+	Fields   []DailyTodoField
+	Records  []DailyTodoRemoteRecord
+	complete bool
+}
+
+// ReadDailyTodoSnapshot reads a single explicitly selected target using an
+// authenticated tenant token. It never performs a remote mutation.
+func ReadDailyTodoSnapshot(ctx context.Context, token, appToken, tableID string) (*DailyTodoSnapshot, error) {
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return readDailyTodoSnapshot(ctx, client, token, appToken, tableID)
+}
+
+func readDailyTodoSnapshot(ctx context.Context, client *http.Client, token, appToken, tableID string) (*DailyTodoSnapshot, error) {
+	if strings.TrimSpace(token) == "" || !todoIdentifier(appToken) || !todoIdentifier(tableID) {
+		return nil, fmt.Errorf("每日 TODO 目标表或授权未确认")
+	}
+	base := "https://open.feishu.cn/open-apis/bitable/v1/apps/" + appToken + "/tables/" + tableID
+	fields, err := readTodoPages[DailyTodoField](ctx, client, token, base+"/fields", func(f DailyTodoField) string { return f.ID })
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool)
+	for _, f := range fields {
+		if strings.TrimSpace(f.Name) == "" || f.Type <= 0 || names[f.Name] {
+			return nil, fmt.Errorf("每日 TODO 字段定义无效或重复")
+		}
+		names[f.Name] = true
+	}
+	records, err := readTodoPages[DailyTodoRemoteRecord](ctx, client, token, base+"/records", func(r DailyTodoRemoteRecord) string { return r.ID })
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range records {
+		if r.Fields == nil {
+			return nil, fmt.Errorf("每日 TODO 记录字段缺失")
+		}
+	}
+	return &DailyTodoSnapshot{Fields: fields, Records: records, complete: true}, nil
+}
+
+func todoIdentifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpoint string, id func(T) string) ([]T, error) {
+	var all []T
+	seenIDs, seenTokens := make(map[string]bool), make(map[string]bool)
+	pageToken := ""
+	var expectedTotal *int
+	for page := 0; page < 1000; page++ {
+		query := url.Values{"page_size": {"100"}}
+		if pageToken != "" {
+			query.Set("page_token", pageToken)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
+		if err != nil {
+			return nil, fmt.Errorf("每日 TODO 无法构造读取请求")
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("每日 TODO 读取请求失败")
+		}
+		var result struct {
+			Code *int `json:"code"`
+			Data *struct {
+				Items     []T    `json:"items"`
+				HasMore   *bool  `json:"has_more"`
+				PageToken string `json:"page_token"`
+				Total     *int   `json:"total"`
+			} `json:"data"`
+		}
+		err = decodeFeishuResponse(resp, &result)
+		resp.Body.Close()
+		if err != nil || result.Code == nil || *result.Code != 0 || result.Data == nil || result.Data.HasMore == nil || result.Data.Items == nil {
+			return nil, fmt.Errorf("每日 TODO 分页响应无效或读取失败")
+		}
+		data := result.Data
+		if data.Total != nil {
+			if *data.Total < 0 || expectedTotal != nil && *expectedTotal != *data.Total {
+				return nil, fmt.Errorf("每日 TODO 分页期间记录总数发生变化")
+			}
+			expectedTotal = data.Total
+		}
+		for _, item := range data.Items {
+			key := id(item)
+			if !todoIdentifier(key) || seenIDs[key] {
+				return nil, fmt.Errorf("每日 TODO 分页记录标识缺失或重复")
+			}
+			seenIDs[key] = true
+			all = append(all, item)
+		}
+		if !*data.HasMore {
+			if expectedTotal != nil && len(all) != *expectedTotal {
+				return nil, fmt.Errorf("每日 TODO 分页数量不完整")
+			}
+			return all, nil
+		}
+		if data.PageToken == "" || seenTokens[data.PageToken] {
+			return nil, fmt.Errorf("每日 TODO 分页游标缺失或重复")
+		}
+		pageToken = data.PageToken
+		seenTokens[pageToken] = true
+	}
+	return nil, fmt.Errorf("每日 TODO 分页超过安全上限")
+}
+
+// ResolveDailyTodoFields validates the mapped field types and resolves stable
+// status option IDs to the current labels accepted by the record API.
+// The caller supplies the accepted field types for each explicitly owned field.
+func ResolveDailyTodoFields(snapshot *DailyTodoSnapshot, mappedTypes map[string]int, statusField string, statusOptionIDs map[DailyTodoState]string) (map[string]string, map[DailyTodoState]any, error) {
+	if snapshot == nil || mappedTypes[statusField] != 3 {
+		return nil, nil, fmt.Errorf("每日 TODO 状态字段未映射为单选")
+	}
+	byID := make(map[string]DailyTodoField)
+	for _, f := range snapshot.Fields {
+		byID[f.ID] = f
+	}
+	names := make(map[string]string)
+	for id, kind := range mappedTypes {
+		f, exists := byID[id]
+		if !exists || kind <= 0 || f.Type != kind || strings.TrimSpace(f.Name) == "" {
+			return nil, nil, fmt.Errorf("每日 TODO 字段已失效或类型不匹配")
+		}
+		names[id] = f.Name
+	}
+	options := make(map[string]string)
+	usedNames := make(map[string]bool)
+	for _, option := range byID[statusField].Property.Options {
+		if option.ID == "" || strings.TrimSpace(option.Name) == "" || options[option.ID] != "" || usedNames[option.Name] {
+			return nil, nil, fmt.Errorf("每日 TODO 状态选项定义无效")
+		}
+		options[option.ID] = option.Name
+		usedNames[option.Name] = true
+	}
+	values := make(map[DailyTodoState]any)
+	used := make(map[string]bool)
+	for _, state := range []DailyTodoState{DailyTodoPending, DailyTodoCompleted, DailyTodoCancelled} {
+		id := statusOptionIDs[state]
+		label := options[id]
+		if label == "" || used[id] {
+			return nil, nil, fmt.Errorf("每日 TODO 状态选项缺失或重复")
+		}
+		used[id] = true
+		values[state] = label
+	}
+	return names, values, nil
+}
+
+// DailyTodoFieldMapping references only fields explicitly confirmed by the user.
+// Dates are calendar days in the account/target timezone, not the server timezone.
+type DailyTodoFieldMapping struct {
+	TitleField, DateField, StatusField string
+	FieldTypes                         map[string]int
+	StatusOptionIDs                    map[DailyTodoState]string
+}
+
+// PreviewDailyTodoSnapshot converts remote names and values to the planner's
+// stable IDs. An unreadable identity is a blocking error, not an absent record.
+func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFieldMapping, in DailyTodoPlanInput, loc *time.Location) ([]DailyTodoOperation, error) {
+	if snapshot == nil || !snapshot.complete || loc == nil || mapping.FieldTypes[mapping.TitleField] != 1 || mapping.FieldTypes[mapping.DateField] != 5 || mapping.TitleField == mapping.DateField {
+		return nil, fmt.Errorf("每日 TODO 快照、日期或标题映射无效")
+	}
+	names, states, err := ResolveDailyTodoFields(snapshot, mapping.FieldTypes, mapping.StatusField, mapping.StatusOptionIDs)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[string]bool)
+	for id, kind := range mapping.FieldTypes {
+		switch kind {
+		case 1, 2, 3, 5, 7:
+			allowed[id] = true
+		default:
+			return nil, fmt.Errorf("每日 TODO 暂不支持所选字段类型")
+		}
+	}
+	rows := make([]DailyTodoRow, 0, len(snapshot.Records))
+	for _, remote := range snapshot.Records {
+		fields := make(map[string]any)
+		for id, name := range names {
+			raw, ok := remote.Fields[name]
+			if !ok {
+				continue
+			}
+			value, err := normalizeTodoField(raw, mapping.FieldTypes[id])
+			if err != nil {
+				return nil, err
+			}
+			fields[id] = value
+		}
+		title, titleOK := fields[mapping.TitleField].(string)
+		millis, dateOK := fields[mapping.DateField].(float64)
+		if !titleOK || strings.TrimSpace(title) == "" || !dateOK {
+			return nil, fmt.Errorf("每日 TODO 原行标题或日期不可识别")
+		}
+		row := DailyTodoRow{RecordID: remote.ID, Title: title, Date: time.UnixMilli(int64(millis)).In(loc).Format("2006-01-02"), Fields: fields}
+		for state, value := range states {
+			if fields[mapping.StatusField] == value {
+				row.State = state
+			}
+		}
+		rows = append(rows, row)
+	}
+	// Ensure the matching identity and the planned values use the same values.
+	// Normalize desired numeric values as well, so JSON numbers do not trigger
+	// a spurious update solely because of the Go int/float64 representation.
+	desired := make([]DailyTodoOccurrence, 0, len(in.Desired))
+	for _, item := range in.Desired {
+		fields := make(map[string]any)
+		for id, value := range item.Fields {
+			if !allowed[id] {
+				return nil, fmt.Errorf("每日 TODO 包含未授权字段")
+			}
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return nil, fmt.Errorf("每日 TODO 字段值无效")
+			}
+			fields[id], err = normalizeTodoField(raw, mapping.FieldTypes[id])
+			if err != nil {
+				return nil, err
+			}
+		}
+		millis, ok := fields[mapping.DateField].(float64)
+		if !ok || fields[mapping.TitleField] != item.Title || time.UnixMilli(int64(millis)).In(loc).Format("2006-01-02") != item.Date {
+			return nil, fmt.Errorf("每日 TODO 排期身份与映射字段不一致")
+		}
+		item.Fields = fields
+		desired = append(desired, item)
+	}
+	in.Desired, in.Rows, in.CompleteSnapshot = desired, rows, true
+	in.AllowedFields, in.StatusField, in.StatusValues = allowed, mapping.StatusField, states
+	return PlanDailyTodo(in)
+}
+
+func normalizeTodoField(raw json.RawMessage, kind int) (any, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, fmt.Errorf("每日 TODO 字段响应无法解析")
+	}
+	if value == nil {
+		return nil, nil
+	}
+	switch kind {
+	case 1:
+		if text, ok := value.(string); ok {
+			return text, nil
+		}
+		// Feishu rich text may be a list of plain text segments. Do not
+		// silently flatten links, mentions, or other unsupported content.
+		if parts, ok := value.([]any); ok {
+			var text strings.Builder
+			for _, part := range parts {
+				segment, ok := part.(map[string]any)
+				if !ok || segment["type"] != "text" {
+					return nil, fmt.Errorf("每日 TODO 文本含不支持的内容")
+				}
+				s, ok := segment["text"].(string)
+				if !ok {
+					return nil, fmt.Errorf("每日 TODO 文本内容不完整")
+				}
+				text.WriteString(s)
+			}
+			return text.String(), nil
+		}
+	case 2:
+		if number, ok := value.(float64); ok {
+			return number, nil
+		}
+	case 3:
+		if label, ok := value.(string); ok {
+			return label, nil
+		}
+	case 5:
+		if millis, ok := value.(float64); ok && millis >= -62135596800000 && millis <= 253402300799999 && float64(int64(millis)) == millis {
+			return millis, nil
+		}
+	case 7:
+		if flag, ok := value.(bool); ok {
+			return flag, nil
+		}
+	}
+	return nil, fmt.Errorf("每日 TODO 字段值与已确认类型不匹配")
+}
