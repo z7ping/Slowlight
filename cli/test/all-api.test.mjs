@@ -145,3 +145,21 @@ test('MCP scopes and tool names cover precisely the explicitly authorized routes
     if (route.method !== 'GET') assert.equal(def.inputSchema.safeParse({}).success, false);
   }
 });
+
+test('every MCP response contract rejects missing or malformed receipts', () => {
+  for (const route of additionalMcpRoutes) {
+    const definition = mcpRouteDefinition(route);
+    assert.equal(definition.outputSchema.safeParse({status: 200, body: 'not a JSON object or list'}).success, false, definition.name);
+    assert.equal(definition.outputSchema.safeParse({status: 200}).success, false, definition.name);
+  }
+  const definition = name => mcpRouteDefinition(additionalMcpRoutes.find(r => mcpToolName(r) === name));
+  assert.equal(definition('tasks_update').inputSchema.safeParse({id: 1, confirm: true, body: {is_completed: true}}).success, false);
+  assert.equal(definition('habits_post_checkin').inputSchema.safeParse({id: 1, confirm: true, body: {}}).success, false);
+  assert.equal(definition('habits_post_checkin').inputSchema.safeParse({id: 1, confirm: true, body: {client_key: '1234567890123456'}}).success, true);
+  assert.equal(definition('system_tags_delete').inputSchema.safeParse({id: 1, confirm: true}).success, false);
+  assert.equal(definition('sessions_post_end').inputSchema.safeParse({confirm: true, body: {session_id: 1}}).success, false);
+  assert.equal(definition('sessions_post_start').inputSchema.safeParse({confirm: true, body: {session_type: 'work', require_inactive: false}}).success, false);
+  const task = { id: 1, title: 'sample', is_completed: false, extra: 'preserved' };
+  assert.deepEqual(definition('tasks_get').outputSchema.parse({status: 200, body: task}).body, task);
+  assert.equal(definition('habits_list').outputSchema.safeParse({status: 200, body: null}).success, true);
+});
