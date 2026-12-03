@@ -133,7 +133,7 @@ export function mcpRouteDefinition(route: ApiRoute) {
   const body = bodySchemas[name];
   const query = querySchemas[name];
   if (body) shape.body = body;
-  if (query) shape.query = query.optional();
+  if (query) shape.query = ['tasks_get_search', 'habits_get_search'].includes(name) ? query : query.optional();
   if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
   return {
     name,
