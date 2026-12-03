@@ -58,6 +58,16 @@ func todoTargetJSON(t model.DailyTodoTarget)(gin.H,error){
 	if err:=json.Unmarshal([]byte(t.ConfigJSON),&config);err!=nil{return nil,err}
 	return gin.H{"id":t.ID,"app_token":t.AppToken,"table_id":t.TableID,"revision":t.Revision,"config":config,"auto_enabled":t.AutoEnabled,"manual_verified":t.ManualVerified,"busy":t.RunToken!="","started_at":t.RunStartedAt,"last_result":t.LastResult,"next_run_at":t.NextRunAt},nil
 }
+// Reject requests captured under a previous account even if the client
+// refreshes its authorization header during a mode/account switch.
+func(h *DailyTodoHandler) CheckAccount(c *gin.Context){
+	id,err:=strconv.ParseUint(c.Query("account_id"),10,64)
+	if err!=nil||id==0||uint64(c.GetUint("userID"))!=id{
+		c.AbortWithStatusJSON(http.StatusConflict,gin.H{"error":"每日 TODO 云端账号已变化，请重新进入工作区"})
+		return
+	}
+	c.Next()
+}
 func(h *DailyTodoHandler) Workspace(c *gin.Context){
 	userID:=c.GetUint("userID")
 	db:=h.DB.WithContext(c.Request.Context())
@@ -68,10 +78,12 @@ func(h *DailyTodoHandler) Workspace(c *gin.Context){
 		item,err:=todoTargetJSON(t);if err!=nil{todoAPIError(c,err);return}
 		out=append(out,item)
 	}
+	var user model.User
+	if err:=db.Select("timezone").First(&user,userID).Error;err!=nil{todoAPIError(c,err);return}
 	var habits []struct{ID uint `json:"id"`;Name string `json:"name"`}
-	if err:=db.Model(&model.Habit{}).Select("id, name").Where("user_id = ?",userID).Order("id").Scan(&habits).Error;err!=nil{todoAPIError(c,err);return}
+	if err:=db.Model(&model.Habit{}).Select("id, name").Where("user_id = ? AND deleted_at IS NULL",userID).Order("id").Scan(&habits).Error;err!=nil{todoAPIError(c,err);return}
 	templates,err:=h.templates(db,userID);if err!=nil{todoAPIError(c,err);return}
-	c.JSON(http.StatusOK,gin.H{"targets":out,"habits":habits,"templates":templates})
+	c.JSON(http.StatusOK,gin.H{"targets":out,"habits":habits,"templates":templates,"today":time.Now().In(model.UserLocation(user.Timezone)).Format("2006-01-02")})
 }
 
 func dailyTodoTargetFromLink(raw string)(string,string,error){
