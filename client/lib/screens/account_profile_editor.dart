@@ -14,6 +14,141 @@ bool _accountMobile(BuildContext context) {
   return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
 }
 
+Future<bool> authorizeCliLogin(BuildContext context, User user) async {
+  const title = '授权命令行';
+  if (_accountMobile(context)) {
+    final formKey = GlobalKey<_CliLoginFormState>();
+    final done = await FxSheet.show<bool>(
+      context: context,
+      dismissible: false,
+      draggable: false,
+      showDragHandle: true,
+      showCloseButton: false,
+      onDismissRequested: () async => formKey.currentState?._cancel(),
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: SlowlightTypography.cardTitle(sheetContext)),
+              const SizedBox(height: 14),
+              _CliLoginForm(key: formKey, user: user),
+            ],
+          ),
+        ),
+      ),
+    );
+    return done == true;
+  }
+  final done = await FxDialog.show<bool>(
+    context: context,
+    title: title,
+    width: 430,
+    barrierDismissible: false,
+    showCloseButton: false,
+    child: _CliLoginForm(user: user),
+  );
+  return done == true;
+}
+
+class _CliLoginForm extends StatefulWidget {
+  const _CliLoginForm({super.key, required this.user});
+
+  final User user;
+
+  @override
+  State<_CliLoginForm> createState() => _CliLoginFormState();
+}
+
+class _CliLoginFormState extends State<_CliLoginForm> {
+  final _code = TextEditingController();
+  bool _sending = false;
+  String? _inputError;
+  String? _requestError;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _cancel() {
+    if (!_sending) Navigator.of(context).pop(false);
+  }
+
+  Future<void> _approve() async {
+    if (_sending) return;
+    final code = _code.text.trim();
+    if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code)) {
+      setState(() => _inputError = '请完整粘贴终端显示的授权码');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _inputError = null;
+      _requestError = null;
+    });
+    try {
+      await AuthService.approveCliLogin(code, widget.user.id);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _requestError = error is StateError
+            ? error.message.toString()
+            : '授权结果未确认，请先查看终端结果再重试');
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _cancel();
+    },
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('确认后，终端可访问账号「${widget.user.nickname.isEmpty ? widget.user.username : widget.user.nickname}」的云端数据。请仅使用你自己发起的授权码。'),
+        const SizedBox(height: 12),
+        FxInput(
+          controller: _code,
+          label: '授权码',
+          errorText: _inputError,
+          enabled: !_sending,
+          onChanged: (_) {
+            if (_inputError != null || _requestError != null) {
+              setState(() {
+                _inputError = null;
+                _requestError = null;
+              });
+            }
+          },
+        ),
+        if (_requestError != null) ...[
+          const SizedBox(height: 8),
+          Text(_requestError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+        const SizedBox(height: 16),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FxButton(label: '取消', variant: FxButtonVariant.ghost, onPressed: _sending ? null : _cancel),
+            FxButton(label: _sending ? '授权中…' : '确认授权', onPressed: _sending ? null : _approve),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 Future<bool> editCloudNickname(BuildContext context, User user) async {
   if (_accountMobile(context)) {
     final formKey = GlobalKey<_NicknameFormState>();
