@@ -2,6 +2,16 @@ package model
 
 import "time"
 
+// CLILoginSession 用于已登录的 Slowlight 客户端授权 CLI。
+// 授权码和轮询凭据只保存哈希，领取后不保留账户会话明文。
+type CLILoginSession struct {
+	CodeHash   string     `gorm:"primaryKey;size:64"`
+	PollHash   string     `gorm:"not null;size:64"`
+	UserID     uint       `gorm:"not null;default:0"`
+	ClaimedAt  *time.Time
+	ExpiresAt  time.Time  `gorm:"not null;index"`
+}
+
 // OAuthIdentity 将外部稳定用户 ID 绑定到 Slowlight 账号，不根据邮箱自动合并。
 type OAuthIdentity struct {
 	ID             uint      `gorm:"primaryKey"`

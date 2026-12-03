@@ -38,64 +38,30 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 - `api list` 为实时随包发布的命令目录，列出方法、路径、参数和授权类型。基础 CRUD 使用 list/get/create/update/delete，其他操作带 HTTP 方法前缀；每个子命令均支持 `--help`。
 - 完整 API 模式以 HTTP 协议为边界，JSON 请求体和查询字段使用当前服务端 handler 的契约，不额外假设字段、默认值或业务成功。上述文件名是示例，请按对应接口准备 JSON 对象。查询支持重复 `--query key=value` 或 `--query-file`（JSON 对象，数组对应重复键）。
 - 写入、认证动作及手动 OAuth callback 需要显式 `--confirm`。`--body-file -` 或 `--query-file -` 从标准输入读取 JSON；不可同时使用两个标准输入。敏感字段（密码、refresh token、OAuth code 等）不要写入命令行或提交到仓库，优先使用标准输入。登录/签发响应可能含敏感凭据，不要公开输出。
-- 公共接口只需 `SLOWLIGHT_URL`，账户接口必须配置 `SLOWLIGHT_SESSION_TOKEN`。集成令牌权限没有扩大，两个兼容读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
+- 公共接口无需登录。账户接口使用 CLI 登录保存的会话，也可用 `SLOWLIGHT_SESSION_TOKEN` 临时覆盖。集成令牌权限没有扩大，两个兼容读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
 - 长耗时接口可以使用 `--timeout 120`（秒，1–600，默认 8）；超时不会自动重试。
-- 输出为 JSON 对象 `{status, body}`，HTTP 2xx 不等于业务全部成功；检查响应体中的状态。非 2xx 返回非零退出码及安全错误摘要，写入结果未知时先查证，不自动重试。GitHub callback 仅用于协议调试，正常登录仍走下文的浏览器授权；手动回调只接受查询文件，并返回重定向 Location，不自动跟随。
+- 输出为 JSON 对象 `{status, body}`，HTTP 2xx 不等于业务全部成功；检查响应体中的状态。非 2xx 返回非零退出码及安全错误摘要，写入结果未知时先查证，不自动重试。GitHub callback 仅用于协议调试，正常登录使用 `slowlight-cli login`；手动回调只接受查询文件，并返回重定向 Location，不自动跟随。
 - CLI 覆盖表示能按当前路由调用，不代表服务端尚未开放的集成操作已经启用，也不代表离线 SQLite 或 Flutter 本地功能由 CLI 接管。
 - `npm test` 中的 `test/all-api.test.mjs` 检查路由与命令一一对应、授权分类和重复命令，并用本机 HTTP mock 覆盖请求方法、查询、请求体、拒绝未确认写入及结果未知。新增路由时必须同时更新 `src/routes.ts`。
 
-## 获取临时管理会话
-
-远程服务器使用 HTTPS。隔离联调可使用 `http://127.0.0.1:<端口>`。CLI 接受服务根地址或以 `/api` 结尾的地址。下面的登录示例使用服务根地址。
+## 登录 Slowlight
 
 ```powershell
-$env:SLOWLIGHT_URL = 'https://slowlight.example.com'
-$apiRoot = "$env:SLOWLIGHT_URL/api"
+slowlight-cli login
+slowlight-cli status
+slowlight-cli api habits list
+slowlight-cli logout
 ```
 
-有当前账号的 Slowlight 会话 JWT 时，在 PowerShell 中用 `$env:SLOWLIGHT_SESSION_TOKEN = Read-Host -MaskInput '输入 Slowlight 管理会话'` 临时载入。否则选择一种登录方式。
+`login` 在交互式终端提供三种方式：
 
-### 密码登录
+- **已登录客户端授权**（`login --app`）。把终端显示的授权码粘贴到同一服务端的 Slowlight 客户端「设置 → 账号 → 授权命令行」，确认后回到终端。授权码 5 分钟内可用，CLI 只能领取一次。服务端和客户端均需支持此入口。
+- **账号密码**（`login --password`）。使用已设置密码的 Slowlight 账号或邮箱。密码在终端隐藏输入。
+- **GitHub 网页授权**（`login --github`）。CLI 打开浏览器并等待回执。加 `--no-browser` 只显示链接。需要服务端能够向 GitHub 换取登录凭据。
 
-```powershell
-$credentials = @{
-    username = Read-Host 'Slowlight 用户名或邮箱'
-    password = Read-Host -MaskInput 'Slowlight 密码'
-} | ConvertTo-Json -Compress
-try {
-    $login = Invoke-RestMethod "$apiRoot/auth/login" -Method Post -ContentType 'application/json; charset=utf-8' -Body $credentials
-    $env:SLOWLIGHT_SESSION_TOKEN = $login.token
-} finally {
-    Remove-Variable credentials, login -ErrorAction SilentlyContinue
-}
-```
+会话保存在系统凭据库中，按服务端隔离。本机 CLI 像客户端一样自动续期，`status` 可查询当前账号（支持 `--json`），`logout` 撤销该 CLI 会话的刷新凭据并删除本机记录。系统凭据库无法使用时，CLI 会报告错误。
 
-### GitHub 登录
-
-仅使用 GitHub 的账号可以通过 Slowlight 的浏览器授权流程登录。服务器须已配置 GitHub 登录和回调。脚本打开授权页，等待你在浏览器批准，再领取 Slowlight 会话。
-
-```powershell
-$challenge = Invoke-RestMethod "$apiRoot/auth/github/start" -Method Post -ContentType 'application/json' -Body '{"platform":"desktop"}'
-$poll = @{
-    session_id = $challenge.session_id
-    poll_token = $challenge.poll_token
-    mode = 'reliable'
-}
-$deadline = [DateTimeOffset]::UtcNow.AddSeconds($challenge.expires_in)
-try {
-    Start-Process $challenge.authorization_url
-    do {
-        Start-Sleep -Seconds 2
-        $result = Invoke-RestMethod "$apiRoot/auth/github/poll" -Method Post -ContentType 'application/json' -Body ($poll | ConvertTo-Json -Compress)
-    } while ($result.status -eq 'pending' -and [DateTimeOffset]::UtcNow -lt $deadline)
-    if ($result.status -ne 'complete' -or !$result.token) { throw 'GitHub 授权未完成，请重新发起。' }
-    $env:SLOWLIGHT_SESSION_TOKEN = $result.token
-    $poll.mode = 'ack'
-    Invoke-RestMethod "$apiRoot/auth/github/poll" -Method Post -ContentType 'application/json' -Body ($poll | ConvertTo-Json -Compress) | Out-Null
-} finally {
-    Remove-Variable challenge, poll, result, deadline -ErrorAction SilentlyContinue
-}
-```
+默认连接 `https://todo.7ping.site`。自建实例通过 `SLOWLIGHT_URL` 指定，接受服务根地址或以 `/api` 结尾的地址。远程地址必须使用 HTTPS，本机联调可使用回环 HTTP。同时设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_SESSION_TOKEN` 可临时覆盖已保存会话。集成脚本和 MCP 可独立设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_TOKEN`。
 
 ## 签发、使用和撤销集成令牌
 

@@ -1195,6 +1195,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               },
                             ),
                 ),
+                if (user != null) ...[
+                  const SizedBox(height: 16),
+                  FxSeparator.horizontal(color: fxDivider(context)),
+                  const SizedBox(height: 12),
+                  responsiveRow(
+                    leading: CircleAvatar(
+                      radius: 22,
+                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                      child: Icon(LucideIcons.terminal, size: 21, color: subtle),
+                    ),
+                    content: Text('命令行登录', style: SlowlightTypography.body(context)
+                        .copyWith(fontWeight: FontWeight.w600)),
+                    trailing: FxButton(
+                      key: const ValueKey('settings.account.authorize_cli'),
+                      label: '授权命令行',
+                      size: FxButtonSize.sm,
+                      variant: FxButtonVariant.outline,
+                      onPressed: _linkingGitHub ? null : () async {
+                        final approved = await authorizeCliLogin(context, user);
+                        if (approved && mounted) _message('已授权，请返回终端');
+                      },
+                    ),
+                  ),
+                ],
                 if (_linkingGitHub) ...[
                   if (_githubDeviceCode != null && _githubDeviceUri != null) ...[
                     const SizedBox(height: 12),
