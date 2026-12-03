@@ -126,9 +126,9 @@ export class SlowlightApi {
     return review;
   }
 
-  async createToken(name: string, inboxWrite: boolean): Promise<TokenMetadata & { token: string }> {
+  async createToken(name: string, inboxWrite: boolean, scopes: string[] = []): Promise<TokenMetadata & { token: string }> {
     const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
-      method: 'POST', body: { name, inbox_write: inboxWrite },
+      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}) },
     });
     if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id)) {
       throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
@@ -151,9 +151,9 @@ export class SlowlightApi {
   // Full API mode: return the actual HTTP status and payload, not a
   // domain-level success assertion. Paths are supplied by the route catalog.
   async callRoute(method: HttpMethod, path: string, body?: object,
-      allowCallbackRedirect = false, timeoutMs = 8000): Promise<{ status: number; body: unknown; location?: string }> {
+      allowCallbackRedirect = false, timeoutMs = 8000, signal?: AbortSignal): Promise<{ status: number; body: unknown; location?: string }> {
     return this.request(path, {
-      method, body, raw: true, absolutePath: true, allowCallbackRedirect, timeoutMs,
+      method, body, raw: true, absolutePath: true, allowCallbackRedirect, timeoutMs, signal,
     });
   }
 

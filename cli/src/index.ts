@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Command, CommanderError, InvalidArgumentError } from 'commander';
 import { requestIdPattern, SlowlightApi } from './api.js';
 import { registerApiCommands } from './api_commands.js';
+import { apiRoutes } from './routes.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const program = new Command()
@@ -63,14 +64,28 @@ tokens.command('create')
     return name;
   })
   .option('--inbox-write', '同时授予收集箱写入权限')
+  .option('--scope <scope>', '增加业务权限，可重复；使用 tokens scopes 查看', (value: string, previous: string[]) => {
+    if (!value.startsWith('mcp:') || !apiRoutes.some(route => route.mcpScope === value)) {
+      throw new InvalidArgumentError('未知业务权限，请运行 tokens scopes。');
+    }
+    return [...previous, value];
+  }, [])
   .option('--json', '输出 JSON，包含明文令牌')
-  .action(async (name: string, { inboxWrite, json }: { inboxWrite?: boolean; json?: boolean }) => {
-    const token = await new SlowlightApi(process.env, 'session').createToken(name, inboxWrite === true);
+  .action(async (name: string, { inboxWrite, json, scope }: { inboxWrite?: boolean; json?: boolean; scope?: string[] }) => {
+    const token = await new SlowlightApi(process.env, 'session').createToken(name, inboxWrite === true, scope ?? []);
     output(token, json, () => [
       `已创建集成令牌 #${token.id}，权限 ${token.scopes.join('、')}，到期 ${token.expires_at}`,
       '请立即妥善保存以下令牌，明文只显示一次。',
       token.token,
     ].join('\n'));
+  });
+tokens.command('scopes')
+  .description('列出可申请的集成权限及路由')
+  .option('--json', '输出 JSON')
+  .action(({ json }: { json?: boolean }) => {
+    const scopes = [...new Set(apiRoutes.flatMap(route => route.mcpScope ? [route.mcpScope] : []))].sort();
+    const data = scopes.map(scope => ({ scope, routes: apiRoutes.filter(route => route.mcpScope === scope).map(route => route.method + ' ' + route.path) }));
+    output(data, json, () => data.map(item => item.scope + ': ' + item.routes.join(', ')).join('\n'));
   });
 tokens.command('list')
   .description('列出当前账号的令牌元数据')
