@@ -1,6 +1,6 @@
 # Slowlight CLI 和 MCP
 
-Slowlight CLI 可以查看云端今日任务和回顾，也可以把任务记到收集箱。Codex 通过同一 npm 包启动本机 MCP 子进程，直接访问 Slowlight Server。需要 Node.js 22 或更新版本。集成令牌和 MCP 需要服务端已升级至支持集成授权的版本。
+Slowlight CLI 提供完整云端 HTTP API 命令，并保留今日任务、回顾和收集箱等便捷命令。Codex 通过同一 npm 包启动本机 MCP 子进程，直接访问 Slowlight Server。需要 Node.js 22 或更新版本。集成令牌和 MCP 需要服务端已升级至支持集成授权的版本。
 
 ## 打包和安装
 
@@ -13,6 +13,35 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 & $cli --version
 & $cli --help
 ```
+
+## 完整 API 命令
+
+新命令按资源分组，覆盖服务端 `server/cmd/main.go` 中登记的全部 HTTP 路由（含健康检查、认证、任务、清单、标签、习惯、观察、专注、休息、统计、同步、迁移和外部集成）。原有便捷命令与 MCP 不变。
+
+```powershell
+& $cli api list
+& $cli api list --json
+& $cli api tasks --help
+& $cli api habits --help
+& $cli api tasks list
+& $cli api tasks get 42
+& $cli api tasks get-search --query 'q=课程'
+& $cli api habits get-logs 3
+& $cli api analytics get-weekly-review
+& $cli api tasks create --confirm --body-file task.json
+& $cli api tasks update 42 --confirm --body-file task-update.json
+& $cli api tasks patch-complete 42 --confirm --body-file complete.json
+& $cli api tasks delete 42 --confirm
+& $cli api auth post-login --confirm --body-file -
+```
+
+- `api list` 为实时随包发布的命令目录，列出方法、路径、参数和授权类型。基础 CRUD 使用 list/get/create/update/delete，其他操作带 HTTP 方法前缀；每个子命令均支持 `--help`。
+- 完整 API 模式以 HTTP 协议为边界，JSON 请求体和查询字段使用当前服务端 handler 的契约，不额外假设字段、默认值或业务成功。上述文件名是示例，请按对应接口准备 JSON 对象。查询支持重复 `--query key=value` 或 `--query-file`（JSON 对象，数组对应重复键）。
+- 写入、认证动作及手动 OAuth callback 需要显式 `--confirm`。`--body-file -` 或 `--query-file -` 从标准输入读取 JSON；不可同时使用两个标准输入。敏感字段（密码、refresh token、OAuth code 等）不要写入命令行或提交到仓库，优先使用标准输入。登录/签发响应可能含敏感凭据，不要公开输出。
+- 公共接口只需 `SLOWLIGHT_URL`，账户接口必须配置 `SLOWLIGHT_SESSION_TOKEN`。集成令牌权限没有扩大，两个已有读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
+- 输出为 JSON 对象 `{status, body}`，HTTP 2xx 不等于业务全部成功；检查响应体中的状态。非 2xx 返回非零退出码及安全错误摘要，写入结果未知时先查证，不自动重试。GitHub callback 仅用于协议调试，正常登录仍走下文的浏览器授权；手动回调只接受查询文件，并返回重定向 Location，不自动跟随。
+- CLI 覆盖表示能按当前路由调用，不代表服务端尚未开放的集成操作已经启用，也不代表离线 SQLite 或 Flutter 本地功能由 CLI 接管。
+- `npm test` 中的 `test/all-api.test.mjs` 检查路由与命令一一对应、授权分类和重复命令，并用本机 HTTP mock 覆盖请求方法、查询、请求体、拒绝未确认写入及结果未知。新增路由时必须同时更新 `src/routes.ts`。
 
 ## 获取临时管理会话
 
