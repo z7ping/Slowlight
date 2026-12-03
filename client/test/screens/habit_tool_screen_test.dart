@@ -15,6 +15,26 @@ import 'package:slowlight/ui/fx.dart';
 
 import '../support/fx_test_host.dart';
 
+class _PlanOrderHabitRepo extends HabitRepository {
+  bool changed = false;
+
+  @override
+  Future<List<Habit>> getAll() async {
+    final created = DateTime(2026, 1, 1);
+    Habit item(int id, String time, bool checked) => Habit(
+      id: id, userId: 1, name: '排序习惯 $id',
+      specificTime: time, checkedToday: checked,
+      createdAt: created.add(Duration(minutes: id)),
+    );
+    return [
+      item(1, changed ? '06:00' : '21:00', false),
+      item(2, '08:00', false),
+      item(3, '07:00', true),
+      item(4, '20:00', true),
+    ];
+  }
+}
+
 class _EmptyHabitRepo extends HabitRepository {
   @override
   Future<List<Habit>> getAll() async => [];
@@ -220,6 +240,53 @@ class _UnverifiedDeleteRepo extends _P05SingleLogRepo {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('#450 $platform 计划时间排序、筛选与重新加载', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = platform == TargetPlatform.android
+          ? const Size(390, 1200) : const Size(1100, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = _PlanOrderHabitRepo();
+      await tester.pumpWidget(buildFxTestHost(
+        home: Scaffold(body: HabitToolScreen(
+          repository: repo, todayLogCountLoader: () async => 2,
+        )),
+      ));
+      await tester.pumpAndSettle();
+
+      Finder card(int id) => find.byKey(ValueKey('habits.card.$id'));
+      void before(int a, int b) =>
+          expect(tester.getTopLeft(card(a)).dy, lessThan(tester.getTopLeft(card(b)).dy));
+      before(3, 2);
+      before(2, 4);
+      before(4, 1);
+
+      final state = tester.state<HabitToolScreenState>(find.byType(HabitToolScreen));
+      state.setFilter(1);
+      await tester.pumpAndSettle();
+      before(2, 1);
+      expect(card(3), findsNothing);
+      expect(card(4), findsNothing);
+
+      state.setFilter(2);
+      await tester.pumpAndSettle();
+      before(3, 4);
+      expect(card(1), findsNothing);
+      expect(card(2), findsNothing);
+
+      repo.changed = true;
+      state.setFilter(0);
+      state.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      before(1, 3);
+      before(3, 2);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   testWidgets('X06 缓存已消失但云端无法核实时不得误报撤销成功', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     tester.view.physicalSize = const Size(1100, 950);
