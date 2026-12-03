@@ -79,7 +79,7 @@ export function registerApiCommands(program: Command): void {
     const callback = route.path === '/api/auth/github/callback';
     const sessionInbox = route.method === 'POST' && route.path === '/api/inbox';
     const command = resource.command(action)
-      .description(route.method + ' ' + route.path + ' [' + (sessionInbox ? 'session; integration: inbox add' : route.auth) + ']')
+      .description(route.method + ' ' + route.path + ' [' + (sessionInbox ? 'session; integration: inbox add' : route.mcpScope?.startsWith('mcp:') ? 'session; MCP: ' + route.mcpScope : route.auth) + ']')
       .option('--query <key=value>', '查询参数（可重复；敏感参数使用文件）', collect, [])
       .option('--query-file <file>', '查询参数 JSON 对象；- 表示标准输入')
       .option('--timeout <seconds>', '请求超时秒数（1–600，默认 8）', '8')
@@ -108,7 +108,7 @@ export function registerApiCommands(program: Command): void {
         throw new Error('请求超时必须为 1 至 600 秒的整数。');
       }
       const path = routePath(route, values) + queryString(options);
-      const mode = sessionInbox || route.auth === 'session'
+      const mode = sessionInbox || route.auth === 'session' || route.mcpScope?.startsWith('mcp:')
         ? 'session'
         : route.auth === 'public' ? 'public'
           : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';
