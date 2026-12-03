@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { Command } from 'commander';
 import { apiRoutes, routeCommand, routePath } from '../dist/routes.js';
 import { registerApiCommands } from '../dist/api_commands.js';
+import { mcpRoutes, additionalMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
 
 test('every registered server HTTP route has exactly one CLI command and the correct auth mode', () => {
   const go = readFileSync(new URL('../../server/cmd/main.go', import.meta.url), 'utf8');
@@ -15,6 +16,10 @@ test('every registered server HTTP route has exactly one CLI command and the cor
       path: (receiver === 'api' ? '/api' : '') + path,
       auth: receiver === 'api' || args.includes('AuthMiddleware()') ? 'session'
         : args.includes('integrationTokens.Authorize') ? 'business' : 'public',
+      ...(args.includes('integrationTokens.Authorize') ? {
+        mcpScope: args.match(/Authorize\("([^"]+)"\)/)?.[1] ??
+          ({ ScopeTasksRead: 'tasks:read', ScopeReviewRead: 'review:read', ScopeInboxWrite: 'inbox:write' })[args.match(/Authorize\(handler\.(\w+)\)/)?.[1]],
+      } : {}),
     }));
   assert.ok(expected.length > 100);
   assert.deepEqual(apiRoutes, expected);
@@ -123,4 +128,20 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   assert.notEqual(failed.code, 0);
   assert.match(failed.err, /写入结果未确认/);
   assert.equal(received.length, beforeFailure + 1);
+});
+
+test('MCP scopes and tool names cover precisely the explicitly authorized routes', () => {
+  const source = readFileSync(new URL('../../server/internal/handler/integration_token.go', import.meta.url), 'utf8');
+  const declared = [...source.matchAll(/"(mcp:[^"]+)":\s*true/g)].map(m => m[1]).sort();
+  const scopes = [...new Set(additionalMcpRoutes.map(r => r.mcpScope))].sort();
+  assert.deepEqual(scopes, declared);
+  assert.equal(mcpRoutes.length, apiRoutes.filter(r => r.auth === 'business').length);
+  assert.equal(new Set(mcpRoutes.map(mcpToolName)).size, mcpRoutes.length);
+  assert.ok(mcpRoutes.every(r => !new RegExp('^/api/(auth|sync|migration|integration|caldav|webhooks|feishu)(/|$)').test(r.path)));
+  for (const route of additionalMcpRoutes) {
+    const def = mcpRouteDefinition(route);
+    assert.equal(def.annotations.readOnlyHint, route.method === 'GET');
+    assert.ok(def.description.includes(route.mcpScope));
+    if (route.method !== 'GET') assert.equal(def.inputSchema.safeParse({}).success, false);
+  }
 });
