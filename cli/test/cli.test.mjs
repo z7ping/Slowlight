@@ -177,6 +177,12 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
       res.writeHead(deny ? 401 : 200).end(JSON.stringify(deny ? { error: integrationToken } : [task]));
     } else if (req.url === '/api/tasks/42' && req.method === 'GET') {
       res.end(JSON.stringify(task));
+    } else if (req.url === '/api/tasks/43') {
+      res.end(JSON.stringify({ unexpected: true }));
+    } else if (req.url === '/api/tasks/42/complete') {
+      res.end(JSON.stringify({ message: 'wrong receipt' }));
+    } else if (req.url === '/api/habits/42/checkin') {
+      res.writeHead(409).end(JSON.stringify({ error: '起算日不能晚于已有最早记录' }));
     } else if (req.url === '/api/review/today') {
       res.end(JSON.stringify(review));
     } else {
@@ -217,6 +223,16 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
   assert.deepEqual((await call('get_today_tasks')).structuredContent.tasks, [{ ...task, due_date: null }]);
   assert.deepEqual((await call('get_today_review')).structuredContent, review);
   assert.deepEqual((await call('tasks_get', { id: 42 })).structuredContent, { status: 200, body: task });
+  const malformed = await call('tasks_get', { id: 43 });
+  assert.equal(malformed.isError, true);
+  assert.equal(malformed.structuredContent.code, 'invalid_response');
+  const unknownWrite = await call('tasks_patch_complete', { id: 42, confirm: true, body: { is_completed: true, expected_completed: false } });
+  assert.equal(unknownWrite.isError, true);
+  assert.equal(unknownWrite.structuredContent.code, 'write_unconfirmed');
+  const conflict = await call('habits_post_checkin', { id: 42, confirm: true, body: { client_key: knownRequestId } });
+  assert.equal(conflict.isError, true);
+  assert.equal(conflict.structuredContent.code, 'conflict');
+  assert.match(conflict.structuredContent.message, /起算日不能晚于已有最早记录/);
   const scopedDenied = await call('habits_list');
   assert.equal(scopedDenied.isError, true);
   assert.equal(scopedDenied.structuredContent.http_status, 403);
