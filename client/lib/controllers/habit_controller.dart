@@ -6,6 +6,7 @@ import '../models/habit.dart';
 import '../models/habit_log.dart';
 import '../repositories/habit_repository.dart';
 import '../utils/habit_record_key.dart';
+import '../utils/habit_plan_order.dart';
 
 /// Habit 工具页的状态与用例编排。
 ///
@@ -53,7 +54,9 @@ class HabitController extends ChangeNotifier {
     notifyListeners();
     try {
       final next = await _repository.getAll();
-      if (!_disposed && revision == _habitLoadRevision) _habits = next;
+      if (!_disposed && revision == _habitLoadRevision) {
+        _habits = sortHabitsByPlanTime(next, DateTime.now());
+      }
     } catch (e) {
       if (!_disposed && revision == _habitLoadRevision) {
         _error = e.toString();
