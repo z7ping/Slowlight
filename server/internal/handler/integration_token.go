@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -75,12 +76,55 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 		case !slices.Contains(token.Scopes, scope):
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "集成令牌缺少所需权限"})
 		default:
+			if !validateIntegrationRouteInput(c) {
+				return
+			}
 			c.Header("Cache-Control", "no-store")
 			c.Set("userID", token.UserID)
 			c.Set(integrationContextKey, true)
 			c.Next()
 		}
 	}
+}
+
+// Some legacy handlers bind GORM models rather than request DTOs.
+// Reject identity/association fields for integration callers before binding.
+var integrationBodyFields = map[string][]string{
+	"POST /api/tasks": {"title", "list_id", "description", "due_date", "due_time", "is_completed", "completed_at", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level"},
+	"POST /api/tags": {"name", "color"},
+	"PUT /api/tags/:id": {"name", "color"},
+	"POST /api/tasks/:id/subtasks": {"title", "is_completed", "sort_order"},
+	"PUT /api/tasks/:id/subtasks/:subtaskId": {"title", "is_completed", "sort_order"},
+}
+
+func validateIntegrationRouteInput(c *gin.Context) bool {
+	for _, param := range c.Params {
+		if param.Key == "id" || strings.HasSuffix(param.Key, "Id") {
+			id, err := strconv.ParseUint(param.Value, 10, 64)
+			if err != nil || id == 0 {
+				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "记录 ID 无效"})
+				return false
+			}
+		}
+	}
+	allowed, constrained := integrationBodyFields[c.Request.Method+" "+c.FullPath()]
+	if !constrained {
+		return true
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "请求体必须为有效 JSON 对象"})
+		return false
+	}
+	for key := range fields {
+		if !slices.Contains(allowed, key) {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "集成写入包含不支持的字段"})
+			return false
+		}
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	return true
 }
 
 func (h *IntegrationTokenHandler) accountDB(c *gin.Context) *gorm.DB {
