@@ -51,7 +51,7 @@ const safeBusinessErrors = new Set([
   'month 应为 YYYY-MM', '标签名称已存在', '无效的轨迹分页参数',
 ]);
 
-async function businessError(response: Response): Promise<string | undefined> {
+async function businessError(response: Response): Promise<{ message: string; code?: string; date?: string } | undefined> {
   // Bound bytes even if the server omits Content-Length.
   const reader = response.body?.getReader();
   if (!reader) return undefined;
@@ -66,7 +66,11 @@ async function businessError(response: Response): Promise<string | undefined> {
       chunks.push(value);
     }
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { error?: unknown; code?: unknown; date?: unknown };
-    if (typeof body.error === 'string' && safeBusinessErrors.has(body.error)) return body.error;
+    if (response.status === 400 && body.code === 'habit_off_schedule' && typeof body.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+      return { message: body.date + ' 没有安排打卡，确认后可以记录。', code: 'habit_off_schedule', date: body.date };
+    }
+    if (typeof body.error === 'string' && safeBusinessErrors.has(body.error)) return { message: body.error };
     return undefined;
   } catch {
     return undefined;
@@ -77,7 +81,7 @@ async function businessError(response: Response): Promise<string | undefined> {
 }
 
 export class SlowlightError extends Error {
-  constructor(message: string, readonly code: string, readonly httpStatus?: number) {
+  constructor(message: string, readonly code: string, readonly httpStatus?: number, readonly date?: string) {
     super(message);
   }
 }
@@ -257,7 +261,7 @@ export class SlowlightApi {
         throw new SlowlightError('认证失败、凭据已到期或已撤销（HTTP 401）。', 'unauthorized', status);
       }
       if (status === 403) {
-        throw new SlowlightError(detail ? detail + '（HTTP 403）。' : '权限不足（HTTP 403）。', 'forbidden', status);
+        throw new SlowlightError(detail ? detail.message + '（HTTP 403）。' : '权限不足（HTTP 403）。', 'forbidden', status);
       }
       if (status === 409 && requestId) {
         throw new SlowlightError(`请求 ID ${requestId} 已用于不同标题，请核对原请求（HTTP 409）。`, 'request_conflict', status);
@@ -270,7 +274,7 @@ export class SlowlightApi {
         throw this.unknownInboxWrite(requestId, status);
       }
       const code = raw && status === 409 ? 'conflict' : raw && status === 400 ? 'invalid_request' : raw && status === 404 ? 'not_found' : 'http_error';
-      throw new SlowlightError(detail ? `${detail}（HTTP ${status}）。` : `Slowlight 请求失败（HTTP ${status}）。`, code, status);
+      throw new SlowlightError(detail ? `${detail.message}（HTTP ${status}）。` : `Slowlight 请求失败（HTTP ${status}）。`, detail?.code ?? code, status, detail?.date);
     }
     if (expected === 204) return undefined as T;
     try {
