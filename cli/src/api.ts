@@ -99,7 +99,7 @@ type RequestOptions = {
 };
 
 export class SlowlightApi {
-  private readonly baseUrl: string;
+  readonly baseUrl: string;
   private readonly token: string;
   private readonly rootUrl: string;
 
@@ -215,7 +215,9 @@ export class SlowlightApi {
 
   private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body, requestId, inboxWrite, signal, raw, absolutePath, allowCallbackRedirect, timeoutMs = 8000 } = options;
-    const unknownWrite = () => new SlowlightError('写入结果未确认，请先查询核对，不要盲目重试。', 'write_unconfirmed');
+    const unknownWrite = (status?: number) => new SlowlightError(
+      '写入结果未确认，请先查询核对，不要盲目重试。', 'write_unconfirmed', status,
+    );
     const mutates = method !== 'GET' || allowCallbackRedirect;
     const expected = method === 'GET' ? 200 : method === 'POST' ? 201 : 204;
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -269,7 +271,7 @@ export class SlowlightApi {
       if (status >= 300 && status < 400) {
         throw new SlowlightError('服务器返回重定向，请检查 SLOWLIGHT_URL。', 'redirect', status);
       }
-      if (raw && mutates && status >= 500) throw unknownWrite();
+      if (raw && mutates && status >= 500) throw unknownWrite(status);
       if (inboxWrite && (response.ok || status >= 500)) {
         throw this.unknownInboxWrite(requestId, status);
       }

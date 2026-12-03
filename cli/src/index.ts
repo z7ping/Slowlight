@@ -2,8 +2,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError, InvalidArgumentError } from 'commander';
-import { requestIdPattern, SlowlightApi } from './api.js';
+import { requestIdPattern } from './api.js';
 import { registerApiCommands } from './api_commands.js';
+import { registerAuthCommands } from './auth_commands.js';
+import { cliApi } from './cli_session.js';
 import { apiRoutes } from './routes.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -21,7 +23,7 @@ program.command('today')
   .description('查看今日、无日期及逾期未完成的任务')
   .option('--json', '输出 JSON')
   .action(async ({ json }: { json?: boolean }) => {
-    const tasks = await new SlowlightApi(process.env).todayTasks();
+    const tasks = await (await cliApi(process.env)).todayTasks();
     output(tasks, json, () => tasks.length
       ? tasks.map(task => `${task.is_completed ? '[x]' : '[ ]'} #${task.id} ${task.title}`).join('\n')
       : '暂无任务。');
@@ -43,7 +45,7 @@ inbox.command('add')
   })
   .option('--json', '输出 JSON')
   .action(async (title: string, options: { json?: boolean; requestId?: string }) => {
-    const api = new SlowlightApi(process.env);
+    const api = await cliApi(process.env);
     const requestId = options.requestId ?? (api.usesIntegrationToken ? randomUUID() : undefined);
     const task = await api.addToInbox(title, requestId);
     output(task, options.json, () => {
@@ -72,7 +74,7 @@ tokens.command('create')
   }, [])
   .option('--json', '输出 JSON，包含明文令牌')
   .action(async (name: string, { inboxWrite, json, scope }: { inboxWrite?: boolean; json?: boolean; scope?: string[] }) => {
-    const token = await new SlowlightApi(process.env, 'session').createToken(name, inboxWrite === true, scope ?? []);
+    const token = await (await cliApi(process.env, 'session')).createToken(name, inboxWrite === true, scope ?? []);
     output(token, json, () => [
       `已创建集成令牌 #${token.id}，权限 ${token.scopes.join('、')}，到期 ${token.expires_at}`,
       '请立即妥善保存以下令牌，明文只显示一次。',
@@ -91,7 +93,7 @@ tokens.command('list')
   .description('列出当前账号的令牌元数据')
   .option('--json', '输出 JSON')
   .action(async ({ json }: { json?: boolean }) => {
-    const list = await new SlowlightApi(process.env, 'session').listTokens();
+    const list = await (await cliApi(process.env, 'session')).listTokens();
     output(list, json, () => list.length
       ? list.map(token => {
         const state = token.revoked_at ? '已撤销' : Date.parse(token.expires_at) <= Date.now() ? '已到期' : '有效';
@@ -107,7 +109,7 @@ tokens.command('revoke')
   })
   .option('--json', '输出 JSON')
   .action(async (id: string, { json }: { json?: boolean }) => {
-    await new SlowlightApi(process.env, 'session').revokeToken(id);
+    await (await cliApi(process.env, 'session')).revokeToken(id);
     output({ id, status: 'revoked' }, json, () => `已撤销集成令牌 #${id}`);
   });
 
@@ -124,7 +126,7 @@ review.command('today')
   .description('查看今日回顾')
   .option('--json', '输出 JSON')
   .action(async ({ json }: { json?: boolean }) => {
-    const data = await new SlowlightApi(process.env).todayReview();
+    const data = await (await cliApi(process.env)).todayReview();
     output(data, json, () => {
       const { facts, patterns, questions } = data;
       return [
@@ -137,6 +139,7 @@ review.command('today')
     });
   });
 
+registerAuthCommands(program);
 registerApiCommands(program);
 
 try {

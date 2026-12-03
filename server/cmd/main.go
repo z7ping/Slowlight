@@ -61,6 +61,8 @@ func main() {
 	// Refresh token 不通过过期的 Access JWT 鉴权；服务端校验哈希并轮换。
 	r.POST("/api/auth/refresh", authHandler.Refresh)
 	r.POST("/api/auth/logout", authHandler.Logout)
+	r.POST("/api/auth/cli/start", authHandler.StartCLILogin)
+	r.POST("/api/auth/cli/poll", authHandler.PollCLILogin)
 
 	integrationTokens := handler.NewIntegrationTokenHandler(db)
 	taskHandler := handler.NewTaskHandler(db)
@@ -79,6 +81,7 @@ func main() {
 		api.POST("/auth/password/setup", authHandler.SetupPassword)
 		api.POST("/auth/password/change", authHandler.ChangePassword)
 		api.GET("/auth/providers", authHandler.GetLinkedProviders)
+		api.POST("/auth/cli/approve", authHandler.ApproveCLILogin)
 		api.POST("/auth/integration-tokens", integrationTokens.Create)
 		api.GET("/auth/integration-tokens", integrationTokens.List)
 		api.DELETE("/auth/integration-tokens/:id", integrationTokens.Revoke)

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:slowlight/models/user.dart';
+import 'package:slowlight/screens/account_profile_editor.dart';
 import 'package:slowlight/screens/login_screen.dart';
 import 'package:slowlight/screens/focus_home_screen.dart';
 import 'package:slowlight/main.dart' show authStateNotifier;
@@ -26,6 +28,45 @@ void main() {
     await ReminderService().loadAll();
   });
   tearDownAll(() { ReminderService().dispose(); });
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('${platform.name} 命令行授权展示账号并在原位校验授权码',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final mobile = platform == TargetPlatform.android;
+      tester.view.physicalSize = mobile ? const Size(360, 780) : const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final user = User(id: 42, username: 'test_cli', email: '',
+          nickname: '测试账号', createdAt: DateTime.utc(2026));
+      bool? approved;
+      await tester.pumpWidget(buildFxTestHost(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(mobile ? 1.3 : 1)),
+          child: child!,
+        ),
+        home: Scaffold(body: Builder(builder: (context) => FxButton(
+          label: '打开授权',
+          onPressed: () async { approved = await authorizeCliLogin(context, user); },
+        ))),
+      ));
+      await tester.tap(find.text('打开授权'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(mobile ? fxSheetSurfaceFinder() : fxDialogSurfaceFinder(), findsOneWidget);
+      expect(find.textContaining('测试账号'), findsOneWidget);
+      await tester.tap(find.text('确认授权'));
+      await tester.pump();
+      expect(find.text('请完整粘贴终端显示的授权码'), findsOneWidget);
+      expect(approved, isNull);
+      await tester.tap(find.text('取消'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(approved, isFalse);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   test('侧栏账号摘要读取不校验网络或广播退出登录', () async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({

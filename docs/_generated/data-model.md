@@ -23,6 +23,7 @@
 | UserConfig | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`Key:string`<br>`Value:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | SyncLog | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`LastSyncedAt:time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | CalDAVSyncState | `server/internal/model/models.go` | `ID:uint`<br>`UserID:uint`<br>`ProjectPath:string`<br>`SyncToken:string`<br>`LastSyncedAt:time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
+| CLILoginSession | `server/internal/model/oauth.go` | `CodeHash:string`<br>`PollHash:string`<br>`UserID:uint`<br>`ExpiresAt:time.Time` |
 | OAuthIdentity | `server/internal/model/oauth.go` | `ID:uint`<br>`UserID:uint`<br>`Provider:string`<br>`ProviderUserID:string` |
 | OAuthLoginSession | `server/internal/model/oauth.go` | `ID:string`<br>`StateHash:string`<br>`PollHash:string`<br>`CodeVerifier:string`<br>`Status:string`<br>`ErrorCode:string`<br>`ErrorStage:string`<br>`RecoveryToken:string`<br>`DeviceCodeCiphertext:string`<br>`DevicePollInterval:int`<br>`RecoveryAttempts:int`<br>`TargetUserID:uint`<br>`ResultUserID:uint`<br>`ExpiresAt:time.Time` |
 | Reflection | `server/internal/model/reflection.go` | `ID:uint`<br>`UserID:uint`<br>`ClientRequestID:*string`<br>`EntryType:string`<br>`QuestionID:string`<br>`DimensionKey:DimensionKey`<br>`Content:string`<br>`Context:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
@@ -45,6 +46,7 @@
 | User | `server/internal/config/database.go` |
 | OAuthIdentity | `server/internal/config/database.go` |
 | OAuthLoginSession | `server/internal/config/database.go` |
+| CLILoginSession | `server/internal/config/database.go` |
 | AuthRefreshSession | `server/internal/config/database.go` |
 | IntegrationToken | `server/internal/config/database.go` |
 | InboxWriteReceipt | `server/internal/config/database.go` |
@@ -82,6 +84,7 @@
 | HabitTag | `server/internal/config/tag_migration_test.go` |
 | WorkSessionTag | `server/internal/config/tag_migration_test.go` |
 | ReflectionTag | `server/internal/config/tag_migration_test.go` |
+| CLILoginSession | `server/internal/handler/auth_cli_test.go` |
 | ReminderConfig | `server/internal/handler/reminder.go` |
 | ReminderSession | `server/internal/handler/reminder.go` |
 | WorkSession | `server/internal/handler/session.go` |
@@ -114,4 +117,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 71 个 Model/位置组合。
+共扫描到 73 个 Model/位置组合。

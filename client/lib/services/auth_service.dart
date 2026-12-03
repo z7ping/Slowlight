@@ -284,6 +284,32 @@ class AuthService {
   static Future<Map<String, dynamic>> passwordStatus() =>
       ApiService.get('/auth/password/status');
 
+  static Future<void> approveCliLogin(String code, int accountId) async {
+    ApiService.validateCloudEndpoint();
+    final headers = await ApiService.authHeaders();
+    if ((await getUser())?.id != accountId || headers['Authorization'] == null) {
+      throw StateError('云端账号已切换，请返回账号页重新确认');
+    }
+    final response = await HttpUtil.post(
+      Uri.parse('${ApiService.baseUrl}/auth/cli/approve'),
+      headers: headers,
+      body: json.encode({'code': code}),
+      timeout: ApiService.postTimeout,
+    );
+    switch (response.statusCode) {
+      case 204:
+        return;
+      case 401:
+        throw StateError('云端登录已失效，请重新登录');
+      case 404:
+        throw StateError('当前服务端尚未开放命令行授权');
+      case 409:
+        throw StateError('授权码已失效或已被使用，请先查看终端结果');
+      default:
+        throw StateError('授权结果未确认，请先查看终端结果再重试');
+    }
+  }
+
   /// OAuth 用户需先完成 GitHub 身份验证，签发五分钟内的 GitHub JWT。
   static Future<void> setupPassword({
     required String username,
