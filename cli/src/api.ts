@@ -1,3 +1,5 @@
+import type { HttpMethod } from './routes.js';
+
 export type Task = { id: number; title: string; is_completed: boolean; due_date?: string | null };
 export type Review = {
   facts: {
@@ -36,7 +38,11 @@ export class SlowlightError extends Error {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: HttpMethod;
+  raw?: boolean;
+  absolutePath?: boolean;
+  allowCallbackRedirect?: boolean;
+  timeoutMs?: number;
   body?: object;
   requestId?: string;
   inboxWrite?: boolean;
@@ -46,15 +52,19 @@ type RequestOptions = {
 export class SlowlightApi {
   private readonly baseUrl: string;
   private readonly token: string;
+  private readonly rootUrl: string;
 
-  constructor(env: NodeJS.ProcessEnv, mode: 'business' | 'session' | 'integration' = 'business') {
+  constructor(env: NodeJS.ProcessEnv, mode: 'business' | 'session' | 'integration' | 'public' = 'business') {
     const endpoint = env.SLOWLIGHT_URL?.trim();
     const tokenVariable = mode === 'session' ? 'SLOWLIGHT_SESSION_TOKEN' : 'SLOWLIGHT_TOKEN';
-    const token = env[tokenVariable]?.trim();
-    if (!endpoint || !token) {
-      throw new Error(`请设置 SLOWLIGHT_URL 和 ${tokenVariable}。`);
+    const token = mode === 'public' ? '' : env[tokenVariable]?.trim();
+    if (!endpoint || (mode !== 'public' && !token)) {
+      throw new Error(mode === 'public' ? '请设置 SLOWLIGHT_URL。' : `请设置 SLOWLIGHT_URL 和 ${tokenVariable}。`);
     }
-    if (mode === 'integration' && !token.startsWith(integrationPrefix)) {
+    if (mode === 'session' && token?.startsWith(integrationPrefix)) {
+      throw new Error('此操作需要账户会话 JWT，不能使用集成令牌。');
+    }
+    if (mode === 'integration' && !token?.startsWith(integrationPrefix)) {
       throw new Error('MCP 需要在 SLOWLIGHT_TOKEN 中配置集成令牌。');
     }
     if (!URL.canParse(endpoint)) {
@@ -70,7 +80,8 @@ export class SlowlightApi {
     }
     const path = url.pathname.replace(/\/+$/, '');
     this.baseUrl = `${url.origin}${path.endsWith('/api') ? path : `${path}/api`}`;
-    this.token = token;
+    this.rootUrl = this.baseUrl.slice(0, -4);
+    this.token = token ?? '';
   }
 
   get usesIntegrationToken(): boolean {
@@ -137,6 +148,15 @@ export class SlowlightApi {
     await this.request<void>(`/auth/integration-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
+  // Full API mode: return the actual HTTP status and payload, not a
+  // domain-level success assertion. Paths are supplied by the route catalog.
+  async callRoute(method: HttpMethod, path: string, body?: object,
+      allowCallbackRedirect = false, timeoutMs = 8000): Promise<{ status: number; body: unknown; location?: string }> {
+    return this.request(path, {
+      method, body, raw: true, absolutePath: true, allowCallbackRedirect, timeoutMs,
+    });
+  }
+
   private unknownInboxWrite(requestId?: string, status?: number): SlowlightError {
     const next = requestId
       ? `请在 7 天内用原始标题和请求 ID ${requestId} 重试，CLI 可传 --request-id ${requestId}。`
@@ -145,16 +165,18 @@ export class SlowlightApi {
   }
 
   private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { method = 'GET', body, requestId, inboxWrite, signal } = options;
+    const { method = 'GET', body, requestId, inboxWrite, signal, raw, absolutePath, allowCallbackRedirect, timeoutMs = 8000 } = options;
+    const unknownWrite = () => new SlowlightError('写入结果未确认，请先查询核对，不要盲目重试。', 'write_unconfirmed');
+    const mutates = method !== 'GET' || allowCallbackRedirect;
     const expected = method === 'GET' ? 200 : method === 'POST' ? 201 : 204;
-    const timeout = AbortSignal.timeout(8000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}${path}`, {
+      response = await fetch(`${absolutePath ? this.rootUrl : this.baseUrl}${path}`, {
         method,
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...(requestId ? { 'Idempotency-Key': requestId } : {}),
         },
@@ -164,10 +186,26 @@ export class SlowlightApi {
       });
     } catch {
       if (inboxWrite) throw this.unknownInboxWrite(requestId);
+      if (raw && mutates) throw unknownWrite();
       throw new SlowlightError('无法连接 Slowlight 或请求超时。', 'network_error');
     }
     const status = response.status;
-    if (status !== expected) {
+    if (raw && allowCallbackRedirect && status >= 300 && status < 400) {
+      await response.body?.cancel().catch(() => {});
+      return { status, body: null, location: response.headers.get('location') ?? undefined } as T;
+    }
+    if (raw && response.ok) {
+      try {
+        const text = await response.text();
+        const payload = text && response.headers.get('content-type')?.includes('json')
+          ? JSON.parse(text) as unknown : text || null;
+        return { status, body: payload } as T;
+      } catch {
+        if (mutates) throw unknownWrite();
+        throw new SlowlightError('无法读取 Slowlight 响应。', 'invalid_response', status);
+      }
+    }
+    if (raw || status !== expected) {
       await response.body?.cancel().catch(() => {});
       if (status === 401) {
         throw new SlowlightError('认证失败、凭据已到期或已撤销（HTTP 401）。', 'unauthorized', status);
@@ -181,6 +219,7 @@ export class SlowlightApi {
       if (status >= 300 && status < 400) {
         throw new SlowlightError('服务器返回重定向，请检查 SLOWLIGHT_URL。', 'redirect', status);
       }
+      if (raw && mutates && status >= 500) throw unknownWrite();
       if (inboxWrite && (response.ok || status >= 500)) {
         throw this.unknownInboxWrite(requestId, status);
       }

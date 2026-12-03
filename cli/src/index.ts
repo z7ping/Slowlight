@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError, InvalidArgumentError } from 'commander';
 import { requestIdPattern, SlowlightApi } from './api.js';
+import { registerApiCommands } from './api_commands.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const program = new Command()
@@ -120,6 +121,8 @@ review.command('today')
       ].join('\n');
     });
   });
+
+registerApiCommands(program);
 
 try {
   await program.parseAsync(process.argv);
