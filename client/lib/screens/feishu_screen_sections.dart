@@ -104,6 +104,39 @@ extension _FeishuScreenSections on _FeishuScreenState {
                 children: [
                   _buildOverview(),
                   const SizedBox(height: SlowlightSpacing.xl),
+                  _card(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const FxSectionHeader(title: '每日 TODO 同步'),
+                        Text(
+                          _cloud
+                              ? '同步习惯排期与打卡到已有待办表，与标准数据模板独立。'
+                              : '每日 TODO 目前仅支持云端执行；本机标准表同步不受影响。',
+                          style: SlowlightTypography.caption(context),
+                        ),
+                        const SizedBox(height: SlowlightSpacing.md),
+                        FxButton(
+                          label: '进入同步工作区',
+                          variant: FxButtonVariant.outline,
+                          onPressed: !_cloud || !_isConfigured ||
+                                  _hasConfigurationDraft || _busyWithFeishu
+                              ? null
+                              : () => Navigator.of(context).push<void>(
+                                    MaterialPageRoute(
+                                      builder: (_) => DailyTodoScreen(
+                                        repository: _integration,
+                                      ),
+                                    ),
+                                  ),
+                        ),
+                        if (_cloud && !_isConfigured)
+                          Text('请先保存云端飞书应用凭据。',
+                              style: SlowlightTypography.caption(context)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.xl),
                   if (wide)
                     // One shared header row: text wrapping and right actions
                     // cannot push just one column's first card down.
