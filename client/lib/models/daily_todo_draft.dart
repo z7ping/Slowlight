@@ -89,7 +89,7 @@ class DailyTodoDraft {
     'entity': 'habit_occurrence',
     'app_token': app,
     'table_id': table,
-    'field_ids': Map<String, String>.from(fields)..removeWhere((_, id) => id.isEmpty),
+    'field_ids': (Map<String, String>.from(fields)..removeWhere((_, id) => id.isEmpty)),
     'status_option_ids': Map<String, String>.from(statuses),
   };
 
