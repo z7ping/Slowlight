@@ -305,7 +305,10 @@ abstract final class RecordSchema {
       }).toList(growable: false);
       count += rows.length;
     }
-    return count == 0 ? null : domain;
+    if (count == 0) return null;
+    domain['tag_aliases'] = await txn.query('legacy_system_tag_aliases',
+        columns: ['system_tag_id', 'tag_id'], orderBy: 'system_tag_id');
+    return domain;
   }
 
   static Map<String, int> migrationCounts(Map<String, dynamic> snapshot) {
