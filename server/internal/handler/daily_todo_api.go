@@ -125,13 +125,16 @@ func(h *DailyTodoHandler) Inspect(c *gin.Context){
 	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 链接无效"));return}
 	app,table,err:=dailyTodoDiscoveryFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
-	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(h.DB.WithContext(ctx)),c.GetUint("userID"),app,table)
-	if err!=nil{todoAPIError(c,err);return}
+	provider:=integration.NewHandler(h.DB.WithContext(ctx))
 	if table==""{
+		remote,err:=integration.NewDailyTodoDiscoveryRemote(ctx,provider,c.GetUint("userID"),app)
+		if err!=nil{todoAPIError(c,err);return}
 		tables,err:=remote.Tables(ctx);if err!=nil{todoAPIError(c,err);return}
 		c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":"","tables":tables})
 		return
 	}
+	remote,err:=integration.NewDailyTodoRemote(ctx,provider,c.GetUint("userID"),app,table)
+	if err!=nil{todoAPIError(c,err);return}
 	fields,err:=remote.Fields(ctx);if err!=nil{todoAPIError(c,err);return}
 	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":fields})
 }
