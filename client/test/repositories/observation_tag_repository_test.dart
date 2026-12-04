@@ -4,6 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/repositories/observation_tag_repository.dart';
+import 'package:slowlight/repositories/local_tag_repository.dart';
+import 'package:slowlight/repositories/local_record_repository.dart';
+import 'package:slowlight/models/record_draft.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 
 import '../helpers/isolated_test_db.dart';
@@ -28,6 +31,37 @@ void main() {
   tearDown(() async {
     await LocalDb().close();
     await databaseFactory.deleteDatabase(databasePath);
+  });
+
+  test('普通标签六类确认与撤销保留成果及统一标签身份', () async {
+    final tags = LocalTagRepository();
+    final tag = await tags.create(name: '普通标签', color: '#112233');
+    final db = await LocalDb().database;
+    final records = LocalRecordRepository.forTest(db);
+    final type = await records.saveType(kind: RecordKind.output, name: '成果');
+    final row = await records.createManual(RecordKind.output, 'ordinary-tag',
+        RecordDraft(typeId: type['id'] as int, title: '成果',
+            occurredDate: recordDay(DateTime.now()), tagIds: [tag.id]));
+    final id = row['id'] as int;
+    final impact = await tags.getDeletionImpact(tag.id);
+    expect(impact.outputs, 1);
+    await expectLater(tags.delete(tag.id), throwsStateError);
+    await expectLater(tags.deleteWithUndo(tag.id, expectedImpact: (
+      tasks: 0, habits: 0, sessions: 0, reflections: 0, outputs: 0, summaries: 0,
+    )), throwsStateError);
+    final undo = await tags.deleteWithUndo(tag.id, expectedImpact: impact);
+    expect((await records.get(RecordKind.output, id))['local_revision'], 2);
+    expect((await records.get(RecordKind.output, id))['tag_ids'], isEmpty);
+    await undo.restore();
+    expect((await records.get(RecordKind.output, id))['local_revision'], 3);
+    expect((await records.get(RecordKind.output, id))['tag_ids'], [tag.id]);
+    await expectLater(undo.restore(), throwsStateError);
+
+    final managed = await ObservationTagRepository().create(
+        name: '统一观察标签', icon: '🏷', color: '#112233');
+    final alias = (await db.query('legacy_system_tag_aliases',
+        where: 'system_tag_id = ?', whereArgs: [managed.id])).single;
+    await expectLater(tags.delete(alias['tag_id'] as int), throwsStateError);
   });
 
   test('X08 本地删除标签必须匹配用户确认的关联数量', () async {

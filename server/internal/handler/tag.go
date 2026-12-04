@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -88,39 +87,6 @@ func (h *TagHandler) UpdateTag(c *gin.Context) {
 	h.DB.First(&tag, tag.ID)
 
 	c.JSON(http.StatusOK, tag)
-}
-
-// DeleteTag 删除标签
-func (h *TagHandler) DeleteTag(c *gin.Context) {
-	userID := c.GetUint("userID")
-	id := c.Param("id")
-
-	var tag model.Tag
-	if err := h.DB.Where("user_id = ? AND id = ?", userID, id).First(&tag).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "标签不存在"})
-		return
-	}
-
-	// Keep the old deletion contract, but never detach a new-domain link
-	// without a confirmed impact and undo contract.
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := guardRecordTagDeletion(tx, userID, tag.ID); err != nil {
-			return err
-		}
-		if err := tx.Where("tag_id = ?", tag.ID).Delete(&model.TaskTag{}).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&tag).Error
-	}); err != nil {
-		if errors.Is(err, errRecordTagInUse) {
-			c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，暂不可删除"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除标签失败"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
 
 // GetTasksByTag 获取指定标签下的任务

@@ -65,17 +65,7 @@ func captureSystemTagUndo(
 	}
 	if others != 0 { return snap, nil }
 	snap.CanonicalDeleted = true
-	if err := lockCanonicalRecordTag(tx, userID, alias.TagID); err != nil { return nil, err }
-	snap.RecordLinks, err = captureRecordTagUndo(tx, userID, alias.TagID)
-	if err != nil { return nil, err }
-	if err := tx.Where("tag_id = ?", alias.TagID).
-		Find(&snap.TaskLinks).Error; err != nil { return nil, err }
-	if err := tx.Where("tag_id = ?", alias.TagID).
-		Find(&snap.HabitLinks).Error; err != nil { return nil, err }
-	if err := tx.Where("tag_id = ?", alias.TagID).
-		Find(&snap.SessionLinks).Error; err != nil { return nil, err }
-	if err := tx.Where("tag_id = ?", alias.TagID).
-		Find(&snap.ReflectionLinks).Error; err != nil { return nil, err }
+	if err := captureCanonicalTagLinks(tx, userID, snap); err != nil { return nil, err }
 	return snap, nil
 }
 
@@ -125,20 +115,7 @@ func (h *SystemTagHandler) UndoSystemTagDelete(c *gin.Context) {
 			}
 			if err := tx.Create(snap.Alias).Error; err != nil { return err }
 		}
-		for _, link := range snap.TaskLinks {
-			if err := tx.Create(&link).Error; err != nil { return err }
-		}
-		for _, link := range snap.HabitLinks {
-			if err := tx.Create(&link).Error; err != nil { return err }
-		}
-		for _, link := range snap.SessionLinks {
-			if err := tx.Create(&link).Error; err != nil { return err }
-		}
-		for _, link := range snap.ReflectionLinks {
-			if err := tx.Create(&link).Error; err != nil { return err }
-		}
-
-		if err := applyRecordTagUndo(tx, userID, snap.CanonicalID, snap.RecordLinks, true); err != nil { return err }
+		if err := restoreCanonicalTagLinks(tx, userID, &snap); err != nil { return err }
 
 		if len(snap.TaskIDs) > 0 {
 			r := tx.Unscoped().Model(&model.Task{}).
@@ -178,4 +155,40 @@ func (h *SystemTagHandler) UndoSystemTagDelete(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "原标签及关联已恢复"})
+}
+
+// Canonical associations are shared by both label management entry points.
+func captureCanonicalTagLinks(tx *gorm.DB, userID uint, snap *systemTagDeletionSnapshot) error {
+	if err := lockCanonicalRecordTag(tx, userID, snap.CanonicalID); err != nil { return err }
+	var err error
+	snap.RecordLinks, err = captureRecordTagUndo(tx, userID, snap.CanonicalID)
+	if err != nil { return err }
+	if err := tx.Where("tag_id = ?", snap.CanonicalID).
+		Find(&snap.TaskLinks).Error; err != nil { return err }
+	if err := tx.Where("tag_id = ?", snap.CanonicalID).
+		Find(&snap.HabitLinks).Error; err != nil { return err }
+	if err := tx.Where("tag_id = ?", snap.CanonicalID).
+		Find(&snap.SessionLinks).Error; err != nil { return err }
+	if err := tx.Where("tag_id = ?", snap.CanonicalID).
+		Find(&snap.ReflectionLinks).Error; err != nil { return err }
+	return nil
+}
+
+func restoreCanonicalTagLinks(tx *gorm.DB, userID uint, snap *systemTagDeletionSnapshot) error {
+	for _, link := range snap.TaskLinks {
+		if err := tx.Create(&link).Error; err != nil { return err }
+	}
+	for _, link := range snap.HabitLinks {
+		if err := tx.Create(&link).Error; err != nil { return err }
+	}
+	for _, link := range snap.SessionLinks {
+		if err := tx.Create(&link).Error; err != nil { return err }
+	}
+	for _, link := range snap.ReflectionLinks {
+		if err := tx.Create(&link).Error; err != nil { return err }
+	}
+
+	if err := applyRecordTagUndo(tx, userID, snap.CanonicalID, snap.RecordLinks, true); err != nil { return err }
+
+	return nil
 }
