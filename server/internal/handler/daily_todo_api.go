@@ -50,7 +50,7 @@ func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate
 }
 
 func todoAPIError(c *gin.Context,err error){
-	diagnostics.ForContext(c.Request.Context()).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath(), "error.type", diagnostics.ErrorType(err))
+	diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath())
 	if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(http.StatusNotFound,gin.H{"error":"每日 TODO 目标或记录不存在"});return}
 	msg:="每日 TODO 操作未完成，请刷新记录后重试"
 	if err!=nil&&strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
@@ -245,6 +245,7 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 	var p DailyTodoPrepared
 	if len(r.AttemptIDs)>0{p,err=h.service().PreviewRetry(ctx,userID,t.ID,time.Now(),r.AttemptIDs,r.Options)}else{p,err=h.service().PreviewOptions(ctx,userID,t.ID,time.Now(),r.Options)}
 	previewErr:=err
+	if previewErr!=nil { diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(previewErr)...).Warn("每日 TODO 预览失败","event.name","feishu.daily_todo.preview.failed","operation","preview","stage","prepare","outcome","failed") }
 	// Recheck revision after remote I/O so a concurrent configuration save
 	// cannot be displayed as a current approved preview.
 	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
@@ -277,7 +278,8 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 			if data,e:=json.Marshal(display);e==nil{updates["display_json"]=string(data)}
 		}
 		result:=h.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = '' AND updated_at = ?",t.ID,userID,t.Revision,t.UpdatedAt).Updates(updates)
-		if result.Error!=nil||result.RowsAffected!=1{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化，请重新读取"));return}
+		if result.Error!=nil{todoAPIError(c,diagnostics.Failure("preview_summary_store_failed","每日 TODO 预览摘要保存失败，请重新读取",result.Error));return}
+		if result.RowsAffected!=1{todoAPIError(c,diagnostics.Failure("preview_revision_changed","每日 TODO 配置或执行状态已变化，请重新读取",nil));return}
 	}
 	if previewErr!=nil{
 		var issues *integration.DailyTodoRecordIssues
@@ -299,12 +301,12 @@ func(h *DailyTodoHandler) Execute(c *gin.Context){
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),4*time.Minute);defer cancel()
 	result,err:=h.service().RunOptions(ctx,c.GetUint("userID"),r.TargetID,r.Revision,r.Digest,time.Now(),r.Options,r.AttemptIDs)
 	if err!=nil{
-		diagnostics.ForContext(c.Request.Context()).Error("每日 TODO 执行结果未完全确认", "event.name", "feishu.daily_todo.execute.unconfirmed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("每日 TODO 执行结果未完全确认", "event.name", "feishu.daily_todo.execute.unconfirmed", "confirmed.count",result.Confirmed,"rejected.count",result.Rejected,"unknown.count",result.Unknown,"unchanged.count",result.Unchanged,"skipped.count",result.Skipped)
 		msg:="每日 TODO 本次结果未完全确认，请先刷新同步记录"
 		if strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
 		c.JSON(http.StatusConflict,gin.H{"error":msg,"result":result});return
 	}
-	diagnostics.ForContext(c.Request.Context()).Info("每日 TODO 执行返回", "event.name", "feishu.daily_todo.execute.returned")
+	diagnostics.ForContext(c.Request.Context()).Info("每日 TODO 执行返回", "event.name", "feishu.daily_todo.execute.returned", "outcome", "confirmed", "confirmed.count",result.Confirmed,"rejected.count",result.Rejected,"unknown.count",result.Unknown,"unchanged.count",result.Unchanged,"skipped.count",result.Skipped)
 	c.JSON(http.StatusOK,gin.H{"result":result})
 }
 func(h *DailyTodoHandler) Auto(c *gin.Context){
