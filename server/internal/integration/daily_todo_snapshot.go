@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -219,6 +220,22 @@ type DailyTodoFieldMapping struct {
 
 // PreviewDailyTodoSnapshot converts remote names and values to the planner's
 // stable IDs. An unreadable identity is a blocking error, not an absent record.
+// DailyTodoRecordIssues is a read-only validation result. Titles are taken
+// from the actual remote row; the record ID is retained for diagnosis.
+type DailyTodoRecordIssue struct {
+	RecordID string `json:"record_id"`
+	Title string `json:"title"`
+	FieldID string `json:"field_id"`
+	FieldName string `json:"field_name"`
+	Reason string `json:"reason"`
+}
+type DailyTodoRecordIssues struct { Issues []DailyTodoRecordIssue }
+func(e *DailyTodoRecordIssues) Error() string {
+	ids:=map[string]bool{}
+	for _,issue:=range e.Issues { ids[issue.RecordID]=true }
+	return fmt.Sprintf("每日 TODO 预览受阻：%d 条飞书记录需要修正",len(ids))
+}
+
 func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFieldMapping, in DailyTodoPlanInput, loc *time.Location) ([]DailyTodoOperation, error) {
 	if snapshot == nil || !snapshot.complete || loc == nil || mapping.FieldTypes[mapping.TitleField] != 1 || mapping.FieldTypes[mapping.DateField] != 5 || mapping.TitleField == mapping.DateField {
 		return nil, fmt.Errorf("每日 TODO 快照、日期或标题映射无效")
@@ -236,33 +253,46 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 			return nil, fmt.Errorf("每日 TODO 暂不支持所选字段类型")
 		}
 	}
+	// Collect all invalid mapped values from the complete snapshot. Never pass
+	// a partial set of rows to the matching engine, including during execution.
 	rows := make([]DailyTodoRow, 0, len(snapshot.Records))
+	issues := []DailyTodoRecordIssue{}
+	ids := make([]string, 0, len(names))
+	for id := range names { ids = append(ids, id) }
+	sort.Strings(ids)
 	for _, remote := range snapshot.Records {
 		fields := make(map[string]any)
-		for id, name := range names {
+		title := ""
+		if raw, ok := remote.Fields[names[mapping.TitleField]]; ok {
+			if value, err := normalizeTodoField(raw, 1); err == nil { title, _ = value.(string) }
+		}
+		start := len(issues)
+		for _, id := range ids {
+			name := names[id]
 			raw, ok := remote.Fields[name]
-			if !ok {
-				continue
+			var value any
+			var err error
+			if ok { value, err = normalizeTodoField(raw, mapping.FieldTypes[id]) }
+			reason := ""
+			switch {
+			case err != nil: reason = "字段值类型或格式不可识别"
+			case id == mapping.TitleField && strings.TrimSpace(title) == "": reason = "缺少标题"
+			case id == mapping.DateField && value == nil: reason = "缺少日期"
 			}
-			value, err := normalizeTodoField(raw, mapping.FieldTypes[id])
-			if err != nil {
-				return nil, err
-			}
-			fields[id] = value
+			if reason != "" {
+				issues = append(issues, DailyTodoRecordIssue{RecordID: remote.ID, Title: title, FieldID:id, FieldName:name, Reason:reason})
+			} else if ok { fields[id] = value }
 		}
-		title, titleOK := fields[mapping.TitleField].(string)
+		if len(issues) != start { continue }
 		millis, dateOK := fields[mapping.DateField].(float64)
-		if !titleOK || strings.TrimSpace(title) == "" || !dateOK {
-			return nil, fmt.Errorf("每日 TODO 原行标题或日期不可识别")
-		}
+		if !dateOK { return nil, fmt.Errorf("每日 TODO 原行日期不可识别") }
 		row := DailyTodoRow{RecordID: remote.ID, Title: title, Date: time.UnixMilli(int64(millis)).In(loc).Format("2006-01-02"), Fields: fields}
 		for state, value := range states {
-			if fields[mapping.StatusField] == value {
-				row.State = state
-			}
+			if fields[mapping.StatusField] == value { row.State = state }
 		}
 		rows = append(rows, row)
 	}
+	if len(issues) > 0 { return nil, &DailyTodoRecordIssues{Issues: issues} }
 	// Ensure the matching identity and the planned values use the same values.
 	// Normalize desired numeric values as well, so JSON numbers do not trigger
 	// a spurious update solely because of the Go int/float64 representation.
@@ -291,6 +321,7 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 	}
 	in.Desired, in.Rows, in.CompleteSnapshot = desired, rows, true
 	in.AllowedFields, in.StatusField, in.StatusValues = allowed, mapping.StatusField, states
+	in.DateField = mapping.DateField
 	return PlanDailyTodo(in)
 }
 

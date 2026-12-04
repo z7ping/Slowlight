@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../repositories/feishu_integration_repository.dart';
+import '../models/daily_todo_draft.dart';
 import '../services/data_mode_manager.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -50,6 +51,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
   List<dynamic> _calendars = [];
   String? _selectedCalendarId;
   Map<String, dynamic> _tables = {};
+  List<Map<String, dynamic>>? _todoSummaries;
+  int _todoSummaryVersion = 0;
   int _sourceVersion = 0;
   int _configReadVersion = 0;
   int _calendarReadVersion = 0;
@@ -157,6 +160,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
       _calendars = [];
       _selectedCalendarId = null;
       _tables = {};
+      _todoSummaries = null;
+      ++_todoSummaryVersion;
       _showSecret = false;
       _editingConfiguration = false;
       _savedAppId = '';
@@ -171,6 +176,55 @@ class _FeishuScreenState extends State<FeishuScreen> {
       _showWarning('数据模式已切换。上一个模式的飞书操作结果未确认，'
           '请先核对飞书记录，避免重复提交。');
     }
+  }
+
+  Future<void> _readTodoSummary() async {
+    if (!_cloud || !_isConfigured) return;
+    final source = _sourceVersion, read = ++_todoSummaryVersion;
+    try {
+      final config = await _integration.config();
+      if (!_sameSource(source, true) || read != _todoSummaryVersion) return;
+      setState(() => _todoSummaries = config['daily_todo_summary'] is List
+        ? todoList(config['daily_todo_summary']) : null);
+    } catch (_) {
+      if (_sameSource(source, true) && read == _todoSummaryVersion) {
+        setState(() => _todoSummaries = null);
+      }
+    }
+  }
+
+  Future<void> _openTodoWorkspace() async {
+    if (!_cloud || !_isConfigured || _hasConfigurationDraft || _busyWithFeishu) return;
+    final source = _sourceVersion;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => DailyTodoScreen(repository: _integration, suggestedLink: _savedTableUrl),
+    ));
+    if (_sameSource(source, true)) await _readTodoSummary();
+  }
+
+  String get _todoSummaryText {
+    final rows = _todoSummaries;
+    if (rows == null) return '同步状态尚未读取';
+    if (rows.isEmpty) return '尚未绑定目标表';
+    if (rows.length > 1) return '已保存 ${rows.length} 张目标表 · 进入工作区查看';
+    final row = rows.single;
+    final name = todoText(row['table_name']);
+    final days = row['window_days'] as int? ?? 0;
+    return '${name.isEmpty ? '表名尚未读取' : name} · ${row['habit_count']} 个习惯'
+        '${days > 0 ? days == 1 ? ' · 当天' : ' · 含当天 $days 天' : ''}';
+  }
+
+  String get _todoStatusText {
+    final rows = _todoSummaries;
+    if (rows == null || rows.length != 1) return '';
+    final row = rows.single;
+    return const <String, String>{
+      'busy':'同步进行中或待核对','unknown':'结果未确认','read_error':'预览未完成',
+      'conflict':'上次预览存在匹配冲突','ready':'上次预览通过，需重新预览',
+      'empty':'上次预览无需变更','partial':'上次同步未全部完成',
+      'confirmed':'同步正常','saved':'配置已保存，等待预览',
+    }[row['state']] ?? (row['state'] == 'blocked'
+      ? '预览受阻 · ${row['problem_count']} 条记录需要修正' : '同步状态尚未读取');
   }
 
   Future<void> _loadConfig() async {
@@ -190,6 +244,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
         _savedTableUrl = _tableUrlController.text.trim();
         _editingConfiguration = false;
         _tables = Map<String, dynamic>.from(config['tables'] ?? const {});
+        _todoSummaries = wasCloud && config['daily_todo_summary'] is List ? todoList(config['daily_todo_summary']) : null;
         _loadError = null;
         _isLoading = false;
       });
@@ -282,6 +337,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
       });
       _showSuccess(_tablesReady ? '应用凭据已保存' : '应用凭据已保存，请继续创建或绑定数据表');
       if (wasCloud) {
+        await _readTodoSummary();
+        if (!_sameSource(source, wasCloud)) return;
         ++_calendarReadVersion;
         setState(() {
           _calendarLoaded = false;
@@ -339,7 +396,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
   }
 
   Future<void> _connectExisting() async {
-    if (_busyWithFeishu || !_isConfigured) return;
+    if (_cloud || _busyWithFeishu || !_isConfigured) return;
     if (_hasPendingCredentialChanges) {
       _showError('应用凭据有未保存的修改，请先保存配置');
       return;
@@ -348,12 +405,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
     if (url.isEmpty) {
       setState(() => _editingConfiguration = true);
       _showError('请先在连接配置中填写飞书多维表格链接');
-      return;
-    }
-    if (_cloud) {
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => DailyTodoScreen(repository: _integration, initialLink: url),
-      ));
       return;
     }
     final source = _sourceVersion;
