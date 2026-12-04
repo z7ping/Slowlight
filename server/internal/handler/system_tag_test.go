@@ -667,3 +667,54 @@ func TestManagedLabelsAreSelectableCanonicalTags(t *testing.T) {
         t.Fatalf("deleted managed label must disappear from canonical picker: %v", err)
     }
 }
+
+func TestSystemTagRecordImpactAndUndo(t *testing.T) {
+	tx, handler, userID := setupSystemTagTest(t)
+	tag := model.SystemTag{UserID:userID, Name:uniqueName("record label")}
+	if err := tx.Create(&tag).Error; err != nil { t.Fatal(err) }
+	if err := syncSystemTagToCanonical(tx, tag); err != nil { t.Fatal(err) }
+	var alias model.LegacySystemTagAlias
+	if err := tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error; err != nil { t.Fatal(err) }
+	typ, err := saveRecordType(tx, userID, model.RecordKindSummary, 0, 0, recordTypeDraft{Name:"summary"})
+	if err != nil { t.Fatal(err) }
+	row, err := createManualRecord(tx, userID, model.RecordKindSummary, "system-tag-record-test", recordDraft{
+		TypeID:typ.ID, Title:"summary", ContentMarkdown:"text", PeriodStart:"2026-01-01", PeriodEnd:"2026-01-01", TagIDs:[]uint{alias.TagID},
+	})
+	if err != nil { t.Fatal(err) }
+	if _, err := setRecordDeleted(tx, userID, model.RecordKindSummary, row.ID, 1, 0, true); err != nil { t.Fatal(err) }
+	impact, err := handler.usageForTag(userID, tag.ID)
+	if err != nil || impact.Summaries != 1 || impact.Outputs != 0 { t.Fatalf("tombstone impact: %+v %v", impact, err) }
+	router := newSystemTagRouter(handler, userID)
+	path := fmt.Sprintf("/system-tags/%d?undoable=true&expected_tasks=0&expected_habits=0&expected_sessions=0&expected_reflections=0", tag.ID)
+	del := func(url string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, url, nil))
+		return rec
+	}
+	if rec := del(path); rec.Code != http.StatusConflict { t.Fatalf("legacy deletion: %d %s", rec.Code, rec.Body.String()) }
+	if rec := del(path+"&expected_outputs=0&expected_summaries=0"); rec.Code != http.StatusConflict { t.Fatalf("stale impact: %d %s", rec.Code, rec.Body.String()) }
+	rec := del(path+"&expected_outputs=0&expected_summaries=1")
+	if rec.Code != http.StatusOK { t.Fatalf("delete: %d %s", rec.Code, rec.Body.String()) }
+	var receipt struct { UndoToken string `json:"undo_token"` }
+	if err := json.Unmarshal(rec.Body.Bytes(), &receipt); err != nil || receipt.UndoToken == "" { t.Fatal("missing receipt", err) }
+	check := func(revision int, count int64) {
+		t.Helper()
+		var current model.SummaryRecord
+		if err := tx.Unscoped().Where("user_id = ? AND id = ?", userID, row.ID).Take(&current).Error; err != nil { t.Fatal(err) }
+		if current.LocalRevision != revision || current.SourceRevision != 0 || !current.DeletedAt.Valid { t.Fatalf("record changed unexpectedly: %+v", current) }
+		var n int64
+		if err := tx.Model(&model.SummaryRecordTag{}).Where("record_id = ? AND tag_id = ?", row.ID, alias.TagID).Count(&n).Error; err != nil || n != count { t.Fatalf("link count %d want %d: %v", n, count, err) }
+	}
+	check(3, 0)
+	body, _ := json.Marshal(map[string]string{"token":receipt.UndoToken})
+	restore := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/system-tags/undo", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := restore(); rec.Code != http.StatusOK { t.Fatalf("undo: %d %s", rec.Code, rec.Body.String()) }
+	check(4, 1)
+	if rec := restore(); rec.Code != http.StatusConflict { t.Fatalf("replayed undo: %d", rec.Code) }
+}
