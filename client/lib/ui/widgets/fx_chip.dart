@@ -6,6 +6,7 @@ import '../app_theme.dart';
 import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 import 'fx_cursor.dart';
+import 'fx_surface.dart';
 
 /// FxChip — 标签/徽章组件。
 ///
