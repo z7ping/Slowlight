@@ -164,8 +164,10 @@ func (h *WebhookHandler) Test(c *gin.Context) {
 		"timestamp": time.Now().Unix(),
 	}
 
+	started:=time.Now()
 	err := sendWebhook(webhook.URL, webhook.Secret, payload)
 	if err != nil {
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Warn("Webhook 测试失败","event.name","webhook.test.failed","operation","test","stage","send","outcome","failed","duration_ms",time.Since(started).Milliseconds())
 		c.JSON(http.StatusOK, gin.H{"success": false, "error": err.Error()})
 		return
 	}
@@ -176,26 +178,7 @@ func (h *WebhookHandler) Test(c *gin.Context) {
 
 // TriggerWebhooks 异步触发匹配的 Webhooks
 func (h *WebhookHandler) TriggerWebhooks(userID uint, event string, data map[string]interface{}) {
-	go func() {
-		var webhooks []model.Webhook
-		h.DB.Where("user_id = ? AND event = ? AND is_active = ?", userID, event, true).Find(&webhooks)
-
-		if len(webhooks) == 0 {
-			return
-		}
-
-		payload := map[string]interface{}{
-			"event":     event,
-			"data":      data,
-			"timestamp": time.Now().Unix(),
-		}
-
-		for _, wh := range webhooks {
-			if err := sendWebhook(wh.URL, wh.Secret, payload); err != nil {
-				diagnostics.Logger().Error("Webhook 发送失败", "event.name", "webhook.send.failed", "error.type", diagnostics.ErrorType(err))
-			}
-		}
-	}()
+	go triggerWebhooks(h.DB, userID, event, data)
 }
 
 // TriggerAllUserWebhooks 触发用户所有事件类型的 Webhook（用于未知事件类型）
@@ -207,13 +190,14 @@ func (h *WebhookHandler) TriggerAllForEvent(userID uint, event string, data map[
 
 func sendWebhook(url, secret string, payload map[string]interface{}) error {
 	if err := validateWebhookURL(url); err != nil {
-		return err
+		return diagnostics.Failure("webhook_url_invalid","Webhook 目标地址不符合安全规则",err)
 	}
-	body, _ := json.Marshal(payload)
+	body, err := json.Marshal(payload)
+	if err!=nil{return diagnostics.Failure("webhook_payload_invalid","Webhook 请求编码失败",err)}
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(body))
 	if err != nil {
-		return fmt.Errorf("创建 Webhook 请求失败: %w", err)
+		return diagnostics.Failure("webhook_request_build_failed","创建 Webhook 请求失败",err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Slowlight-Webhook/1.0")
@@ -229,12 +213,12 @@ func sendWebhook(url, secret string, payload map[string]interface{}) error {
 	client := webhookHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return diagnostics.ProviderFailure("webhook","send","Webhook 网络请求失败",0,nil,"",err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return diagnostics.ProviderFailure("webhook","send","Webhook 返回非成功 HTTP 状态",resp.StatusCode,nil,"",nil)
 	}
 	return nil
 }
