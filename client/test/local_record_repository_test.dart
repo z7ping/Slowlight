@@ -47,6 +47,49 @@ void main() {
     expect(await db.query('tasks'), [{'id': 1, 'title': 'unrelated task'}]);
   });
 
+  test('migration snapshot includes all eight tables, stable IDs and tombstones', () async {
+    await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
+    await db.execute('CREATE TABLE legacy_system_tag_aliases (system_tag_id INTEGER PRIMARY KEY, tag_id INTEGER NOT NULL)');
+    await db.insert('legacy_system_tag_aliases', {'system_tag_id': 7, 'tag_id': 1});
+    final result = await repo.createManual(output, 'migration-request', draft());
+    final id = result['id'] as int;
+    final linked = await repo.setLink(output, id, 1, 'task', 1, attached: true);
+    expect(linked['local_revision'], 2);
+    await db.delete('tasks', where: 'id = ?', whereArgs: [1]);
+    await repo.setDeleted(output, id, localRevision: 2,
+        sourceRevision: 0, deleted: true);
+    final domain = (await db.transaction((txn) =>
+        RecordSchema.migrationSnapshot(txn, {'task': <int>{},
+          'habit': <int>{}, 'session': <int>{}})))!;
+    expect(domain['version'], 1);
+    expect(domain.keys.toSet(), {'version', 'tag_aliases', ...RecordSchema.migrationTables});
+    expect(domain['tag_aliases'], [{'system_tag_id': 7, 'tag_id': 1}]);
+    final migrated = (domain['output_records'] as List).single as Map;
+    expect(migrated['id'], id);
+    expect(migrated['local_revision'], 3);
+    expect(migrated['deleted_at'], isNotNull);
+    expect(migrated['request_fingerprint'], startsWith('v1:'));
+    expect(migrated.containsKey('server_id'), isFalse);
+    expect(migrated.containsKey('sync_status'), isFalse);
+    expect((domain['record_links'] as List).single['target_unavailable'], isTrue);
+    expect((domain['output_record_tags'] as List).single,
+        {'record_id': id, 'tag_id': 1});
+    final counts = RecordSchema.migrationCounts({'record_domain': domain});
+    expect(counts['record_types'], 2);
+    expect(counts['output_records'], 1);
+    expect(counts['record_links'], 1);
+    expect(counts['summary_records'], 0);
+    // Applying cloud IDs must not change the original source fingerprint.
+    await db.update('output_records', {'server_id': 99}, where: 'id = ?', whereArgs: [id]);
+    final after = await db.transaction((txn) =>
+        RecordSchema.migrationSnapshot(txn, {'task': <int>{},
+          'habit': <int>{}, 'session': <int>{}}));
+    expect(after, domain);
+    await RecordSchema.clear(db);
+    expect(await db.transaction((txn) =>
+        RecordSchema.migrationSnapshot(txn, const {})), isNull);
+  });
+
   test('manual create, deduplicated tags, replay, bounded list, revision and restore', () async {
     final row = await repo.createManual(output, 'request-1', draft(tags: [1, 1]));
     final id = row['id'] as int;

@@ -264,23 +264,68 @@ abstract final class RecordSchema {
     }
   }
 
-  // Child-first order shared with explicit reset. Include metadata and
-  // tombstones: even an unused type or deleted record must not be omitted.
-  static const _tables = [
-    'record_links',
-    'output_record_tags',
-    'summary_record_tags',
-    'record_external_keys',
-    'output_records',
-    'summary_records',
-    'record_types',
-    'record_sources',
+  // Parent-first portable snapshot order; reset reverses this list.
+  // Include metadata, external identity keys and all tombstones.
+  static const migrationPrimaryTables = [
+    'record_types', 'record_sources', 'output_records', 'summary_records',
   ];
+  static const migrationTables = [
+    ...migrationPrimaryTables,
+    'record_external_keys', 'output_record_tags', 'summary_record_tags',
+    'record_links',
+  ];
+  static const _migrationOrders = {
+    'record_external_keys': 'source_id, external_id',
+    'output_record_tags': 'record_id, tag_id',
+    'summary_record_tags': 'record_id, tag_id',
+    'record_links': 'record_kind, record_id, target_kind, target_id',
+  };
 
-  /// The legacy migration protocol does not serialize this domain yet.
-  /// Call inside the snapshot transaction, before reading any legacy rows.
+  /// Capture all eight tables within the existing migration transaction.
+  /// Exclude local cache/mapping fields from the portable source identity.
+  static Future<Map<String, dynamic>?> migrationSnapshot(
+      Transaction txn, Map<String, Set<int>> liveTargets) async {
+    final domain = <String, dynamic>{'version': 1};
+    var count = 0;
+    for (final table in migrationTables) {
+      final rows = await txn.query(table,
+          orderBy: _migrationOrders[table] ?? 'id');
+      domain[table] = rows.map((row) {
+        final value = Map<String, Object?>.of(row)
+          ..remove('server_id')..remove('sync_status');
+        if (table == 'record_links') {
+          final kind = value['target_kind'];
+          final id = value['target_id'];
+          if (kind is! String || id is! int || !liveTargets.containsKey(kind)) {
+            throw StateError('记录关联目标无效，无法安全迁移');
+          }
+          value['target_unavailable'] = !liveTargets[kind]!.contains(id);
+        }
+        return value;
+      }).toList(growable: false);
+      count += rows.length;
+    }
+    if (count == 0) return null;
+    domain['tag_aliases'] = await txn.query('legacy_system_tag_aliases',
+        columns: ['system_tag_id', 'tag_id'], orderBy: 'system_tag_id');
+    return domain;
+  }
+
+  static Map<String, int> migrationCounts(Map<String, dynamic> snapshot) {
+    final domain = snapshot['record_domain'];
+    if (domain == null) return {for (final table in migrationTables) table: 0};
+    if (domain is! Map || domain['version'] != 1) {
+      throw const FormatException('成果与总结迁移版本不支持');
+    }
+    return {
+      for (final table in migrationTables)
+        table: (domain[table] as List).length,
+    };
+  }
+
+  /// Compatibility check for any explicitly legacy-only export path.
   static Future<void> guardLegacyMigration(DatabaseExecutor db) async {
-    for (final table in _tables) {
+    for (final table in migrationTables.reversed) {
       if ((await db.rawQuery('SELECT 1 FROM ' + table + ' LIMIT 1')).isNotEmpty) {
         throw StateError('本机存在成果、总结或相关配置，当前迁移尚不支持这些数据。为避免遗漏，已停止迁移。');
       }
@@ -289,7 +334,7 @@ abstract final class RecordSchema {
 
   /// Explicit local database reset only. Not a normal record delete path.
   static Future<void> clear(DatabaseExecutor db) async {
-    for (final table in _tables) {
+    for (final table in migrationTables.reversed) {
       await db.delete(table);
     }
   }
