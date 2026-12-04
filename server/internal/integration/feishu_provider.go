@@ -302,11 +302,13 @@ func (p *FeishuProvider) ListCalendars(credentials map[string]interface{}) ([]Ca
 			} `json:"calendar_list"`
 		} `json:"data"`
 	}
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil { return nil, fmt.Errorf("飞书日历响应无法解析: %w", err) }
 
 	if result.Code != 0 {
 		return nil, fmt.Errorf("获取日历列表失败: %s (code: %d)", result.Msg, result.Code)
 	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil, fmt.Errorf("飞书日历 HTTP %d", resp.StatusCode) }
 
 	calendars := make([]CalendarInfo, 0, len(result.Data.CalendarList))
 	for _, cal := range result.Data.CalendarList {

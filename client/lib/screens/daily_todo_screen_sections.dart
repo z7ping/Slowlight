@@ -142,23 +142,15 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy,
           options: [
-            const FxSelectOption(value: '__preset', label: '已有待办表（内置预设）'),
             for (var i = 0; i < _templates.length; i++)
-              FxSelectOption(value: '$i', label: todoText(_templates[i]['Name'])),
+              FxSelectOption(value: '$i', label: '${todoText(_templates[i]['Name'])}${_templates[i]['Builtin'] == true ? '（内置）' : _templates[i]['ExactMapping'] != null ? '（当前表 ID）' : ''}'),
           ],
           onChanged: (value) {
             if (value == null) return;
-            _edit(() {
-              if (value == '__preset') {
-                _draft.applyTemplate(_fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
-              } else {
-                final tpl = _templates[int.parse(value)];
-                _draft.applyTemplate(_fields, todoMap(tpl['Fields']), todoMap(tpl['Statuses']));
-              }
-            });
+            _applyMappingTemplate(_templates[int.parse(value)]);
           }),
         _gap(),
-        _caption('模板仅提供建议，实际字段 ID 与类型须重新确认。'),
+        _caption('通用模板按名称提供建议；当前表 ID 模板按 ID 校验，不按名称回退。'),
         for (final entry in DailyTodoDraft.roles.entries) ...[
           const SizedBox(height: SlowlightSpacing.xl),
           _fieldSelector(entry.key, entry.value),
@@ -188,9 +180,18 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             style: TextStyle(color: Theme.of(context).colorScheme.error))
         else const Text('字段和状态选项已识别，保存后生效。'),
         _gap(),
-        FxButton(label: '保存为我的模板', variant: FxButtonVariant.outline,
-          onPressed: _busy || _dirty || _targetId == null || validation != null
-              ? null : _saveTemplate),
+        _actions([
+          FxButton(label: '导入 / 编辑 JSON', variant: FxButtonVariant.outline,
+              onPressed: _busy ? null : _importMapping),
+          FxButton(label: '复制 JSON', variant: FxButtonVariant.outline,
+              onPressed: _busy || validation != null ? null : _exportMapping),
+          FxButton(label: '保存为我的模板', variant: FxButtonVariant.outline,
+              onPressed: _busy || _dirty || _targetId == null || validation != null
+                  ? null : () => _saveTemplate()),
+          FxButton(label: '保存当前表 ID 模板', variant: FxButtonVariant.outline,
+              onPressed: _busy || _dirty || _targetId == null || validation != null
+                  ? null : () => _saveTemplate(exact: true)),
+        ]),
       ])),
     ]);
   }

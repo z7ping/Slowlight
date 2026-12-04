@@ -147,12 +147,21 @@ void main() {
     await tester.runAsync(() => DataModeManager().setCloud());
     await tester.pump();
     await tester.pump();
+    expect(fake.calendarReads, 0, reason: 'calendar permission is checked only on request');
+    final refresh = find.byKey(const ValueKey('feishu.calendar.refresh'));
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pump();
     expect(fake.calendarReads, 1);
 
     await tester.runAsync(() => DataModeManager().setLocal());
     await tester.pump();
     await tester.runAsync(() => DataModeManager().setCloud());
     await tester.pump();
+    await tester.pump();
+    expect(fake.calendarReads, 1);
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
     await tester.pump();
     expect(fake.calendarReads, 2);
 
