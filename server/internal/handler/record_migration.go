@@ -29,6 +29,10 @@ type migrationRecordLink struct {
 	model.RecordLink
 	Unavailable bool `json:"target_unavailable"`
 }
+type migrationTagAlias struct {
+	SystemTagID uint `json:"system_tag_id"`
+	TagID uint `json:"tag_id"`
+}
 type migrationRecordDomain struct {
 	Version int `json:"version"`
 	Types []model.RecordType `json:"record_types"`
@@ -39,6 +43,7 @@ type migrationRecordDomain struct {
 	OutputTags []model.OutputRecordTag `json:"output_record_tags"`
 	SummaryTags []model.SummaryRecordTag `json:"summary_record_tags"`
 	Links []migrationRecordLink `json:"record_links"`
+	TagAliases []migrationTagAlias `json:"tag_aliases"`
 }
 
 func (d *migrationRecordDomain) UnmarshalJSON(data []byte) error {
@@ -48,7 +53,7 @@ func (d *migrationRecordDomain) UnmarshalJSON(data []byte) error {
 	decoder.DisallowUnknownFields()
 	if err:=decoder.Decode(&v);err!=nil{return err}
 	if v.Version!=1||v.Types==nil||v.Sources==nil||v.Outputs==nil||v.Summaries==nil||
-		v.Keys==nil||v.OutputTags==nil||v.SummaryTags==nil||v.Links==nil{return errRecordInput}
+		v.Keys==nil||v.OutputTags==nil||v.SummaryTags==nil||v.Links==nil||v.TagAliases==nil{return errRecordInput}
 	*d=migrationRecordDomain(v)
 	return nil
 }
@@ -133,6 +138,13 @@ func (d *migrationRecordDomain) validate(s MigrationSnapshot)error{
 	if len(seenKeys)!=len(external){return errRecordInput}
 	tags:=map[uint]bool{}
 	for _,row:=range s.Tags{tags[row.LocalID]=true}
+	systemTags:=map[uint]bool{}
+	for _,row:=range s.SystemTags{systemTags[row.LocalID]=true}
+	aliases:=map[uint]bool{}
+	for _,alias:=range d.TagAliases{
+		if alias.SystemTagID==0||alias.TagID==0||!systemTags[alias.SystemTagID]||!tags[alias.TagID]||aliases[alias.SystemTagID]{return errRecordInput}
+		aliases[alias.SystemTagID]=true
+	}
 	tagLinks:=map[struct{owner migrationIdentity;tag uint}]bool{}
 	tagCounts:=map[migrationIdentity]int{}
 	checkTag:=func(kind string,id,tag uint)error{
@@ -220,6 +232,18 @@ func migratedFingerprint(value *string)*string{
 func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,policies map[string]string,legacy map[string]map[uint]uint)(map[string]interface{},error){
 	ids:=map[string]interface{}{}
 	if d==nil{return ids,nil}
+	// Preserve the two tag ID namespaces. A cloud conflict choice cannot
+	// silently replace an existing managed label's canonical identity.
+	for _,alias:=range d.TagAliases{
+		systemID,tagID:=legacy["system_tag"][alias.SystemTagID],legacy["tag"][alias.TagID]
+		if systemID==0||tagID==0{return nil,errRecordInput}
+		var prior model.LegacySystemTagAlias
+		err:=tx.Where("user_id = ? AND system_tag_id = ?",userID,systemID).Limit(1).Find(&prior).Error
+		if err!=nil{return nil,err}
+		if prior.SystemTagID!=0{
+			if prior.TagID!=tagID{return nil,errRecordConflict}
+		}else if err:=tx.Create(&model.LegacySystemTagAlias{UserID:userID,SystemTagID:systemID,TagID:tagID}).Error;err!=nil{return nil,err}
+	}
 	typeIDs,sourceIDs,outIDs,sumIDs:=map[uint]uint{},map[uint]uint{},map[uint]uint{},map[uint]uint{}
 	for _,row:=range d.Types{
 		local:=row.ID
@@ -335,5 +359,8 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 		if err:=tx.Create(&row).Error;err!=nil{return nil,err}
 	}
 	ids["record_types"]=typeIDs;ids["record_sources"]=sourceIDs;ids["output_records"]=outIDs;ids["summary_records"]=sumIDs;ids["unavailable_targets"]=unavailable
+	aliasIDs:=map[uint]uint{}
+	for _,alias:=range d.TagAliases{aliasIDs[alias.SystemTagID]=legacy["tag"][alias.TagID]}
+	ids["tag_aliases"]=aliasIDs
 	return ids,nil
 }
