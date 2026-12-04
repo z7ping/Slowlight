@@ -20,7 +20,16 @@ type DailyTodoRemote struct {
 }
 
 func NewDailyTodoRemote(ctx context.Context, h *Handler, userID uint, app, table string) (*DailyTodoRemote,error) {
-	if !todoIdentifier(app)||!todoIdentifier(table){return nil,fmt.Errorf("每日 TODO 目标无效")}
+	if !todoIdentifier(table){return nil,fmt.Errorf("每日 TODO 目标无效")}
+	return newDailyTodoRemote(ctx,h,userID,app,table)
+}
+
+func NewDailyTodoDiscoveryRemote(ctx context.Context,h *Handler,userID uint,app string)(*DailyTodoRemote,error){
+	return newDailyTodoRemote(ctx,h,userID,app,"")
+}
+
+func newDailyTodoRemote(ctx context.Context, h *Handler, userID uint, app, table string) (*DailyTodoRemote,error) {
+	if !todoIdentifier(app){return nil,fmt.Errorf("每日 TODO 目标无效")}
 	credentials,err:=h.getCredentials(userID,"feishu")
 	if err!=nil{return nil,fmt.Errorf("每日 TODO 无法读取飞书凭据")}
 	id,_:=credentials["app_id"].(string)
@@ -35,6 +44,13 @@ func NewDailyTodoRemote(ctx context.Context, h *Handler, userID uint, app, table
 	var data struct{Code *int `json:"code"`;Token string `json:"tenant_access_token"`}
 	if decodeFeishuResponse(resp,&data)!=nil||data.Code==nil||*data.Code!=0||strings.TrimSpace(data.Token)==""{return nil,fmt.Errorf("每日 TODO 飞书授权失败")}
 	return &DailyTodoRemote{client:client,token:data.Token,app:app,table:table},nil
+}
+// Tables is read-only discovery. A table ID is still mandatory for fields and records.
+func(r *DailyTodoRemote) Tables(ctx context.Context)([]DailyTodoTable,error){
+	return readDailyTodoTables(ctx,r.client,r.token,r.app)
+}
+func(r *DailyTodoRemote) Fields(ctx context.Context)([]DailyTodoField,error){
+	return readDailyTodoFields(ctx,r.client,r.token,r.app,r.table)
 }
 func(r *DailyTodoRemote) Snapshot(ctx context.Context)(*DailyTodoSnapshot,error){
 	return readDailyTodoSnapshot(ctx,r.client,r.token,r.app,r.table)
@@ -65,7 +81,7 @@ func(r *DailyTodoRemote) requestRecord(ctx context.Context,method,endpoint strin
 	return out,resp.StatusCode,err
 }
 func(r *DailyTodoRemote) readRecord(ctx context.Context,id string)(DailyTodoRemoteRecord,error){
-	if !todoIdentifier(id){return DailyTodoRemoteRecord{},fmt.Errorf("每日 TODO 原行 ID 无效")}
+	if !todoIdentifier(r.table)||!todoIdentifier(id){return DailyTodoRemoteRecord{},fmt.Errorf("每日 TODO 目标表或原行 ID 无效")}
 	reply,status,err:=r.requestRecord(ctx,http.MethodGet,r.recordURL(id),nil)
 	if err!=nil||status<200||status>=300||reply.Code==nil||*reply.Code!=0||reply.Data==nil||reply.Data.Record.ID!=id||reply.Data.Record.Fields==nil{return DailyTodoRemoteRecord{},fmt.Errorf("每日 TODO 原行读取失败")}
 	return reply.Data.Record,nil
@@ -92,7 +108,7 @@ func todoDefinitelyRejected(status int,code *int)bool{
 }
 
 func(r *DailyTodoRemote) Writer(snapshot *DailyTodoSnapshot,mapping DailyTodoFieldMapping)(DailyTodoWriter,error){
-	if snapshot==nil||!snapshot.complete{return nil,fmt.Errorf("每日 TODO 快照不完整")}
+	if !todoIdentifier(r.table)||snapshot==nil||!snapshot.complete{return nil,fmt.Errorf("每日 TODO 目标表未确认或快照不完整")}
 	names,_,err:=ResolveDailyTodoFields(snapshot,mapping.FieldTypes,mapping.StatusField,mapping.StatusOptionIDs)
 	if err!=nil{return nil,err}
 	original:=map[string]DailyTodoRemoteRecord{}
