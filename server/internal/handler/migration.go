@@ -659,7 +659,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 				if actual, ok := created[key]; ok && actual != count { return errRecordConflict }
 			}
 			recordIDs, err := importRecordMigration(tx,userID,snapshot.RecordDomain,policies,map[string]map[uint]uint{
-				"tag":tagIDs,"task":taskIDs,"habit":habitIDs,"session":sessionIDs,
+				"tag":tagIDs,"system_tag":systemTagIDs,"task":taskIDs,"habit":habitIDs,"session":sessionIDs,
 			})
 			if err != nil { return err }
 			for key, value := range recordIDs { mapped[key] = value }
