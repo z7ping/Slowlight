@@ -10,6 +10,8 @@ import '../helpers/isolated_test_db.dart';
 import '../support/fx_test_host.dart';
 
 class _MappingRepository implements FeishuIntegrationRepository {
+  final bool saved;
+  _MappingRepository({this.saved = false});
   final operations = <String>[];
   final inspectedLinks = <String>[];
 
@@ -21,7 +23,26 @@ class _MappingRepository implements FeishuIntegrationRepository {
     switch (operation) {
       case 'workspace':
         return {
-          'targets': [],
+          'targets': saved ? [{
+            'id': 11, 'app_token': 'baseA', 'table_id': 'tblA',
+            'revision': 1, 'busy': false, 'manual_verified': false,
+            'config': {
+              'WindowDays': 1, 'ExclusiveConfirmed': true,
+              'Habits': [{'HabitID': 1, 'Title': '', 'Category': ''}],
+              'Mapping': {'TitleField': 'fldTitle', 'DateField': 'fldDate',
+                'StatusField': 'fldStatus', 'StatusOptionIDs': {
+                  'pending': 'opt1', 'completed': 'opt2', 'cancelled': 'opt3'}},
+            },
+            'display': {'table_name': '每日TODO', 'fields': [
+              {'field_id':'fldTitle','field_name':'事项','type':1},
+              {'field_id':'fldDate','field_name':'开始干活','type':5},
+              {'field_id':'fldStatus','field_name':'进展','type':3},
+            ]},
+            'preview_summary': {'state':'blocked','count':3,'checked_at':'2026-12-04T00:00:00Z',
+              'issues': [
+                for (var i=1;i<=3;i++) {'record_id':'rec$i','title':'问题标题$i','field_name':'开始干活','reason':'缺少日期'},
+              ]},
+          }] : [],
           'habits': [],
           'templates': [
             {'Name': '测试模板', 'Builtin': true,
@@ -30,6 +51,8 @@ class _MappingRepository implements FeishuIntegrationRepository {
           ],
           'today': '2026-12-04',
         };
+      case 'records':
+        return {'items': [], 'next': 0, 'unresolved': 0};
       case 'inspect':
         final link = body!['link'] as String;
         inspectedLinks.add(link);
@@ -95,8 +118,7 @@ void main() {
     expect(saveRect.right, greaterThan(1100), reason: 'UI-03: footer primary action right anchored');
     expect(tester.getRect(discard).right, lessThan(saveRect.left));
     expect(tester.widget<FxButton>(save).onPressed, isNull);
-    final statusChip = tester.widget<FxChip>(find.widgetWithText(FxChip, '未绑定'));
-    expect(statusChip.variant, FxChipVariant.secondary);
+    expect(find.text('有未保存的修改'), findsOneWidget);
     final summary = find.byKey(const ValueKey('daily-todo-mapping-summary'));
     expect(tester.widget<Text>(summary).data, contains('字段 0/6'));
     final template = find.byKey(const ValueKey('daily-todo-mapping-template'));
@@ -149,9 +171,38 @@ void main() {
     expect(find.text('映射关系预览'), findsOneWidget);
     expect(fake.inspectedLinks, [
       'https://team.feishu.cn/base/baseA',
-      'https://feishu.cn/base/baseA?table=tblB',
+      'https://team.feishu.cn/base/baseA?table=tblB',
     ]);
     expect(fake.operations, ['workspace', 'inspect', 'inspect']);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+
+  testWidgets('saved V4 overview shows actual issue rows and one fixed recovery action', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = _MappingRepository(saved: true);
+    await tester.pumpWidget(buildFxTestHost(home: DailyTodoScreen(
+      repository: fake, accountId: () async => 7,
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('每日TODO'), findsOneWidget);
+    expect(find.text('问题记录 · 3 条'), findsOneWidget);
+    expect(find.text('问题标题1'), findsOneWidget);
+    expect(find.text('问题标题2'), findsOneWidget);
+    expect(find.text('问题标题3'), findsOneWidget);
+    expect(find.text('rec1'), findsNothing);
+    final recover = find.widgetWithText(FxButton, '重新预览');
+    expect(recover, findsOneWidget);
+    expect(find.widgetWithText(FxButton, '确认同步'), findsNothing);
+    final footerPosition = tester.getRect(recover).bottom;
+    await tester.tap(find.text('问题记录 · 3 条'));
+    await tester.pumpAndSettle();
+    expect(find.text('问题标题1'), findsNothing);
+    expect(tester.getRect(recover).bottom, footerPosition);
+    expect(fake.operations, ['workspace','records']);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
