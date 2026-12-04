@@ -190,7 +190,7 @@ func (h *FeishuHandler) SyncToFeishu(c *gin.Context) {
 			synced++
 		} else {
 			lastErr = err
-			diagnostics.Logger().Error("飞书记录创建失败", "event.name", "feishu.record.create.failed", "error.type", diagnostics.ErrorType(err))
+			diagnostics.ForContext(c.Request.Context()).Error("飞书记录创建失败", "event.name", "feishu.record.create.failed", "error.type", diagnostics.ErrorType(err))
 		}
 	}
 

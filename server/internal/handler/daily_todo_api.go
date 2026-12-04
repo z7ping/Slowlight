@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"slowlight/internal/diagnostics"
 	"slowlight/internal/integration"
 	"slowlight/internal/model"
 )
@@ -49,6 +50,7 @@ func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate
 }
 
 func todoAPIError(c *gin.Context,err error){
+	diagnostics.ForContext(c.Request.Context()).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath(), "error.type", diagnostics.ErrorType(err))
 	if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(http.StatusNotFound,gin.H{"error":"每日 TODO 目标或记录不存在"});return}
 	msg:="每日 TODO 操作未完成，请刷新记录后重试"
 	if err!=nil&&strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
@@ -169,10 +171,12 @@ func(h *DailyTodoHandler) Execute(c *gin.Context){
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),4*time.Minute);defer cancel()
 	result,err:=h.service().RunOptions(ctx,c.GetUint("userID"),r.TargetID,r.Revision,r.Digest,time.Now(),r.Options,r.AttemptIDs)
 	if err!=nil{
+		diagnostics.ForContext(c.Request.Context()).Error("每日 TODO 执行结果未完全确认", "event.name", "feishu.daily_todo.execute.unconfirmed", "error.type", diagnostics.ErrorType(err))
 		msg:="每日 TODO 本次结果未完全确认，请先刷新同步记录"
 		if strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
 		c.JSON(http.StatusConflict,gin.H{"error":msg,"result":result});return
 	}
+	diagnostics.ForContext(c.Request.Context()).Info("每日 TODO 执行返回", "event.name", "feishu.daily_todo.execute.returned")
 	c.JSON(http.StatusOK,gin.H{"result":result})
 }
 func(h *DailyTodoHandler) Auto(c *gin.Context){
