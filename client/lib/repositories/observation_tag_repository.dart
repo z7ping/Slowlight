@@ -21,6 +21,8 @@ typedef ObservationTagUsage = ({
   int habits,
   int sessions,
   int reflections,
+  int outputs,
+  int summaries,
 });
 
 class ObservationTagDeletionUndo {
@@ -50,6 +52,7 @@ class _LocalTagDeletionSnapshot {
     required this.alias,
     required this.canonical,
     required this.links,
+    required this.recordLinks,
   });
   final Map<String, Object?> tag;
   final List<int> taskIds;
@@ -58,6 +61,7 @@ class _LocalTagDeletionSnapshot {
   final Map<String, Object?>? alias;
   final Map<String, Object?>? canonical;
   final Map<String, List<Map<String, Object?>>> links;
+  final List<RecordTagUndoEntry> recordLinks;
 }
 
 /// 用户可编辑的观察标签数据边界。
@@ -230,20 +234,26 @@ class ObservationTagRepository {
       final habits = asCount(raw['habits']);
       final sessions = asCount(raw['sessions']);
       final reflections = asCount(raw['reflections']);
-      if (tasks == null || habits == null ||
-          sessions == null || reflections == null) continue;
+      final outputs = asCount(raw['outputs']);
+      final summaries = asCount(raw['summaries']);
+      // Old or incomplete responses cannot prove zero new-domain impact.
+      if (tasks == null || habits == null || sessions == null ||
+          reflections == null || outputs == null || summaries == null) continue;
       result[tag.id] = (
         tasks: tasks,
         habits: habits,
         sessions: sessions,
         reflections: reflections,
+        outputs: outputs,
+        summaries: summaries,
       );
     }
     return result;
   }
 
   /// Counts only associations that the existing delete() actually detaches.
-  /// Shared canonical tags survive; soft-deleted sources do not count.
+  /// Shared canonical tags survive. New-domain tombstones count because
+  /// deletion detaches their original historical links.
   Future<ObservationTagUsage?> getDeletionImpact(ObservationTag tag) async {
     if (!DataModeManager().isLocal) {
       final usage = await getAssociationUsage([tag]);
@@ -251,7 +261,7 @@ class ObservationTagRepository {
     }
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
-    return _localDeletionImpact(tag, db);
+    return db.transaction((txn) => _localDeletionImpact(tag, txn));
   }
 
   Future<ObservationTagUsage> _localDeletionImpact(
@@ -309,6 +319,10 @@ class ObservationTagRepository {
           'work_session_id', legacy: true, softDelete: false),
       reflections: await count('reflections', 'reflection_tags',
           'reflection_id', legacy: false, softDelete: true),
+      outputs: await count('output_records', 'output_record_tags',
+          'record_id', legacy: false, softDelete: false),
+      summaries: await count('summary_records', 'summary_record_tags',
+          'record_id', legacy: false, softDelete: false),
     );
   }
 
@@ -351,7 +365,9 @@ class ObservationTagRepository {
         '?expected_tasks=${expected.tasks}'
         '&expected_habits=${expected.habits}'
         '&expected_sessions=${expected.sessions}'
-        '&expected_reflections=${expected.reflections}';
+        '&expected_reflections=${expected.reflections}'
+        '&expected_outputs=${expected.outputs}'
+        '&expected_summaries=${expected.summaries}';
   }
 
   /// Compatibility for other call sites without an Undo notice.
@@ -375,11 +391,13 @@ class ObservationTagRepository {
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
     return db.transaction<_LocalTagDeletionSnapshot?>((txn) async {
-      if (expectedImpact != null) {
-        final current = await _localDeletionImpact(tag, txn);
-        if (current != expectedImpact) {
-          throw StateError('标签关联已发生变化，请重新核对删除范围');
-        }
+      final current = await _localDeletionImpact(tag, txn);
+      if (expectedImpact != null && current != expectedImpact) {
+        throw StateError('标签关联已发生变化，请重新核对删除范围');
+      }
+      if ((current.outputs > 0 || current.summaries > 0) &&
+          (!undoable || expectedImpact == null)) {
+        throw StateError('请先核对六类关联并使用可撤销删除');
       }
       final snapshot = undoable
           ? await _captureLocalTag(txn, tag.id) : null;
@@ -400,7 +418,20 @@ class ObservationTagRepository {
           columns: ['tag_id'], where: 'tag_id = ?',
           whereArgs: [canonicalId], limit: 1);
         if (others.isEmpty) {
-          await RecordSchema.guardTagDeletion(txn, canonicalId);
+          if (snapshot != null) {
+            final outputCount = snapshot.recordLinks
+                .where((entry) => entry.kind == 'output').length;
+            final summaryCount = snapshot.recordLinks
+                .where((entry) => entry.kind == 'summary').length;
+            if (outputCount != current.outputs ||
+                summaryCount != current.summaries) {
+              throw StateError('标签关联已发生变化，请重新核对删除范围');
+            }
+            await RecordSchema.applyTagUndo(txn, canonicalId,
+                snapshot.recordLinks, restore: false);
+          } else {
+            await RecordSchema.guardTagDeletion(txn, canonicalId);
+          }
           for (final links in [
             'task_tags', 'habit_tags', 'work_session_tags', 'reflection_tags',
           ]) {
@@ -437,6 +468,7 @@ class ObservationTagRepository {
         ? null : Map<String, Object?>.from(aliases.single);
     Map<String, Object?>? canonical;
     final links = <String, List<Map<String, Object?>>>{};
+    var recordLinks = <RecordTagUndoEntry>[];
     if (alias != null) {
       final canonicalId = alias['tag_id'] as int;
       final otherAliases = await txn.query('legacy_system_tag_aliases',
@@ -450,6 +482,7 @@ class ObservationTagRepository {
           throw StateError('统一标签身份已变化，无法安全保存撤销证据');
         }
         canonical = Map<String, Object?>.from(rows.single);
+        recordLinks = await RecordSchema.captureTagUndo(txn, canonicalId);
         for (final table in [
           'task_tags', 'habit_tags', 'work_session_tags', 'reflection_tags',
         ]) {
@@ -468,6 +501,7 @@ class ObservationTagRepository {
       alias: alias,
       canonical: canonical,
       links: links,
+      recordLinks: recordLinks,
     );
   }
 
@@ -496,6 +530,15 @@ class ObservationTagRepository {
         for (final link in entry.value) {
           await txn.insert(entry.key, link);
         }
+      }
+
+      if (snap.recordLinks.isNotEmpty) {
+        final canonicalId = snap.canonical?['id'];
+        if (canonicalId is! int) {
+          throw StateError('统一标签身份已变化，不能安全撤销');
+        }
+        await RecordSchema.applyTagUndo(txn, canonicalId,
+            snap.recordLinks, restore: true);
       }
 
       Future<void> restoreIds(String table, List<int> ids) async {
