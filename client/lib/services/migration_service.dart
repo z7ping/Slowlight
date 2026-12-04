@@ -269,6 +269,17 @@ class MigrationService {
           }
         }
       }
+      final aliases = domain['tag_aliases'] as List;
+      final aliasMap = rawMap['tag_aliases'];
+      final tags = rawMap['tags'];
+      if (aliasMap is! Map || aliasMap.length != aliases.length || tags is! Map ||
+          aliases.any((row) {
+            final alias = row as Map;
+            return aliasMap[alias['system_tag_id'].toString()] !=
+                tags[alias['tag_id'].toString()];
+          })) {
+        throw StateError('云端未确认统一标签身份映射');
+      }
       final unavailable = rawMap['unavailable_targets'];
       final missing = (domain['record_links'] as List).where(
           (row) => (row as Map)['target_unavailable'] == true).map((row) {
