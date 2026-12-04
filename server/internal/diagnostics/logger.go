@@ -69,6 +69,7 @@ func ForContext(ctx context.Context) *slog.Logger {
 	if id := RequestID(ctx); id != "" {
 		logger = logger.With("request_id", id)
 	}
+	if id := RunID(ctx); id != "" { logger = logger.With("run_id", id) }
 	return logger
 }
 
