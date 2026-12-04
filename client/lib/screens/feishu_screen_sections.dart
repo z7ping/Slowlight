@@ -111,7 +111,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                         const FxSectionHeader(title: '每日 TODO 同步'),
                         Text(
                           _cloud
-                              ? '同步习惯排期与打卡到已有待办表，与标准数据模板独立。'
+                              ? '按字段映射同步习惯排期与打卡到已有待办表。'
                               : '每日 TODO 目前仅支持云端执行；本机标准表同步不受影响。',
                           style: SlowlightTypography.caption(context),
                         ),
@@ -430,7 +430,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                 runSpacing: SlowlightSpacing.xs,
                 children: [
                   FxButton(
-                    label: _isConnecting ? '绑定中…' : '绑定现有表格',
+                    label: _cloud ? '配置已有待办表映射' : (_isConnecting ? '绑定中…' : '绑定现有表格'),
                     icon: LucideIcons.link2,
                     variant: FxButtonVariant.outline,
                     onPressed: !_isConfigured || _busyWithFeishu ? null : _connectExisting,
