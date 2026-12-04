@@ -121,7 +121,9 @@ func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpo
 	pageToken := ""
 	var expectedTotal *int
 	for page := 0; page < 1000; page++ {
-		query := url.Values{"page_size": {"100"}}
+		// 飞书 bitable 单页上限 500，与 feishu_provider.go 的 records 拉取保持一致。
+		// 每页 100 时 1300+ 条记录需 13+ 页、单页约 4.5s，会撞上反向代理 60s 超时。
+		query := url.Values{"page_size": {"500"}}
 		if pageToken != "" {
 			query.Set("page_token", pageToken)
 		}
