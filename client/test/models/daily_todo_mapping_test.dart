@@ -38,4 +38,43 @@ void main() {
     expect(draft.fields['title'], 'fldTitle');
     expect(draft.statuses['pending'], 'opt1');
   });
+
+  test('preview distinguishes optional, required, duplicate, incompatible and stale mappings', () {
+    final draft = mapped();
+    expect(draft.fieldMappingState(remote, 'title'), DailyTodoMappingState.mapped);
+    expect(draft.fieldMappingState(remote, 'category'), DailyTodoMappingState.optionalUnmapped);
+    expect(draft.validate(remote), isNull);
+    draft.fields.remove('date');
+    expect(draft.fieldMappingState(remote, 'date'), DailyTodoMappingState.requiredUnmapped);
+    expect(draft.validate(remote), isNotNull);
+    draft.fields['date'] = 'fldDate';
+    draft.fields['category'] = 'fldTitle';
+    expect(draft.fieldMappingState(remote, 'title'), DailyTodoMappingState.duplicate);
+    expect(draft.fieldMappingState(remote, 'category'), DailyTodoMappingState.duplicate);
+    expect(draft.validate(remote), isNotNull);
+    draft.fields['category'] = 'fldDate';
+    expect(draft.fieldMappingState(remote, 'category'), DailyTodoMappingState.incompatible);
+    draft.fields['category'] = 'removed';
+    expect(draft.fieldMappingState(remote, 'category'), DailyTodoMappingState.stale);
+    draft.fields.remove('category');
+    expect(draft.validate(remote), isNull);
+  });
+
+  test('status preview validates option IDs and highlights both duplicate rows', () {
+    final draft = mapped();
+    draft.statuses['completed'] = 'opt1';
+    expect(draft.statusMappingState(remote, 'pending'), DailyTodoMappingState.duplicate);
+    expect(draft.statusMappingState(remote, 'completed'), DailyTodoMappingState.duplicate);
+    expect(draft.validate(remote), isNotNull);
+    draft.statuses['completed'] = 'removed';
+    expect(draft.statusMappingState(remote, 'completed'), DailyTodoMappingState.stale);
+    draft.statuses.remove('completed');
+    expect(draft.statusMappingState(remote, 'completed'), DailyTodoMappingState.requiredUnmapped);
+    draft.fields.remove('status');
+    expect(draft.statusMappingState(remote, 'pending'), DailyTodoMappingState.unavailable);
+    draft.fields['status'] = 'fldStatus';
+    draft.statuses['completed'] = 'opt2';
+    expect(draft.validate(remote), isNull);
+  });
+
 }
