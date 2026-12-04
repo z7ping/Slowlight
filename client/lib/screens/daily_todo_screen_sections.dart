@@ -43,7 +43,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         if (_targetId != null) await _perform(_loadRecords);
       }),
       FxButton(label: '保存配置', onPressed: _busy || !_inspected || _writeUncertain ||
-          _draft.validate(_fields) != null ? null : _save),
+          (_tab == 1 && _draft.validate(_fields) != null) ? null : _save),
     ])),
   );
 
@@ -152,7 +152,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     return ListView(padding: EdgeInsets.zero, children: [
       const FxSectionHeader(title: '映射关系预览'),
       _card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy && _templates.isNotEmpty,
+        FxSelect<String>(key: const ValueKey('daily-todo-mapping-template'),
+          placeholder: '应用内置预设或个人模板', enabled: !_busy && _templates.isNotEmpty,
           options: [
             for (var i = 0; i < _templates.length; i++)
               FxSelectOption(value: '$i', label: '${todoText(_templates[i]['Name'])}${_templates[i]['Builtin'] == true ? '（内置）' : _templates[i]['ExactMapping'] != null ? '（当前表 ID）' : ''}'),
