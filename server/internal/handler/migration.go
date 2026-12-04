@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -35,6 +36,7 @@ type MigrationSnapshot struct {
 	Subtasks       []MigrationSubtask `json:"subtasks"`
 	HabitLogs      []MigrationLog     `json:"habit_logs"`
 	Sessions       []MigrationSession `json:"sessions"`
+	RecordDomain *migrationRecordDomain `json:"record_domain,omitempty"`
 }
 // UnmarshalJSON rejects unsupported top-level snapshot fields before preview,
 // execution or receipt lookup. Keep legacy nested row decoding: habit goal
@@ -51,7 +53,7 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	for key := range fields {
 		switch strings.ToLower(key) {
 		case "source_id", "conflict_policy", "conflict_choices", "preview_version",
-			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions":
+			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain":
 		default:
 			return errors.New("unsupported migration snapshot field")
 		}
@@ -62,7 +64,9 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = MigrationSnapshot(decoded)
-	return nil
+	if raw, present := fields["record_domain"]; present && (s.RecordDomain == nil || len(raw) == 0) { return errRecordInput }
+	if s.RecordDomain != nil && s.SourceID == "" { return errRecordInput }
+	return s.RecordDomain.validate(*s)
 }
 
 type MigrationSubtask struct {
@@ -185,7 +189,9 @@ type MigrationConflict struct {
 }
 
 func (s MigrationSnapshot) Summary() map[string]int {
-	return map[string]int{"lists": len(s.Lists), "tags": len(s.Tags), "system_tags": len(s.SystemTags), "habits": len(s.Habits), "tasks": len(s.Tasks), "subtasks": len(s.Subtasks), "habit_logs": len(s.HabitLogs), "sessions": len(s.Sessions)}
+	counts := map[string]int{"lists": len(s.Lists), "tags": len(s.Tags), "system_tags": len(s.SystemTags), "habits": len(s.Habits), "tasks": len(s.Tasks), "subtasks": len(s.Subtasks), "habit_logs": len(s.HabitLogs), "sessions": len(s.Sessions)}
+	for key, count := range s.RecordDomain.counts() { counts[key] = count }
+	return counts
 }
 
 // migrationPreviewVersion binds a snapshot and the observed target conflicts.
@@ -328,6 +334,12 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
         if !errors.Is(check.Error, gorm.ErrRecordNotFound) {
             return check.Error
         }
+		// Serialize record-domain migration with other record writers as well as
+		// existing source receipt locking. Legacy requests keep their old path.
+		if snapshot.RecordDomain != nil {
+			var account model.User
+			if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").Where("id = ?",userID).Take(&account).Error; err != nil { return err }
+		}
 		locked := MigrationHandler{DB: tx}
 		var collectErr error
 		conflicts, collectErr = locked.collectMigrationConflicts(userID, snapshot)
@@ -638,11 +650,18 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			sessionCount++
 		}
 		created = map[string]int{"lists": len(listIDs), "tags": len(tagIDs), "system_tags": len(systemTagIDs), "habits": len(habitIDs), "tasks": len(taskIDs), "subtasks": len(subtaskIDs), "habit_logs": logCount, "sessions": sessionCount}
-		createdJSON, err := json.Marshal(created)
-		if err != nil {
-			return err
+		mapped := gin.H{"lists": listIDs, "tags": tagIDs, "system_tags": systemTagIDs, "habits": habitIDs, "tasks": taskIDs, "subtasks": subtaskIDs, "habit_logs": logIDs, "sessions": sessionIDs}
+		if snapshot.RecordDomain != nil {
+			recordIDs, err := importRecordMigration(tx,userID,snapshot.RecordDomain,policies,map[string]map[uint]uint{
+				"tag":tagIDs,"task":taskIDs,"habit":habitIDs,"session":sessionIDs,
+			})
+			if err != nil { return err }
+			for key, value := range recordIDs { mapped[key] = value }
+			for key, count := range snapshot.RecordDomain.counts() { created[key] = count }
 		}
-		idMap = gin.H{"lists": listIDs, "tags": tagIDs, "system_tags": systemTagIDs, "habits": habitIDs, "tasks": taskIDs, "subtasks": subtaskIDs, "habit_logs": logIDs, "sessions": sessionIDs}
+		createdJSON, err := json.Marshal(created)
+		if err != nil { return err }
+		idMap = mapped
 		idMapJSON, err := json.Marshal(idMap)
 		if err != nil {
 			return err
@@ -654,6 +673,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, errUnresolvedConflict) || errors.Is(err, errStalePreview) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "conflicts": conflicts})
+			return
+		}
+		if errors.Is(err, errRecordConflict) || errors.Is(err, errRecordInput) || errors.Is(err, gorm.ErrDuplicatedKey) {
+			c.JSON(http.StatusConflict, gin.H{"error":"成果或总结迁移身份/关联冲突，原数据未覆盖，请重新核对"})
 			return
 		}
 		if errors.Is(err, errMissingIDMap) || errors.Is(err, errChangedSnapshot) {
@@ -796,5 +819,7 @@ func (h *MigrationHandler) collectMigrationConflicts(userID uint, snapshot Migra
 	for _, item := range snapshot.Habits {
 		if err := lookup("habits", "habit", item.LocalID, item.Name); err != nil { return nil, err }
 	}
-	return conflicts, nil
+	recordConflicts, err := collectRecordMigrationConflicts(h.DB,userID,snapshot.RecordDomain)
+	if err != nil { return nil, err }
+	return append(conflicts, recordConflicts...), nil
 }
