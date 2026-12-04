@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"slowlight/internal/diagnostics"
 )
 
 // DailyTodoRemote uses the existing Feishu credentials and snapshot adapter.
@@ -31,7 +33,7 @@ func NewDailyTodoDiscoveryRemote(ctx context.Context,h *Handler,userID uint,app 
 func newDailyTodoRemote(ctx context.Context, h *Handler, userID uint, app, table string) (*DailyTodoRemote,error) {
 	if !todoIdentifier(app){return nil,fmt.Errorf("每日 TODO 目标无效")}
 	credentials,err:=h.getCredentials(userID,"feishu")
-	if err!=nil{return nil,fmt.Errorf("每日 TODO 无法读取飞书凭据")}
+	if err!=nil{return nil,diagnostics.Failure("feishu_credentials_read","每日 TODO 无法读取飞书凭据",err)}
 	id,_:=credentials["app_id"].(string)
 	secret,_:=credentials["app_secret"].(string)
 	if strings.TrimSpace(id)==""||strings.TrimSpace(secret)==""{return nil,fmt.Errorf("每日 TODO 飞书凭据未配置")}
@@ -39,10 +41,10 @@ func newDailyTodoRemote(ctx context.Context, h *Handler, userID uint, app, table
 	body,err:=json.Marshal(map[string]string{"app_id":id,"app_secret":secret});if err!=nil{return nil,err}
 	req,err:=http.NewRequestWithContext(ctx,http.MethodPost,"https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",bytes.NewReader(body));if err!=nil{return nil,err}
 	req.Header.Set("Content-Type","application/json")
-	resp,err:=client.Do(req);if err!=nil{return nil,fmt.Errorf("每日 TODO 飞书授权请求失败")}
+	resp,err:=client.Do(req);if err!=nil{return nil,diagnostics.ProviderFailure("feishu","authorize","每日 TODO 飞书授权请求失败",0,nil,"",err)}
 	defer resp.Body.Close()
 	var data struct{Code *int `json:"code"`;Token string `json:"tenant_access_token"`}
-	if decodeFeishuResponse(resp,&data)!=nil||data.Code==nil||*data.Code!=0||strings.TrimSpace(data.Token)==""{return nil,fmt.Errorf("每日 TODO 飞书授权失败")}
+	if err:=decodeFeishuResponse(resp,&data);err!=nil||data.Code==nil||*data.Code!=0||strings.TrimSpace(data.Token)==""{return nil,diagnostics.ProviderFailure("feishu","authorize","每日 TODO 飞书授权失败",resp.StatusCode,data.Code,resp.Header.Get("X-Tt-Logid"),err)}
 	return &DailyTodoRemote{client:client,token:data.Token,app:app,table:table},nil
 }
 // Tables is read-only discovery. A table ID is still mandatory for fields and records.
@@ -73,11 +75,22 @@ func(r *DailyTodoRemote) requestRecord(ctx context.Context,method,endpoint strin
 	req,err:=http.NewRequestWithContext(ctx,method,endpoint,bytes.NewReader(body));if err!=nil{return out,0,err}
 	req.Header.Set("Authorization","Bearer "+r.token)
 	if fields!=nil{req.Header.Set("Content-Type","application/json")}
-	resp,err:=r.client.Do(req);if err!=nil{return out,0,err}
+	started:=time.Now()
+	operation:="read_record";if method==http.MethodPost{operation="create_record"}else if method==http.MethodPut{operation="update_record"}
+	resp,err:=r.client.Do(req);if err!=nil{
+		failure:=diagnostics.ProviderFailure("feishu",operation,"每日 TODO 飞书记录请求失败",0,nil,"",err)
+		diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(failure)...).Warn("飞书记录请求失败","event.name","feishu.record.request.failed","duration_ms",time.Since(started).Milliseconds())
+		return out,0,failure
+	}
 	defer resp.Body.Close()
 	// Feishu uses both HTTP status and API code. Preserve both for rejection
 	// classification; do not interpret a malformed response as success.
 	err=json.NewDecoder(resp.Body).Decode(&out)
+	if err!=nil||resp.StatusCode<200||resp.StatusCode>=300||out.Code==nil||*out.Code!=0{
+		failure:=diagnostics.ProviderFailure("feishu",operation,"每日 TODO 飞书记录响应异常",resp.StatusCode,out.Code,resp.Header.Get("X-Tt-Logid"),err)
+		diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(failure)...).Warn("飞书记录响应异常","event.name","feishu.record.response.failed","duration_ms",time.Since(started).Milliseconds())
+		if err!=nil {err=failure}
+	}
 	return out,resp.StatusCode,err
 }
 func(r *DailyTodoRemote) readRecord(ctx context.Context,id string)(DailyTodoRemoteRecord,error){
