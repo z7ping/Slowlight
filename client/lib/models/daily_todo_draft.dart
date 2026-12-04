@@ -82,6 +82,42 @@ class DailyTodoDraft {
     }
   }
 
+  // Exact-ID mappings are scoped to a target; never fall back to names.
+  Map<String, dynamic> exportMapping(String app, String table) => {
+    'schema_version': 1,
+    'provider': 'feishu',
+    'entity': 'habit_occurrence',
+    'app_token': app,
+    'table_id': table,
+    'field_ids': Map<String, String>.from(fields)..removeWhere((_, id) => id.isEmpty),
+    'status_option_ids': Map<String, String>.from(statuses),
+  };
+
+  String? importMapping(Map<String, dynamic> value, String app, String table,
+      List<Map<String, dynamic>> remote) {
+    if (value['schema_version'] != 1 || value['provider'] != 'feishu' ||
+        value['entity'] != 'habit_occurrence' || app.isEmpty || table.isEmpty ||
+        value['app_token'] != app || value['table_id'] != table) {
+      return '映射版本、实体或目标表不匹配';
+    }
+    final nextFields = value['field_ids'], nextStatuses = value['status_option_ids'];
+    if (nextFields is! Map || nextStatuses is! Map) return '缺少字段或状态 ID 映射';
+    final candidate = DailyTodoDraft()..windowDays = windowDays;
+    for (final entry in nextFields.entries) {
+      if (!roles.containsKey(entry.key) || entry.value is! String) return '存在未知字段或非法 ID';
+      candidate.fields[entry.key as String] = entry.value as String;
+    }
+    for (final entry in nextStatuses.entries) {
+      if (!states.containsKey(entry.key) || entry.value is! String) return '存在未知状态或非法 ID';
+      candidate.statuses[entry.key as String] = entry.value as String;
+    }
+    final error = candidate.validate(remote);
+    if (error != null) return error;
+    fields..clear()..addAll(candidate.fields);
+    statuses..clear()..addAll(candidate.statuses);
+    return null;
+  }
+
   String? validate(List<Map<String, dynamic>> remote) {
     if (windowDays < 1 || windowDays > 90) return '维护窗口应为 1–90 天';
     final used = <String>{};
