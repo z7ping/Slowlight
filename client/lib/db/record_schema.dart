@@ -183,6 +183,18 @@ abstract final class RecordSchema {
     }
   }
 
+  /// Fail closed until the existing deletion/undo contract includes both
+  /// record kinds. Tombstones retain their tags for explicit restoration.
+  static Future<void> guardTagDeletion(DatabaseExecutor db, int tagId) async {
+    for (final table in const ['output_record_tags', 'summary_record_tags']) {
+      final rows = await db.query(table, columns: ['record_id'],
+          where: 'tag_id = ?', whereArgs: [tagId], limit: 1);
+      if (rows.isNotEmpty) {
+        throw StateError('标签已关联成果或总结，暂不可删除');
+      }
+    }
+  }
+
   /// Explicit local database reset only. Not a normal record delete path.
   static Future<void> clear(DatabaseExecutor db) async {
     for (final table in const [
