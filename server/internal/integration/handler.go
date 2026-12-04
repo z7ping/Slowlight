@@ -253,7 +253,7 @@ func (h *Handler) ConnectExisting(c *gin.Context) {
 	result, err := provider.ConnectExisting(credentials, req.TableURL)
 	if err != nil {
 		if platform == "feishu" && strings.Contains(err.Error(), "未识别到可同步的任务表") {
-			diagnostics.ForContext(c.Request.Context()).Warn("飞书表格需要字段映射", "event.name", "integration.binding.rejected", "error.type", "feishu_mapping_required")
+			diagnostics.ForContext(c.Request.Context()).Warn("飞书表格需要字段映射", "event.name", "integration.binding.rejected", "error.type", "feishu_mapping_required","error.code","feishu_mapping_required","error.message","已有多维表格需明确字段映射")
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error":"该表不符合旧版标准任务表，请使用每日 TODO 工作区配置字段映射","code":"feishu_mapping_required"})
 			return
 		}
@@ -414,8 +414,9 @@ func (h *Handler) ListCalendars(c *gin.Context) {
 
 	calendars, err := provider.ListCalendars(credentials)
 	if err != nil {
-		if platform == "feishu" && strings.Contains(err.Error(), "(code: 99991672)") {
-			diagnostics.ForContext(c.Request.Context()).Warn("飞书缺少日历读取权限", "event.name", "integration.calendar.rejected", "error.type", "feishu_calendar_scope_missing", "provider.error_code", 99991672)
+		code,hasCode:=diagnostics.ProviderCode(err)
+		if platform == "feishu" && (hasCode&&code==99991672 || strings.Contains(err.Error(), "(code: 99991672)")) {
+			diagnostics.ForContext(c.Request.Context()).Warn("飞书缺少日历读取权限", "event.name", "integration.calendar.rejected", "error.type", "feishu_calendar_scope_missing", "error.code","feishu_calendar_scope_missing","error.message","飞书应用缺少日历读取权限", "provider.error_code", 99991672)
 			c.JSON(http.StatusForbidden, gin.H{"error":"飞书应用缺少日历读取权限，请开通 calendar:calendar:readonly 或 calendar:calendar 后刷新","code":"feishu_calendar_scope_missing"})
 			return
 		}
