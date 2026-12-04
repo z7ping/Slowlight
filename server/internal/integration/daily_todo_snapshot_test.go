@@ -149,3 +149,50 @@ func TestDailyTodoSnapshotPreview(t *testing.T) {
 		t.Fatal("incomplete snapshot accepted")
 	}
 }
+
+
+func TestDailyTodoDiscoverTablesAndInspectFieldsOnly(t *testing.T) {
+	ctx := context.Background()
+	var paths []string
+	client := &http.Client{Transport: todoTransport(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.Path)
+		if r.Method != http.MethodGet || r.URL.Host != "open.feishu.cn" || r.Header.Get("Authorization") != "Bearer token" {
+			t.Fatal("unexpected request")
+		}
+		switch r.URL.Path {
+		case "/open-apis/bitable/v1/apps/base1/tables":
+			if r.URL.Query().Get("page_token") == "" {
+				return todoResponse(200, `{"code":0,"data":{"items":[{"table_id":"tbl1","name":"其他表"}],"has_more":true,"page_token":"next","total":2}}`), nil
+			}
+			if r.URL.Query().Get("page_token") != "next" { t.Fatal("bad cursor") }
+			return todoResponse(200, `{"code":0,"data":{"items":[{"table_id":"tbl2","name":"每日TODO"}],"has_more":false,"total":2}}`), nil
+		case "/open-apis/bitable/v1/apps/base1/tables/tbl2/fields":
+			return todoResponse(200, todoFieldsPage), nil
+		default:
+			t.Fatalf("unexpected record read or mutation: %s", r.URL.Path)
+			return nil, nil
+		}
+	})}
+	remote := &DailyTodoRemote{client:client,token:"token",app:"base1"}
+	tables,err := remote.Tables(ctx)
+	if err!=nil || len(tables)!=2 || tables[1].ID!="tbl2" || tables[1].Name!="每日TODO" { t.Fatal(tables,err) }
+	if _,err:=remote.Fields(ctx);err==nil{t.Fatal("field inspection requires explicit table")}
+	if _,err:=remote.Snapshot(ctx);err==nil{t.Fatal("snapshot requires explicit table")}
+	remote.table="tbl2"
+	fields,err:=remote.Fields(ctx)
+	if err!=nil || len(fields)!=2 || len(paths)!=3 { t.Fatal(fields,err,paths) }
+}
+
+func TestDailyTodoDiscoveryRejectsIncompleteTableList(t *testing.T) {
+	for _, body := range []string{
+		`{"code":0,"data":{"items":[{"table_id":"tbl1","name":"A"}],"has_more":false,"total":2}}`,
+		`{"code":0,"data":{"items":[{"table_id":"tbl1","name":"A"},{"table_id":"tbl1","name":"B"}],"has_more":false}}`,
+		`{"code":0,"data":{"items":[{"table_id":"tbl1","name":""}],"has_more":false}}`,
+	} {
+		client:= &http.Client{Transport:todoTransport(func(*http.Request)(*http.Response,error){return todoResponse(200,body),nil})}
+		if tables,err:=readDailyTodoTables(context.Background(),client,"token","base1");err==nil||tables!=nil{t.Fatal("invalid list accepted",tables,err)}
+	}
+	client:= &http.Client{Transport:todoTransport(func(*http.Request)(*http.Response,error){return todoResponse(200,`{"code":0,"data":{"items":[],"has_more":false,"total":0}}`),nil})}
+	tables,err:=readDailyTodoTables(context.Background(),client,"token","base1")
+	if err!=nil||tables==nil||len(tables)!=0{t.Fatal("empty list must remain explicit",tables,err)}
+}
