@@ -9,8 +9,8 @@ import 'fx_cursor.dart';
 
 /// FxChip — 标签/徽章组件。
 ///
-/// 默认仍以 ShadBadge 为视觉基础；需要 secondary / outline / destructive
-/// 或迁移旧组件既定视觉时，由 Fx 层统一解析语义，不让页面自行手写 Chip。
+/// 普通状态默认使用 muted secondary；显式 primary 仍使用 ShadBadge。
+/// 所有变体由 Fx 层统一配对背景/前景，不让页面自行手写 Chip。
 /// Windows 保持 22–26px 左右的紧凑视觉；移动端命中尺寸由平台密度层解析。
 class FxChip extends StatelessWidget {
   final String label;
@@ -30,7 +30,7 @@ class FxChip extends StatelessWidget {
     this.icon,
     this.onTap,
     this.onDeleted,
-    this.variant = FxChipVariant.primary,
+    this.variant = FxChipVariant.secondary,
     this.backgroundColor,
     this.foregroundColor,
     this.borderColor,
@@ -89,19 +89,22 @@ class FxChip extends StatelessWidget {
 
     Widget badge;
     if (!hasExplicitVisualOverride && variant == FxChipVariant.primary) {
-      badge = ShadBadge(child: _content(context));
+      // The inherited Material label style already has a foreground; passing
+      // null to copyWith cannot clear it. Pair with ShadBadge's actual scheme.
+      badge = ShadBadge(child: _content(context,
+          color: ShadTheme.of(context).colorScheme.primaryForeground));
     } else {
       final resolvedBackground = backgroundColor ??
           switch (variant) {
             FxChipVariant.primary => scheme.primary,
-            FxChipVariant.secondary => scheme.surfaceContainerHighest,
+            FxChipVariant.secondary => fxSubtleSurface(context),
             FxChipVariant.outline => Colors.transparent,
             FxChipVariant.destructive => scheme.errorContainer,
           };
       final resolvedForeground = foregroundColor ??
           switch (variant) {
             FxChipVariant.primary => scheme.onPrimary,
-            FxChipVariant.secondary => scheme.onSurface,
+            FxChipVariant.secondary => scheme.onSurfaceVariant,
             FxChipVariant.outline => scheme.onSurface,
             FxChipVariant.destructive => scheme.onErrorContainer,
           };
