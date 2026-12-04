@@ -64,7 +64,9 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*s = MigrationSnapshot(decoded)
-	if raw, present := fields["record_domain"]; present && (s.RecordDomain == nil || len(raw) == 0) { return errRecordInput }
+	for key := range fields {
+		if strings.EqualFold(key,"record_domain") && s.RecordDomain == nil { return errRecordInput }
+	}
 	if s.RecordDomain != nil && s.SourceID == "" { return errRecordInput }
 	return s.RecordDomain.validate(*s)
 }
@@ -652,6 +654,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 		created = map[string]int{"lists": len(listIDs), "tags": len(tagIDs), "system_tags": len(systemTagIDs), "habits": len(habitIDs), "tasks": len(taskIDs), "subtasks": len(subtaskIDs), "habit_logs": logCount, "sessions": sessionCount}
 		mapped := gin.H{"lists": listIDs, "tags": tagIDs, "system_tags": systemTagIDs, "habits": habitIDs, "tasks": taskIDs, "subtasks": subtaskIDs, "habit_logs": logIDs, "sessions": sessionIDs}
 		if snapshot.RecordDomain != nil {
+			// New-domain migration must not commit a partial legacy graph.
+			for key, count := range snapshot.Summary() {
+				if actual, ok := created[key]; ok && actual != count { return errRecordConflict }
+			}
 			recordIDs, err := importRecordMigration(tx,userID,snapshot.RecordDomain,policies,map[string]map[uint]uint{
 				"tag":tagIDs,"task":taskIDs,"habit":habitIDs,"session":sessionIDs,
 			})
@@ -681,6 +687,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 		}
 		if errors.Is(err, errMissingIDMap) || errors.Is(err, errChangedSnapshot) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
+		if snapshot.RecordDomain != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "成果与总结迁移执行失败，事务已回滚"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "迁移执行失败: " + err.Error()})
