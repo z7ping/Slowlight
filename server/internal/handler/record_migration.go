@@ -94,7 +94,9 @@ func (d *migrationRecordDomain) validate(s MigrationSnapshot)error{
 	check:=func(kind string,id,typeID uint,sourceID *uint,externalID,requestID,fingerprint *string,localRevision,sourceRevision int,created,updated time.Time,deleted bool,draft recordDraft)error{
 		key:=migrationIdentity{kind,id}
 		if id==0||owners[key]||types[typeID]!=kind||localRevision<1||!migrationStampValid(created,updated){return errRecordInput}
-		if _,err:=validateRecordDraftFields(kind,draft,time.Time{},time.UTC,false);err!=nil{return err}
+		canonical,err:=validateRecordDraftFields(kind,draft,time.Time{},time.UTC,false)
+		if err!=nil{return err}
+		if canonical.Title!=draft.Title{return errRecordInput}
 		if (sourceID==nil)!=(externalID==nil){return errRecordInput}
 		if sourceID!=nil{
 			if !sources[*sourceID]||sourceRevision<1||*externalID==""||strings.TrimSpace(*externalID)!=*externalID||!recordText(*externalID,200){return errRecordInput}
@@ -243,6 +245,21 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 		if id==nil{return nil,nil}
 		mapped:=sourceIDs[*id];if mapped==0{return nil,errRecordInput};return &mapped,nil
 	}
+	// Existing source-key tombstones and manual request identities are not
+	// overwritten by an import from another local database.
+	checkIdentity:=func(kind string,source *uint,external,request *string)error{
+		spec,_:=recordSpecFor(kind)
+		var count int64
+		if request!=nil{
+			if err:=tx.Table(spec.table).Where("user_id = ? AND client_request_id = ?",userID,*request).Count(&count).Error;err!=nil{return err}
+			if count!=0{return errRecordConflict}
+		}
+		if source!=nil{
+			if err:=tx.Table("record_external_keys").Where("user_id = ? AND source_id = ? AND external_id = ?",userID,*source,*external).Count(&count).Error;err!=nil{return err}
+			if count!=0{return errRecordConflict}
+		}
+		return nil
+	}
 	for _,item:=range d.Outputs{
 		row:=item.OutputRecord;local:=row.ID
 		row.ID=0;row.UserID=userID;row.TypeID=typeIDs[row.TypeID]
@@ -250,6 +267,7 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 		row.SourceID,err=mapSource(row.SourceID);if err!=nil{return nil,err}
 		row.ClientRequestID=item.RequestID;row.RequestFingerprint=migratedFingerprint(item.Fingerprint)
 		if row.TypeID==0{return nil,errRecordInput}
+		if err:=checkIdentity(model.RecordKindOutput,row.SourceID,row.ExternalID,row.ClientRequestID);err!=nil{return nil,err}
 		if err:=tx.Create(&row).Error;err!=nil{return nil,err}
 		outIDs[local]=row.ID
 		if err:=syncOutputFact(tx,userID,row.ID,row.OccurredAt,row.DeletedAt.Valid);err!=nil{return nil,err}
@@ -261,6 +279,7 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 		row.SourceID,err=mapSource(row.SourceID);if err!=nil{return nil,err}
 		row.ClientRequestID=item.RequestID;row.RequestFingerprint=migratedFingerprint(item.Fingerprint)
 		if row.TypeID==0{return nil,errRecordInput}
+		if err:=checkIdentity(model.RecordKindSummary,row.SourceID,row.ExternalID,row.ClientRequestID);err!=nil{return nil,err}
 		if err:=tx.Create(&row).Error;err!=nil{return nil,err}
 		sumIDs[local]=row.ID
 	}
@@ -272,6 +291,9 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 	for _,row:=range d.Keys{
 		row.UserID=userID;row.SourceID=sourceIDs[row.SourceID];row.RecordID=recordID(row.Kind,row.RecordID)
 		if row.SourceID==0||row.RecordID==0{return nil,errRecordInput}
+		var count int64
+		if err:=tx.Table("record_external_keys").Where("user_id = ? AND source_id = ? AND external_id = ?",userID,row.SourceID,row.ExternalID).Count(&count).Error;err!=nil{return nil,err}
+		if count!=0{return nil,errRecordConflict}
 		if err:=tx.Create(&row).Error;err!=nil{return nil,err}
 	}
 	for _,row:=range d.OutputTags{
@@ -297,7 +319,14 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 			if target==0{
 				spec,err:=recordTargetSpec(row.TargetKind);if err!=nil{return nil,err}
 				if tx.Dialector.Name()!="postgres"{return nil,errRecordInput}
-				if err:=tx.Raw("SELECT nextval(pg_get_serial_sequence(?, 'id'))",spec.table).Scan(&target).Error;err!=nil{return nil,err}
+				for attempts:=0;attempts<100;attempts++{
+					if err:=tx.Raw("SELECT nextval(pg_get_serial_sequence(?, 'id'))",spec.table).Scan(&target).Error;err!=nil{return nil,err}
+					var rows,links int64
+					if err:=tx.Table(spec.table).Where("id = ?",target).Count(&rows).Error;err!=nil{return nil,err}
+					if err:=tx.Table("record_links").Where("target_kind = ? AND target_id = ?",row.TargetKind,target).Count(&links).Error;err!=nil{return nil,err}
+					if target!=0&&rows==0&&links==0{break}
+					target=0
+				}
 				if target==0{return nil,errRecordConflict};unavailable[key]=target
 			}
 			row.TargetID=target
