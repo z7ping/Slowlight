@@ -48,6 +48,7 @@ void main() {
   });
 
   test('migration snapshot includes all eight tables, stable IDs and tombstones', () async {
+    await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
     final result = await repo.createManual(output, 'migration-request', draft());
     final id = result['id'] as int;
     final linked = await repo.setLink(output, id, 1, 'task', 1, attached: true);
