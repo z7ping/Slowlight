@@ -307,3 +307,50 @@ func TestMigrationWizardStalePreviewIsRejected(t *testing.T) {
  tx.Model(&model.List{}).Where("user_id = ? AND name = ?", user.ID, name).Count(&count)
  if count != 1 { t.Fatalf("stale preview unexpectedly inserted: %d", count) }
 }
+
+func TestMigrationSnapshotRejectsUnknownTopLevel(t *testing.T) {
+	// The legacy client includes extra local fields inside goal_history rows.
+	body := []byte(`{"source_id":"old","habits":[{"id":1,"goal_history":[{"id":4,"habit_id":1,"revision":1,"goal_value":3}]}]}`)
+	var snapshot MigrationSnapshot
+	if err := json.Unmarshal(body, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SourceID != "old" || len(snapshot.Habits) != 1 ||
+		len(snapshot.Habits[0].GoalHistory) != 1 || snapshot.Habits[0].GoalHistory[0].GoalValue != 3 {
+		t.Fatalf("legacy payload lost data: %+v", snapshot)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type legacySnapshot MigrationSnapshot
+	previous, err := json.Marshal(legacySnapshot(snapshot))
+	if err != nil || !bytes.Equal(encoded, previous) {
+		t.Fatal("legacy fingerprint serialization changed")
+	}
+	for _, raw := range []string{
+		`null`, `[]`, `{"record_types":[]}`, `{"record_sources":[]}`,
+		`{"output_records":[{"id":1}]}`, `{"summary_records":[]}`,
+		`{"record_links":[]}`, `{"record_external_keys":[]}`,
+		`{"output_record_tags":[]}`, `{"summary_record_tags":[]}`,
+		`{"schema_version":2}`, `{"review_reports":[]}`,
+	} {
+		if err := json.Unmarshal([]byte(raw), &snapshot); err == nil {
+			t.Errorf("unsupported snapshot accepted: %s", raw)
+		}
+	}
+}
+
+func TestMigrationRoutesRejectUnsupportedSnapshotBeforeDatabase(t *testing.T) {
+	router := migrationRouter(NewMigrationHandler(nil), 1)
+	for _, path := range []string{"/migration/preview", "/migration/execute", "/migration/recover"} {
+		req := httptest.NewRequest(http.MethodPost, path,
+			bytes.NewBufferString(`{"source_id":"test","output_records":[{"id":1}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s returned %d, want 400", path, rec.Code)
+		}
+	}
+}
