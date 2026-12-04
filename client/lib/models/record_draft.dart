@@ -62,11 +62,16 @@ bool validRecordUrl(String value) {
       RegExp(r'%(?![0-9a-fA-F]{2})').hasMatch(value)) {
     return false;
   }
+  if (!(value.startsWith('https://') || value.startsWith('http://'))) {
+    return false;
+  }
+  // Uri may normalize an empty user-info component away. Check the
+  // original authority as well so even an explicit empty login is rejected.
+  final authority = value.substring(value.indexOf('://') + 3)
+      .split(RegExp(r'[/#?]')).first;
+  if (authority.contains('@')) return false;
   final uri = Uri.tryParse(value);
-  return uri != null &&
-      (value.startsWith('https://') || value.startsWith('http://')) &&
-      uri.host.isNotEmpty && uri.userInfo.isEmpty &&
-      !uri.authority.contains('@');
+  return uri != null && uri.host.isNotEmpty && uri.userInfo.isEmpty;
 }
 
 List<int> normalizeRecordTags(List<int> ids) {
