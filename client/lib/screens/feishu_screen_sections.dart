@@ -564,6 +564,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
           title: '飞书日历',
           trailing: '把有截止日期的任务创建为日历事件',
           trailingWidget: FxButton(
+            key: const ValueKey('feishu.calendar.refresh'),
             label: '刷新',
             variant: FxButtonVariant.ghost,
             size: FxButtonSize.sm,
