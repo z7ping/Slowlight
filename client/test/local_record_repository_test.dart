@@ -96,6 +96,19 @@ void main() {
         failure(RecordFailure.conflict));
   });
 
+  test('type uses the existing classification visual presets', () async {
+    final type = await repo.saveType(kind: output, name: 'visual',
+        icon: '📚', color: '#1890ff');
+    expect(type['color'], '#1890FF');
+    final same = await repo.saveType(kind: output, name: 'visual',
+        id: type['id'] as int, expected: 1, icon: '📚', color: '#1890ff');
+    expect(same['revision'], 1);
+    await expectLater(repo.saveType(kind: output, name: 'invalid visual', icon: 'custom'),
+        failure(RecordFailure.invalid));
+    await expectLater(repo.saveType(kind: output, name: 'invalid color', color: '#000000'),
+        failure(RecordFailure.invalid));
+  });
+
   test('type rename and disable retain references, new records cannot use disabled type', () async {
     await expectLater(repo.saveType(kind: output, name: ' custom '),
         failure(RecordFailure.conflict));

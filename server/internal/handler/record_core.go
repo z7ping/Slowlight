@@ -80,9 +80,23 @@ func recordURL(value string) bool {
 	if value == "" {
 		return true
 	}
+	if !recordText(value,2048) || !(strings.HasPrefix(value,"http://") || strings.HasPrefix(value,"https://")) {
+		return false
+	}
+	hexDigit := func(b byte) bool {
+		return b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F'
+	}
+	for i := 0; i < len(value); i++ {
+		b := value[i]
+		if b <= 0x20 || b == 0x7f || b == '\\' {
+			return false
+		}
+		if b == '%' && (i+2 >= len(value) || !hexDigit(value[i+1]) || !hexDigit(value[i+2])) {
+			return false
+		}
+	}
 	u, err := url.Parse(value)
-	return err == nil && recordText(value, 2048) && !strings.ContainsAny(value, " \t\r\n") &&
-		(u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
 }
 
 func recordTags(ids []uint) ([]uint, error) {

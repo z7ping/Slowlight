@@ -17,6 +17,12 @@ class RecordException implements Exception {
 
 Never invalidRecord() => throw const RecordException(RecordFailure.invalid);
 
+// Match Go strings.TrimSpace: Unicode White_Space, not BOM (U+FEFF).
+// Dart String.trim may treat BOM as whitespace, changing request fingerprints.
+final _recordEdgeWhitespace = RegExp(
+    r'^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$');
+String trimRecordWhitespace(String value) => value.replaceAll(_recordEdgeWhitespace, '');
+
 // Reject malformed UTF-16, but allow literal U+FFFD.
 bool validRecordText(String value, int maxBytes) {
   if (value.contains('\u0000')) {
@@ -51,14 +57,21 @@ bool validRecordDay(String value) {
 
 bool validRecordUrl(String value) {
   if (value.isEmpty) return true;
-  if (!validRecordText(value, 2048) || RegExp(r'[ \t\r\n]').hasMatch(value)) {
+  if (!validRecordText(value, 2048) ||
+      RegExp(r'[\x00-\x20\x7f\\]').hasMatch(value) ||
+      RegExp(r'%(?![0-9a-fA-F]{2})').hasMatch(value)) {
     return false;
   }
+  if (!(value.startsWith('https://') || value.startsWith('http://'))) {
+    return false;
+  }
+  // Uri may normalize an empty user-info component away. Check the
+  // original authority as well so even an explicit empty login is rejected.
+  final authority = value.substring(value.indexOf('://') + 3)
+      .split(RegExp(r'[/#?]')).first;
+  if (authority.contains('@')) return false;
   final uri = Uri.tryParse(value);
-  return uri != null &&
-      (value.startsWith('https://') || value.startsWith('http://')) &&
-      uri.host.isNotEmpty && uri.userInfo.isEmpty &&
-      !uri.authority.contains('@');
+  return uri != null && uri.host.isNotEmpty && uri.userInfo.isEmpty;
 }
 
 List<int> normalizeRecordTags(List<int> ids) {
@@ -69,7 +82,7 @@ List<int> normalizeRecordTags(List<int> ids) {
 String validateRecordName(String value) {
   // Until a pinned NFC implementation is verified, use exact trimmed names.
   // This repository is not exposed to the app.
-  final name = value.trim();
+  final name = trimRecordWhitespace(value);
   if (name.isEmpty || !validRecordText(name, 200) || name.runes.length > 50) {
     invalidRecord();
   }
@@ -77,7 +90,7 @@ String validateRecordName(String value) {
 }
 
 void validateRecordRequestId(String value) {
-  if (value.isEmpty || value.trim() != value || !validRecordText(value, 100)) {
+  if (value.isEmpty || trimRecordWhitespace(value) != value || !validRecordText(value, 100)) {
     invalidRecord();
   }
 }
@@ -110,7 +123,7 @@ class RecordDraft {
 
   Map<String, Object?> validatedValues(RecordKind kind, DateTime now,
       {bool checkOccurrenceTime = true}) {
-    final normalizedTitle = title.trim();
+    final normalizedTitle = trimRecordWhitespace(title);
     if (typeId <= 0 || normalizedTitle.isEmpty ||
         !validRecordText(normalizedTitle, 800) ||
         normalizedTitle.runes.length > 200 ||
@@ -147,7 +160,7 @@ class RecordDraft {
       case RecordKind.summary:
         if (!validRecordDay(periodStart) || !validRecordDay(periodEnd) ||
             periodEnd.compareTo(periodStart) < 0 ||
-            contentMarkdown.trim().isEmpty ||
+            trimRecordWhitespace(contentMarkdown).isEmpty ||
             !validRecordText(contentMarkdown, 256 * 1024) ||
             occurredAt != null || occurredDate.isNotEmpty ||
             description.isNotEmpty) {
