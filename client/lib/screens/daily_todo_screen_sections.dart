@@ -73,20 +73,46 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         ),
         _gap(),
       ],
-      FxInput(label: '实际待办表链接', controller: _link,
-        placeholder: 'https://…feishu.cn/base/…?table=…',
+      FxInput(label: '飞书多维表格链接', controller: _link,
+        placeholder: 'https://…feishu.cn/base/…',
         enabled: !_busy && (!_writeUncertain || _targetId == null),
         onChanged: (_) => _edit(() {
           _inspected = false;
+          _clearTableDiscovery();
         })),
       _gap(),
       _actions([
-        FxButton(label: '确认并检查映射', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : _inspect),
+        FxButton(label: '读取数据表', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : () => _inspect()),
         if (_targetId != null) FxButton(label: '查看同步记录', variant: FxButtonVariant.outline,
             onPressed: _busy ? null : () => _changeTab(4)),
       ]),
       _gap(),
-      _caption('必须包含明确的表 ID；不会自动选择第一张表，也不会创建标准模板。'),
+      _caption('粘贴多维表格链接即可读取数据表；若链接已指向具体表，将直接检查字段。'),
+      if (_discoveredApp.isNotEmpty) ...[
+        _gap(),
+        if (_availableTables.isEmpty)
+          _caption('没有可用数据表，请检查应用的表格访问权限后重试。')
+        else ...[
+          const Text('目标数据表'),
+          const SizedBox(height: SlowlightSpacing.xs),
+          FxSelect<String>(
+            key: const ValueKey('daily-todo-target-table-picker'),
+            value: _inspected && _app == _discoveredApp &&
+                _availableTables.any((t) => t['table_id'] == _table) ? _table : null,
+            placeholder: '请选择数据表',
+            enabled: !_busy && (!_writeUncertain || _targetId == null),
+            options: [
+              for (final t in _availableTables)
+                FxSelectOption(value: todoText(t['table_id']),
+                  label: _availableTables.where((other) => other['name'] == t['name']).length > 1
+                    ? '${todoText(t['name'])} · ${todoText(t['table_id'])}'
+                    : todoText(t['name'])),
+            ],
+            onChanged: _chooseTable,
+          ),
+          _caption('选择后自动读取对应字段，不会创建或修改飞书数据。'),
+        ],
+      ],
     ])),
     _gap(),
     const FxSectionHeader(title: '维护策略'),

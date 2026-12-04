@@ -32,6 +32,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   List<int> _retryIds = [];
   List<Map<String, dynamic>> _targets = [], _habits = [], _templates = [];
   List<Map<String, dynamic>> _fields = [], _items = [], _records = [];
+  List<Map<String, dynamic>> _availableTables = [];
+  String _discoveredApp = '';
   Map<String, dynamic> _target = {};
   DailyTodoDraft _draft = DailyTodoDraft();
   int _tab = 0, _epoch = 0, _nextRecord = 0;
@@ -77,6 +79,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       _busy = false;
       _targets = []; _habits = []; _templates = []; _target = {};
       _fields = []; _items = []; _records = [];
+      _clearTableDiscovery();
       _draft = DailyTodoDraft();
       _link.clear();
       _digest = null;
@@ -103,6 +106,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _busy = false;
           _targets = []; _habits = []; _templates = []; _target = {};
           _fields = []; _items = []; _records = [];
+          _clearTableDiscovery();
           _draft = DailyTodoDraft(); _digest = null; _link.clear();
           _dirty = false;
           _error = '云端账户已变化，请返回后重新进入。';
@@ -203,7 +207,13 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     });
   }
 
+  void _clearTableDiscovery() {
+    _availableTables = [];
+    _discoveredApp = '';
+  }
+
   void _selectTarget(Map<String, dynamic> target) {
+    _clearTableDiscovery();
     _target = target;
     _app = todoText(target['app_token']);
     _table = todoText(target['table_id']);
@@ -263,29 +273,67 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     if (_targetId != null) await _perform(_loadRecords);
   }
 
-  Future<void> _inspect() async {
-    final link = _link.text.trim();
-    if (link.isEmpty) { setState(() => _error = '请填写实际待办表链接'); return; }
-    if (_targetId != null && link != _targetLink && _dirty) {
-      final confirmed = await FxDialog.confirm(context: context,
-        title: '检查其他目标表？', content: '其他目标表将使用独立配置，当前未保存的映射草稿会丢失。',
-        confirmText: '检查目标');
-      if (confirmed != true || !mounted || _blocked) return;
-    }
-    if (_writeUncertain && _targetId != null) return;
+  Future<void> _chooseTable(String? tableId) async {
+    if (tableId == null || _busy || _blocked || _discoveredApp.isEmpty ||
+        !_availableTables.any((t) => t['table_id'] == tableId)) return;
+    final link = Uri.https('feishu.cn', '/base/$_discoveredApp', {'table': tableId}).toString();
+    await _inspect(selectedLink: link, selectedTable: tableId);
+  }
+
+  Future<void> _inspect({String? selectedLink, String? selectedTable}) async {
+    if (_busy || _blocked || (_writeUncertain && _targetId != null)) return;
+    final link = selectedLink ?? _link.text.trim();
+    if (link.isEmpty) { setState(() => _error = '请填写飞书多维表格链接'); return; }
+    final epoch = _epoch;
     await _perform(() async {
+      if (selectedTable == null && !_inspected) {
+        setState(_clearTableDiscovery);
+      }
       final data = await _request('inspect', body: {'link': link});
       final app = todoText(data['app_token']), table = todoText(data['table_id']);
+      if (app.isEmpty) throw StateError('未读取到有效的多维表格');
+      if (table.isEmpty) {
+        if (selectedTable != null || data['tables'] is! List) {
+          throw StateError('未读取到有效的目标表');
+        }
+        final tables = todoList(data['tables']);
+        setState(() {
+          _discoveredApp = app;
+          _availableTables = tables;
+          _inspected = false;
+          _tab = 0;
+          _invalidate();
+          _notice = tables.isEmpty ? '当前多维表格没有可用数据表' : '请选择目标数据表';
+        });
+        return;
+      }
+      if ((selectedTable != null && (table != selectedTable || app != _discoveredApp)) ||
+          data['fields'] is! List) {
+        throw StateError('目标表或字段响应不一致，请重新读取');
+      }
       final fields = todoList(data['fields']);
+      final changedTarget = app != _app || table != _table;
+      if (changedTarget && _app.isNotEmpty && _table.isNotEmpty && _dirty) {
+        final confirmed = await FxDialog.confirm(context: context,
+          title: '切换目标数据表？', content: '其他目标表将使用独立配置，当前未保存的映射草稿会丢失。',
+          confirmText: '切换目标');
+        if (confirmed != true || !_current(epoch)) return;
+        await _assertAccount();
+      }
+      if (!_current(epoch)) return;
+      final discovered = _discoveredApp == app ? _availableTables : <Map<String, dynamic>>[];
       setState(() {
-        if (app != _app || table != _table) {
+        if (changedTarget) {
           final matches = _targets.where((t) =>
               t['app_token'] == app && t['table_id'] == table).toList();
           _selectTarget(matches.isEmpty ? {} : matches.single);
-          _app = app; _table = table; _link.text = link;
-          if (matches.isEmpty) {
-            _dirty = true;
-          }
+          _app = app; _table = table;
+          if (matches.isEmpty) _dirty = true;
+        }
+        _link.text = _targetLink;
+        if (discovered.isNotEmpty) {
+          _availableTables = discovered;
+          _discoveredApp = app;
         }
         _fields = fields;
         _inspected = true;
