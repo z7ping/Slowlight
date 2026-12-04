@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
 import '../models/record_draft.dart';
+import '../models/classification_visuals.dart';
 
 /// Local Data only. Cloud Cache writes must use its own synchronization
 /// coordinator. No screen or public API uses this repository yet.
@@ -95,10 +96,11 @@ class LocalRecordRepository {
     int id = 0, int expected = 0, String icon = '', String color = '',
     int sortOrder = 0, bool disabled = false,
   }) async {
-    if (!validRecordText(icon, 50) || !validRecordText(color, 20) ||
-        sortOrder < 0) invalidRecord();
+    final normalizedColor = ClassificationVisuals.normalizeRecordColor(color);
+    if (!ClassificationVisuals.acceptsRecordIcon(icon) ||
+        normalizedColor == null || sortOrder < 0) invalidRecord();
     return _saveConfig('record_types', id, expected, validateRecordName(name),
-      disabled, {'kind': kind.name, 'icon': icon, 'color': color,
+      disabled, {'kind': kind.name, 'icon': icon, 'color': normalizedColor,
         'sort_order': sortOrder});
   }
 
