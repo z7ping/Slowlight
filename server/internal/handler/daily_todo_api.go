@@ -50,7 +50,9 @@ func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate
 }
 
 func todoAPIError(c *gin.Context,err error){
-	diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath())
+	safeErr:=err
+	if errors.Is(err,gorm.ErrRecordNotFound){safeErr=diagnostics.Failure("target_not_found","每日 TODO 目标或记录不存在",err)}
+	diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(safeErr)...).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath())
 	if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(http.StatusNotFound,gin.H{"error":"每日 TODO 目标或记录不存在"});return}
 	msg:="每日 TODO 操作未完成，请刷新记录后重试"
 	if err!=nil&&strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
@@ -245,7 +247,11 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 	var p DailyTodoPrepared
 	if len(r.AttemptIDs)>0{p,err=h.service().PreviewRetry(ctx,userID,t.ID,time.Now(),r.AttemptIDs,r.Options)}else{p,err=h.service().PreviewOptions(ctx,userID,t.ID,time.Now(),r.Options)}
 	previewErr:=err
-	if previewErr!=nil { diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(previewErr)...).Warn("每日 TODO 预览失败","event.name","feishu.daily_todo.preview.failed","operation","preview","stage","prepare","outcome","failed") }
+	if previewErr!=nil {
+		log:=diagnostics.ForContext(ctx).With("event.name","feishu.daily_todo.preview.failed","operation","preview","stage","prepare","outcome","failed")
+		var invalid *integration.DailyTodoRecordIssues
+		if errors.As(previewErr,&invalid){log.With(diagnostics.ErrorAttrs(diagnostics.Failure("invalid_remote_records","每日 TODO 原表存在无法匹配的记录",previewErr))...).Warn("每日 TODO 预览受阻","issue.count",len(invalid.Issues))}else{log.With(diagnostics.ErrorAttrs(previewErr)...).Warn("每日 TODO 预览失败")}
+	}
 	// Recheck revision after remote I/O so a concurrent configuration save
 	// cannot be displayed as a current approved preview.
 	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
