@@ -407,7 +407,7 @@ func (h *GitHubOAuthHandler) loadProfile(ctx context.Context, accessToken string
         started := time.Now()
         resp, err := h.Client.Do(req)
         if err != nil {
-            diagnostics.ForContext(ctx).Warn("GitHub OAuth profile 网络请求失败", "event.name", "github.oauth.profile.network_failed", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "retry.attempt", attempt+1, "error.type", diagnostics.ErrorType(err), "duration_ms", time.Since(started).Milliseconds())
+            diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(err)...).Warn("GitHub OAuth profile 网络请求失败", "event.name", "github.oauth.profile.network_failed", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "retry.attempt", attempt+1, "duration_ms", time.Since(started).Milliseconds())
             continue
         }
         diagnostics.ForContext(ctx).Info("GitHub OAuth profile 请求结束", "event.name", "github.oauth.profile.response", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "retry.attempt", attempt+1, "http.response.status_code", resp.StatusCode, "duration_ms", time.Since(started).Milliseconds())
