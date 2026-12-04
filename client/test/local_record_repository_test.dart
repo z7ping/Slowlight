@@ -229,6 +229,57 @@ void main() {
     await RecordSchema.guardTagDeletion(db, 1);
   });
 
+  test('record tag detach and undo preserve tombstones and reject stale receipts', () async {
+    final out = await repo.createManual(output, 'detach-out', draft());
+    final sum = await repo.createManual(summary, 'detach-sum', RecordDraft(
+        typeId: summaryType, title: 'summary', contentMarkdown: 'text',
+        periodStart: today, periodEnd: today, tagIds: [1]));
+    final outId = out['id'] as int;
+    final sumId = sum['id'] as int;
+    await repo.setDeleted(summary, sumId, localRevision: 1,
+        sourceRevision: 0, deleted: true);
+    final receipt = await db.transaction((txn) async {
+      final snapshot = await RecordSchema.captureTagUndo(txn, 1);
+      expect(snapshot.length, 2);
+      await RecordSchema.applyTagUndo(txn, 1, snapshot, restore: false);
+      await txn.delete('tags', where: 'id = ?', whereArgs: [1]);
+      return snapshot;
+    });
+    expect(await db.query('output_record_tags'), isEmpty);
+    expect(await db.query('summary_record_tags'), isEmpty);
+    expect((await repo.get(output, outId))['local_revision'], 2);
+    final deleted = (await db.query('summary_records')).single;
+    expect(deleted['local_revision'], 3);
+    expect(deleted['deleted_at'], isNotNull);
+
+    // A later edit of the second record must roll back even the first restore.
+    await db.update('summary_records', {'local_revision': 4},
+        where: 'id = ?', whereArgs: [sumId]);
+    await expectLater(db.transaction((txn) async {
+      await txn.insert('tags', {'id': 1, 'name': 'tag'});
+      await RecordSchema.applyTagUndo(txn, 1, receipt, restore: true);
+    }), throwsStateError);
+    expect(await db.query('tags'), isEmpty);
+    expect(await db.query('output_record_tags'), isEmpty);
+    expect((await repo.get(output, outId))['local_revision'], 2);
+
+    // Reset only the simulated conflict, then check exact identity restoration.
+    await db.update('summary_records', {'local_revision': 3},
+        where: 'id = ?', whereArgs: [sumId]);
+    await db.transaction((txn) async {
+      await txn.insert('tags', {'id': 1, 'name': 'tag'});
+      await RecordSchema.applyTagUndo(txn, 1, receipt, restore: true);
+    });
+    expect((await repo.get(output, outId))['tag_ids'], [1]);
+    expect((await repo.get(output, outId))['local_revision'], 3);
+    final restored = (await db.query('summary_records')).single;
+    expect(restored['deleted_at'], deleted['deleted_at']);
+    expect(restored['local_revision'], 4);
+    expect(restored['source_revision'], deleted['source_revision']);
+    expect(await db.query('summary_record_tags'),
+        [{'record_id': sumId, 'tag_id': 1}]);
+  });
+
   test('validation rejects invalid dates, credentials, future facts and malformed text', () {
     expect(validRecordDay('2026-02-30'), isFalse);
     expect(validRecordDay('0000-01-01'), isFalse);
