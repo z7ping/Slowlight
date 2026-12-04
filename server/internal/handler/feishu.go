@@ -1,10 +1,10 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -190,7 +190,7 @@ func (h *FeishuHandler) SyncToFeishu(c *gin.Context) {
 			synced++
 		} else {
 			lastErr = err
-			log.Printf("[SyncToFeishu] createRecord failed: %v, task: %s", err, task.Title)
+			diagnostics.ForContext(c.Request.Context()).Error("飞书记录创建失败", "event.name", "feishu.record.create.failed", "error.type", diagnostics.ErrorType(err))
 		}
 	}
 
@@ -412,7 +412,7 @@ func (h *FeishuHandler) createRecord(token, appToken, tableID string, fields map
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		log.Printf("[createRecord] appToken=%s tableID=%s code=%d msg=%s", appToken, tableID, result.Code, result.Msg)
+		diagnostics.Logger().Error("飞书返回创建记录错误", "event.name", "feishu.record.provider.failed", "error.type", "provider_error", "provider.error_code", result.Code)
 		return fmt.Errorf("创建记录失败: %s (code: %d)", result.Msg, result.Code)
 	}
 	return nil
@@ -728,12 +728,12 @@ type BitableField struct {
 // CreateTemplate 创建飞书多维表格模板
 func (h *FeishuHandler) CreateTemplate(c *gin.Context) {
 	userID := c.GetUint("userID")
-	log.Printf("[CreateTemplate] userID=%d", userID)
+	diagnostics.ForContext(c.Request.Context()).Info("开始创建飞书模板", "event.name", "feishu.template.create.started")
 
 	// 获取飞书配置
 	config, err := h.getFeishuConfig(userID)
 	if err != nil {
-		log.Printf("[CreateTemplate] getFeishuConfig error: %v", err)
+		diagnostics.ForContext(c.Request.Context()).Error("读取飞书配置失败", "event.name", "feishu.config.read.failed", "error.type", diagnostics.ErrorType(err))
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请先配置飞书"})
 		return
 	}
@@ -991,7 +991,7 @@ func (h *FeishuHandler) ConnectExisting(c *gin.Context) {
 		h.DB.Save(&existingConfig)
 	}
 
-	log.Printf("[ConnectExisting] userID=%d appToken=%s tables=%v", userID, appToken, tableIDMap)
+	diagnostics.ForContext(c.Request.Context()).Info("飞书已有表格绑定", "event.name", "feishu.binding", "table.count", len(tableIDMap))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":    "绑定成功",

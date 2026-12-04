@@ -1,11 +1,11 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"slowlight/internal/model"
 )
@@ -35,12 +34,7 @@ type IntegrationTokenHandler struct {
 	DB *gorm.DB
 }
 
-var integrationDBLogger = logger.New(log.Default(), logger.Config{
-	SlowThreshold:             time.Second,
-	IgnoreRecordNotFoundError: true,
-	ParameterizedQueries:      true,
-	LogLevel:                  logger.Warn,
-})
+var integrationDBLogger = diagnostics.NewDBLogger()
 
 func NewIntegrationTokenHandler(db *gorm.DB) *IntegrationTokenHandler {
 	return &IntegrationTokenHandler{DB: db.Session(&gorm.Session{Logger: integrationDBLogger})}

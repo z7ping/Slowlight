@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slowlight/internal/diagnostics"
 	"bufio"
 	"context"
 	"database/sql"
@@ -72,7 +73,7 @@ func InitDB() (*gorm.DB, error) {
 		return nil, fmt.Errorf("DATABASE_URL environment variable is required")
 	}
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: diagnostics.NewDBLogger()})
 	if err != nil {
 		return nil, err
 	}

@@ -1,11 +1,11 @@
 package caldav
 
 import (
+	"slowlight/internal/diagnostics"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,8 +94,7 @@ func SyncAll(db *gorm.DB, userID uint) (*SyncResult, error) {
 		result.ProjectsSynced++
 	}
 
-	log.Printf("[CalDAV] 同步完成: 项目=%d, 新增=%d, 更新=%d, 跳过=%d",
-		result.ProjectsSynced, result.TasksCreated, result.TasksUpdated, result.TasksSkipped)
+	diagnostics.Logger().Info("CalDAV 同步完成", "event.name", "caldav.sync.completed", "project.count", result.ProjectsSynced, "created.count", result.TasksCreated, "updated.count", result.TasksUpdated, "skipped.count", result.TasksSkipped)
 
 	return result, nil
 }
@@ -155,7 +154,7 @@ func syncProject(db *gorm.DB, client *caldav.Client, userID uint, projectPath st
 		return fmt.Errorf("查询日历失败: %w", err)
 	}
 
-	log.Printf("[CalDAV] 项目 %s: 获取 %d 个任务", projectPath, len(objects))
+	diagnostics.Logger().Info("CalDAV 获取任务完成", "event.name", "caldav.tasks.read", "record.count", len(objects))
 
 	// 建立远程 UID 集合（用于检测远程删除）
 	remoteUIDs := make(map[string]bool)

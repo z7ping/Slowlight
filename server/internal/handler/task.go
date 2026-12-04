@@ -1,13 +1,13 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -763,7 +763,7 @@ func triggerWebhooks(db *gorm.DB, userID uint, event string, data map[string]int
 			}
 			client := &http.Client{Timeout: 10 * time.Second}
 			if resp, err := client.Do(req); err != nil {
-				log.Printf("[Webhook] 失败 url=%s event=%s err=%v", wh.URL, event, err)
+				diagnostics.Logger().Error("Webhook 请求失败", "event.name", "webhook.request.failed", "error.type", diagnostics.ErrorType(err))
 			} else {
 				resp.Body.Close()
 			}
