@@ -51,6 +51,7 @@ type OutputRecord struct {
 	SourceURL       string         `json:"source_url" gorm:"size:2048;not null;default:''"`
 	LocalNote       string         `json:"local_note" gorm:"type:text;not null;default:''"`
 	ClientRequestID *string        `json:"-" gorm:"size:100;uniqueIndex:idx_output_record_request,priority:2"`
+	RequestFingerprint *string `json:"-" gorm:"size:67"`
 	SourceRevision  int            `json:"source_revision" gorm:"not null;default:0"`
 	LocalRevision   int            `json:"local_revision" gorm:"not null;default:1"`
 	CreatedAt       time.Time      `json:"created_at" gorm:"not null"`
@@ -73,6 +74,7 @@ type SummaryRecord struct {
 	SourceURL       string         `json:"source_url" gorm:"size:2048;not null;default:''"`
 	LocalNote       string         `json:"local_note" gorm:"type:text;not null;default:''"`
 	ClientRequestID *string        `json:"-" gorm:"size:100;uniqueIndex:idx_summary_record_request,priority:2"`
+	RequestFingerprint *string `json:"-" gorm:"size:67"`
 	SourceRevision  int            `json:"source_revision" gorm:"not null;default:0"`
 	LocalRevision   int            `json:"local_revision" gorm:"not null;default:1"`
 	CreatedAt       time.Time      `json:"created_at" gorm:"not null"`
