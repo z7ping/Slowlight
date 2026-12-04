@@ -20,7 +20,7 @@ func main() {
 	diagnostics.Configure(build.Version, build.CommitHash)
 	db, err := config.InitDB()
 	if err != nil {
-		diagnostics.Logger().Error("数据库初始化失败", "event.name", "database.init.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.Logger().With(diagnostics.ErrorAttrs(err)...).Error("数据库初始化失败", "event.name", "database.init.failed")
 		os.Exit(1)
 	}
 
@@ -257,7 +257,7 @@ func main() {
 	}
 	diagnostics.Logger().Info("服务启动", "event.name", "service.starting", "server.port", port)
 	if err := r.Run(":" + port); err != nil {
-		diagnostics.Logger().Error("服务监听失败", "event.name", "service.listen.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.Logger().With(diagnostics.ErrorAttrs(err)...).Error("服务监听失败", "event.name", "service.listen.failed")
 		os.Exit(1)
 	}
 }

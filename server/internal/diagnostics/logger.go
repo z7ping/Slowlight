@@ -60,6 +60,7 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 }
 
 func RequestID(ctx context.Context) string {
+	if ctx==nil{return ""}
 	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id
 }
@@ -69,6 +70,7 @@ func ForContext(ctx context.Context) *slog.Logger {
 	if id := RequestID(ctx); id != "" {
 		logger = logger.With("request_id", id)
 	}
+	if ctx!=nil { if id := RunID(ctx); id != "" { logger = logger.With("run_id", id) } }
 	return logger
 }
 

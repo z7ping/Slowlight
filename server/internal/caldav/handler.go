@@ -129,7 +129,7 @@ func (h *Handler) Sync(c *gin.Context) {
 
 	diagnostics.ForContext(c.Request.Context()).Info("手动触发 CalDAV 同步", "event.name", "caldav.sync.requested")
 
-	result, err := SyncAll(h.DB, userID)
+	result, err := SyncAll(h.DB.WithContext(c.Request.Context()), userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
