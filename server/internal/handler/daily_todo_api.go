@@ -31,6 +31,7 @@ type dailyTodoTemplate struct {
 	Fields map[string]string
 	Statuses map[integration.DailyTodoState]string
 	Builtin bool
+	ExactMapping map[string]any `json:"ExactMapping,omitempty"`
 }
 
 func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate,error){
@@ -218,7 +219,7 @@ func(h *DailyTodoHandler) Recover(c *gin.Context){
 }
 
 func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
-	var r struct{TargetID uint `json:"target_id"`;Revision uint64 `json:"revision"`;Name string `json:"name"`}
+	var r struct{TargetID uint `json:"target_id"`;Revision uint64 `json:"revision"`;Name string `json:"name"`;TargetSpecific bool `json:"target_specific"`}
 	if c.ShouldBindJSON(&r)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 模板无效"));return}
 	r.Name=strings.TrimSpace(r.Name)
 	if r.Name==""||len([]rune(r.Name))>60{todoAPIError(c,fmt.Errorf("每日 TODO 模板名称应为1–60个字符"));return}
@@ -235,6 +236,11 @@ func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
 	tpl:=dailyTodoTemplate{Name:r.Name,Fields:map[string]string{},Statuses:map[integration.DailyTodoState]string{}}
 	for role,id:=range map[string]string{"title":m.TitleField,"date":m.DateField,"status":m.StatusField,"time":cfg.TimeField,"duration":cfg.DurationField,"category":cfg.CategoryField}{if id!=""{tpl.Fields[role]=names[id]}}
 	for state,v:=range states{tpl.Statuses[state]=fmt.Sprint(v)}
+	if r.TargetSpecific {
+		ids:=map[string]string{}
+		for role,id:=range map[string]string{"title":m.TitleField,"date":m.DateField,"status":m.StatusField,"time":cfg.TimeField,"duration":cfg.DurationField,"category":cfg.CategoryField}{if id!=""{ids[role]=id}}
+		tpl.ExactMapping=map[string]any{"schema_version":1,"provider":dailyTodoTemplateProvider,"entity":dailyTodoTemplateEntity,"app_token":t.AppToken,"table_id":t.TableID,"field_ids":ids,"status_option_ids":m.StatusOptionIDs}
+	}
 	err=h.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
 		var user model.User
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").First(&user,userID).Error;err!=nil{return err}
