@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -113,8 +112,13 @@ func (h *TagHandler) DeleteTag(c *gin.Context){
 		} else if current.Habits!=0||current.Sessions!=0||current.Reflections!=0||current.Outputs!=0||current.Summaries!=0{return errRecordTagInUse}
 		if e:=applyRecordTagUndo(tx,userID,snap.CanonicalID,snap.RecordLinks,false);e!=nil{return e}
 		// Old clients retain task-only deletion, but cannot detach other kinds.
-		for _,link:=range []interface{}{&model.TaskTag{},&model.HabitTag{},&model.WorkSessionTag{},&model.ReflectionTag{}} {
-			if e:=tx.Where("tag_id = ?",id).Delete(link).Error;e!=nil{return e}
+		for _,entry:=range []struct{model interface{}; count int64}{
+			{&model.TaskTag{},current.Tasks},{&model.HabitTag{},current.Habits},
+			{&model.WorkSessionTag{},current.Sessions},{&model.ReflectionTag{},current.Reflections},
+		} {
+			change:=tx.Where("tag_id = ?",id).Delete(entry.model)
+			if change.Error!=nil{return change.Error}
+			if change.RowsAffected!=entry.count{return errRecordConflict}
 		}
 		if e:=guardOrdinaryTag(tx,userID,uint(id));e!=nil{return e}
 		snap.DeletedAt=time.Now().UTC().Truncate(time.Microsecond)
