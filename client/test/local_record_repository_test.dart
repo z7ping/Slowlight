@@ -105,6 +105,21 @@ void main() {
         failure(RecordFailure.conflict));
   });
 
+  test('type and source names use NFC before duplicate checks', () async {
+    final type = await repo.saveType(kind: output, name: ' e\u0301 ');
+    expect(type['name'], 'é');
+    await expectLater(repo.saveType(kind: output, name: 'é'),
+        failure(RecordFailure.conflict));
+    expect((await repo.saveType(kind: summary, name: 'é'))['name'], 'é');
+    expect((await repo.saveType(kind: output, name: 'É'))['name'], 'É');
+
+    final source = await repo.saveSource(name: 'A\u030a');
+    expect(source['name'], 'Å');
+    await expectLater(repo.saveSource(name: 'Å'),
+        failure(RecordFailure.conflict));
+    expect((await repo.saveSource(name: 'Ａ'))['name'], 'Ａ');
+  });
+
   test('type uses the existing classification visual presets', () async {
     final type = await repo.saveType(kind: output, name: 'visual',
         icon: '📚', color: '#1890ff');
