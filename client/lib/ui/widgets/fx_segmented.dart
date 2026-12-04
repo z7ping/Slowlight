@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 import 'fx_cursor.dart';
+import 'fx_surface.dart';
 
 /// FxSegmented — 紧凑的互斥分段选择组件。
 ///
@@ -28,7 +29,7 @@ class FxSegmented extends StatelessWidget {
     this.backgroundColor,
     this.selectedColor,
     this.selectedShadow,
-    this.borderRadius = 8,
+    this.borderRadius = SlowlightRadius.md,
     this.expanded = false,
   });
 
@@ -48,9 +49,9 @@ class FxSegmented extends StatelessWidget {
     final theme = Theme.of(context);
     final itemMinHeight = SlowlightPlatformDensity.segmentedItemMinHeight;
     return Container(
-      padding: const EdgeInsets.all(2),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: backgroundColor ?? theme.colorScheme.surfaceContainerHighest,
+        color: backgroundColor ?? fxSubtleSurface(context),
         borderRadius: BorderRadius.circular(borderRadius),
       ),
       child: _layout(List.generate(labels.length, (index) {
@@ -68,7 +69,7 @@ class FxSegmented extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
               color: selected
-                  ? selectedColor ?? theme.colorScheme.surface
+                  ? selectedColor ?? fxSurface(context)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(borderRadius - 2),
               boxShadow: selected ? selectedShadow : null,
@@ -91,7 +92,7 @@ class FxSegmented extends StatelessWidget {
             ),
           ),
         );
-        return item;
+        return Semantics(selected: selected, button: true, child: item);
       })),
     );
   }

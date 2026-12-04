@@ -2,7 +2,7 @@ part of 'daily_todo_screen.dart';
 
 extension _DailyTodoSections on _DailyTodoScreenState {
   Widget _card(Widget child) => FxCard(
-    expanded: true, padding: const EdgeInsets.all(SlowlightSpacing.xl), child: child);
+    expanded: true, child: child);
   Widget _gap() => const SizedBox(height: SlowlightSpacing.md);
   Widget _caption(String text) => Text(text, style: SlowlightTypography.caption(context));
   Widget _feedback(String text, {bool error = false}) => Padding(
@@ -10,32 +10,35 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     child: _card(Text(text, style: error
         ? TextStyle(color: Theme.of(context).colorScheme.error) : null)),
   );
-  Widget _actions(List<Widget> children) => Wrap(
+  Widget _actions(List<Widget> children) => FxActionBar(actions: children);
+  Widget _statusGroup(List<Widget> children) => Wrap(
       spacing: SlowlightSpacing.md, runSpacing: SlowlightSpacing.md, children: children);
 
   Widget _workspaceHeader() => _card(Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Slowlight → 飞书', style: TextStyle(fontWeight: FontWeight.w600)),
+      FxActionBar(
+        leading: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text('Slowlight → 飞书', style: SlowlightTypography.cardTitle(context)),
           _caption('云端模式 · ${_draft.habits.length} 个习惯 · ${_draft.windowDays} 天'),
-        ])),
-        FxButton(label: '刷新', size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
-          onPressed: _busy ? null : _refresh),
-      ]),
-      _actions([
+        ]),
+        actions: [
+          FxButton(label: '刷新', size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
+            onPressed: _busy ? null : _refresh),
+        ]),
+      _gap(),
+      _statusGroup([
         FxChip(label: _targetId == null ? '未绑定' : _targetBusy ? '执行中 / 待核对' :
           _target['auto_enabled'] == true ? '自动同步开启' : '自动同步关闭'),
         if (_dirty) const FxChip(label: '未保存草稿'),
-        if (_writeUncertain) const FxChip(label: '结果未确认'),
+        if (_writeUncertain) const FxChip(label: '结果未确认', variant: FxChipVariant.destructive),
       ]),
     ],
   ));
 
   Widget _draftFooter() => Padding(
     padding: const EdgeInsets.only(top: SlowlightSpacing.md),
-    child: _card(_actions([
+    child: _card(FxDialogActions(actions: [
       FxButton(label: '放弃草稿', variant: FxButtonVariant.outline, onPressed: _busy ? null : () async {
         if (!await _discardIfDirty() || !mounted || _blocked) return;
         final latest = _targets.where((t) => t['id'] == _targetId).toList();
@@ -82,9 +85,9 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         })),
       _gap(),
       _actions([
-        FxButton(label: '读取数据表', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : () => _inspect()),
         if (_targetId != null) FxButton(label: '查看同步记录', variant: FxButtonVariant.outline,
             onPressed: _busy ? null : () => _changeTab(4)),
+        FxButton(label: '读取数据表', onPressed: _busy || (_writeUncertain && _targetId != null) ? null : () => _inspect()),
       ]),
       _gap(),
       _caption('粘贴多维表格链接即可读取数据表；若链接已指向具体表，将直接检查字段。'),
@@ -144,13 +147,13 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     _gap(),
     const FxSectionHeader(title: '手动同步'),
     _card(_actions([
-      FxButton(label: '预览变更', onPressed: _ready && !_busy ? () {
-        setState(() { _history = false; _invalidate(); }); return _preview();
-      } : null),
       FxButton(label: '历史补录', variant: FxButtonVariant.outline,
         onPressed: _ready && !_busy ? () {
           setState(() { _history = true; _invalidate(); _tab = 3; });
         } : null),
+      FxButton(label: '预览变更', onPressed: _ready && !_busy ? () {
+        setState(() { _history = false; _invalidate(); }); return _preview();
+      } : null),
     ])),
   ]);
 
@@ -212,9 +215,9 @@ extension _DailyTodoSections on _DailyTodoScreenState {
           _statusSelector(entry.key, entry.value, statusStates[entry.key]!),
           _gap(),
         ],
-        if (validation != null)
+        if (validation != null && issues == 0)
           Text(validation, style: TextStyle(color: Theme.of(context).colorScheme.error))
-        else
+        else if (validation == null)
           const Text('映射校验通过 · 保存配置后生效'),
       ])),
       _gap(),
@@ -258,7 +261,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         style: SlowlightTypography.caption(context).copyWith(
           color: state.blocking ? colors.error : colors.onSurfaceVariant));
     final source = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label),
+      Text(label, style: SlowlightTypography.secondary(context)),
       if (requirement != null) _caption(requirement),
     ]);
     final arrow = Icon(LucideIcons.arrowRight, size: SlowlightIconSize.sm,
@@ -426,16 +429,16 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             _gap(),
             if (_retryIds.isNotEmpty) _caption('本次仅重试选定失败行'),
             _actions([
-              FxButton(label: '生成预览', onPressed: _ready && !_busy
+              FxButton(label: '生成预览', variant: _digest == null ? FxButtonVariant.primary : FxButtonVariant.outline, onPressed: _ready && !_busy
                   ? () => _preview(preserveRetry: _retryIds.isNotEmpty) : null),
-              FxButton(label: '确认执行', onPressed: _ready && !_busy && _digest != null &&
+              FxButton(label: '确认执行', variant: _digest == null ? FxButtonVariant.outline : FxButtonVariant.primary, onPressed: _ready && !_busy && _digest != null &&
                   conflicts == 0 && _draft.exclusive ? _execute : null),
             ]),
             if (!_ready) _caption('请先保存配置，开启至少一个习惯并核对执行状态。'),
             if (!_draft.exclusive) _caption('确认唯一执行端后才能写入。'),
             if (_digest != null) ...[
               _gap(),
-              _actions([
+              _statusGroup([
                 for (final action in ['create','bind','update','cancel','conflict','unchanged','skip'])
                   FxChip(label: '${_actionName(action)} ${_items.where((i) => _op(i)['Action'] == action).length}'),
               ]),
