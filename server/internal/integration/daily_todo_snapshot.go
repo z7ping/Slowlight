@@ -75,7 +75,7 @@ func readDailyTodoFields(ctx context.Context, client *http.Client, token, appTok
 	names := make(map[string]bool)
 	for _, f := range fields {
 		if strings.TrimSpace(f.Name) == "" || f.Type <= 0 || names[f.Name] {
-			return nil, fmt.Errorf("每日 TODO 字段定义无效或重复")
+			return nil, diagnostics.Failure("field_definition_invalid","每日 TODO 字段定义无效或重复",nil)
 		}
 		names[f.Name] = true
 	}
@@ -90,7 +90,7 @@ func readDailyTodoSnapshot(ctx context.Context, client *http.Client, token, appT
 	records, err := readTodoPages[DailyTodoRemoteRecord](ctx, client, token, base+"/records", func(r DailyTodoRemoteRecord) string { return r.ID })
 	if err != nil { return nil, err }
 	for _, r := range records {
-		if r.Fields == nil { return nil, fmt.Errorf("每日 TODO 记录字段缺失") }
+		if r.Fields == nil { return nil, diagnostics.Failure("record_fields_missing","每日 TODO 记录字段缺失",nil) }
 	}
 	return &DailyTodoSnapshot{Fields: fields, Records: records, complete: true}, nil
 }
@@ -185,7 +185,7 @@ func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpo
 // The caller supplies the accepted field types for each explicitly owned field.
 func ResolveDailyTodoFields(snapshot *DailyTodoSnapshot, mappedTypes map[string]int, statusField string, statusOptionIDs map[DailyTodoState]string) (map[string]string, map[DailyTodoState]any, error) {
 	if snapshot == nil || mappedTypes[statusField] != 3 {
-		return nil, nil, fmt.Errorf("每日 TODO 状态字段未映射为单选")
+		return nil, nil, diagnostics.Failure("status_field_invalid","每日 TODO 状态字段未映射为单选",nil)
 	}
 	byID := make(map[string]DailyTodoField)
 	for _, f := range snapshot.Fields {
@@ -195,7 +195,7 @@ func ResolveDailyTodoFields(snapshot *DailyTodoSnapshot, mappedTypes map[string]
 	for id, kind := range mappedTypes {
 		f, exists := byID[id]
 		if !exists || kind <= 0 || f.Type != kind || strings.TrimSpace(f.Name) == "" {
-			return nil, nil, fmt.Errorf("每日 TODO 字段已失效或类型不匹配")
+			return nil, nil, diagnostics.Failure("mapped_field_invalid","每日 TODO 字段已失效或类型不匹配",nil)
 		}
 		names[id] = f.Name
 	}
@@ -203,7 +203,7 @@ func ResolveDailyTodoFields(snapshot *DailyTodoSnapshot, mappedTypes map[string]
 	usedNames := make(map[string]bool)
 	for _, option := range byID[statusField].Property.Options {
 		if option.ID == "" || strings.TrimSpace(option.Name) == "" || options[option.ID] != "" || usedNames[option.Name] {
-			return nil, nil, fmt.Errorf("每日 TODO 状态选项定义无效")
+			return nil, nil, diagnostics.Failure("status_options_invalid","每日 TODO 状态选项定义无效",nil)
 		}
 		options[option.ID] = option.Name
 		usedNames[option.Name] = true
@@ -214,7 +214,7 @@ func ResolveDailyTodoFields(snapshot *DailyTodoSnapshot, mappedTypes map[string]
 		id := statusOptionIDs[state]
 		label := options[id]
 		if label == "" || used[id] {
-			return nil, nil, fmt.Errorf("每日 TODO 状态选项缺失或重复")
+			return nil, nil, diagnostics.Failure("status_mapping_invalid","每日 TODO 状态选项缺失或重复",nil)
 		}
 		used[id] = true
 		values[state] = label
@@ -250,7 +250,7 @@ func(e *DailyTodoRecordIssues) Error() string {
 
 func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFieldMapping, in DailyTodoPlanInput, loc *time.Location) ([]DailyTodoOperation, error) {
 	if snapshot == nil || !snapshot.complete || loc == nil || mapping.FieldTypes[mapping.TitleField] != 1 || mapping.FieldTypes[mapping.DateField] != 5 || mapping.TitleField == mapping.DateField {
-		return nil, fmt.Errorf("每日 TODO 快照、日期或标题映射无效")
+		return nil, diagnostics.Failure("snapshot_identity_invalid","每日 TODO 快照、日期或标题映射无效",nil)
 	}
 	names, states, err := ResolveDailyTodoFields(snapshot, mapping.FieldTypes, mapping.StatusField, mapping.StatusOptionIDs)
 	if err != nil {
@@ -262,7 +262,7 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 		case 1, 2, 3, 5, 7:
 			allowed[id] = true
 		default:
-			return nil, fmt.Errorf("每日 TODO 暂不支持所选字段类型")
+			return nil, diagnostics.Failure("unsupported_field_type","每日 TODO 暂不支持所选字段类型",nil)
 		}
 	}
 	// Collect all invalid mapped values from the complete snapshot. Never pass
@@ -297,7 +297,7 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 		}
 		if len(issues) != start { continue }
 		millis, dateOK := fields[mapping.DateField].(float64)
-		if !dateOK { return nil, fmt.Errorf("每日 TODO 原行日期不可识别") }
+		if !dateOK { return nil, diagnostics.Failure("record_date_invalid","每日 TODO 原行日期不可识别",nil) }
 		row := DailyTodoRow{RecordID: remote.ID, Title: title, Date: time.UnixMilli(int64(millis)).In(loc).Format("2006-01-02"), Fields: fields}
 		for state, value := range states {
 			if fields[mapping.StatusField] == value { row.State = state }
@@ -313,7 +313,7 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 		fields := make(map[string]any)
 		for id, value := range item.Fields {
 			if !allowed[id] {
-				return nil, fmt.Errorf("每日 TODO 包含未授权字段")
+				return nil, diagnostics.Failure("unowned_field","每日 TODO 包含未授权字段",nil)
 			}
 			raw, err := json.Marshal(value)
 			if err != nil {
@@ -326,7 +326,7 @@ func PreviewDailyTodoSnapshot(snapshot *DailyTodoSnapshot, mapping DailyTodoFiel
 		}
 		millis, ok := fields[mapping.DateField].(float64)
 		if !ok || fields[mapping.TitleField] != item.Title || time.UnixMilli(int64(millis)).In(loc).Format("2006-01-02") != item.Date {
-			return nil, fmt.Errorf("每日 TODO 排期身份与映射字段不一致")
+			return nil, diagnostics.Failure("occurrence_identity_mismatch","每日 TODO 排期身份与映射字段不一致",nil)
 		}
 		item.Fields = fields
 		desired = append(desired, item)
