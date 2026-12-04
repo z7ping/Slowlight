@@ -55,16 +55,17 @@ func (c DailyTodoConfig) Validate() error {
 
 type DailyTodoStore struct{ DB *gorm.DB }
 
-func (s DailyTodoStore) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c DailyTodoConfig)(model.DailyTodoTarget,error){
+func (s DailyTodoStore) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c DailyTodoConfig,display ...string)(model.DailyTodoTarget,error){
 	var target model.DailyTodoTarget
 	if userID==0||!todoIdentifier(app)||!todoIdentifier(table)||len(app)>128||len(table)>128 {return target,fmt.Errorf("每日 TODO 目标无效")}
 	if err:=c.Validate();err!=nil{return target,err}
 	raw,err:=json.Marshal(c);if err!=nil{return target,err}
+	metadata:="";if len(display)>0{metadata=display[0]}
 	err=s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB)error{
 		err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("app_token = ? AND table_id = ?",app,table).First(&target).Error
 		if errors.Is(err,gorm.ErrRecordNotFound){
 			if revision!=0{return fmt.Errorf("每日 TODO 配置版本过期")}
-			target=model.DailyTodoTarget{UserID:userID,AppToken:app,TableID:table,ConfigJSON:string(raw),Revision:1}
+			target=model.DailyTodoTarget{UserID:userID,AppToken:app,TableID:table,ConfigJSON:string(raw),DisplayJSON:metadata,Revision:1}
 			return tx.Create(&target).Error
 		}
 		if err!=nil{return err}
@@ -72,7 +73,7 @@ func (s DailyTodoStore) SaveConfig(ctx context.Context,userID uint,app,table str
 		var unresolved int64
 		if err:=tx.Model(&model.DailyTodoAttempt{}).Where("target_id = ? AND state IN ?",target.ID,[]string{DailyTodoPendingAttempt,DailyTodoUnknown}).Count(&unresolved).Error;err!=nil{return err}
 		if unresolved!=0{return fmt.Errorf("每日 TODO 存在未确认记录，先核对再修改配置")}
-		if err:=tx.Model(&target).Updates(map[string]any{"config_json":string(raw),"revision":revision+1,"manual_verified":false,"auto_enabled":false}).Error;err!=nil{return err}
+		if err:=tx.Model(&target).Updates(map[string]any{"config_json":string(raw),"display_json":metadata,"preview_json":"","revision":revision+1,"manual_verified":false,"auto_enabled":false}).Error;err!=nil{return err}
 		return tx.First(&target,target.ID).Error
 	})
 	return target,err
@@ -112,7 +113,7 @@ func(s DailyTodoStore) Claim(ctx context.Context,userID,targetID uint,revision u
 
 func(s DailyTodoStore) Release(ctx context.Context,t model.DailyTodoTarget,manualVerified bool,outcome string,next time.Time)error{
 	if t.RunToken==""{return fmt.Errorf("每日 TODO 未持有执行权")}
-	changes:=map[string]any{"run_token":"","run_started_at":nil,"last_result":outcome,"next_run_at":next.UTC()}
+	changes:=map[string]any{"run_token":"","run_started_at":nil,"last_result":outcome,"next_run_at":next.UTC(),"preview_json":""}
 	if manualVerified&&outcome=="confirmed"{changes["manual_verified"]=true}
 	if outcome=="unknown"{changes["auto_enabled"]=false}
 	r:=s.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND run_token = ?",t.ID,t.UserID,t.RunToken).Updates(changes)

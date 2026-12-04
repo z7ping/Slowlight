@@ -80,6 +80,7 @@ type DailyTodoPlanInput struct {
 	Bindings         map[DailyTodoKey]string
 	AllowedFields    map[string]bool
 	StatusField      string
+	DateField        string
 	StatusValues     map[DailyTodoState]any
 }
 
@@ -260,7 +261,12 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 		desired := d.Fields
 		// Historical facts may complete an existing record but must not
 		// rewrite the title, time, duration or classification of a past row.
-		if d.Historical { desired = map[string]any{in.StatusField:d.Fields[in.StatusField]} }
+		if d.Historical { desired = map[string]any{in.StatusField:d.Fields[in.StatusField]} } else if in.DateField!="" {
+			// Matching already established equal civil dates. Preserve the
+			// original timestamp (including its time-of-day) on existing rows.
+			desired=make(map[string]any,len(d.Fields))
+			for field,value:=range d.Fields { if field!=in.DateField { desired[field]=value } }
+		}
 		changes := todoChanges(r.Fields, desired)
 		action := "unchanged"
 		if !bound {

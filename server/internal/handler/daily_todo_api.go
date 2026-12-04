@@ -62,10 +62,46 @@ func(h *DailyTodoHandler) target(ctx context.Context,userID,id uint)(model.Daily
 	err:=h.DB.WithContext(ctx).Where("id = ? AND user_id = ?",id,userID).First(&t).Error
 	return t,err
 }
+// Cached display facts are never used to authorize a write. Names are not IDs.
+type dailyTodoDisplay struct {
+	TableName string `json:"table_name"`
+	Fields []integration.DailyTodoField `json:"fields"`
+	Link string `json:"link,omitempty"`
+	ReadAt time.Time `json:"read_at"`
+}
+func dailyTodoDisplayMetadata(ctx context.Context,remote *integration.DailyTodoRemote,table string,fields []integration.DailyTodoField)dailyTodoDisplay{
+	d:=dailyTodoDisplay{Fields:fields,ReadAt:time.Now().UTC()}
+	if tables,err:=remote.Tables(ctx);err==nil{
+		for _,item:=range tables{if item.ID==table{d.TableName=item.Name;break}}
+	}
+	return d
+}
+func dailyTodoDisplayLink(raw,app,table string)string{
+	a,t,err:=dailyTodoDiscoveryFromLink(raw);if err!=nil||a!=app||t!=table{return ""}
+	u,err:=url.Parse(strings.TrimSpace(raw));if err!=nil{return ""}
+	// The tenant domain is retained only when supplied by the user.
+	host:=strings.ToLower(u.Hostname())
+	if host=="feishu.cn"||host=="feishu.com"{return ""}
+	u.Path="/base/"+app;u.RawPath="";u.RawQuery=url.Values{"table":[]string{table}}.Encode();u.Fragment=""
+	return u.String()
+}
+type dailyTodoPreviewSummary struct {
+	State string `json:"state"`
+	Message string `json:"message,omitempty"`
+	Issues []integration.DailyTodoRecordIssue `json:"issues,omitempty"`
+	Count int `json:"count"`
+	CheckedAt time.Time `json:"checked_at"`
+	Revision uint64 `json:"revision"`
+}
 func todoTargetJSON(t model.DailyTodoTarget)(gin.H,error){
 	var config integration.DailyTodoConfig
 	if err:=json.Unmarshal([]byte(t.ConfigJSON),&config);err!=nil{return nil,err}
-	return gin.H{"id":t.ID,"app_token":t.AppToken,"table_id":t.TableID,"revision":t.Revision,"config":config,"auto_enabled":t.AutoEnabled,"manual_verified":t.ManualVerified,"busy":t.RunToken!="","started_at":t.RunStartedAt,"last_result":t.LastResult,"next_run_at":t.NextRunAt},nil
+	var display dailyTodoDisplay
+	if t.DisplayJSON!=""{_ = json.Unmarshal([]byte(t.DisplayJSON),&display)}
+	var preview dailyTodoPreviewSummary
+	if t.PreviewJSON!=""{_ = json.Unmarshal([]byte(t.PreviewJSON),&preview)}
+	if preview.Revision!=t.Revision{preview=dailyTodoPreviewSummary{}}
+	return gin.H{"id":t.ID,"app_token":t.AppToken,"table_id":t.TableID,"revision":t.Revision,"config":config,"auto_enabled":t.AutoEnabled,"manual_verified":t.ManualVerified,"busy":t.RunToken!="","started_at":t.RunStartedAt,"last_result":t.LastResult,"next_run_at":t.NextRunAt,"display":display,"preview_summary":preview},nil
 }
 // Reject requests captured under a previous account even if the client
 // refreshes its authorization header during a mode/account switch.
@@ -136,7 +172,22 @@ func(h *DailyTodoHandler) Inspect(c *gin.Context){
 	remote,err:=integration.NewDailyTodoRemote(ctx,provider,c.GetUint("userID"),app,table)
 	if err!=nil{todoAPIError(c,err);return}
 	fields,err:=remote.Fields(ctx);if err!=nil{todoAPIError(c,err);return}
-	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":fields})
+	display:=dailyTodoDisplayMetadata(ctx,remote,table,fields)
+	display.Link=dailyTodoDisplayLink(req.Link,app,table)
+	// Backfill display-only facts for existing saved targets. A concurrent
+	// configuration change must not be overwritten by stale metadata.
+	db:=h.DB.WithContext(ctx)
+	var target model.DailyTodoTarget
+	if db.Where("user_id = ? AND app_token = ? AND table_id = ?",c.GetUint("userID"),app,table).First(&target).Error==nil{
+		var old dailyTodoDisplay
+		_ = json.Unmarshal([]byte(target.DisplayJSON),&old)
+		if display.TableName==""{display.TableName=old.TableName}
+		if display.Link==""{display.Link=old.Link}
+		if raw,e:=json.Marshal(display);e==nil{
+			db.Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = ''",target.ID,target.UserID,target.Revision).Update("display_json",string(raw))
+		}
+	}
+	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":fields,"display":display})
 }
 func(h *DailyTodoHandler) Save(c *gin.Context){
 	var req struct{
@@ -147,7 +198,7 @@ func(h *DailyTodoHandler) Save(c *gin.Context){
 	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 配置格式无效"));return}
 	app,table,err:=dailyTodoTargetFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
-	target,err:=h.service().SaveConfig(ctx,c.GetUint("userID"),app,table,req.Revision,req.Config)
+	target,err:=h.service().SaveConfig(ctx,c.GetUint("userID"),app,table,req.Revision,req.Config,dailyTodoDisplayLink(req.Link,app,table))
 	if err!=nil{todoAPIError(c,err);return}
 	out,err:=todoTargetJSON(target);if err!=nil{todoAPIError(c,err);return}
 	c.JSON(http.StatusOK,out)
@@ -168,6 +219,23 @@ func todoRequest(c *gin.Context)(dailyTodoRequest,bool){
 	if c.ShouldBindJSON(&r)!=nil||r.TargetID==0||r.Revision==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标或版本无效"));return r,false}
 	return r,true
 }
+// Presentation only: convert date timestamps to the account's civil clock;
+// keep the actual operation and approval digest unchanged.
+func dailyTodoMutationDisplay(item integration.DailyTodoMutation,dateField string,loc *time.Location)gin.H{
+	display:=map[string]any{}
+	format:=func(v any)any{
+		switch n:=v.(type){
+		case float64:return time.UnixMilli(int64(n)).In(loc).Format("2006-01-02 15:04")
+		case int64:return time.UnixMilli(n).In(loc).Format("2006-01-02 15:04")
+		default:return v
+		}
+	}
+	if change,ok:=item.Operation.Changes[dateField];ok{
+		display[dateField]=map[string]any{"Before":format(change.Before),"After":format(change.After)}
+	}
+	return gin.H{"Operation":item.Operation,"Date":item.Date,"Title":item.Title,"display_changes":display}
+}
+
 func(h *DailyTodoHandler) Preview(c *gin.Context){
 	r,ok:=todoRequest(c);if !ok{return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
@@ -176,12 +244,54 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 	if t.Revision!=r.Revision{todoAPIError(c,fmt.Errorf("每日 TODO 配置已变化，请重新加载"));return}
 	var p DailyTodoPrepared
 	if len(r.AttemptIDs)>0{p,err=h.service().PreviewRetry(ctx,userID,t.ID,time.Now(),r.AttemptIDs,r.Options)}else{p,err=h.service().PreviewOptions(ctx,userID,t.ID,time.Now(),r.Options)}
-	if err!=nil{todoAPIError(c,err);return}
+	previewErr:=err
 	// Recheck revision after remote I/O so a concurrent configuration save
 	// cannot be displayed as a current approved preview.
 	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
-	if latest.Revision!=r.Revision||latest.RunToken!=""{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
-	c.JSON(http.StatusOK,gin.H{"digest":p.Digest,"items":p.Items,"revision":t.Revision,"fields":p.snapshot.Fields})
+	if latest.Revision!=r.Revision||latest.RunToken!=""||!latest.UpdatedAt.Equal(t.UpdatedAt){todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
+	summary:=dailyTodoPreviewSummary{State:"ready",Revision:t.Revision,CheckedAt:time.Now().UTC()}
+	if previewErr!=nil{
+		summary.State="read_error"
+		summary.Message="每日 TODO 预览未完成，请重新读取"
+		if strings.HasPrefix(previewErr.Error(),"每日 TODO"){summary.Message=previewErr.Error()}
+		var issues *integration.DailyTodoRecordIssues
+		if errors.As(previewErr,&issues){
+			summary.State="blocked";summary.Issues=issues.Issues
+			ids:=map[string]bool{};for _,issue:=range issues.Issues{ids[issue.RecordID]=true};summary.Count=len(ids)
+		}
+	}else{
+		for _,item:=range p.Items{
+			switch item.Operation.Action{case "conflict":summary.State="conflict";case "create","bind","update","cancel":summary.Count++}
+		}
+		if summary.State=="ready"&&summary.Count==0{summary.State="empty"}
+	}
+	// Preview is read-only to Feishu. Persist only display summary, not an
+	// executable digest. Never promote historical/retry preview to rolling status.
+	if len(r.AttemptIDs)==0&&!r.Options.historical(){
+		raw,e:=json.Marshal(summary);if e!=nil{todoAPIError(c,e);return}
+		updates:=map[string]any{"preview_json":string(raw)}
+		if p.snapshot!=nil{
+			var display dailyTodoDisplay
+			_ = json.Unmarshal([]byte(latest.DisplayJSON),&display)
+			display.Fields=p.snapshot.Fields;display.ReadAt=summary.CheckedAt
+			if data,e:=json.Marshal(display);e==nil{updates["display_json"]=string(data)}
+		}
+		result:=h.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = '' AND updated_at = ?",t.ID,userID,t.Revision,t.UpdatedAt).Updates(updates)
+		if result.Error!=nil||result.RowsAffected!=1{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化，请重新读取"));return}
+	}
+	if previewErr!=nil{
+		var issues *integration.DailyTodoRecordIssues
+		if errors.As(previewErr,&issues){c.JSON(http.StatusConflict,gin.H{"error":summary.Message,"preview_summary":summary,"fields":p.snapshot.Fields});return}
+		c.JSON(http.StatusConflict,gin.H{"error":summary.Message,"preview_summary":summary});return
+	}
+	var owner model.User
+	if err:=h.DB.WithContext(ctx).Select("timezone").First(&owner,userID).Error;err!=nil{todoAPIError(c,err);return}
+	loc:=model.UserLocation(owner.Timezone)
+	items:=make([]gin.H,0,len(p.Items))
+	for _,item:=range p.Items{
+		items=append(items,dailyTodoMutationDisplay(item,p.config.Mapping.DateField,loc))
+	}
+	c.JSON(http.StatusOK,gin.H{"digest":p.Digest,"items":items,"revision":t.Revision,"fields":p.snapshot.Fields,"preview_summary":summary})
 }
 func(h *DailyTodoHandler) Execute(c *gin.Context){
 	r,ok:=todoRequest(c);if !ok{return}
