@@ -104,6 +104,8 @@ def copy_verified(source: Path, destination: Path) -> dict[str, int]:
             dest = sqlite3.connect(temp)
             try:
                 src.backup(dest)
+                if dest.execute('PRAGMA journal_mode=DELETE').fetchone()[0] != 'delete':
+                    raise ValueError('could not publish standalone SQLite archive')
                 counts = verify(dest)
                 dest.commit()
             finally:
