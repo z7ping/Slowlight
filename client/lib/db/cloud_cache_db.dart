@@ -44,7 +44,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 9,
+      version: 10,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -318,7 +318,7 @@ class CloudCacheDb {
     if (oldVersion < 4) {
       await UnifiedTagSchema.ensureTables(db);
     }
-    if (oldVersion < 9) {
+    if (oldVersion < 10) {
       await RecordSchema.ensureTables(db);
     }
   }

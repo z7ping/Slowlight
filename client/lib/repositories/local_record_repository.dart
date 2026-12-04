@@ -46,7 +46,8 @@ class LocalRecordRepository {
       'SELECT t.id FROM tags t JOIN ' + _tagTable(kind) +
       ' l ON l.tag_id = t.id WHERE l.record_id = ? ORDER BY t.id ASC', [id],
     );
-    return {...row, 'tag_ids': tags.map((t) => t['id'] as int).toList()};
+    final visible = Map<String, Object?>.of(row)..remove('request_fingerprint');
+    return {...visible, 'tag_ids': tags.map((t) => t['id'] as int).toList()};
   }
 
   Future<void> _checkType(DatabaseExecutor db, RecordKind kind, int id,
@@ -171,11 +172,13 @@ class LocalRecordRepository {
       RecordDraft draft) async {
     validateRecordRequestId(requestId);
     final tags = normalizeRecordTags(draft.tagIds);
-    final values = draft.validatedValues(kind, DateTime.now());
+    final now = DateTime.now();
+    final values = draft.validatedValues(kind, now, checkOccurrenceTime: false);
+    final fingerprint = recordRequestFingerprint(kind, values, tags);
     final db = await _open();
     return db.transaction((txn) async {
       final table = _table(kind);
-      final existing = await txn.query(table, columns: ['id'],
+      final existing = await txn.query(table, columns: ['id', 'request_fingerprint'],
         where: 'client_request_id = ?', whereArgs: [requestId], limit: 1);
       if (existing.isNotEmpty) {
         final row = await _read(txn, kind, existing.single['id'] as int,
@@ -183,17 +186,24 @@ class LocalRecordRepository {
         if (row['deleted_at'] != null) {
           throw const RecordException(RecordFailure.deleted);
         }
-        if (row['source_id'] != null || row['local_revision'] != 1 ||
-            !_same(row, values, tags)) _conflict();
+        if (row['source_id'] != null) _conflict();
+        final priorFingerprint = existing.single['request_fingerprint'];
+        if (priorFingerprint != null) {
+          if (priorFingerprint != fingerprint) _conflict();
+        } else if (row['local_revision'] != 1 || !_same(row, values, tags)) {
+          _conflict();
+        }
         return row;
       }
+      draft.validatedValues(kind, now);
       await _checkType(txn, kind, draft.typeId);
       await _checkTags(txn, tags);
-      final now = _stamp();
+      final stamp = _stamp();
       final id = await txn.insert(table, {
         ...values, 'client_request_id': requestId, 'local_revision': 1,
-        'source_revision': 0, 'created_at': now, 'updated_at': now,
-        if (kind == RecordKind.summary) 'recorded_at': now,
+        'request_fingerprint': fingerprint,
+        'source_revision': 0, 'created_at': stamp, 'updated_at': stamp,
+        if (kind == RecordKind.summary) 'recorded_at': stamp,
       });
       await _replaceTags(txn, kind, id, tags);
       return _read(txn, kind, id);

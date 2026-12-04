@@ -15,7 +15,16 @@ void main() {
     await db.insert('tasks', {'id': 1, 'title': 'legacy task'});
 
     await RecordSchema.ensureTables(db);
+    // Simulate the preceding schema on both tables; the new ensure is additive.
+    for (final table in ['output_records', 'summary_records']) {
+      await db.execute('ALTER TABLE ' + table + ' DROP COLUMN request_fingerprint');
+    }
     await RecordSchema.ensureTables(db);
+    await RecordSchema.ensureTables(db);
+    for (final table in ['output_records', 'summary_records']) {
+      final columns = await db.rawQuery('PRAGMA table_info(' + table + ')');
+      expect(columns.where((column) => column['name'] == 'request_fingerprint'), hasLength(1));
+    }
     expect(await db.query('record_types'), isEmpty);
     expect(await db.query('record_sources'), isEmpty);
     expect(await db.query('tasks'), [{'id': 1, 'title': 'legacy task'}]);

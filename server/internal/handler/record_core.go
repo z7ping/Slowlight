@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strconv"
 	"net/url"
 	"sort"
 	"strings"
@@ -102,6 +105,12 @@ func recordTags(ids []uint) ([]uint, error) {
 }
 
 func validateRecordDraft(kind string, d recordDraft, now time.Time, loc *time.Location) (recordDraft, error) {
+	return validateRecordDraftFields(kind,d,now,loc,true)
+}
+
+// Existing request replay compares the original canonical payload, independent
+// of a subsequently changed account timezone or clock. New writes still check time.
+func validateRecordDraftFields(kind string, d recordDraft, now time.Time, loc *time.Location, checkTime bool) (recordDraft, error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.TypeID == 0 || d.Title == "" || !recordText(d.Title, 800) ||
 		utf8.RuneCountInString(d.Title) > 200 ||
@@ -115,7 +124,7 @@ func validateRecordDraft(kind string, d recordDraft, now time.Time, loc *time.Lo
 	}
 	switch kind {
 	case model.RecordKindOutput:
-		if !recordDate(d.OccurredDate) || d.OccurredDate > now.In(loc).Format("2006-01-02") ||
+		if !recordDate(d.OccurredDate) || (checkTime && d.OccurredDate > now.In(loc).Format("2006-01-02")) ||
 			!recordText(d.Description, 256*1024) ||
 			d.ContentMarkdown != "" || d.PeriodStart != "" || d.PeriodEnd != "" {
 			return d, errRecordInput
@@ -124,7 +133,7 @@ func validateRecordDraft(kind string, d recordDraft, now time.Time, loc *time.Lo
 			// PostgreSQL timestamps have microsecond precision. Canonicalize
 			// before comparison so equivalent replays do not create conflicts.
 			at := d.OccurredAt.UTC().Truncate(time.Microsecond)
-			if at.After(now) || at.In(loc).Format("2006-01-02") != d.OccurredDate {
+			if checkTime && (at.After(now) || at.In(loc).Format("2006-01-02") != d.OccurredDate) {
 				return d, errRecordInput
 			}
 			d.OccurredAt = &at
@@ -213,6 +222,7 @@ type recordRow struct {
 	SourceURL string
 	LocalNote string
 	ClientRequestID *string
+	RequestFingerprint *string `json:"-"`
 	LocalRevision int
 	SourceRevision int
 	CreatedAt time.Time
@@ -268,6 +278,25 @@ func sameRecordDraft(row recordRow, d recordDraft) bool {
 	return true
 }
 
+// Fingerprints are versioned, length-prefixed UTF-8 fields in fixed order.
+// The caller supplies normalized fields and sorted, deduplicated tag IDs.
+// IDs are in the writer's own database namespace, not portable sync IDs.
+func recordRequestFingerprint(kind string, d recordDraft) string {
+	at := ""
+	if d.OccurredAt != nil {
+		at = strconv.FormatInt(d.OccurredAt.UnixMicro(),10)
+	}
+	fields := []string{"v1",kind,strconv.FormatUint(uint64(d.TypeID),10),d.Title,d.Description,at,d.OccurredDate,d.ContentMarkdown,d.PeriodStart,d.PeriodEnd,d.SourceURL,d.LocalNote,strconv.Itoa(len(d.TagIDs))}
+	for _, id := range d.TagIDs {
+		fields = append(fields,strconv.FormatUint(uint64(id),10))
+	}
+	h := sha256.New()
+	for _, field := range fields {
+		h.Write([]byte(strconv.Itoa(len(field))+":"+field))
+	}
+	return "v1:"+hex.EncodeToString(h.Sum(nil))
+}
+
 // Date-only output has no fabricated event time. Read-side aggregation must
 // include the authoritative output row independently of BehaviorEvent.
 func syncOutputFact(tx *gorm.DB, userID, id uint, at *time.Time, deleted bool) error {
@@ -299,33 +328,38 @@ func createManualRecord(db *gorm.DB, userID uint, kind, requestID string, draft 
 	var result recordRow
 	err = recordTransaction(db,userID,func(tx *gorm.DB,loc *time.Location) error {
 		now := time.Now().UTC()
-		d,err := validateRecordDraft(kind,draft,now,loc)
+		d,err := validateRecordDraftFields(kind,draft,now,loc,false)
 		if err != nil { return err }
+		fingerprint := recordRequestFingerprint(kind,d)
 		var prior recordRow
 		err = tx.Table(spec.table).Where("user_id = ? AND client_request_id = ?",userID,requestID).Take(&prior).Error
 		if err == nil {
 			if prior.DeletedAt != nil { return errRecordDeleted }
 			prior,err = readRecordRow(tx,spec,userID,prior.ID,false)
 			if err != nil { return err }
-			// After any edit the original payload is not recoverable from
-			// the row. Require explicit readback; never create a second row.
-			if prior.SourceID != nil || prior.LocalRevision != 1 || !sameRecordDraft(prior,d) { return errRecordConflict }
+			// Legacy rows without a fingerprint retain conservative replay rules.
+			// Never derive the original fingerprint from an edited row.
+			if prior.SourceID != nil { return errRecordConflict }
+			if prior.RequestFingerprint != nil {
+				if *prior.RequestFingerprint != fingerprint { return errRecordConflict }
+			} else if prior.LocalRevision != 1 || !sameRecordDraft(prior,d) { return errRecordConflict }
 			result = prior
 			return nil
 		}
 		if !errors.Is(err,gorm.ErrRecordNotFound) { return err }
+		if _,err := validateRecordDraft(kind,d,now,loc); err != nil { return err }
 		if err := checkRecordType(tx,userID,kind,d.TypeID,false); err != nil { return err }
 		if err := checkRecordTags(tx,userID,d.TagIDs); err != nil { return err }
 		var id uint
 		if kind == model.RecordKindOutput {
 			row := model.OutputRecord{UserID:userID,TypeID:d.TypeID,Title:d.Title,Description:d.Description,
-				OccurredAt:d.OccurredAt,OccurredDate:d.OccurredDate,SourceURL:d.SourceURL,LocalNote:d.LocalNote,ClientRequestID:&requestID}
+				OccurredAt:d.OccurredAt,OccurredDate:d.OccurredDate,SourceURL:d.SourceURL,LocalNote:d.LocalNote,ClientRequestID:&requestID,RequestFingerprint:&fingerprint}
 			if err := tx.Create(&row).Error; err != nil { return err }
 			id = row.ID
 			if err := syncOutputFact(tx,userID,id,d.OccurredAt,false); err != nil { return err }
 		} else {
 			row := model.SummaryRecord{UserID:userID,TypeID:d.TypeID,Title:d.Title,ContentMarkdown:d.ContentMarkdown,
-				PeriodStart:d.PeriodStart,PeriodEnd:d.PeriodEnd,RecordedAt:now,SourceURL:d.SourceURL,LocalNote:d.LocalNote,ClientRequestID:&requestID}
+				PeriodStart:d.PeriodStart,PeriodEnd:d.PeriodEnd,RecordedAt:now,SourceURL:d.SourceURL,LocalNote:d.LocalNote,ClientRequestID:&requestID,RequestFingerprint:&fingerprint}
 			if err := tx.Create(&row).Error; err != nil { return err }
 			id = row.ID
 		}
