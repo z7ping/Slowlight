@@ -48,6 +48,8 @@
 | POST | `/api/tags` |
 | PUT | `/api/tags/:id` |
 | DELETE | `/api/tags/:id` |
+| GET | `/api/tags/:id/usage` |
+| POST | `/api/tags/undo` |
 | GET | `/api/tag-links/:entity/:id` |
 | PUT | `/api/tag-links/:entity/:id` |
 | GET | `/api/tasks` |
@@ -151,4 +153,4 @@
 | POST | `/api/caldav/test` |
 | GET | `/api/feishu/config` |
 
-共 144 条路由。
+共 146 条路由。
