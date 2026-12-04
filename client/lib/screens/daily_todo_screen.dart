@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/daily_todo_draft.dart';
 import '../repositories/feishu_integration_repository.dart';
@@ -17,7 +18,8 @@ class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
   final Future<int?> Function()? accountId;
   final String? initialLink;
-  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink});
+  final String? suggestedLink;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink, this.suggestedLink});
 
   @override
   State<DailyTodoScreen> createState() => _DailyTodoScreenState();
@@ -34,7 +36,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   List<Map<String, dynamic>> _fields = [], _items = [], _records = [];
   List<Map<String, dynamic>> _availableTables = [];
   String _discoveredApp = '';
-  Map<String, dynamic> _target = {};
+  Map<String, dynamic> _target = {}, _display = {}, _previewSummary = {};
+  bool _showTargetEditor = false;
   DailyTodoDraft _draft = DailyTodoDraft();
   int _tab = 0, _epoch = 0, _nextRecord = 0;
   int? _account;
@@ -48,11 +51,48 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   int? get _targetId => _target['id'] as int?;
   int get _revision => _target['revision'] as int? ?? 0;
   bool get _targetBusy => _target['busy'] == true;
-  bool get _ready => _targetId != null && !_dirty && !_targetBusy &&
+  bool get _ready => _targetId != null && !_showTargetEditor && !_dirty && !_targetBusy &&
       !_writeUncertain && !_blocked && _recordError == null &&
       _unresolved == 0 && _draft.habits.isNotEmpty;
   String get _targetLink => _app.isEmpty || _table.isEmpty
-      ? '' : 'https://feishu.cn/base/$_app?table=$_table';
+      ? '' : todoText(_display['link']).isNotEmpty
+          ? todoText(_display['link']) : 'https://feishu.cn/base/$_app?table=$_table';
+
+  Uri? get _externalTarget {
+    final uri = Uri.tryParse(todoText(_display['link']));
+    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty ||
+        uri.hasPort || !(uri.host.endsWith('.feishu.cn') ||
+        uri.host.endsWith('.feishu.com')) || uri.path != '/base/$_app' ||
+        uri.queryParameters['table'] != _table) return null;
+    return uri;
+  }
+
+  Future<void> _openFeishu() async {
+    final uri = _externalTarget;
+    if (uri == null) return;
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (mounted) FxNotice.showContent(context, const Text('无法打开飞书，请检查浏览器'),
+        variant: FxNoticeVariant.warning);
+  }
+
+  Future<void> _loadDisplay() async {
+    if (_targetId == null || _dirty || _targetBusy || _writeUncertain) return;
+    try {
+      final data = await _request('inspect', body: {'link': _targetLink});
+      if (todoText(data['app_token']) != _app || todoText(data['table_id']) != _table ||
+          data['fields'] is! List) throw StateError('目标表响应不一致');
+      setState(() {
+        _fields = todoList(data['fields']);
+        _display = todoMap(data['display']);
+        _target = {..._target, 'display': _display};
+        _inspected = true;
+      });
+    } catch (_) {
+      if (mounted && !_blocked) setState(() => _notice = '无法读取表名或字段，请刷新后重试。');
+    }
+  }
 
   @override
   void initState() {
@@ -79,6 +119,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       _busy = false;
       _targets = []; _habits = []; _templates = []; _target = {};
       _fields = []; _items = []; _records = [];
+      _display = {}; _previewSummary = {};
       _clearTableDiscovery();
       _draft = DailyTodoDraft();
       _link.clear();
@@ -106,6 +147,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _busy = false;
           _targets = []; _habits = []; _templates = []; _target = {};
           _fields = []; _items = []; _records = [];
+      _display = {}; _previewSummary = {};
           _clearTableDiscovery();
           _draft = DailyTodoDraft(); _digest = null; _link.clear();
           _dirty = false;
@@ -123,12 +165,20 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }) async {
     await _assertAccount();
     final epoch = _epoch;
-    final response = await widget.repository.dailyTodo(operation,
-        body: body,
-        query: {...?query, 'account_id': '$_account'});
-    await _assertAccount();
-    if (!_current(epoch)) throw StateError('请求所属工作区已变化');
-    return response;
+    try {
+      final response = await widget.repository.dailyTodo(operation,
+          body: body,
+          query: {...?query, 'account_id': '$_account'});
+      await _assertAccount();
+      if (!_current(epoch)) throw StateError('请求所属工作区已变化');
+      return response;
+    } catch (_) {
+      // A rejected preview contains remote row titles too. Apply the same
+      // account/epoch boundary as a successful response.
+      await _assertAccount();
+      if (!_current(epoch)) throw StateError('请求所属工作区已变化');
+      rethrow;
+    }
   }
 
   Future<void> _initialize() async {
@@ -141,10 +191,15 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (_account == null) throw StateError('请先登录云端账号');
       await _refreshWorkspace(selectInitial: widget.initialLink == null);
       if (!_current(epoch)) return;
-      if (widget.initialLink != null) {
-        setState(() { _link.text = widget.initialLink!; });
+      final link = widget.initialLink ?? (_targetId == null ? widget.suggestedLink : null);
+      if (link != null && link.isNotEmpty) {
+        setState(() { _link.text = link; });
       }
-      if (_targetId != null) await _loadRecords();
+      if (_targetId != null) {
+        await _loadRecords();
+        if (_current(epoch) && _display.isEmpty) await _loadDisplay();
+        else if (_current(epoch) && todoText(_display['table_name']).isEmpty) await _loadDisplay();
+      }
       if (_current(epoch)) setState(() => _loaded = true);
     } catch (error) {
       if (_current(epoch)) setState(() => _error = '$error');
@@ -197,6 +252,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             _invalidate();
           } else {
             _target = latest;
+            if (!_dirty) {
+              _display = todoMap(latest['display']);
+              if (_digest == null) _previewSummary = todoMap(latest['preview_summary']);
+            }
           }
         } else {
           _error = '当前目标已不存在，请重新选择。';
@@ -215,12 +274,15 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   void _selectTarget(Map<String, dynamic> target) {
     _clearTableDiscovery();
     _target = target;
+    _display = todoMap(target['display']);
+    _previewSummary = todoMap(target['preview_summary']);
+    _showTargetEditor = target.isEmpty;
     _app = todoText(target['app_token']);
     _table = todoText(target['table_id']);
     _draft = DailyTodoDraft.fromConfig(todoMap(target['config']));
     _link.text = _targetLink;
     _days.text = '${_draft.windowDays}';
-    _fields = [];
+    _fields = todoList(_display['fields']);
     _inspected = false;
     _dirty = false;
     _records = [];
@@ -240,7 +302,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   void _edit(VoidCallback change) {
-    if (_busy || _blocked) return;
+    if (_busy || _blocked || _targetBusy || _writeUncertain) return;
     setState(() {
       change();
       _dirty = true;
@@ -276,11 +338,13 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   Future<void> _chooseTable(String? tableId) async {
     if (tableId == null || _busy || _blocked || _discoveredApp.isEmpty ||
         !_availableTables.any((t) => t['table_id'] == tableId)) return;
-    final link = Uri.https('feishu.cn', '/base/$_discoveredApp', {'table': tableId}).toString();
+    final source = Uri.tryParse(_link.text.trim());
+    final link = (source ?? Uri.https('feishu.cn', '/base/$_discoveredApp'))
+        .replace(path: '/base/$_discoveredApp', queryParameters: {'table': tableId}, fragment: '').toString();
     await _inspect(selectedLink: link, selectedTable: tableId);
   }
 
-  Future<void> _inspect({String? selectedLink, String? selectedTable}) async {
+  Future<void> _inspect({String? selectedLink, String? selectedTable, int openTab = 1}) async {
     if (_busy || _blocked || (_writeUncertain && _targetId != null)) return;
     final link = selectedLink ?? _link.text.trim();
     if (link.isEmpty) { setState(() => _error = '请填写飞书多维表格链接'); return; }
@@ -330,6 +394,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _app = app; _table = table;
           if (matches.isEmpty) _dirty = true;
         }
+        _display = todoMap(data['display']);
+        if (_display.isEmpty) _display = {'fields': fields};
+        if (_targetId != null) _target = {..._target, 'display': _display};
         _link.text = _targetLink;
         if (discovered.isNotEmpty) {
           _availableTables = discovered;
@@ -337,7 +404,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         }
         _fields = fields;
         _inspected = true;
-        _tab = 1;
+        _tab = openTab;
+        _showTargetEditor = false;
         _invalidate();
       });
       if (_targetId != null) await _loadRecords();
@@ -345,7 +413,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy || !_dirty || !_inspected) return;
+    if (!_canSave) return;
     final validation = _draft.validate(_fields);
     if (validation != null) { setState(() { _error = validation; _tab = 1; }); return; }
     if (int.tryParse(_days.text.trim()) != _draft.windowDays) {
@@ -363,7 +431,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       });
       setState(() {
         _target = data;
+        _display = todoMap(data['display']);
+        _previewSummary = {};
         _dirty = false;
+        _tab = 0;
         _invalidate();
         _notice = '配置已保存，自动同步尚未开启。';
       });
@@ -389,13 +460,31 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     }
     if (!preserveRetry) _retryIds = [];
     await _perform(() async {
-      setState(() { _digest = null; _items = []; _tab = 3; });
-      final data = await _request('preview', body: {
-        ..._requestContext(), 'options': _options(), 'attempt_ids': _retryIds,
-      });
+      setState(() { _digest = null; _items = []; _previewSummary = {}; _tab = 3; });
+      Map<String, dynamic> data;
+      try {
+        data = await _request('preview', body: {
+          ..._requestContext(), 'options': _options(), 'attempt_ids': _retryIds,
+        });
+      } on DailyTodoRequestRejected catch (error) {
+        if (!mounted || _blocked) return;
+        final summary = error.previewSummary;
+        if (summary == null) rethrow;
+        setState(() {
+          _previewSummary = summary;
+          if (error.fields != null) {
+            _fields = error.fields!;
+            _display = {..._display, 'fields': _fields};
+          }
+          if (!_history && _retryIds.isEmpty) _tab = 0;
+        });
+        return;
+      }
       setState(() {
         _items = todoList(data['items']);
+        _previewSummary = todoMap(data['preview_summary']);
         _fields = todoList(data['fields']);
+        _display = {..._display, 'fields': _fields};
         _inspected = true;
         _digest = todoText(data['digest']);
         _filter = 'all';
@@ -405,7 +494,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   Future<void> _execute() async {
-    if (!_ready || _digest == null || _items.any((i) => _op(i)['Action'] == 'conflict')) return;
+    if (!_ready || _digest == null || !_draft.exclusive || !_hasPreviewChanges || _items.any((i) => _op(i)['Action'] == 'conflict')) return;
     final approval = _digest!;
     final confirmed = await FxDialog.confirm(
       context: context, title: '确认同步至每日 TODO',
@@ -435,7 +524,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         });
       }
       if (_blocked || !mounted) return;
-      setState(() { _invalidate(); _tab = 4; });
+      setState(() { _invalidate(); _previewSummary = {}; _tab = 4; });
       await _refreshWorkspace();
       await _loadRecords();
     }, write: true);
@@ -490,18 +579,28 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       await _refreshWorkspace();
       if (_targetId != null) {
         await _loadRecords();
+        if (!_dirty) await _loadDisplay();
       } else if (_writeUncertain) {
         setState(() {
           _writeUncertain = false;
           _notice = '已刷新云端目标列表，请选择实际已保存的目标。';
         });
       }
-      setState(() { _digest = null; _items = []; _choices.clear(); _retryIds = []; });
+      setState(() { _digest = null; _items = []; _choices.clear(); _retryIds = [];
+        if (!_dirty) _previewSummary = todoMap(_target['preview_summary']); });
     });
   }
 
   Future<void> _changeTab(int index) async {
     if (_busy || _blocked) return;
+    if (_showTargetEditor && index != 0) {
+      setState(() => _tab = index);
+      return;
+    }
+    if ((index == 1 || index == 2) && !_inspected && _targetId != null && !_writeUncertain && !_targetBusy && !_dirty) {
+      await _inspect(selectedLink: _targetLink, openTab: index);
+      return;
+    }
     setState(() => _tab = index);
     if (index == 4 && !_recordsLoaded && _targetId != null) {
       await _perform(_loadRecords);
@@ -574,6 +673,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     setState(() {
       _invalidate();
       _retryIds = [id];
+      _previewSummary = {};
       final date = todoText(record['date']);
       _history = _today.isNotEmpty && date.compareTo(_today) < 0;
       _from.text = _history ? date : '';
@@ -708,10 +808,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       barrierDismissible: false, showCloseButton: false);
   }
 
-  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => Wrap(
-    alignment: WrapAlignment.end, spacing: SlowlightSpacing.md,
-    runSpacing: SlowlightSpacing.md,
-    children: [
+  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => FxDialogActions(
+    actions: [
       FxButton(label: '取消', variant: FxButtonVariant.outline,
           onPressed: () => Navigator.of(ctx).pop()),
       FxButton(label: '确认', onPressed: confirm),
@@ -786,7 +884,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     onPopInvoked: (didPop) { if (!didPop) _leave(); },
     child: Scaffold(body: SafeArea(child: Column(
       children: [
-        FxPageHeader(title: '每日 TODO 同步', onBack: _leave),
+        FxPageHeader(title: '每日 TODO 同步', onBack: _leave,
+          actionIcon: _loaded && !_blocked ? LucideIcons.refreshCw : null,
+          actionTooltip: '刷新', onAction: _busy ? null : _refresh),
         if (_blocked)
           Expanded(child: Center(child: Padding(
             padding: const EdgeInsets.all(SlowlightSpacing.page), child: Text(_error ?? '工作区已失效'))))
@@ -801,29 +901,35 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             child: Padding(
               padding: const EdgeInsets.all(SlowlightSpacing.xl),
               child: LayoutBuilder(builder: (context, constraints) {
-                final stickyFooter = constraints.maxHeight >= 400;
+                // Keep navigation and one primary action outside the scrolling
+                // body; very short keyboard-constrained windows scroll the header.
+                final compactHeight = constraints.maxHeight < 360;
+                final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min, children: [
+                    _workspaceHeader(),
+                    const SizedBox(height: SlowlightSpacing.md),
+                    FxSegmented(labels: const ['概览', '字段', '习惯', '预览', '记录'],
+                        selectedIndex: _tab, onChanged: _changeTab),
+                    const SizedBox(height: SlowlightSpacing.md),
+                  ]);
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  FxSegmented(labels: const ['概览', '字段', '习惯', '预览', '记录'],
-                      selectedIndex: _tab, onChanged: _changeTab),
-                  const SizedBox(height: SlowlightSpacing.md),
+                  if (!compactHeight) header,
                   Expanded(child: NestedScrollView(
                     headerSliverBuilder: (context, innerScrolled) => [
                       SliverToBoxAdapter(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          _workspaceHeader(),
+                          if (compactHeight) header,
                           if (_error != null) _feedback(_error!, error: true),
                           if (_notice != null) _feedback(_notice!),
                           if (_busy) const Padding(
                             padding: EdgeInsets.all(SlowlightSpacing.md),
                             child: Center(child: FxCircularProgress())),
-                          if (_dirty && !stickyFooter) _draftFooter(),
-                          const SizedBox(height: SlowlightSpacing.md),
                         ],
                       )),
                     ],
                     body: KeyedSubtree(key: ValueKey(_tab), child: _tabBody()),
                   )),
-                  if (_dirty && stickyFooter) _draftFooter(),
+                  _workspaceFooter(),
                 ]);
               }),
             ),

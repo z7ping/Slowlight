@@ -122,7 +122,7 @@ func TestDailyTodoSnapshotPreview(t *testing.T) {
 	date := time.Date(2026, 12, 4, 0, 0, 0, 0, loc).UnixMilli()
 	snapshot := &DailyTodoSnapshot{Fields: append(response.Data.Items, DailyTodoField{ID: "fld3", Name: "日期", Type: 5}, DailyTodoField{ID: "fld4", Name: "时长", Type: 2}), complete: true}
 	var remote DailyTodoRemoteRecord
-	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"record_id":"rec1","fields":{"标题":[{"type":"text","text":"通勤"},{"type":"text","text":"播客"}],"状态":"待完成","日期":%d,"时长":30,"其他":"保留"}}`, date)), &remote); err != nil {
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"record_id":"rec1","fields":{"标题":[{"type":"text","text":"通勤"},{"type":"text","text":"播客"}],"状态":"待完成","日期":%d,"时长":30,"其他":"保留"}}`, date+7*60*60*1000)), &remote); err != nil {
 		t.Fatal(err)
 	}
 	snapshot.Records = []DailyTodoRemoteRecord{remote}
@@ -195,4 +195,28 @@ func TestDailyTodoDiscoveryRejectsIncompleteTableList(t *testing.T) {
 	client:= &http.Client{Transport:todoTransport(func(*http.Request)(*http.Response,error){return todoResponse(200,`{"code":0,"data":{"items":[],"has_more":false,"total":0}}`),nil})}
 	tables,err:=readDailyTodoTables(context.Background(),client,"token","base1")
 	if err!=nil||tables==nil||len(tables)!=0{t.Fatal("empty list must remain explicit",tables,err)}
+}
+
+
+func TestDailyTodoPreviewReturnsEveryInvalidRecord(t *testing.T) {
+	var response struct { Data struct{ Items []DailyTodoField } }
+	if err:=json.Unmarshal([]byte(todoFieldsPage),&response);err!=nil{t.Fatal(err)}
+	snapshot:= &DailyTodoSnapshot{Fields:append(response.Data.Items,DailyTodoField{ID:"fld3",Name:"开始干活",Type:5}),complete:true}
+	for _,raw:=range []string{
+		`{"record_id":"rec1","fields":{"标题":"真实标题一","状态":"待完成"}}`,
+		`{"record_id":"rec2","fields":{"标题":"真实标题二","状态":"待完成","开始干活":null}}`,
+		`{"record_id":"rec3","fields":{"标题":"真实标题三","状态":"待完成","开始干活":"invalid"}}`,
+	}{
+		var row DailyTodoRemoteRecord
+		if err:=json.Unmarshal([]byte(raw),&row);err!=nil{t.Fatal(err)}
+		snapshot.Records=append(snapshot.Records,row)
+	}
+	mapping:=DailyTodoFieldMapping{TitleField:"fld1",StatusField:"fld2",DateField:"fld3",FieldTypes:map[string]int{"fld1":1,"fld2":3,"fld3":5},StatusOptionIDs:map[DailyTodoState]string{DailyTodoPending:"opt1",DailyTodoCompleted:"opt2",DailyTodoCancelled:"opt3"}}
+	ops,err:=PreviewDailyTodoSnapshot(snapshot,mapping,DailyTodoPlanInput{Today:"2026-12-04"},time.UTC)
+	issues,ok:=err.(*DailyTodoRecordIssues)
+	if ops!=nil||!ok||len(issues.Issues)!=3{t.Fatal(ops,err)}
+	for i,issue:=range issues.Issues{
+		if issue.RecordID!=snapshot.Records[i].ID||issue.Title==""||issue.FieldName!="开始干活"{t.Fatal(issue)}
+	}
+	if issues.Issues[0].Reason!="缺少日期"||issues.Issues[1].Reason!="缺少日期"||issues.Issues[2].Reason=="缺少日期"{t.Fatal(issues)}
 }

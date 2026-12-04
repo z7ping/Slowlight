@@ -4,7 +4,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
   Widget _card({
     Key? key,
     required Widget child,
-    EdgeInsetsGeometry padding = const EdgeInsets.all(16),
+    EdgeInsetsGeometry padding = const EdgeInsets.all(SlowlightSpacing.xxxl),
     Color? color,
     Border? border,
   }) {
@@ -29,8 +29,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
               : fxSubtleSurface(context),
       foregroundColor:
           accent ? activePalette.accent : theme.colorScheme.onSurfaceVariant,
-      borderRadius: SlowlightRadius.pill,
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      variant: FxChipVariant.secondary,
     );
   }
 
@@ -111,25 +110,22 @@ extension _FeishuScreenSections on _FeishuScreenState {
                         const FxSectionHeader(title: '每日 TODO 同步'),
                         Text(
                           _cloud
-                              ? '按字段映射同步习惯排期与打卡到已有待办表。'
+                              ? _todoSummaryText
                               : '每日 TODO 目前仅支持云端执行；本机标准表同步不受影响。',
                           style: SlowlightTypography.caption(context),
                         ),
+                        if (_cloud && _todoStatusText.isNotEmpty)
+                          Text(_todoStatusText, style: SlowlightTypography.secondary(context)),
                         const SizedBox(height: SlowlightSpacing.md),
-                        FxButton(
-                          label: '进入同步工作区',
-                          variant: FxButtonVariant.outline,
-                          onPressed: !_cloud || !_isConfigured ||
-                                  _hasConfigurationDraft || _busyWithFeishu
-                              ? null
-                              : () => Navigator.of(context).push<void>(
-                                    MaterialPageRoute(
-                                      builder: (_) => DailyTodoScreen(
-                                        repository: _integration,
-                                      ),
-                                    ),
-                                  ),
-                        ),
+                        FxActionBar(actions: [
+                          FxButton(
+                            label: '进入同步工作区',
+                            onPressed: !_cloud || !_isConfigured ||
+                                    _hasConfigurationDraft || _busyWithFeishu
+                                ? null
+                                : _openTodoWorkspace,
+                          ),
+                        ]),
                         if (_cloud && !_isConfigured)
                           Text('请先保存云端飞书应用凭据。',
                               style: SlowlightTypography.caption(context)),
@@ -337,11 +333,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                 leading: const Icon(LucideIcons.link2, size: 18),
               ),
               const SizedBox(height: SlowlightSpacing.xl),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: SlowlightSpacing.xs,
-                runSpacing: SlowlightSpacing.xs,
-                children: [
+              FxDialogActions(actions: [
                   if (_isConfigured)
                     FxButton(
                       label: '取消修改',
@@ -378,7 +370,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
           ),
         ),
         const SizedBox(height: SlowlightSpacing.xl),
-        const FxSectionHeader(title: '数据模板', trailing: '首次连接建议从这里开始'),
+        const FxSectionHeader(title: '标准数据模板', trailing: '仅用于标准数据表'),
         const SizedBox(height: SlowlightSpacing.xs),
         _card(
           child: Column(
@@ -425,12 +417,9 @@ extension _FeishuScreenSections on _FeishuScreenState {
                 ],
               ),
               const SizedBox(height: SlowlightSpacing.md),
-              Wrap(
-                spacing: SlowlightSpacing.xs,
-                runSpacing: SlowlightSpacing.xs,
-                children: [
-                  FxButton(
-                    label: _cloud ? '配置已有待办表映射' : (_isConnecting ? '绑定中…' : '绑定现有表格'),
+              FxActionBar(actions: [
+                  if (!_cloud) FxButton(
+                    label: _isConnecting ? '绑定中…' : '绑定现有表格',
                     icon: LucideIcons.link2,
                     variant: FxButtonVariant.outline,
                     onPressed: !_isConfigured || _busyWithFeishu ? null : _connectExisting,
@@ -438,14 +427,14 @@ extension _FeishuScreenSections on _FeishuScreenState {
                   FxButton(
                     label: _isCreatingTemplate ? '创建中…' : '创建数据模板',
                     icon: LucideIcons.sparkles,
-                    onPressed: !_isConfigured || _busyWithFeishu ? null : _createTemplate,
+                    onPressed: !_isConfigured || _busyWithFeishu || _hasConfigurationDraft ? null : _createTemplate,
                   ),
                 ],
               ),
               if (!_isConfigured) ...[
                 const SizedBox(height: SlowlightSpacing.xs),
                 Text(
-                  '请先保存应用凭据，才能创建或绑定数据表。',
+                  '请先保存应用凭据，再使用标准数据模板。',
                   style: SlowlightTypography.caption(context),
                 ),
               ],
