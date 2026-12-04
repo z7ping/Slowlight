@@ -17,7 +17,7 @@ Never invalidRecord() => throw const RecordException(RecordFailure.invalid);
 
 // Reject malformed UTF-16, but allow literal U+FFFD.
 bool validRecordText(String value, int maxBytes) {
-  if (value.contains('\u0000') || utf8.encode(value).length > maxBytes) {
+  if (value.contains('\u0000')) {
     return false;
   }
   final units = value.codeUnits;
@@ -31,7 +31,7 @@ bool validRecordText(String value, int maxBytes) {
       return false;
     }
   }
-  return true;
+  return utf8.encode(value).length <= maxBytes;
 }
 
 String recordDay(DateTime date) =>
