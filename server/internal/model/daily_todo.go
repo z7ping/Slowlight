@@ -11,6 +11,8 @@ type DailyTodoTarget struct {
 	AppToken       string    `gorm:"size:128;not null;uniqueIndex:idx_daily_todo_target,priority:1"`
 	TableID        string    `gorm:"size:128;not null;uniqueIndex:idx_daily_todo_target,priority:2"`
 	ConfigJSON     string    `gorm:"type:text;not null"`
+	DisplayJSON    string    `gorm:"type:text"`
+	PreviewJSON    string    `gorm:"type:text"`
 	Revision       uint64    `gorm:"not null;default:1"`
 	ManualVerified bool      `gorm:"not null;default:false"`
 	AutoEnabled    bool      `gorm:"not null;default:false;index:idx_daily_todo_due,priority:1"`
