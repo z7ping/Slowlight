@@ -244,6 +244,87 @@ class LocalRecordRepository {
     });
   }
 
+  // Explicit associations are local metadata, not actions on the target.
+  static const _maxLinks = 64;
+
+  (String, bool) _target(String kind) => switch (kind) {
+    'task' => ('tasks', true),
+    'habit' => ('habits', true),
+    'session' => ('work_sessions', false),
+    _ => invalidRecord(),
+  };
+
+  Future<bool> _targetAvailable(
+      DatabaseExecutor db, String kind, int id) async {
+    if (id <= 0) invalidRecord();
+    final spec = _target(kind);
+    final rows = await db.query(spec.$1, columns: ['id'],
+        where: 'id = ?' + (spec.$2 ? ' AND deleted_at IS NULL' : ''),
+        whereArgs: [id], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<List<Map<String, Object?>>> listLinks(RecordKind kind, int id) async {
+    final db = await _open();
+    return db.transaction((txn) async {
+      await _read(txn, kind, id);
+      final rows = await txn.query('record_links',
+          where: 'record_kind = ? AND record_id = ?',
+          whereArgs: [kind.name, id],
+          orderBy: 'target_kind ASC, target_id ASC', limit: _maxLinks + 1);
+      if (rows.length > _maxLinks) _conflict();
+      return [
+        for (final row in rows)
+          {
+            'kind': row['target_kind'],
+            'id': row['target_id'],
+            'available': await _targetAvailable(txn,
+                row['target_kind'] as String, row['target_id'] as int),
+          },
+      ];
+    });
+  }
+
+  Future<Map<String, Object?>> setLink(RecordKind kind, int id, int expected,
+      String targetKind, int targetId, {required bool attached}) async {
+    _target(targetKind);
+    if (id <= 0 || targetId <= 0 || expected < 1) invalidRecord();
+    final db = await _open();
+    return db.transaction((txn) async {
+      final row = await _read(txn, kind, id);
+      if (row['local_revision'] != expected) _conflict();
+      const owner = 'record_kind = ? AND record_id = ?';
+      const match = owner + ' AND target_kind = ? AND target_id = ?';
+      final args = [kind.name, id, targetKind, targetId];
+      final existing = await txn.query('record_links',
+          columns: ['target_id'], where: match, whereArgs: args, limit: 1);
+      if (existing.isNotEmpty == attached) return row;
+      final now = _stamp();
+      if (attached) {
+        final count = await txn.rawQuery(
+            'SELECT COUNT(*) AS n FROM record_links WHERE ' + owner,
+            [kind.name, id]);
+        if ((count.single['n'] as int) >= _maxLinks) invalidRecord();
+        if (!await _targetAvailable(txn, targetKind, targetId)) _notFound();
+        await txn.insert('record_links', {
+          'record_kind': kind.name, 'record_id': id,
+          'target_kind': targetKind, 'target_id': targetId,
+          'created_at': now,
+        });
+      } else {
+        final count = await txn.delete('record_links',
+            where: match, whereArgs: args);
+        if (count != 1) _conflict();
+      }
+      final changed = await txn.update(_table(kind), {
+        'local_revision': expected + 1, 'updated_at': now,
+      }, where: 'id = ? AND local_revision = ? AND deleted_at IS NULL',
+          whereArgs: [id, expected]);
+      if (changed != 1) _conflict();
+      return _read(txn, kind, id);
+    });
+  }
+
   Future<Map<String, Object?>> setDeleted(RecordKind kind, int id, {
       required int localRevision, required int sourceRevision,
       required bool deleted,

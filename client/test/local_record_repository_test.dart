@@ -140,6 +140,37 @@ void main() {
     expect((await repo.get(summary, id))['deleted_at'], isNull);
   });
 
+  test('explicit associations preserve targets and allow detaching a deleted target', () async {
+    await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
+    final row = await repo.createManual(output, 'links', draft());
+    final id = row['id'] as int;
+    await expectLater(repo.setLink(output, id, 1, 'task', 2, attached: true),
+        failure(RecordFailure.notFound));
+    final linked = await repo.setLink(output, id, 1, 'task', 1, attached: true);
+    expect(linked['local_revision'], 2);
+    expect((await repo.setLink(output, id, 2, 'task', 1, attached: true))['local_revision'], 2);
+    await expectLater(repo.setLink(output, id, 1, 'task', 1, attached: false),
+        failure(RecordFailure.conflict));
+    expect(await repo.listLinks(output, id), [{'kind': 'task', 'id': 1, 'available': true}]);
+    expect((await db.query('tasks')).single['title'], 'unrelated task');
+    await db.update('tasks', {'deleted_at': '2026-12-04'});
+    expect(await repo.listLinks(output, id), [{'kind': 'task', 'id': 1, 'available': false}]);
+    expect((await repo.setLink(output, id, 2, 'task', 1, attached: false))['local_revision'], 3);
+    expect(await repo.listLinks(output, id), isEmpty);
+  });
+
+  test('legacy tag deletion guard protects live and deleted records', () async {
+    await RecordSchema.guardTagDeletion(db, 1);
+    final row = await repo.createManual(output, 'guard', draft());
+    final id = row['id'] as int;
+    await expectLater(RecordSchema.guardTagDeletion(db, 1), throwsStateError);
+    await repo.setDeleted(output, id, localRevision: 1, sourceRevision: 0, deleted: true);
+    await expectLater(RecordSchema.guardTagDeletion(db, 1), throwsStateError);
+    await repo.setDeleted(output, id, localRevision: 2, sourceRevision: 0, deleted: false);
+    await repo.editSupplement(output, id, 3, note: '', tagIds: []);
+    await RecordSchema.guardTagDeletion(db, 1);
+  });
+
   test('validation rejects invalid dates, credentials, future facts and malformed text', () {
     expect(validRecordDay('2026-02-30'), isFalse);
     expect(validRecordDay('0000-01-01'), isFalse);

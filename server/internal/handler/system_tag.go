@@ -254,6 +254,7 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
             if err := tx.Model(&model.LegacySystemTagAlias{}).
                 Where("user_id = ? AND tag_id = ?", userID, alias.TagID).Count(&other).Error; err != nil { return err }
             if other == 0 {
+                if err := guardRecordTagDeletion(tx, userID, alias.TagID); err != nil { return err }
                 // Removing a managed label also removes its canonical associations.
                 for _, link := range []interface{}{&model.TaskTag{}, &model.HabitTag{}, &model.WorkSessionTag{}, &model.ReflectionTag{}} {
                     if err := tx.Where("tag_id = ?", alias.TagID).Delete(link).Error; err != nil { return err }
@@ -279,6 +280,10 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
         undoToken = token
         return nil
     }); err != nil {
+        if errors.Is(err, errRecordTagInUse) {
+            c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，暂不可删除"})
+            return
+        }
         if errors.Is(err, errImpactChanged) {
             c.JSON(http.StatusConflict, gin.H{"error": "标签关联已变化，请重新核对删除范围"})
             return
