@@ -89,6 +89,14 @@ void main() {
     await tester.tap(find.text('读取数据表'));
     await tester.pumpAndSettle();
     expect(find.text('映射关系预览'), findsOneWidget);
+    final save = find.widgetWithText(FxButton, '保存配置');
+    final discard = find.widgetWithText(FxButton, '放弃草稿');
+    final saveRect = tester.getRect(save);
+    expect(saveRect.right, greaterThan(1100), reason: 'UI-03: footer primary action right anchored');
+    expect(tester.getRect(discard).right, lessThan(saveRect.left));
+    expect(tester.widget<FxButton>(save).onPressed, isNull);
+    final statusChip = tester.widget<FxChip>(find.widgetWithText(FxChip, '未绑定'));
+    expect(statusChip.variant, FxChipVariant.secondary);
     final summary = find.byKey(const ValueKey('daily-todo-mapping-summary'));
     expect(tester.widget<Text>(summary).data, contains('字段 0/6'));
     final template = find.byKey(const ValueKey('daily-todo-mapping-template'));
@@ -96,6 +104,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(summary).data, contains('字段 3/6 · 状态 3/3'));
     expect(tester.widget<Text>(summary).data, contains('3 个可选未映射'));
+    expect(tester.widget<FxButton>(save).onPressed, isNotNull);
     expect(find.text('事项'), findsOneWidget);
     expect(find.text('排期标题：fldTitle'), findsNothing);
     final category = find.byKey(const ValueKey('daily-todo-field-category'));
