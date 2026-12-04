@@ -256,7 +256,10 @@ func main() {
 		port = "8080"
 	}
 	diagnostics.Logger().Info("服务启动", "event.name", "service.starting", "server.port", port)
-	r.Run(":" + port)
+	if err := r.Run(":" + port); err != nil {
+		diagnostics.Logger().Error("服务监听失败", "event.name", "service.listen.failed", "error.type", diagnostics.ErrorType(err))
+		os.Exit(1)
+	}
 }
 
 func getCorsOrigins() []string {
