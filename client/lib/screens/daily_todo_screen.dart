@@ -165,12 +165,20 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }) async {
     await _assertAccount();
     final epoch = _epoch;
-    final response = await widget.repository.dailyTodo(operation,
-        body: body,
-        query: {...?query, 'account_id': '$_account'});
-    await _assertAccount();
-    if (!_current(epoch)) throw StateError('请求所属工作区已变化');
-    return response;
+    try {
+      final response = await widget.repository.dailyTodo(operation,
+          body: body,
+          query: {...?query, 'account_id': '$_account'});
+      await _assertAccount();
+      if (!_current(epoch)) throw StateError('请求所属工作区已变化');
+      return response;
+    } catch (_) {
+      // A rejected preview contains remote row titles too. Apply the same
+      // account/epoch boundary as a successful response.
+      await _assertAccount();
+      if (!_current(epoch)) throw StateError('请求所属工作区已变化');
+      rethrow;
+    }
   }
 
   Future<void> _initialize() async {
