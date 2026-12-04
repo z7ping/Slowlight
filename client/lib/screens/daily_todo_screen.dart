@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/daily_todo_draft.dart';
@@ -13,7 +16,8 @@ part 'daily_todo_screen_sections.dart';
 class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
   final Future<int?> Function()? accountId;
-  const DailyTodoScreen({super.key, required this.repository, this.accountId});
+  final String? initialLink;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink});
 
   @override
   State<DailyTodoScreen> createState() => _DailyTodoScreenState();
@@ -131,7 +135,11 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (!DataModeManager().isCloud) throw StateError('本机模式不支持每日 TODO');
       _account = await _readAccount();
       if (_account == null) throw StateError('请先登录云端账号');
-      await _refreshWorkspace(selectInitial: true);
+      await _refreshWorkspace(selectInitial: widget.initialLink == null);
+      if (!_current(epoch)) return;
+      if (widget.initialLink != null) {
+        setState(() { _link.text = widget.initialLink!; });
+      }
       if (_targetId != null) await _loadRecords();
       if (_current(epoch)) setState(() => _loaded = true);
     } catch (error) {
@@ -276,7 +284,6 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _selectTarget(matches.isEmpty ? {} : matches.single);
           _app = app; _table = table; _link.text = link;
           if (matches.isEmpty) {
-            _draft.applyTemplate(fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
             _dirty = true;
           }
         }
@@ -560,12 +567,75 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     }, write: true);
   }
 
-  Future<void> _saveTemplate() async {
+  Future<void> _importMapping() async {
+    if (_busy || !_inspected || _blocked) return;
+    final controller = TextEditingController(text: _draft.validate(_fields) == null
+        ? const JsonEncoder.withIndent('  ').convert(_draft.exportMapping(_app, _table)) : '');
+    final epoch = _epoch;
+    final app = _app, table = _table;
+    try {
+      final raw = await _editor<String>('导入或编辑 JSON 映射', (ctx) => Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('粘贴当前目标表的 ID 映射。校验通过后仅更新草稿，保存前不会影响同步。'),
+          const SizedBox(height: SlowlightSpacing.md),
+          FxInput(label: 'JSON', controller: controller, minLines: 4, maxLines: 10,
+              maxLength: 16000, autocorrect: false, enableSuggestions: false),
+          const SizedBox(height: SlowlightSpacing.md),
+          _editorActions(ctx, () => Navigator.of(ctx).pop(controller.text.trim())),
+        ],
+      ));
+      if (raw == null || !_current(epoch) || _busy || !_inspected || app != _app || table != _table) return;
+      String? error;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map<String, dynamic>) throw const FormatException('映射须为 JSON 对象');
+        error = _draft.importMapping(decoded, app, table, _fields);
+      } on FormatException {
+        error = 'JSON 格式无效';
+      }
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
+      _edit(() {});
+      setState(() { _error = null; _notice = 'ID 映射已导入，请确认并保存配置'; });
+    } finally { controller.dispose(); }
+  }
+
+  Future<void> _exportMapping() async {
+    if (_busy || !_inspected || _draft.validate(_fields) != null) return;
+    final epoch = _epoch;
+    try {
+      await Clipboard.setData(ClipboardData(text:
+        const JsonEncoder.withIndent('  ').convert(_draft.exportMapping(_app, _table))));
+      if (_current(epoch)) setState(() => _notice = 'JSON 映射已复制，不含凭据或原行 ID');
+    } catch (_) {
+      if (_current(epoch)) setState(() => _error = '无法复制 JSON 映射');
+    }
+  }
+
+  void _applyMappingTemplate(Map<String, dynamic> tpl) {
+    if (_busy || _blocked || !_inspected) return;
+    if (tpl['ExactMapping'] != null) {
+      final error = _draft.importMapping(todoMap(tpl['ExactMapping']), _app, _table, _fields);
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
+      _edit(() {});
+    } else {
+      _edit(() => _draft.applyTemplate(_fields, todoMap(tpl['Fields']), todoMap(tpl['Statuses'])));
+    }
+    setState(() => _error = null);
+  }
+
+  Future<void> _saveTemplate({bool exact = false}) async {
     if (_dirty || _targetId == null || _busy) return;
-    final name = await _textEditor('保存为我的模板', '模板名称', '',
-      description: '仅保存字段语义和状态名称，不保存目标表或原行 ID。');
+    final name = await _textEditor(exact ? '保存当前表 ID 模板' : '保存为我的模板', '模板名称', '',
+      description: exact ? '仅用于当前目标表，保存字段及状态 ID，不保存凭据或原行 ID。' : '仅保存字段语义和状态名称，不保存目标表或原行 ID。');
     if (name == null || name.isEmpty || !mounted || _blocked) return;
-    if (_templates.any((t) => t['Name'] == name)) {
+    if (_templates.any((t) => t['Builtin'] != true && t['Name'] == name)) {
       final replace = await FxDialog.confirm(
         context: context, title: '覆盖同名模板？', content: '将更新「$name」的字段与状态规则。',
         confirmText: '覆盖模板',
@@ -573,7 +643,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (replace != true || !mounted || _blocked) return;
     }
     await _perform(() async {
-      await _request('templates', body: {..._requestContext(), 'name': name});
+      await _request('templates', body: {..._requestContext(), 'name': name, 'target_specific': exact});
       await _refreshWorkspace();
       setState(() => _notice = '个人模板已保存');
     }, write: true);
