@@ -162,5 +162,97 @@
       "valid": false,
       "want": ""
     }
+  ],
+  "name_cases": [
+    {
+      "raw": "  成果  ",
+      "want": "成果",
+      "valid": true
+    },
+    {
+      "raw": " é ",
+      "want": "é",
+      "valid": true
+    },
+    {
+      "raw": "é",
+      "want": "é",
+      "valid": true
+    },
+    {
+      "raw": "É",
+      "want": "É",
+      "valid": true
+    },
+    {
+      "raw": "Å",
+      "want": "Å",
+      "valid": true
+    },
+    {
+      "raw": "Å",
+      "want": "Å",
+      "valid": true
+    },
+    {
+      "raw": "각",
+      "want": "각",
+      "valid": true
+    },
+    {
+      "raw": "à̕",
+      "want": "à̕",
+      "valid": true
+    },
+    {
+      "raw": "Ａ",
+      "want": "Ａ",
+      "valid": true
+    },
+    {
+      "raw": "A",
+      "want": "A",
+      "valid": true
+    },
+    {
+      "raw": "﻿A﻿",
+      "want": "﻿A﻿",
+      "valid": true
+    },
+    {
+      "raw": "🏃",
+      "want": "🏃",
+      "valid": true
+    },
+    {
+      "raw": "　",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "a\u0000b",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "éééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "want": "éééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "valid": true
+    },
+    {
+      "raw": "ééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "want": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "valid": true
+    },
+    {
+      "raw": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "want": "",
+      "valid": false
+    }
   ]
 }
