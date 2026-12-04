@@ -17,7 +17,8 @@ class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
   final Future<int?> Function()? accountId;
   final String? initialLink;
-  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink});
+  final String? suggestedLink;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink, this.suggestedLink});
 
   @override
   State<DailyTodoScreen> createState() => _DailyTodoScreenState();
@@ -141,8 +142,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (_account == null) throw StateError('请先登录云端账号');
       await _refreshWorkspace(selectInitial: widget.initialLink == null);
       if (!_current(epoch)) return;
-      if (widget.initialLink != null) {
-        setState(() { _link.text = widget.initialLink!; });
+      final link = widget.initialLink ?? (_targetId == null ? widget.suggestedLink : null);
+      if (link != null && link.isNotEmpty) {
+        setState(() { _link.text = link; });
       }
       if (_targetId != null) await _loadRecords();
       if (_current(epoch)) setState(() => _loaded = true);
