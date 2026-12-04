@@ -257,7 +257,7 @@ func (h *Handler) ConnectExisting(c *gin.Context) {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error":"该表不符合旧版标准任务表，请使用每日 TODO 工作区配置字段映射","code":"feishu_mapping_required"})
 			return
 		}
-		diagnostics.ForContext(c.Request.Context()).Error("绑定外部表格失败", "event.name", "integration.binding.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("绑定外部表格失败", "event.name", "integration.binding.failed")
 		c.JSON(http.StatusBadGateway, gin.H{"error":"绑定现有表格失败，请检查表格访问权限或链接"})
 		return
 	}
@@ -297,7 +297,7 @@ func (h *Handler) SyncAll(c *gin.Context) {
 
 	result, err := provider.SyncTo(credentials, tableIDs, syncData)
 	if err != nil {
-		diagnostics.ForContext(c.Request.Context()).Error("外部数据同步失败", "event.name", "integration.sync.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("外部数据同步失败", "event.name", "integration.sync.failed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步失败: " + err.Error()})
 		return
 	}
@@ -365,7 +365,7 @@ func (h *Handler) syncSingleType(c *gin.Context, tableType string) {
 
 	result, err := provider.SyncTo(credentials, tableIDs, filteredData)
 	if err != nil {
-		diagnostics.ForContext(c.Request.Context()).Error("外部数据同步失败", "event.name", "integration.sync.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("外部数据同步失败", "event.name", "integration.sync.failed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步失败: " + err.Error()})
 		return
 	}
@@ -419,7 +419,7 @@ func (h *Handler) ListCalendars(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error":"飞书应用缺少日历读取权限，请开通 calendar:calendar:readonly 或 calendar:calendar 后刷新","code":"feishu_calendar_scope_missing"})
 			return
 		}
-		diagnostics.ForContext(c.Request.Context()).Error("获取日历列表失败", "event.name", "integration.calendar.list.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("获取日历列表失败", "event.name", "integration.calendar.list.failed")
 		c.JSON(http.StatusBadGateway, gin.H{"error": "获取日历列表失败"})
 		return
 	}
@@ -459,7 +459,7 @@ func (h *Handler) SyncToCalendar(c *gin.Context) {
 
 	result, err := provider.SyncToCalendar(credentials, req.CalendarID, calendarData)
 	if err != nil {
-		diagnostics.ForContext(c.Request.Context()).Error("外部日历同步失败", "event.name", "integration.calendar.sync.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("外部日历同步失败", "event.name", "integration.calendar.sync.failed")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步日历失败: " + err.Error()})
 		return
 	}
