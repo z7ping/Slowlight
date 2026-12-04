@@ -49,6 +49,8 @@ void main() {
 
   test('migration snapshot includes all eight tables, stable IDs and tombstones', () async {
     await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
+    await db.execute('CREATE TABLE legacy_system_tag_aliases (system_tag_id INTEGER PRIMARY KEY, tag_id INTEGER NOT NULL)');
+    await db.insert('legacy_system_tag_aliases', {'system_tag_id': 7, 'tag_id': 1});
     final result = await repo.createManual(output, 'migration-request', draft());
     final id = result['id'] as int;
     final linked = await repo.setLink(output, id, 1, 'task', 1, attached: true);
@@ -60,7 +62,8 @@ void main() {
         RecordSchema.migrationSnapshot(txn, {'task': <int>{},
           'habit': <int>{}, 'session': <int>{}})))!;
     expect(domain['version'], 1);
-    expect(domain.keys.toSet(), {'version', ...RecordSchema.migrationTables});
+    expect(domain.keys.toSet(), {'version', 'tag_aliases', ...RecordSchema.migrationTables});
+    expect(domain['tag_aliases'], [{'system_tag_id': 7, 'tag_id': 1}]);
     final migrated = (domain['output_records'] as List).single as Map;
     expect(migrated['id'], id);
     expect(migrated['local_revision'], 3);
