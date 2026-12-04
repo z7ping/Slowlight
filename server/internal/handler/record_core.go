@@ -56,6 +56,7 @@ func recordSpecFor(kind string) (recordSpec, error) {
 }
 
 func recordName(raw string) (string, error) {
+	if !utf8.ValidString(raw) { return "", errRecordInput }
 	name := norm.NFC.String(strings.TrimSpace(raw))
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 50 || strings.ContainsRune(name, 0) {
 		return "", errRecordInput
@@ -435,4 +436,39 @@ func setRecordDeleted(db *gorm.DB,userID uint,kind string,id uint,localRevision,
 		return err
 	})
 	return result,err
+}
+
+
+// readRecordByRequest reconciles an uncertain create without issuing a new
+// mutation. It also returns tombstone status and the current versions.
+func readRecordByRequest(db *gorm.DB,userID uint,kind,requestID string) (recordRow,error) {
+	spec,err:=recordSpecFor(kind)
+	if err!=nil || userID==0 || requestID=="" || strings.TrimSpace(requestID)!=requestID || !recordText(requestID,100) { return recordRow{},errRecordInput }
+	var row recordRow
+	if err:=db.Table(spec.table).Where("user_id = ? AND client_request_id = ? AND source_id IS NULL",userID,requestID).Select("id").Take(&row).Error; err!=nil { return recordRow{},err }
+	return readRecordRow(db,spec,userID,row.ID,true)
+}
+
+// The basic list is bounded and omits large bodies; detail reads remain
+// explicit. Date/period filters and the integrated review query follow.
+type recordListItem struct {
+	ID uint
+	TypeID uint
+	Title string
+	SourceID *uint
+	LocalRevision int
+	SourceRevision int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func listRecords(db *gorm.DB,userID uint,kind string,beforeID uint,limit int) ([]recordListItem,error) {
+	spec,err:=recordSpecFor(kind)
+	if err!=nil || userID==0 || limit<1 || limit>100 { return nil,errRecordInput }
+	rows:=make([]recordListItem,0)
+	q:=db.Table(spec.table).Select("id,type_id,title,source_id,local_revision,source_revision,created_at,updated_at").
+		Where("user_id = ? AND deleted_at IS NULL",userID)
+	if beforeID!=0 { q=q.Where("id < ?",beforeID) }
+	err=q.Order("id DESC").Limit(limit).Find(&rows).Error
+	return rows,err
 }
