@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
-/// Internal input contract for local record operations. Transport and exact
-/// cross-version Unicode parity remain separate release gates.
+import 'record_name_unicode15.dart';
+
+/// Internal input contract for local record operations. Names use the shared
+/// Unicode 15 stream-safe repertoire; transport remains a separate release gate.
 enum RecordKind { output, summary }
 
 enum RecordFailure { invalid, notFound, conflict, deleted, sourceOwned }
@@ -85,6 +87,7 @@ String validateRecordName(String value) {
   // Validate the original encoding before normalization can replace malformed
   // UTF-16. Apply the 50-code-point limit to the normalized result, as Go does.
   if (!validRecordText(trimmed, 0x7fffffff)) invalidRecord();
+  if (!recordNameInCommonUnicode(trimmed)) invalidRecord();
   final name = unorm.nfc(trimmed);
   if (name.isEmpty || !validRecordText(name, 200) || name.runes.length > 50) {
     invalidRecord();
