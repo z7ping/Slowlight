@@ -24,6 +24,8 @@ TARGETS = (
     "test/screens/stats_screen_test.dart",
     "test/screens/settings_appearance_rest_test.dart",
     "test/screens/migration_history_dialog_test.dart",
+    "test/screens/feishu_screen_mode_switch_test.dart",
+    "test/screens/daily_todo_mapping_preview_test.dart",
     "test/widgets/habit_editor_sheet_test.dart",
     "test/widgets/habit_editor_v3_recovery_test.dart",
     "test/widgets/task_detail_sheet_test.dart",
