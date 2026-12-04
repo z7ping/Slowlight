@@ -36,6 +36,35 @@ type MigrationSnapshot struct {
 	HabitLogs      []MigrationLog     `json:"habit_logs"`
 	Sessions       []MigrationSession `json:"sessions"`
 }
+// UnmarshalJSON rejects unsupported top-level snapshot fields before preview,
+// execution or receipt lookup. Keep legacy nested row decoding: habit goal
+// history can contain local SQLite metadata that the existing protocol ignores.
+// A distinct alias preserves the original JSON representation and fingerprints.
+func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("migration snapshot must be an object")
+	}
+	for key := range fields {
+		switch strings.ToLower(key) {
+		case "source_id", "conflict_policy", "conflict_choices", "preview_version",
+			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions":
+		default:
+			return errors.New("unsupported migration snapshot field")
+		}
+	}
+	type legacySnapshot MigrationSnapshot
+	var decoded legacySnapshot
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*s = MigrationSnapshot(decoded)
+	return nil
+}
+
 type MigrationSubtask struct {
 	LocalID     uint   `json:"id"`
 	TaskID      uint   `json:"task_id"`
