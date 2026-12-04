@@ -1,5 +1,5 @@
 // UI draft for the daily TODO workspace. Server field IDs remain authoritative;
-// templates carry semantic names only and must be confirmed against live fields.
+// reusable templates suggest names or exact IDs; both are checked against live fields.
 Map<String, dynamic> todoMap(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
@@ -9,9 +9,24 @@ List<Map<String, dynamic>> todoList(Object? value) => value is List
 
 String todoText(Object? value) => value?.toString() ?? '';
 
+enum DailyTodoMappingState {
+  mapped('已映射'),
+  optionalUnmapped('可选未映射'),
+  requiredUnmapped('必填未映射'),
+  stale('已失效'),
+  incompatible('类型不符'),
+  duplicate('重复映射'),
+  unavailable('请先确认状态字段');
+
+  const DailyTodoMappingState(this.label);
+  final String label;
+  bool get blocking => this != DailyTodoMappingState.mapped &&
+      this != DailyTodoMappingState.optionalUnmapped;
+}
+
 class DailyTodoDraft {
   static const roles = <String, String>{
-    'date': '排期日期', 'title': '飞书标题', 'time': '开始时间',
+    'date': '排期日期', 'title': '排期标题', 'time': '开始时间',
     'duration': '计划时长', 'category': '分类', 'status': '完成状态',
   };
   static const fieldTypes = <String, int>{
@@ -118,30 +133,54 @@ class DailyTodoDraft {
     return null;
   }
 
+  static bool isRequiredRole(String role) =>
+      role == 'date' || role == 'title' || role == 'status';
+
+  DailyTodoMappingState fieldMappingState(
+      List<Map<String, dynamic>> remote, String role) {
+    final id = fields[role] ?? '';
+    if (id.isEmpty) {
+      return isRequiredRole(role)
+          ? DailyTodoMappingState.requiredUnmapped
+          : DailyTodoMappingState.optionalUnmapped;
+    }
+    if (!remote.any((f) => f['field_id'] == id)) {
+      return DailyTodoMappingState.stale;
+    }
+    if (!optionsFor(remote, role).any((f) => f['field_id'] == id)) {
+      return DailyTodoMappingState.incompatible;
+    }
+    if (roles.keys.where((key) => fields[key] == id).length > 1) {
+      return DailyTodoMappingState.duplicate;
+    }
+    return DailyTodoMappingState.mapped;
+  }
+
+  DailyTodoMappingState statusMappingState(
+      List<Map<String, dynamic>> remote, String state) {
+    if (fieldMappingState(remote, 'status').blocking) {
+      return DailyTodoMappingState.unavailable;
+    }
+    final id = statuses[state] ?? '';
+    if (id.isEmpty) return DailyTodoMappingState.requiredUnmapped;
+    if (!statusOptions(remote).any((option) => option['id'] == id)) {
+      return DailyTodoMappingState.stale;
+    }
+    if (states.keys.where((key) => statuses[key] == id).length > 1) {
+      return DailyTodoMappingState.duplicate;
+    }
+    return DailyTodoMappingState.mapped;
+  }
+
   String? validate(List<Map<String, dynamic>> remote) {
     if (windowDays < 1 || windowDays > 90) return '维护窗口应为 1–90 天';
-    final used = <String>{};
     for (final role in roles.keys) {
-      final id = fields[role] ?? '';
-      if (id.isEmpty) {
-        if (role == 'date' || role == 'title' || role == 'status') {
-          return '请确认${roles[role]}字段';
-        }
-        continue;
-      }
-      if (!used.add(id) ||
-          !optionsFor(remote, role).any((f) => f['field_id'] == id)) {
-        return '${roles[role]}字段重复、失效或类型不符';
-      }
+      final state = fieldMappingState(remote, role);
+      if (state.blocking) return '${roles[role]}：${state.label}';
     }
-    final options = statusOptions(remote);
-    final usedStates = <String>{};
     for (final state in states.keys) {
-      final id = statuses[state];
-      if (id == null || !usedStates.add(id) ||
-          !options.any((o) => o['id'] == id)) {
-        return '请确认互不重复的三个状态选项';
-      }
+      final result = statusMappingState(remote, state);
+      if (result.blocking) return '${states[state]}：${result.label}';
     }
     return null;
   }
