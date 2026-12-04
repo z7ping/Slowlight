@@ -1,5 +1,5 @@
 // UI draft for the daily TODO workspace. Server field IDs remain authoritative;
-// templates carry semantic names only and must be confirmed against live fields.
+// reusable templates suggest names or exact IDs; both are checked against live fields.
 Map<String, dynamic> todoMap(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
@@ -20,7 +20,8 @@ enum DailyTodoMappingState {
 
   const DailyTodoMappingState(this.label);
   final String label;
-  bool get blocking => this != mapped && this != optionalUnmapped;
+  bool get blocking => this != DailyTodoMappingState.mapped &&
+      this != DailyTodoMappingState.optionalUnmapped;
 }
 
 class DailyTodoDraft {
