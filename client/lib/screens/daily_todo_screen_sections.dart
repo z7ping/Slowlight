@@ -91,7 +91,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       actions.add(primary(_tab == 4 ? '刷新记录' : '核对记录',
         _tab == 4 ? _refresh : () => _changeTab(4)));
     } else if (_showTargetEditor || _table.isEmpty) {
-      actions.add(primary('读取数据表', () => _inspect()));
+      actions.add(primary(_tab == 0 ? '读取数据表' : '选择目标表', _tab == 0 ? () => _inspect() : () => _changeTab(0)));
     } else if (_dirty) {
       actions.add(FxButton(label: '放弃草稿', variant: FxButtonVariant.outline,
         onPressed: _busy ? null : () async {
@@ -209,7 +209,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
           FxListTile(
             title: todoText(group.first['title']).trim().isEmpty ? '无标题记录' : todoText(group.first['title']),
             subtitle: group.map((i) => '${todoText(i['field_name'])}：${todoText(i['reason'])}').join('；'),
-            leading: Icon(LucideIcons.alertCircle, size: SlowlightIconSize.sm,
+            leading: Icon(LucideIcons.circleAlert, size: SlowlightIconSize.sm,
                 color: Theme.of(context).colorScheme.error),
             density: FxListTileDensity.detailed, showDivider: true),
         _caption('在飞书补齐或修正上述字段后重新预览。'),
@@ -294,7 +294,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         onPressed: _targetId == null || _busy ? null : () => _changeTab(4)), showDivider: true),
     _actions([
       FxButton(label: '历史补录', variant: FxButtonVariant.ghost, onPressed: _ready && !_busy ? () {
-        setState(() { _history = true; _invalidate(); _tab = 3; });
+        setState(() { _history = true; _invalidate(); _previewSummary = {}; _tab = 3; });
       } : null),
       FxButton(label: '切换目标表', variant: FxButtonVariant.ghost,
         onPressed: _busy || _writeUncertain || _targetBusy ? null : () {
@@ -530,9 +530,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             Expanded(flex: 3, child: Text(name)),
             const SizedBox(width: SlowlightSpacing.md),
             Expanded(flex: 4, child: selected != null && habit['deleted'] != true
-              ? FxInkWell(onTap: _busy ? null : () => _editHabit(id), child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
-                child: Text(title))) : _caption(title)),
+              ? FxButton(label: title, variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+                expanded: true, onPressed: _busy ? null : () => _editHabit(id)) : _caption(title)),
             const SizedBox(width: SlowlightSpacing.md),
             Semantics(label: '同步$name', child: FxSwitch(value: selected != null,
               onChanged: _busy ? null : (value) => _edit(() {
@@ -586,7 +585,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
                 selectedIndex: _history ? 1 : 0,
                 onChanged: (i) {
                   if (_busy) return;
-                  setState(() { _history = i == 1; _invalidate(); });
+                  setState(() { _history = i == 1; _invalidate(); _previewSummary = {}; });
                 }),
             if (_history) ...[
               _gap(),
@@ -655,8 +654,6 @@ extension _DailyTodoSections on _DailyTodoScreenState {
           if (_recordError != null) Text(_recordError!, style: TextStyle(
             color: Theme.of(context).colorScheme.error)),
           _actions([
-            FxButton(label: '刷新记录', variant: FxButtonVariant.outline,
-              onPressed: _busy || _targetId == null ? null : _refresh),
             if (_targetBusy) FxButton(label: '恢复遗留执行锁', variant: FxButtonVariant.outline,
               onPressed: _busy || _dirty ? null : _recover),
           ]),
