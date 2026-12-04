@@ -110,6 +110,8 @@ func main() {
 		r.POST("/api/tags", integrationTokens.Authorize("mcp:tags:write"), tagHandler.CreateTag)
 		r.PUT("/api/tags/:id", integrationTokens.Authorize("mcp:tags:write"), tagHandler.UpdateTag)
 		r.DELETE("/api/tags/:id", integrationTokens.Authorize("mcp:tags:delete"), tagHandler.DeleteTag)
+		api.GET("/tags/:id/usage", tagHandler.GetDeletionImpact)
+		api.POST("/tags/undo", tagHandler.UndoTagDelete)
 		r.GET("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:read"), tagLinksHandler.Get)
 		r.PUT("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:write"), tagLinksHandler.Put)
 

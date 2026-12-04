@@ -94,14 +94,14 @@ func validDeletionUndoToken(token string) bool {
 	return err == nil
 }
 
-// GET /undo-receipt?kind=list|system_tag&token=...
+// GET /undo-receipt?kind=list|system_tag|tag&token=...
 // A successful read proves the destructive write and its undo receipt
 // committed in the same transaction, even if the DELETE response was lost.
 // This endpoint is read-only, account scoped and does not consume the token.
 func GetDeletionUndoReceipt(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		kind := c.Query("kind")
-		if kind != "list" && kind != "system_tag" {
+		if kind != "list" && kind != "system_tag" && kind != "tag" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效撤销类型"})
 			return
 		}
