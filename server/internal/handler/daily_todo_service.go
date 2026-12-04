@@ -103,6 +103,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	bindings,err:=store.Bindings(ctx,target);if err!=nil{return p,err}
 	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),target.UserID,target.AppToken,target.TableID);if err!=nil{return p,err}
 	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return p,err}
+	p.snapshot=snapshot
 	_,states,err:=integration.ResolveDailyTodoFields(snapshot,p.config.Mapping.FieldTypes,p.config.Mapping.StatusField,p.config.Mapping.StatusOptionIDs);if err!=nil{return p,err}
 	input:=integration.DailyTodoPlanInput{Today:day,Bindings:map[integration.DailyTodoKey]string{},Choices:o.Choices}
 	dates:=map[integration.DailyTodoKey]string{}
@@ -112,6 +113,9 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	m:=p.config.Mapping
 	for _,slot:=range slots{
 		date,err:=time.ParseInLocation("2006-01-02",slot.Date,loc);if err!=nil{return p,err}
+		// Only a known schedule (or an actual historical fact) supplies a clock.
+		clock:=slot.PlannedTime;if o.historical(){clock=slot.ActualTime}
+		if clock!=""{at,e:=time.ParseInLocation("2006-01-02 15:04",slot.Date+" "+clock,loc);if e!=nil{return p,fmt.Errorf("每日 TODO 排期时间无效")};date=at}
 		state:=integration.DailyTodoPending;if slot.Completed{state=integration.DailyTodoCompleted}
 		fields:=map[string]any{m.TitleField:slot.Title,m.DateField:date.UnixMilli(),m.StatusField:states[state]}
 		if slot.HasPlan{
@@ -259,7 +263,7 @@ func StartDailyTodoCron(db *gorm.DB){
 
 // SaveConfig verifies the real target and selected habit ownership before
 // reserving it. It does not grant write permission or enable automatic sync.
-func(s DailyTodoService) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c integration.DailyTodoConfig)(model.DailyTodoTarget,error){
+func(s DailyTodoService) SaveConfig(ctx context.Context,userID uint,app,table string,revision uint64,c integration.DailyTodoConfig,link ...string)(model.DailyTodoTarget,error){
 	var empty model.DailyTodoTarget
 	if userID==0{return empty,fmt.Errorf("每日 TODO 账号未确认")}
 	if c.WindowDays==0{c.WindowDays=14}
@@ -271,9 +275,12 @@ func(s DailyTodoService) SaveConfig(ctx context.Context,userID uint,app,table st
 	if len(ids)>0{if err:=db.Model(&model.Habit{}).Where("user_id = ? AND id IN ?",userID,ids).Count(&count).Error;err!=nil{return empty,err}}
 	if count!=int64(len(ids)){return empty,fmt.Errorf("每日 TODO 存在无权访问或已删除的习惯")}
 	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(db),userID,app,table);if err!=nil{return empty,err}
-	snapshot,err:=remote.Snapshot(ctx);if err!=nil{return empty,err}
-	if _,_,err:=integration.ResolveDailyTodoFields(snapshot,c.Mapping.FieldTypes,c.Mapping.StatusField,c.Mapping.StatusOptionIDs);err!=nil{return empty,err}
-	return (integration.DailyTodoStore{DB:s.DB}).SaveConfig(ctx,userID,app,table,revision,c)
+	fields,err:=remote.Fields(ctx);if err!=nil{return empty,err}
+	if _,_,err:=integration.ResolveDailyTodoFields(&integration.DailyTodoSnapshot{Fields:fields},c.Mapping.FieldTypes,c.Mapping.StatusField,c.Mapping.StatusOptionIDs);err!=nil{return empty,err}
+	display:=dailyTodoDisplayMetadata(ctx,remote,table,fields)
+	if len(link)>0{display.Link=link[0]}
+	raw,err:=json.Marshal(display);if err!=nil{return empty,err}
+	return (integration.DailyTodoStore{DB:s.DB}).SaveConfig(ctx,userID,app,table,revision,c,string(raw))
 }
 
 // Reconcile verifies the selected remote record against the persisted attempt.
