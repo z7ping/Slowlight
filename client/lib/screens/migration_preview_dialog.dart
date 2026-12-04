@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../db/local_db.dart';
+import '../db/record_schema.dart';
 import '../main.dart' show authStateNotifier;
 import '../services/auth_service.dart';
 import '../services/data_mode_manager.dart';
@@ -52,6 +53,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     'habits',
     'habit_logs',
     'sessions',
+    ...RecordSchema.migrationTables,
   ];
   static const _labels = [
     '清单',
@@ -62,6 +64,14 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     '习惯',
     '打卡记录',
     '专注记录',
+    '成果/总结类型',
+    '来源',
+    '成果',
+    '总结',
+    '外部身份',
+    '成果标签',
+    '总结标签',
+    '显式关联',
   ];
   static const _policies = [
     ('cloud', '保留云端', '复用云端同名实体，关联数据按映射迁移'),
@@ -123,6 +133,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         'SELECT COUNT(*) AS count FROM habits WHERE deleted_at IS NULL',
         'SELECT COUNT(*) AS count FROM habit_logs',
         'SELECT COUNT(*) AS count FROM work_sessions',
+        for (final table in RecordSchema.migrationTables)
+          'SELECT COUNT(*) AS count FROM $table',
       ];
       final rows = await Future.wait(queries.map(db.rawQuery));
       if (!mounted || generation != _loadGeneration) return;
@@ -173,6 +185,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         'tag' => '标签',
         'system_tag' => '观察标签（旧）',
         'habit' => '习惯',
+        'record_type' => '成果/总结类型',
+        'record_source' => '来源',
         _ => '记录'
       };
   String _policyLabel(String? value) => switch (value) {
