@@ -399,7 +399,11 @@ func (h *Handler) ListCalendars(c *gin.Context) {
 
 	calendars, err := provider.ListCalendars(credentials)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取日历列表失败: " + err.Error()})
+		if platform == "feishu" && strings.Contains(err.Error(), "(code: 99991672)") {
+			c.JSON(http.StatusForbidden, gin.H{"error":"飞书应用缺少日历读取权限，请开通 calendar:calendar:readonly 或 calendar:calendar 后刷新","code":"feishu_calendar_scope_missing"})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"error": "获取日历列表失败"})
 		return
 	}
 
