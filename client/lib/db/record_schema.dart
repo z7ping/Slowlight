@@ -50,6 +50,7 @@ abstract final class RecordSchema {
         source_url TEXT NOT NULL DEFAULT '',
         local_note TEXT NOT NULL DEFAULT '',
         client_request_id TEXT UNIQUE,
+        request_fingerprint TEXT,
         source_revision INTEGER NOT NULL DEFAULT 0,
         local_revision INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
@@ -75,6 +76,7 @@ abstract final class RecordSchema {
         source_url TEXT NOT NULL DEFAULT '',
         local_note TEXT NOT NULL DEFAULT '',
         client_request_id TEXT UNIQUE,
+        request_fingerprint TEXT,
         source_revision INTEGER NOT NULL DEFAULT 0,
         local_revision INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
@@ -180,6 +182,14 @@ abstract final class RecordSchema {
   static Future<void> ensureTables(DatabaseExecutor db) async {
     for (final statement in statements) {
       await db.execute(statement);
+    }
+    // CREATE IF NOT EXISTS does not change existing v23/v9 tables.
+    // Leave old fingerprints NULL: their original request may be unknown.
+    for (final table in const ['output_records', 'summary_records']) {
+      final columns = await db.rawQuery('PRAGMA table_info(' + table + ')');
+      if (!columns.any((column) => column['name'] == 'request_fingerprint')) {
+        await db.execute('ALTER TABLE ' + table + ' ADD COLUMN request_fingerprint TEXT');
+      }
     }
   }
 

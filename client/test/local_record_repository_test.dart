@@ -59,7 +59,12 @@ void main() {
     expect(edited['local_revision'], 2);
     expect(edited['tag_ids'], isEmpty);
     await expectLater(repo.editManual(output, id, 1, draft()), failure(RecordFailure.conflict));
-    await expectLater(repo.createManual(output, 'request-1', draft()), failure(RecordFailure.conflict));
+    final replayed = await repo.createManual(output, 'request-1', draft());
+    expect(replayed['id'], id);
+    expect(replayed['local_revision'], 2);
+    expect(replayed['title'], 'edited');
+    await expectLater(repo.createManual(output, 'request-1', draft(title: 'edited', tags: [])),
+        failure(RecordFailure.conflict));
     expect((await repo.readByRequest(output, 'request-1'))['local_revision'], 2);
     final deleted = await repo.setDeleted(output, id,
         localRevision: 2, sourceRevision: 0, deleted: true);
@@ -73,6 +78,22 @@ void main() {
     expect(restored['local_revision'], 4);
     expect(restored['deleted_at'], isNull);
     expect(await db.query('tasks'), [{'id': 1, 'title': 'unrelated task'}]);
+  });
+
+  test('fingerprint contract and legacy fallback', () async {
+    final value = RecordDraft(typeId: 1, title: '结果',
+        occurredDate: '2026-12-01', tagIds: const [2, 1, 2]);
+    final fields = value.validatedValues(output, DateTime.utc(2026, 12, 2));
+    expect(recordRequestFingerprint(output, fields, normalizeRecordTags(value.tagIds)),
+        'v1:32b0189c583fb8b967c71e13463a2a6b12eb289755568b2963261c09a7a8e65a');
+    final row = await repo.createManual(output, 'legacy', draft());
+    final id = row['id'] as int;
+    await db.update('output_records', {'request_fingerprint': null},
+        where: 'id = ?', whereArgs: [id]);
+    expect((await repo.createManual(output, 'legacy', draft()))['id'], id);
+    await repo.editManual(output, id, 1, draft(title: 'edited'));
+    await expectLater(repo.createManual(output, 'legacy', draft()),
+        failure(RecordFailure.conflict));
   });
 
   test('type rename and disable retain references, new records cannot use disabled type', () async {
