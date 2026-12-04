@@ -252,6 +252,7 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
             Update("system_tag_id", nil).Error; err != nil { return err }
         if err := tx.Model(&model.WorkSession{}).Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).
             Update("system_tag_id", nil).Error; err != nil { return err }
+        detachedRecords := false
         var alias model.LegacySystemTagAlias
         err = tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error
         if err == nil {
@@ -272,6 +273,7 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
                     }
                     if outputs != expected.Outputs || summaries != expected.Summaries { return errImpactChanged }
                     if err := applyRecordTagUndo(tx, userID, alias.TagID, undoSnap.RecordLinks, false); err != nil { return err }
+                    detachedRecords = true
                 } else if err := guardRecordTagDeletion(tx, userID, alias.TagID); err != nil { return err }
                 // Removing a managed label also removes its canonical associations.
                 for _, link := range []interface{}{&model.TaskTag{}, &model.HabitTag{}, &model.WorkSessionTag{}, &model.ReflectionTag{}} {
@@ -287,6 +289,11 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
                     Delete(&model.Tag{}).Error; err != nil { return err }
             }
         } else if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
+        // An alias can change independently of the new-domain account lock.
+        // A previously confirmed new-domain detach must actually have run.
+        if undoable && newProvided == 2 && (expected.Outputs > 0 || expected.Summaries > 0) && !detachedRecords {
+            return errImpactChanged
+        }
         if !undoable { return tx.Delete(&tag).Error }
         deleted := tx.Model(&model.SystemTag{}).
             Where("id = ? AND user_id = ?", tag.ID, userID).
