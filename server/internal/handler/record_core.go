@@ -60,7 +60,9 @@ func recordSpecFor(kind string) (recordSpec, error) {
 
 func recordName(raw string) (string, error) {
 	if !utf8.ValidString(raw) { return "", errRecordInput }
-	name := norm.NFC.String(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	if !recordNameInCommonUnicode(trimmed) { return "", errRecordInput }
+	name := norm.NFC.String(trimmed)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 50 || strings.ContainsRune(name, 0) {
 		return "", errRecordInput
 	}
