@@ -3,6 +3,7 @@ package caldav
 import (
 	"slowlight/internal/diagnostics"
 	"errors"
+	"context"
 	"time"
 
 	"slowlight/internal/model"
@@ -39,10 +40,17 @@ func SyncOnStartup(db *gorm.DB) {
 
 // runSyncAll 遍历所有配置了 CalDAV 的用户，逐个同步
 func runSyncAll(db *gorm.DB) {
+	ctx:=diagnostics.NewRun(context.Background())
+	started:=time.Now()
+	log:=diagnostics.ForContext(ctx)
+	log.Info("CalDAV 定时同步开始","event.name","caldav.cron.run.started","operation","sync","stage","start")
+	failed,partial,skipped,confirmed:=0,0,0,0
+	defer func(){outcome:="success";if failed>0||partial>0{outcome="partial";if confirmed==0&&partial==0{outcome="failed"}}else if confirmed==0{outcome="skipped"};log.Info("CalDAV 定时同步结束","event.name","caldav.cron.run.finished","operation","sync","stage","finish","outcome",outcome,"failed.count",failed,"partial.count",partial,"skipped.count",skipped,"confirmed.count",confirmed,"duration_ms",time.Since(started).Milliseconds())}()
 	var configs []model.UserConfig
-	result := db.Where("key = ?", "caldav").Find(&configs)
+	result := db.WithContext(ctx).Where("key = ?", "caldav").Find(&configs)
 	if result.Error != nil {
-		diagnostics.Logger().Error("CalDAV 查询配置失败", "event.name", "caldav.config.read.failed", "error.type", diagnostics.ErrorType(result.Error))
+		failed++
+		log.With(diagnostics.ErrorAttrs(result.Error)...).Error("CalDAV 查询配置失败", "event.name", "caldav.config.read.failed")
 		return
 	}
 
@@ -53,18 +61,21 @@ func runSyncAll(db *gorm.DB) {
 	for _, config := range configs {
 		userID := config.UserID
 
-		result, err := SyncAll(db, userID)
+		result, err := SyncAll(db.WithContext(ctx), userID)
 		if err != nil {
 			// 配置不完整（缺凭据/路径）：跳过该用户，不作为失败
 			if errors.Is(err, ErrConfigIncomplete) {
+				skipped++
 				continue
 			}
-			diagnostics.Logger().Error("CalDAV 同步失败", "event.name", "caldav.sync.failed", "error.type", diagnostics.ErrorType(err))
+			failed++
+			log.With(diagnostics.ErrorAttrs(err)...).Error("CalDAV 同步失败", "event.name", "caldav.sync.failed")
 			continue
 		}
 
+		if len(result.Errors)>0 { if result.ProjectsSynced==0 {failed++}else{partial++} }else{confirmed++}
 		if result.TasksCreated > 0 || result.TasksUpdated > 0 {
-			diagnostics.Logger().Info("CalDAV 同步结果", "event.name", "caldav.sync.result", "project.count", result.ProjectsSynced, "created.count", result.TasksCreated, "updated.count", result.TasksUpdated)
+			log.Info("CalDAV 同步结果", "event.name", "caldav.sync.result", "project.count", result.ProjectsSynced, "created.count", result.TasksCreated, "updated.count", result.TasksUpdated)
 		}
 	}
 }

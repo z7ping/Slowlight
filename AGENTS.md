@@ -111,6 +111,12 @@ flutter build web
 
 页面级 UI 改动按 §15 的证据矩阵检查 Windows 1280×720/800（必要时 1184px）、100%/125% DPI、Hover/Focus、亮暗主题，以及 Android 360dp、130%+ 字体、滚动/键盘/返回；涉及数据状态时至少覆盖正常/空/加载/错误，写入类再覆盖部分成功/未确认/待同步。CI 绿不等于视觉验收完成。
 
+## 服务端日志硬性门禁
+
+- 统一复用 `server/internal/diagnostics`；关键失败使用 ErrorAttrs，稳定 error.code、白名单 error.message、原因链、request_id/run_id、操作阶段及实际 outcome。禁止原始 err.Error()、SQL 参数、外部响应正文和凭据进入日志。
+- 外部调用保留安全 HTTP/供应商错误码、耗时和可用关联 ID；分页记录数量与完成状态；后台任务必须记录实际失败、部分完成或未确认，禁止无声吞错。
+- 涉及日志改动至少执行 `go test ./internal/diagnostics` 及受影响包测试；脱敏、未知错误、异常分支、关联 ID 均需验证。静态门禁不是运行时覆盖证明。
+
 ## 安全与数据完整性
 
 修改或审查代码时优先关注：

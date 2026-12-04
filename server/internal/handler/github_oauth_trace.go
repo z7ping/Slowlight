@@ -29,6 +29,6 @@ func traceGitHubTokenRequest(req *http.Request) (*http.Request, func(error, time
 	return req.WithContext(httptrace.WithClientTrace(req.Context(), trace)), func(err error, elapsed time.Duration) {
 		var networkError net.Error
 		timedOut := errors.As(err, &networkError) && networkError.Timeout()
-		diagnostics.ForContext(req.Context()).Warn("GitHub OAuth token 网络请求失败", "event.name", "github.oauth.token.network_failed", "oauth.session_hash", req.Context().Value(oauthRequestSessionKey{}), "network.phase", phase.Load(), "timeout", timedOut, "error.type", diagnostics.ErrorType(err), "duration_ms", elapsed.Milliseconds())
+		diagnostics.ForContext(req.Context()).With(diagnostics.ErrorAttrs(err)...).Warn("GitHub OAuth token 网络请求失败", "event.name", "github.oauth.token.network_failed", "oauth.session_hash", req.Context().Value(oauthRequestSessionKey{}), "network.phase", phase.Load(), "timeout", timedOut, "duration_ms", elapsed.Milliseconds())
 	}
 }
