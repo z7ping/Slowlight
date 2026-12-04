@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"regexp"
 	"runtime"
@@ -42,6 +43,12 @@ func ProviderFailure(provider, operation, message string, status int, code *int,
 	return &Fault{code:"provider_request_failed",message:message,cause:cause,provider:provider,operation:operation,status:status,providerCode:code,requestID:requestID}
 }
 
+func ProviderCode(err error) (int,bool) {
+	var fault *Fault
+	if errors.As(err,&fault) && fault.providerCode!=nil { return *fault.providerCode,true }
+	return 0,false
+}
+
 func classify(err error) (string,string,string) {
 	if err==nil { return "unclassified","未提供异常原因","" }
 	switch {
@@ -64,6 +71,9 @@ func classify(err error) (string,string,string) {
 		if msg=="" { msg="数据库返回 SQLSTATE 错误" }
 		return "database_sqlstate",msg,code
 	}
+	var syntax *json.SyntaxError
+	var mismatch *json.UnmarshalTypeError
+	if errors.As(err,&syntax)||errors.As(err,&mismatch)||errors.Is(err,io.ErrUnexpectedEOF)||errors.Is(err,io.EOF) { return "response_decode_failed","响应编码或结构不完整","" }
 	var dns *net.DNSError
 	if errors.As(err,&dns) { return "dns_failed","域名解析失败","" }
 	var network net.Error
@@ -81,7 +91,7 @@ func ErrorAttrs(err error) []any {
 	a:=[]any{"error.type",ErrorType(err)}
 	var fault *Fault
 	if errors.As(err,&fault) {
-		if code!="unclassified" { a=append(a,"error.cause_code",code) }
+		if code!="unclassified" { a=append(a,"error.cause_code",code,"error.cause_message",msg) }
 		code,msg=fault.code,fault.message
 		if fault.provider!="" {
 			a=append(a,"provider",fault.provider,"provider.operation",fault.operation)
@@ -128,6 +138,4 @@ func RunID(ctx context.Context) string {
 	id,_:=ctx.Value(runIDKey{}).(string)
 	return id
 }
-func RunLogger(ctx context.Context) *slog.Logger {
-	return ForContext(ctx)
-}
+
