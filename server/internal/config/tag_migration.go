@@ -1,10 +1,10 @@
 package config
 
 import (
+	"slowlight/internal/diagnostics"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -60,7 +60,7 @@ func backfillLegacyTagLinks(db *gorm.DB) error {
 
 			name := strings.TrimSpace(old.Name)
 			if name == "" {
-				log.Printf("[tags] skip unnamed legacy tag %d (user %d)", old.ID, old.UserID)
+				diagnostics.Logger().Warn("跳过无名旧标签", "event.name", "tags.migration.unnamed.skipped")
 				continue
 			}
 			var tag model.Tag
@@ -75,7 +75,7 @@ func backfillLegacyTagLinks(db *gorm.DB) error {
 			} else if tag.DeletedAt.Valid {
 				// Never resurrect user-deleted tags or prevent startup because of a
 				// single legacy collision. Keep old links for a later safe resolution.
-				log.Printf("[tags] skip legacy tag %d: canonical %d is deleted (user %d)", old.ID, tag.ID, old.UserID)
+				diagnostics.Logger().Warn("跳过已删除目标标签的旧映射", "event.name", "tags.migration.deleted.skipped")
 				continue
 			}
 

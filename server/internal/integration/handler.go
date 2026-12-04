@@ -1,9 +1,9 @@
 package integration
 
 import (
+	"slowlight/internal/diagnostics"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -208,7 +208,7 @@ func (h *Handler) CreateTemplate(c *gin.Context) {
 		h.saveTableIDs(userID, platform, tables)
 	}
 
-	log.Printf("[CreateTemplate] platform=%s userID=%d tables=%v", platform, userID, result["tables"])
+	diagnostics.ForContext(c.Request.Context()).Info("集成模板创建成功", "event.name", "integration.template.created")
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":   provider.DisplayName() + " 模板创建成功",
