@@ -13,7 +13,8 @@ part 'daily_todo_screen_sections.dart';
 class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
   final Future<int?> Function()? accountId;
-  const DailyTodoScreen({super.key, required this.repository, this.accountId});
+  final String? initialLink;
+  const DailyTodoScreen({super.key, required this.repository, this.accountId, this.initialLink});
 
   @override
   State<DailyTodoScreen> createState() => _DailyTodoScreenState();
@@ -131,7 +132,11 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (!DataModeManager().isCloud) throw StateError('本机模式不支持每日 TODO');
       _account = await _readAccount();
       if (_account == null) throw StateError('请先登录云端账号');
-      await _refreshWorkspace(selectInitial: true);
+      await _refreshWorkspace(selectInitial: widget.initialLink == null);
+      if (!_current(epoch)) return;
+      if (widget.initialLink != null) {
+        setState(() { _link.text = widget.initialLink!; });
+      }
       if (_targetId != null) await _loadRecords();
       if (_current(epoch)) setState(() => _loaded = true);
     } catch (error) {
@@ -276,7 +281,6 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _selectTarget(matches.isEmpty ? {} : matches.single);
           _app = app; _table = table; _link.text = link;
           if (matches.isEmpty) {
-            _draft.applyTemplate(fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
             _dirty = true;
           }
         }
@@ -565,7 +569,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     final name = await _textEditor('保存为我的模板', '模板名称', '',
       description: '仅保存字段语义和状态名称，不保存目标表或原行 ID。');
     if (name == null || name.isEmpty || !mounted || _blocked) return;
-    if (_templates.any((t) => t['Name'] == name)) {
+    if (_templates.any((t) => t['Builtin'] != true && t['Name'] == name)) {
       final replace = await FxDialog.confirm(
         context: context, title: '覆盖同名模板？', content: '将更新「$name」的字段与状态规则。',
         confirmText: '覆盖模板',
