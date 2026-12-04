@@ -75,6 +75,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.DailyTodoTarget{},
 		&model.DailyTodoBinding{},
 		&model.DailyTodoAttempt{},
+		&model.IntegrationMappingTemplate{},
 		&model.SystemTag{},
 		&model.BehaviorEvent{},
 		&model.Reflection{},
