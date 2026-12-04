@@ -17,7 +17,9 @@ import 'api/task_api.dart';
 class DailyTodoRequestRejected implements Exception {
   final String message;
   final Map<String, dynamic>? result;
-  const DailyTodoRequestRejected(this.message, this.result);
+  final Map<String, dynamic>? previewSummary;
+  final List<Map<String, dynamic>>? fields;
+  const DailyTodoRequestRejected(this.message, this.result, {this.previewSummary, this.fields});
   @override
   String toString() => message;
 }
@@ -188,6 +190,10 @@ class ApiService {
       decoded['result'] is Map
           ? Map<String, dynamic>.from(decoded['result'] as Map)
           : null,
+      previewSummary: decoded['preview_summary'] is Map
+          ? Map<String, dynamic>.from(decoded['preview_summary'] as Map) : null,
+      fields: decoded['fields'] is List
+          ? (decoded['fields'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : null,
     );
   }
 
