@@ -190,7 +190,7 @@ func (h *FeishuHandler) SyncToFeishu(c *gin.Context) {
 			synced++
 		} else {
 			lastErr = err
-			diagnostics.ForContext(c.Request.Context()).Error("飞书记录创建失败", "event.name", "feishu.record.create.failed", "error.type", diagnostics.ErrorType(err))
+			diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("飞书记录创建失败", "event.name", "feishu.record.create.failed")
 		}
 	}
 
@@ -733,7 +733,7 @@ func (h *FeishuHandler) CreateTemplate(c *gin.Context) {
 	// 获取飞书配置
 	config, err := h.getFeishuConfig(userID)
 	if err != nil {
-		diagnostics.ForContext(c.Request.Context()).Error("读取飞书配置失败", "event.name", "feishu.config.read.failed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("读取飞书配置失败", "event.name", "feishu.config.read.failed")
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请先配置飞书"})
 		return
 	}
