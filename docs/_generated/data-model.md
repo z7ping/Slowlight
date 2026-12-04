@@ -14,6 +14,7 @@
 | DailyTodoTarget | `server/internal/model/daily_todo.go` | `ID:uint`<br>`UserID:uint`<br>`AppToken:string`<br>`TableID:string`<br>`ConfigJSON:string`<br>`Revision:uint64`<br>`ManualVerified:bool`<br>`AutoEnabled:bool`<br>`NextRunAt:time.Time`<br>`RunToken:string`<br>`LastResult:string` |
 | DailyTodoBinding | `server/internal/model/daily_todo.go` | `ID:uint`<br>`TargetID:uint`<br>`HabitID:uint`<br>`OccurrenceKey:string`<br>`RecordID:string`<br>`Date:string` |
 | DailyTodoAttempt | `server/internal/model/daily_todo.go` | `ID:uint`<br>`TargetID:uint`<br>`HabitID:uint`<br>`OccurrenceKey:string`<br>`Date:string`<br>`RunToken:string`<br>`ClientToken:string`<br>`Action:string`<br>`OperationJSON:string`<br>`RecordID:string`<br>`State:string` |
+| IntegrationMappingTemplate | `server/internal/model/daily_todo.go` | `ID:uint`<br>`OwnerID:uint`<br>`Provider:string`<br>`Entity:string`<br>`Name:string`<br>`ConfigJSON:string` |
 | HabitGoalRevision | `server/internal/model/habit_goal_revision.go` | `ID:uint`<br>`UserID:uint`<br>`HabitID:uint`<br>`Revision:int`<br>`GoalPeriod:string`<br>`GoalMetric:string`<br>`GoalValue:int`<br>`RecordUnit:string`<br>`RecordType:string`<br>`ScheduleRule:string`<br>`EffectiveAt:time.Time` |
 | IntegrationToken | `server/internal/model/integration_token.go` | `ID:uint`<br>`UserID:uint`<br>`User:User`<br>`TokenHash:string`<br>`Name:string`<br>`Scopes:[]string`<br>`CreatedAt:time.Time`<br>`ExpiresAt:time.Time`<br>`RevokedAt:*time.Time` |
 | InboxWriteReceipt | `server/internal/model/integration_token.go` | `UserID:uint`<br>`User:User`<br>`RequestID:string`<br>`TitleHash:string`<br>`TaskID:uint`<br>`CreatedAt:time.Time` |
@@ -70,6 +71,7 @@
 | DailyTodoTarget | `server/internal/config/database.go` |
 | DailyTodoBinding | `server/internal/config/database.go` |
 | DailyTodoAttempt | `server/internal/config/database.go` |
+| IntegrationMappingTemplate | `server/internal/config/database.go` |
 | Webhook | `server/internal/config/database.go` |
 | SystemTag | `server/internal/config/database.go` |
 | BehaviorEvent | `server/internal/config/database.go` |
@@ -116,6 +118,7 @@
 | DailyTodoTarget | `server/internal/handler/test_helper.go` |
 | DailyTodoBinding | `server/internal/handler/test_helper.go` |
 | DailyTodoAttempt | `server/internal/handler/test_helper.go` |
+| IntegrationMappingTemplate | `server/internal/handler/test_helper.go` |
 | SystemTag | `server/internal/handler/test_helper.go` |
 | BehaviorEvent | `server/internal/handler/test_helper.go` |
 | Reflection | `server/internal/handler/test_helper.go` |
@@ -126,4 +129,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 79 个 Model/位置组合。
+共扫描到 81 个 Model/位置组合。

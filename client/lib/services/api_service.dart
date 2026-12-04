@@ -1138,7 +1138,14 @@ class ApiService {
       final data = json.decode(response.body);
       return data['calendars'] ?? [];
     }
-    throw Exception('获取日历列表失败');
+    String message = '获取日历列表失败（HTTP ${response.statusCode}）';
+    try {
+      final data = json.decode(response.body);
+      if (data is Map && data['error'] is String) message = data['error'];
+    } on FormatException {
+      // Non-JSON proxy response: keep the safe fallback.
+    }
+    throw Exception(message);
   }
 
   // 同步任务到日历

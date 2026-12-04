@@ -1,10 +1,10 @@
 package caldav
 
 import (
+	"slowlight/internal/diagnostics"
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -127,7 +127,7 @@ func (h *Handler) SaveConfig(c *gin.Context) {
 func (h *Handler) Sync(c *gin.Context) {
 	userID := c.GetUint("userID")
 
-	log.Printf("[CalDAV] 用户 %d 手动触发同步", userID)
+	diagnostics.ForContext(c.Request.Context()).Info("手动触发 CalDAV 同步", "event.name", "caldav.sync.requested")
 
 	result, err := SyncAll(h.DB, userID)
 	if err != nil {

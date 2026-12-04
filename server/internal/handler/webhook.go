@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -9,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -192,7 +192,7 @@ func (h *WebhookHandler) TriggerWebhooks(userID uint, event string, data map[str
 
 		for _, wh := range webhooks {
 			if err := sendWebhook(wh.URL, wh.Secret, payload); err != nil {
-				log.Printf("[Webhook] 发送失败 url=%s event=%s err=%v", wh.URL, event, err)
+				diagnostics.Logger().Error("Webhook 发送失败", "event.name", "webhook.send.failed", "error.type", diagnostics.ErrorType(err))
 			}
 		}
 	}()
