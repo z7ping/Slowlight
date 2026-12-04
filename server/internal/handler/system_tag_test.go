@@ -692,7 +692,20 @@ func TestSystemTagRecordImpactAndUndo(t *testing.T) {
 		return rec
 	}
 	if rec := del(path); rec.Code != http.StatusConflict { t.Fatalf("legacy deletion: %d %s", rec.Code, rec.Body.String()) }
+	if rec := del(path+"&expected_outputs=0"); rec.Code != http.StatusBadRequest { t.Fatalf("partial impact: %d", rec.Code) }
 	if rec := del(path+"&expected_outputs=0&expected_summaries=0"); rec.Code != http.StatusConflict { t.Fatalf("stale impact: %d %s", rec.Code, rec.Body.String()) }
+	// Existing integration authorization must not grant new-domain mutation.
+	integration := newTestGin()
+	integration.Use(func(c *gin.Context) {
+		withUser(c, userID)
+		c.Set(integrationContextKey, true)
+		c.Next()
+	})
+	integration.DELETE("/system-tags/:id", handler.DeleteSystemTag)
+	integration.POST("/system-tags/undo", handler.UndoSystemTagDelete)
+	denied := httptest.NewRecorder()
+	integration.ServeHTTP(denied, httptest.NewRequest(http.MethodDelete, path+"&expected_outputs=0&expected_summaries=1", nil))
+	if denied.Code != http.StatusForbidden { t.Fatalf("integration delete: %d", denied.Code) }
 	rec := del(path+"&expected_outputs=0&expected_summaries=1")
 	if rec.Code != http.StatusOK { t.Fatalf("delete: %d %s", rec.Code, rec.Body.String()) }
 	var receipt struct { UndoToken string `json:"undo_token"` }
@@ -714,7 +727,29 @@ func TestSystemTagRecordImpactAndUndo(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec
 	}
+	denied = httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/system-tags/undo", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	integration.ServeHTTP(denied, request)
+	if denied.Code != http.StatusForbidden { t.Fatalf("integration undo: %d", denied.Code) }
+	check(3, 0)
 	if rec := restore(); rec.Code != http.StatusOK { t.Fatalf("undo: %d %s", rec.Code, rec.Body.String()) }
 	check(4, 1)
 	if rec := restore(); rec.Code != http.StatusConflict { t.Fatalf("replayed undo: %d", rec.Code) }
+
+	rec = del(path+"&expected_outputs=0&expected_summaries=1")
+	if rec.Code != http.StatusOK { t.Fatalf("second delete: %d %s", rec.Code, rec.Body.String()) }
+	receipt.UndoToken = ""
+	if err := json.Unmarshal(rec.Body.Bytes(), &receipt); err != nil || receipt.UndoToken == "" { t.Fatal("missing second receipt", err) }
+	body, _ = json.Marshal(map[string]string{"token":receipt.UndoToken})
+	check(5, 0)
+	// Simulate a later local revision before the receipt is used.
+	if err := tx.Unscoped().Model(&model.SummaryRecord{}).Where("user_id = ? AND id = ?", userID, row.ID).
+		Update("local_revision", 6).Error; err != nil { t.Fatal(err) }
+	if rec := restore(); rec.Code != http.StatusConflict { t.Fatalf("stale undo: %d", rec.Code) }
+	check(6, 0)
+	var count int64
+	if err := tx.Model(&model.Tag{}).Where("user_id = ? AND id = ?", userID, alias.TagID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("stale undo restored canonical tag: %d %v", count, err)
+	}
 }
