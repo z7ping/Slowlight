@@ -106,8 +106,110 @@ func (h *SystemTagHandler) CreateSystemTag(c *gin.Context) {
 	if tag.Color == "" {
 		tag.Color = "#1890ff"
 	}
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+        if err := tx.Create(&tag).Error; err != nil { return err }
+        return syncSystemTagToCanonical(tx, tag)
+    }); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建标签失败"})
+		return
+	}
+	c.JSON(http.StatusCreated, tag)
+}
+
+func (h *SystemTagHandler) UpdateSystemTag(c *gin.Context) {
+	userID := c.GetUint("userID")
+	id := c.Param("id")
+	var tag model.SystemTag
+	if err := h.DB.Where("user_id = ? AND id = ?", userID, id).First(&tag).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "观察标签不存在"})
+		return
+	}
+
+	var req struct {
+		Name         *string             `json:"name"`
+		Icon         *string             `json:"icon"`
+		Color        *string             `json:"color"`
+		DimensionKey *model.DimensionKey `json:"dimension_key"`
+		SortOrder    *int                `json:"sort_order"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
+		return
+	}
+
+	updates := make(map[string]interface{})
+	if req.Name != nil {
+		var existing int64
+		h.DB.Model(&model.SystemTag{}).Where("user_id = ? AND name = ? AND id != ?", userID, *req.Name, tag.ID).Count(&existing)
+		if existing > 0 {
+			c.JSON(http.StatusConflict, gin.H{"error": "标签名称已存在"})
+			return
+		}
+		updates["name"] = *req.Name
+	}
+	if req.Icon != nil {
+		updates["icon"] = *req.Icon
+	}
+	if req.Color != nil {
+		updates["color"] = *req.Color
+	}
+	if req.DimensionKey != nil {
+		if !model.IsValidDimensionKey(*req.DimensionKey) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的 dimension_key"})
+			return
+		}
+		updates["dimension_key"] = *req.DimensionKey
+	}
+	if req.SortOrder != nil {
+		updates["sort_order"] = *req.SortOrder
+	}
+	if len(updates) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少需要提供一个字段"})
+		return
+	}
+
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+        if err := tx.Model(&tag).Updates(updates).Error; err != nil { return err }
+        if err := tx.First(&tag, tag.ID).Error; err != nil { return err }
+        return syncSystemTagToCanonical(tx, tag)
+    }); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "更新标签失败，请检查名称是否与已有标签冲突"})
+		return
+	}
+	c.JSON(http.StatusOK, tag)
+}
+
+func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
+	userID := c.GetUint("userID")
+	id := c.Param("id")
+	var tag model.SystemTag
+	if err := h.DB.Where("user_id = ? AND id = ?", userID, id).First(&tag).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "观察标签不存在"})
+		return
+	}
+	if tag.IsDefault {
+		c.JSON(http.StatusForbidden, gin.H{"error": "默认观察标签不可删除，但可以重命名"})
+		return
+	}
+
+	// Accept old four-count callers only when new associations are absent.
+	expected,provided,parseErr:=parseTagImpact(c)
+	if parseErr!=nil {
+		c.JSON(http.StatusBadRequest,gin.H{"error":"标签关联核对参数不完整或无效"})
+		return
+	}
+	undoable:=c.Query("undoable")=="true"
+	clientUndoToken:=c.Query("undo_token")
+	if clientUndoToken!=""&&(!undoable||!validDeletionUndoToken(clientUndoToken)){
+		c.JSON(http.StatusBadRequest,gin.H{"error":"无效撤销凭据"})
+		return
+	}
+	if undoable&&provided<4{
+		c.JSON(http.StatusBadRequest,gin.H{"error":"可撤销删除需要完整关联核对"})
+		return
+	}
+	var undoToken string
 	if err := recordTransaction(h.DB,userID,func(tx *gorm.DB,_ *time.Location) error {
-		// Re-read the managed identity inside the same transaction as confirmation.
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("user_id = ? AND id = ?",userID,tag.ID).Take(&tag).Error;err!=nil{return err}
 		if tag.IsDefault{return errTagImpactChanged}
 		current,err:=h.usageForTagDB(tx,userID,tag.ID)
