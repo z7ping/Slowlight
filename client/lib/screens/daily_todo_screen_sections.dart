@@ -42,7 +42,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         setState(() { _selectTarget(latest.isEmpty ? {} : latest.single); _tab = 0; _error = null; });
         if (_targetId != null) await _perform(_loadRecords);
       }),
-      FxButton(label: '保存配置', onPressed: _busy || !_inspected || _writeUncertain ? null : _save),
+      FxButton(label: '保存配置', onPressed: _busy || !_inspected || _writeUncertain ||
+          _draft.validate(_fields) != null ? null : _save),
     ])),
   );
 
@@ -136,11 +137,22 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       ])),
     ]);
     final validation = _draft.validate(_fields);
-    final options = _draft.statusOptions(_fields);
+    final fieldStates = {
+      for (final role in DailyTodoDraft.roles.keys)
+        role: _draft.fieldMappingState(_fields, role),
+    };
+    final statusStates = {
+      for (final state in DailyTodoDraft.states.keys)
+        state: _draft.statusMappingState(_fields, state),
+    };
+    final mapped = fieldStates.values.where((s) => s == DailyTodoMappingState.mapped).length;
+    final optional = fieldStates.values.where((s) => s == DailyTodoMappingState.optionalUnmapped).length;
+    final mappedStatuses = statusStates.values.where((s) => s == DailyTodoMappingState.mapped).length;
+    final issues = [...fieldStates.values, ...statusStates.values].where((s) => s.blocking).length;
     return ListView(padding: EdgeInsets.zero, children: [
-      const FxSectionHeader(title: '当前表字段映射'),
-      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy,
+      const FxSectionHeader(title: '映射关系预览'),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy && _templates.isNotEmpty,
           options: [
             for (var i = 0; i < _templates.length; i++)
               FxSelectOption(value: '$i', label: '${todoText(_templates[i]['Name'])}${_templates[i]['Builtin'] == true ? '（内置）' : _templates[i]['ExactMapping'] != null ? '（当前表 ID）' : ''}'),
@@ -150,61 +162,118 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             _applyMappingTemplate(_templates[int.parse(value)]);
           }),
         _gap(),
-        _caption('通用模板按名称提供建议；当前表 ID 模板按 ID 校验，不按名称回退。'),
+        _caption('Slowlight → 飞书字段 · 直接选择即可修改映射'),
+        _gap(),
+        Text('字段 $mapped/${fieldStates.length} · 状态 $mappedStatuses/${statusStates.length}'
+            '${optional > 0 ? ' · $optional 个可选未映射' : ''}'
+            '${issues > 0 ? ' · $issues 项待修正' : ''}',
+          key: const ValueKey('daily-todo-mapping-summary'),
+          style: SlowlightTypography.caption(context).copyWith(
+            color: issues > 0 ? Theme.of(context).colorScheme.error : null)),
+        _gap(),
         for (final entry in DailyTodoDraft.roles.entries) ...[
-          const SizedBox(height: SlowlightSpacing.xl),
-          _fieldSelector(entry.key, entry.value),
+          _fieldSelector(entry.key, entry.value, fieldStates[entry.key]!),
+          _gap(),
         ],
       ])),
       _gap(),
-      const FxSectionHeader(title: '状态规则'),
-      _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const FxSectionHeader(title: '状态值映射'),
+      _card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _caption('Slowlight → 飞书状态选项'),
+        _gap(),
         for (final entry in DailyTodoDraft.states.entries) ...[
-          Text(entry.value),
-          _gap(),
-          FxSelect<String>(
-            value: options.any((o) => o['id'] == _draft.statuses[entry.key])
-                ? _draft.statuses[entry.key] : null,
-            placeholder: '请选择真实状态选项', enabled: !_busy,
-            options: [for (final o in options)
-              FxSelectOption(value: todoText(o['id']), label: todoText(o['name']))],
-            onChanged: (value) => _edit(() {
-              if (value != null) _draft.statuses[entry.key] = value;
-            }),
-          ),
-          _gap(),
-          _caption(_draft.statuses[entry.key] ?? '未绑定'),
+          _statusSelector(entry.key, entry.value, statusStates[entry.key]!),
           _gap(),
         ],
-        if (validation != null) Text(validation,
-            style: TextStyle(color: Theme.of(context).colorScheme.error))
-        else const Text('字段和状态选项已识别，保存后生效。'),
-        _gap(),
-        _actions([
-          FxButton(label: '导入 / 编辑 JSON', variant: FxButtonVariant.outline,
-              onPressed: _busy ? null : _importMapping),
-          FxButton(label: '复制 JSON', variant: FxButtonVariant.outline,
-              onPressed: _busy || validation != null ? null : _exportMapping),
-          FxButton(label: '保存为我的模板', variant: FxButtonVariant.outline,
-              onPressed: _busy || _dirty || _targetId == null || validation != null
-                  ? null : () => _saveTemplate()),
-          FxButton(label: '保存当前表 ID 模板', variant: FxButtonVariant.outline,
-              onPressed: _busy || _dirty || _targetId == null || validation != null
-                  ? null : () => _saveTemplate(exact: true)),
-        ]),
+        if (validation != null)
+          Text(validation, style: TextStyle(color: Theme.of(context).colorScheme.error))
+        else
+          const Text('映射校验通过 · 保存配置后生效'),
       ])),
+      _gap(),
+      FxCard(expanded: true, padding: EdgeInsets.zero, child: FxExpansionTile(
+        key: const ValueKey('daily-todo-mapping-advanced'),
+        title: const Text('高级设置'),
+        subtitle: const Text('字段 ID、JSON 和模板管理'),
+        children: [
+          _caption('按 ID 保存；名称仅供展示。通用模板按名称建议，专属模板不回退。'),
+          _gap(),
+          for (final entry in DailyTodoDraft.roles.entries)
+            _caption('${entry.value}：${(_draft.fields[entry.key] ?? '').isEmpty ? '未映射' : _draft.fields[entry.key]}'),
+          for (final entry in DailyTodoDraft.states.entries)
+            _caption('${entry.value}：${(_draft.statuses[entry.key] ?? '').isEmpty ? '未映射' : _draft.statuses[entry.key]}'),
+          _gap(),
+          _actions([
+            FxButton(label: '导入 / 编辑 JSON', variant: FxButtonVariant.outline,
+                onPressed: _busy ? null : _importMapping),
+            FxButton(label: '复制 JSON', variant: FxButtonVariant.outline,
+                onPressed: _busy || validation != null ? null : _exportMapping),
+            FxButton(label: '保存为我的模板', variant: FxButtonVariant.outline,
+                onPressed: _busy || _dirty || _targetId == null || validation != null
+                    ? null : () => _saveTemplate()),
+            FxButton(label: '保存当前表 ID 模板', variant: FxButtonVariant.outline,
+                onPressed: _busy || _dirty || _targetId == null || validation != null
+                    ? null : () => _saveTemplate(exact: true)),
+          ]),
+        ],
+      )),
     ]);
   }
 
-  Widget _fieldSelector(String role, String label) {
+  Widget _mappingRow({
+    required String label,
+    required DailyTodoMappingState state,
+    required Widget selector,
+    String? requirement,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final status = Text(state.label,
+        style: SlowlightTypography.caption(context).copyWith(
+          color: state.blocking ? colors.error : colors.onSurfaceVariant));
+    final source = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label),
+      if (requirement != null) _caption(requirement),
+    ]);
+    final arrow = Icon(LucideIcons.arrowRight, size: SlowlightIconSize.sm,
+        color: colors.onSurfaceVariant);
+    return LayoutBuilder(builder: (context, constraints) {
+      final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      if (constraints.maxWidth < 250 * textScale) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [Expanded(child: source), const SizedBox(width: SlowlightSpacing.md), arrow]),
+          const SizedBox(height: SlowlightSpacing.xs),
+          selector,
+          const SizedBox(height: SlowlightSpacing.xs),
+          status,
+        ]);
+      }
+      final separateStatus = constraints.maxWidth >= 480 * textScale;
+      return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(flex: 2, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          source,
+          if (!separateStatus) status,
+        ])),
+        const SizedBox(width: SlowlightSpacing.md),
+        arrow,
+        const SizedBox(width: SlowlightSpacing.md),
+        Expanded(flex: 3, child: selector),
+        if (separateStatus) ...[
+          const SizedBox(width: SlowlightSpacing.md),
+          Expanded(child: status),
+        ],
+      ]);
+    });
+  }
+
+  Widget _fieldSelector(String role, String label, DailyTodoMappingState state) {
     final choices = _draft.optionsFor(_fields, role);
     final id = _draft.fields[role] ?? '';
-    final optional = role == 'time' || role == 'duration' || role == 'category';
+    final optional = !DailyTodoDraft.isRequiredRole(role);
     final exists = choices.any((f) => f['field_id'] == id);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('$label · ${optional ? '选填 / 写入' : '必填 / 读写'}'),
-      _gap(),
-      FxSelect<String>(
+    return _mappingRow(label: label, state: state,
+      requirement: optional ? '选填 / 写入' : '必填 / 读写',
+      selector: Semantics(label: '$label 对应飞书字段', child: FxSelect<String>(
+        key: ValueKey('daily-todo-field-$role'),
         value: exists ? id : (optional && id.isEmpty ? '' : null),
         placeholder: '选择实际字段', enabled: !_busy,
         options: [
@@ -213,12 +282,31 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             FxSelectOption(value: todoText(f['field_id']), label: todoText(f['field_name'])),
         ],
         onChanged: (value) => _edit(() {
-          _draft.fields[role] = value ?? '';
-          if (role == 'status') _draft.statuses.clear();
+          final next = value ?? '';
+          if (role == 'status' && next != id) _draft.statuses.clear();
+          _draft.fields[role] = next;
         }),
-      ),
-      _caption(id.isEmpty ? '未绑定' : exists ? id : '$id · 字段已失效'),
-    ]);
+      )),
+    );
+  }
+
+  Widget _statusSelector(String key, String label, DailyTodoMappingState state) {
+    final options = _draft.statusOptions(_fields);
+    final id = _draft.statuses[key];
+    return _mappingRow(label: label, state: state,
+      selector: Semantics(label: '$label 对应飞书状态', child: FxSelect<String>(
+        key: ValueKey('daily-todo-status-$key'),
+        value: options.any((o) => o['id'] == id) ? id : null,
+        placeholder: '选择状态选项', enabled: !_busy && options.isNotEmpty,
+        options: [
+          for (final o in options)
+            FxSelectOption(value: todoText(o['id']), label: todoText(o['name'])),
+        ],
+        onChanged: (value) => _edit(() {
+          if (value != null) _draft.statuses[key] = value;
+        }),
+      )),
+    );
   }
 
   Widget _habitsView() {
