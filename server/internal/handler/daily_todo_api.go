@@ -95,30 +95,48 @@ func(h *DailyTodoHandler) Workspace(c *gin.Context){
 	c.JSON(http.StatusOK,gin.H{"targets":out,"habits":habits,"templates":templates,"today":time.Now().In(model.UserLocation(user.Timezone)).Format("2006-01-02")})
 }
 
+// A Base link without a table is valid for discovery, never for saving a target.
 func dailyTodoTargetFromLink(raw string)(string,string,error){
+	app,table,err:=dailyTodoDiscoveryFromLink(raw)
+	if err!=nil{return "","",err}
+	if table==""{return "","",fmt.Errorf("每日 TODO 请先选择目标数据表")}
+	return app,table,nil
+}
+func dailyTodoDiscoveryFromLink(raw string)(string,string,error){
 	u,err:=url.Parse(strings.TrimSpace(raw))
 	if err!=nil||u.Scheme!="https"||u.User!=nil||u.Port()!=""{return "","",fmt.Errorf("每日 TODO 请输入飞书多维表格 HTTPS 链接")}
 	host:=strings.ToLower(u.Hostname())
 	if host!="feishu.cn"&&host!="feishu.com"&&!strings.HasSuffix(host,".feishu.cn")&&!strings.HasSuffix(host,".feishu.com"){return "","",fmt.Errorf("每日 TODO 链接不是飞书域名")}
 	path:=strings.Split(strings.Trim(u.Path,"/"),"/")
-	table:=u.Query().Get("table")
+	query,err:=url.ParseQuery(u.RawQuery)
+	if err!=nil{return "","",fmt.Errorf("每日 TODO 链接参数无效")}
+	table:=query.Get("table")
 	valid:=func(s string)bool{
 		if s==""||len(s)>128{return false}
 		for _,r:=range s{if !(r>='a'&&r<='z'||r>='A'&&r<='Z'||r>='0'&&r<='9'||r=='_'||r=='-'){return false}}
 		return true
 	}
-	if len(path)!=2||path[0]!="base"||!valid(path[1])||!valid(table)||len(u.Query()["table"])!=1{return "","",fmt.Errorf("每日 TODO 链接必须明确包含 base 和 table ID，请打开实际待办表后复制链接")}
+	if len(path)!=2||path[0]!="base"||!valid(path[1]){return "","",fmt.Errorf("每日 TODO 请复制飞书多维表格的 base 链接")}
+	if values,ok:=query["table"];ok&&(len(values)!=1||!valid(table)){return "","",fmt.Errorf("每日 TODO 数据表链接参数无效")}
 	return path[1],table,nil
 }
 func(h *DailyTodoHandler) Inspect(c *gin.Context){
 	var req struct{Link string `json:"link"`}
 	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 链接无效"));return}
-	app,table,err:=dailyTodoTargetFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
+	app,table,err:=dailyTodoDiscoveryFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
-	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(h.DB.WithContext(ctx)),c.GetUint("userID"),app,table)
+	provider:=integration.NewHandler(h.DB.WithContext(ctx))
+	if table==""{
+		remote,err:=integration.NewDailyTodoDiscoveryRemote(ctx,provider,c.GetUint("userID"),app)
+		if err!=nil{todoAPIError(c,err);return}
+		tables,err:=remote.Tables(ctx);if err!=nil{todoAPIError(c,err);return}
+		c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":"","tables":tables})
+		return
+	}
+	remote,err:=integration.NewDailyTodoRemote(ctx,provider,c.GetUint("userID"),app,table)
 	if err!=nil{todoAPIError(c,err);return}
-	snapshot,err:=remote.Snapshot(ctx);if err!=nil{todoAPIError(c,err);return}
-	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":snapshot.Fields})
+	fields,err:=remote.Fields(ctx);if err!=nil{todoAPIError(c,err);return}
+	c.JSON(http.StatusOK,gin.H{"app_token":app,"table_id":table,"fields":fields})
 }
 func(h *DailyTodoHandler) Save(c *gin.Context){
 	var req struct{
