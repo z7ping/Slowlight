@@ -1,3 +1,4 @@
+import '../db/record_schema.dart';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
@@ -126,6 +127,7 @@ class LocalMigrationReportStore {
           'sessions'
         ])
           key: (snapshot[key] as List?)?.length ?? 0,
+        ...RecordSchema.migrationCounts(snapshot),
       };
 
   String _summary(Object error) {
