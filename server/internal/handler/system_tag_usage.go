@@ -18,6 +18,8 @@ type systemTagUsage struct {
 	Habits      int64 `json:"habits"`
 	Sessions    int64 `json:"sessions"`
 	Reflections int64 `json:"reflections"`
+	Outputs     int64 `json:"outputs"`
+	Summaries   int64 `json:"summaries"`
 }
 
 func (h *SystemTagHandler) usageForTag(userID, tagID uint) (systemTagUsage, error) {
@@ -82,13 +84,20 @@ func (h *SystemTagHandler) usageForTagDB(
 	if err != nil { return systemTagUsage{}, err }
 	reflections, err := count("reflections", "reflection_tags", "reflection_id", false, true)
 	if err != nil { return systemTagUsage{}, err }
+	// New record-domain tombstones retain associations; count them too.
+	outputs, err := count("output_records", "output_record_tags", "record_id", false, false)
+	if err != nil { return systemTagUsage{}, err }
+	summaries, err := count("summary_records", "summary_record_tags", "record_id", false, false)
+	if err != nil { return systemTagUsage{}, err }
 	return systemTagUsage{
 		Tasks: tasks, Habits: habits, Sessions: sessions, Reflections: reflections,
+		Outputs: outputs, Summaries: summaries,
 	}, nil
 }
 
 // GET /system-tags/usage — one request for all managed labels. Counts are
-// computed from owned, live records only, independently of the primary list.
+// computed independently of the primary list. Record-domain counts include
+// tombstones because deletion detaches their historical associations.
 func (h *SystemTagHandler) GetSystemTagUsage(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var tags []model.SystemTag
