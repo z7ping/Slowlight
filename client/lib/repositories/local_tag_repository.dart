@@ -1,4 +1,5 @@
 import '../db/local_db.dart';
+import '../db/record_schema.dart';
 import '../db/local_product_core_schema.dart';
 import '../models/tag.dart';
 
@@ -50,7 +51,10 @@ class LocalTagRepository {
 
   Future<void> delete(int id) async {
     final db = await _db.database;
-    await db.delete('tags', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await RecordSchema.guardTagDeletion(txn, id);
+      await txn.delete('tags', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<int>> getTaskIdsByTag(int tagId) async {
