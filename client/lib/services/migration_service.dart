@@ -285,7 +285,7 @@ class MigrationService {
 
   Future<void> _applyIdMap(Object? rawMap) async {
     if (rawMap is! Map) return;
-    const tables = {
+    final tables = {
       'lists': 'lists',
       'tags': 'tags',
       'system_tags': 'system_tags',
