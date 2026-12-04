@@ -1,0 +1,161 @@
+import 'dart:convert';
+
+/// Internal input contract for local record operations. Transport and Unicode
+/// NFC parity remain separate release gates.
+enum RecordKind { output, summary }
+
+enum RecordFailure { invalid, notFound, conflict, deleted, sourceOwned }
+
+class RecordException implements Exception {
+  const RecordException(this.code);
+  final RecordFailure code;
+  @override
+  String toString() => 'RecordException(' + code.name + ')';
+}
+
+Never invalidRecord() => throw const RecordException(RecordFailure.invalid);
+
+// Reject malformed UTF-16, but allow literal U+FFFD.
+bool validRecordText(String value, int maxBytes) {
+  if (value.contains('\u0000') || utf8.encode(value).length > maxBytes) {
+    return false;
+  }
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final u = units[i];
+    if (u >= 0xD800 && u <= 0xDBFF) {
+      if (++i >= units.length || units[i] < 0xDC00 || units[i] > 0xDFFF) {
+        return false;
+      }
+    } else if (u >= 0xDC00 && u <= 0xDFFF) {
+      return false;
+    }
+  }
+  return true;
+}
+
+String recordDay(DateTime date) =>
+    date.year.toString().padLeft(4, '0') + '-' +
+    date.month.toString().padLeft(2, '0') + '-' +
+    date.day.toString().padLeft(2, '0');
+
+bool validRecordDay(String value) {
+  if (!RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(value)) {
+    return false;
+  }
+  final parsed = DateTime.tryParse(value + 'T00:00:00Z');
+  return parsed != null && parsed.year >= 1 && recordDay(parsed) == value;
+}
+
+bool validRecordUrl(String value) {
+  if (value.isEmpty) return true;
+  if (!validRecordText(value, 2048) || RegExp(r'[ \t\r\n]').hasMatch(value)) {
+    return false;
+  }
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      (value.startsWith('https://') || value.startsWith('http://')) &&
+      uri.host.isNotEmpty && uri.userInfo.isEmpty &&
+      !uri.authority.contains('@');
+}
+
+List<int> normalizeRecordTags(List<int> ids) {
+  if (ids.length > 64 || ids.any((id) => id <= 0)) invalidRecord();
+  return ids.toSet().toList()..sort();
+}
+
+String validateRecordName(String value) {
+  // Until a pinned NFC implementation is verified, use exact trimmed names.
+  // This repository is not exposed to the app.
+  final name = value.trim();
+  if (name.isEmpty || !validRecordText(name, 200) || name.runes.length > 50) {
+    invalidRecord();
+  }
+  return name;
+}
+
+void validateRecordRequestId(String value) {
+  if (value.isEmpty || value.trim() != value || !validRecordText(value, 100)) {
+    invalidRecord();
+  }
+}
+
+class RecordDraft {
+  const RecordDraft({
+    required this.typeId,
+    required this.title,
+    this.description = '',
+    this.occurredAt,
+    this.occurredDate = '',
+    this.contentMarkdown = '',
+    this.periodStart = '',
+    this.periodEnd = '',
+    this.sourceUrl = '',
+    this.localNote = '',
+    this.tagIds = const [],
+  });
+  final int typeId;
+  final String title;
+  final String description;
+  final DateTime? occurredAt;
+  final String occurredDate;
+  final String contentMarkdown;
+  final String periodStart;
+  final String periodEnd;
+  final String sourceUrl;
+  final String localNote;
+  final List<int> tagIds;
+
+  Map<String, Object?> validatedValues(RecordKind kind, DateTime now) {
+    final normalizedTitle = title.trim();
+    if (typeId <= 0 || normalizedTitle.isEmpty ||
+        !validRecordText(normalizedTitle, 800) ||
+        normalizedTitle.runes.length > 200 ||
+        !validRecordUrl(sourceUrl) ||
+        !validRecordText(localNote, 256 * 1024)) {
+      invalidRecord();
+    }
+    normalizeRecordTags(tagIds);
+    final values = <String, Object?>{
+      'type_id': typeId,
+      'title': normalizedTitle,
+      'source_url': sourceUrl,
+      'local_note': localNote,
+    };
+    switch (kind) {
+      case RecordKind.output:
+        final at = occurredAt;
+        if (!validRecordDay(occurredDate) ||
+            occurredDate.compareTo(recordDay(now.toLocal())) > 0 ||
+            !validRecordText(description, 256 * 1024) ||
+            contentMarkdown.isNotEmpty || periodStart.isNotEmpty ||
+            periodEnd.isNotEmpty ||
+            (at != null && (at.isAfter(now) ||
+                recordDay(at.toLocal()) != occurredDate))) {
+          invalidRecord();
+        }
+        values.addAll({
+          'description': description,
+          'occurred_at': at?.toUtc().toIso8601String(),
+          'occurred_date': occurredDate,
+        });
+        break;
+      case RecordKind.summary:
+        if (!validRecordDay(periodStart) || !validRecordDay(periodEnd) ||
+            periodEnd.compareTo(periodStart) < 0 ||
+            contentMarkdown.trim().isEmpty ||
+            !validRecordText(contentMarkdown, 256 * 1024) ||
+            occurredAt != null || occurredDate.isNotEmpty ||
+            description.isNotEmpty) {
+          invalidRecord();
+        }
+        values.addAll({
+          'content_markdown': contentMarkdown,
+          'period_start': periodStart,
+          'period_end': periodEnd,
+        });
+        break;
+    }
+    return values;
+  }
+}
