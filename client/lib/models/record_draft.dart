@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 /// Internal input contract for local record operations. Transport and Unicode
 /// NFC parity remain separate release gates.
 enum RecordKind { output, summary }
@@ -106,7 +108,8 @@ class RecordDraft {
   final String localNote;
   final List<int> tagIds;
 
-  Map<String, Object?> validatedValues(RecordKind kind, DateTime now) {
+  Map<String, Object?> validatedValues(RecordKind kind, DateTime now,
+      {bool checkOccurrenceTime = true}) {
     final normalizedTitle = title.trim();
     if (typeId <= 0 || normalizedTitle.isEmpty ||
         !validRecordText(normalizedTitle, 800) ||
@@ -126,11 +129,12 @@ class RecordDraft {
       case RecordKind.output:
         final at = occurredAt;
         if (!validRecordDay(occurredDate) ||
-            occurredDate.compareTo(recordDay(now.toLocal())) > 0 ||
+            (checkOccurrenceTime &&
+                occurredDate.compareTo(recordDay(now.toLocal())) > 0) ||
             !validRecordText(description, 256 * 1024) ||
             contentMarkdown.isNotEmpty || periodStart.isNotEmpty ||
             periodEnd.isNotEmpty ||
-            (at != null && (at.isAfter(now) ||
+            (checkOccurrenceTime && at != null && (at.isAfter(now) ||
                 recordDay(at.toLocal()) != occurredDate))) {
           invalidRecord();
         }
@@ -158,4 +162,29 @@ class RecordDraft {
     }
     return values;
   }
+}
+
+
+/// v1 fingerprint: same fixed UTF-8 length-prefixed fields as the Go writer.
+/// IDs belong to the local database; sync must map IDs before server submission.
+String recordRequestFingerprint(RecordKind kind, Map<String, Object?> values,
+    List<int> tags) {
+  final instant = values['occurred_at'] as String?;
+  final fields = <String>[
+    'v1', kind.name, values['type_id'].toString(), values['title'] as String,
+    values['description'] as String? ?? '',
+    instant == null ? '' : DateTime.parse(instant).microsecondsSinceEpoch.toString(),
+    values['occurred_date'] as String? ?? '',
+    values['content_markdown'] as String? ?? '',
+    values['period_start'] as String? ?? '', values['period_end'] as String? ?? '',
+    values['source_url'] as String, values['local_note'] as String,
+    tags.length.toString(), ...tags.map((id) => id.toString()),
+  ];
+  final buffer = StringBuffer();
+  for (final field in fields) {
+    buffer.write(utf8.encode(field).length);
+    buffer.write(':');
+    buffer.write(field);
+  }
+  return 'v1:' + sha256.convert(utf8.encode(buffer.toString())).toString();
 }

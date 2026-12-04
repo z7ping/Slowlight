@@ -27,6 +27,7 @@
 | `flutter` | `SDK/嵌套配置` |
 | `flutter_localizations` | `SDK/嵌套配置` |
 | `http` | `^1.1.0` |
+| `crypto` | `^3.0.7` |
 | `provider` | `^6.1.1` |
 | `flutter_local_notifications` | `^17.2.1` |
 | `local_notifier` | `^0.1.5` |
