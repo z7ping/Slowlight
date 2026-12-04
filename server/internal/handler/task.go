@@ -2,10 +2,7 @@ package handler
 
 import (
 	"slowlight/internal/diagnostics"
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -739,34 +736,27 @@ func safeRate(part, total int64) float64 {
 
 // triggerWebhooks 同步读取配置，异步发送 Webhook
 func triggerWebhooks(db *gorm.DB, userID uint, event string, data map[string]interface{}) {
+	ctx:=diagnostics.NewRun(context.Background())
+	log:=diagnostics.ForContext(ctx).With("operation","webhook_delivery")
 	var webhooks []model.Webhook
-	if err := db.Where("user_id = ? AND event = ? AND is_active = ?", userID, event, true).Find(&webhooks).Error; err != nil || len(webhooks) == 0 {
+	if err:=db.WithContext(ctx).Where("user_id = ? AND event = ? AND is_active = ?",userID,event,true).Find(&webhooks).Error;err!=nil{
+		log.With(diagnostics.ErrorAttrs(err)...).Error("Webhook 配置读取失败","event.name","webhook.config.failed","stage","config","outcome","failed")
 		return
 	}
-
-	payload := map[string]interface{}{
-		"event":     event,
-		"data":      data,
-		"timestamp": time.Now().Unix(),
-	}
-	body, _ := json.Marshal(payload)
-
-	go func(webhooks []model.Webhook, body []byte) {
-		for _, wh := range webhooks {
-			req, _ := http.NewRequest("POST", wh.URL, bytes.NewBuffer(body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("User-Agent", "Slowlight-Webhook/1.0")
-			if wh.Secret != "" {
-				mac := hmac.New(sha256.New, []byte(wh.Secret))
-				mac.Write(body)
-				req.Header.Set("X-Slowlight-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
-			}
-			client := &http.Client{Timeout: 10 * time.Second}
-			if resp, err := client.Do(req); err != nil {
-				diagnostics.Logger().Error("Webhook 请求失败", "event.name", "webhook.request.failed", "error.type", diagnostics.ErrorType(err))
-			} else {
-				resp.Body.Close()
+	if len(webhooks)==0{return}
+	payload:=map[string]interface{}{"event":event,"data":data,"timestamp":time.Now().Unix()}
+	go func(){
+		started:=time.Now()
+		log.Info("Webhook 投递开始","event.name","webhook.delivery.started","stage","start","record.count",len(webhooks))
+		failed:=0
+		for _,wh:=range webhooks{
+			at:=time.Now()
+			if err:=sendWebhook(wh.URL,wh.Secret,payload);err!=nil{
+				failed++
+				log.With(diagnostics.ErrorAttrs(err)...).Error("Webhook 投递失败","event.name","webhook.send.failed","stage","send","outcome","failed","duration_ms",time.Since(at).Milliseconds())
 			}
 		}
-	}(webhooks, body)
+		outcome:="success";if failed>0{outcome="partial";if failed==len(webhooks){outcome="failed"}}
+		log.Info("Webhook 投递结束","event.name","webhook.delivery.finished","stage","finish","outcome",outcome,"confirmed.count",len(webhooks)-failed,"failed.count",failed,"duration_ms",time.Since(started).Milliseconds())
+	}()
 }

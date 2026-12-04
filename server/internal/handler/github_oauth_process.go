@@ -148,7 +148,7 @@ func (h *GitHubOAuthHandler) oauthFailed(sessionID, stage, code string, started 
             "status": "failed", "error_code": code, "error_stage": stage,
             "recovery_token": "", "code_verifier": "",
         })
-    diagnostics.Logger().Error("GitHub OAuth 失败", "event.name", "github.oauth.failed", "oauth.session_hash", oauthHash(sessionID)[:12], "oauth.stage", stage, "error.type", code, "duration_ms", time.Since(started).Milliseconds(), "save_failed", result.Error != nil)
+    diagnostics.Logger().Error("GitHub OAuth 失败", "event.name", "github.oauth.failed", "oauth.session_hash", oauthHash(sessionID)[:12], "oauth.stage", stage, "error.type", code, "error.code", code, "error.message", "GitHub OAuth 阶段失败（参见稳定错误码及阶段）", "duration_ms", time.Since(started).Milliseconds(), "save_failed", result.Error != nil)
 }
 
 func (h *GitHubOAuthHandler) resumeIfRequired(session model.OAuthLoginSession) {

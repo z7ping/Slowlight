@@ -50,7 +50,9 @@ func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate
 }
 
 func todoAPIError(c *gin.Context,err error){
-	diagnostics.ForContext(c.Request.Context()).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath(), "error.type", diagnostics.ErrorType(err))
+	safeErr:=err
+	if errors.Is(err,gorm.ErrRecordNotFound){safeErr=diagnostics.Failure("target_not_found","每日 TODO 目标或记录不存在",err)}
+	diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(safeErr)...).Warn("每日 TODO 操作未完成", "event.name", "feishu.daily_todo.rejected", "http.route", c.FullPath())
 	if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(http.StatusNotFound,gin.H{"error":"每日 TODO 目标或记录不存在"});return}
 	msg:="每日 TODO 操作未完成，请刷新记录后重试"
 	if err!=nil&&strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
@@ -58,7 +60,7 @@ func todoAPIError(c *gin.Context,err error){
 }
 func(h *DailyTodoHandler) target(ctx context.Context,userID,id uint)(model.DailyTodoTarget,error){
 	var t model.DailyTodoTarget
-	if userID==0||id==0{return t,fmt.Errorf("每日 TODO 目标未确认")}
+	if userID==0||id==0{return t,diagnostics.Failure("target_unconfirmed","每日 TODO 目标未确认",nil)}
 	err:=h.DB.WithContext(ctx).Where("id = ? AND user_id = ?",id,userID).First(&t).Error
 	return t,err
 }
@@ -135,7 +137,7 @@ func(h *DailyTodoHandler) Workspace(c *gin.Context){
 func dailyTodoTargetFromLink(raw string)(string,string,error){
 	app,table,err:=dailyTodoDiscoveryFromLink(raw)
 	if err!=nil{return "","",err}
-	if table==""{return "","",fmt.Errorf("每日 TODO 请先选择目标数据表")}
+	if table==""{return "","",diagnostics.Failure("target_not_selected","每日 TODO 请先选择目标数据表",nil)}
 	return app,table,nil
 }
 func dailyTodoDiscoveryFromLink(raw string)(string,string,error){
@@ -195,7 +197,7 @@ func(h *DailyTodoHandler) Save(c *gin.Context){
 		Revision uint64 `json:"revision"`
 		Config integration.DailyTodoConfig `json:"config"`
 	}
-	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 配置格式无效"));return}
+	if c.ShouldBindJSON(&req)!=nil{todoAPIError(c,diagnostics.Failure("invalid_config","每日 TODO 配置格式无效",nil));return}
 	app,table,err:=dailyTodoTargetFromLink(req.Link);if err!=nil{todoAPIError(c,err);return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
 	target,err:=h.service().SaveConfig(ctx,c.GetUint("userID"),app,table,req.Revision,req.Config,dailyTodoDisplayLink(req.Link,app,table))
@@ -216,7 +218,7 @@ type dailyTodoRequest struct{
 }
 func todoRequest(c *gin.Context)(dailyTodoRequest,bool){
 	var r dailyTodoRequest
-	if c.ShouldBindJSON(&r)!=nil||r.TargetID==0||r.Revision==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标或版本无效"));return r,false}
+	if c.ShouldBindJSON(&r)!=nil||r.TargetID==0||r.Revision==0{todoAPIError(c,diagnostics.Failure("invalid_target_revision","每日 TODO 目标或版本无效",nil));return r,false}
 	return r,true
 }
 // Presentation only: convert date timestamps to the account's civil clock;
@@ -241,14 +243,19 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
 	userID:=c.GetUint("userID")
 	t,err:=h.target(ctx,userID,r.TargetID);if err!=nil{todoAPIError(c,err);return}
-	if t.Revision!=r.Revision{todoAPIError(c,fmt.Errorf("每日 TODO 配置已变化，请重新加载"));return}
+	if t.Revision!=r.Revision{todoAPIError(c,diagnostics.Failure("revision_changed","每日 TODO 配置已变化，请重新加载",nil));return}
 	var p DailyTodoPrepared
 	if len(r.AttemptIDs)>0{p,err=h.service().PreviewRetry(ctx,userID,t.ID,time.Now(),r.AttemptIDs,r.Options)}else{p,err=h.service().PreviewOptions(ctx,userID,t.ID,time.Now(),r.Options)}
 	previewErr:=err
+	if previewErr!=nil {
+		log:=diagnostics.ForContext(ctx).With("event.name","feishu.daily_todo.preview.failed","operation","preview","stage","prepare","outcome","failed")
+		var invalid *integration.DailyTodoRecordIssues
+		if errors.As(previewErr,&invalid){log.With(diagnostics.ErrorAttrs(diagnostics.Failure("invalid_remote_records","每日 TODO 原表存在无法匹配的记录",previewErr))...).Warn("每日 TODO 预览受阻","issue.count",len(invalid.Issues))}else{log.With(diagnostics.ErrorAttrs(previewErr)...).Warn("每日 TODO 预览失败")}
+	}
 	// Recheck revision after remote I/O so a concurrent configuration save
 	// cannot be displayed as a current approved preview.
 	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
-	if latest.Revision!=r.Revision||latest.RunToken!=""||!latest.UpdatedAt.Equal(t.UpdatedAt){todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
+	if latest.Revision!=r.Revision||latest.RunToken!=""||!latest.UpdatedAt.Equal(t.UpdatedAt){todoAPIError(c,diagnostics.Failure("revision_or_run_changed","每日 TODO 配置或执行状态已变化",nil));return}
 	summary:=dailyTodoPreviewSummary{State:"ready",Revision:t.Revision,CheckedAt:time.Now().UTC()}
 	if previewErr!=nil{
 		summary.State="read_error"
@@ -277,7 +284,8 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 			if data,e:=json.Marshal(display);e==nil{updates["display_json"]=string(data)}
 		}
 		result:=h.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = '' AND updated_at = ?",t.ID,userID,t.Revision,t.UpdatedAt).Updates(updates)
-		if result.Error!=nil||result.RowsAffected!=1{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化，请重新读取"));return}
+		if result.Error!=nil{todoAPIError(c,diagnostics.Failure("preview_summary_store_failed","每日 TODO 预览摘要保存失败，请重新读取",result.Error));return}
+		if result.RowsAffected!=1{todoAPIError(c,diagnostics.Failure("preview_revision_changed","每日 TODO 配置或执行状态已变化，请重新读取",nil));return}
 	}
 	if previewErr!=nil{
 		var issues *integration.DailyTodoRecordIssues
@@ -295,16 +303,16 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 }
 func(h *DailyTodoHandler) Execute(c *gin.Context){
 	r,ok:=todoRequest(c);if !ok{return}
-	if r.Digest==""||!r.Confirmed{todoAPIError(c,fmt.Errorf("每日 TODO 请先确认当前预览"));return}
+	if r.Digest==""||!r.Confirmed{todoAPIError(c,diagnostics.Failure("preview_approval_required","每日 TODO 请先确认当前预览",nil));return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),4*time.Minute);defer cancel()
 	result,err:=h.service().RunOptions(ctx,c.GetUint("userID"),r.TargetID,r.Revision,r.Digest,time.Now(),r.Options,r.AttemptIDs)
 	if err!=nil{
-		diagnostics.ForContext(c.Request.Context()).Error("每日 TODO 执行结果未完全确认", "event.name", "feishu.daily_todo.execute.unconfirmed", "error.type", diagnostics.ErrorType(err))
+		diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Error("每日 TODO 执行结果未完全确认", "event.name", "feishu.daily_todo.execute.unconfirmed", "confirmed.count",result.Confirmed,"rejected.count",result.Rejected,"unknown.count",result.Unknown,"unchanged.count",result.Unchanged,"skipped.count",result.Skipped)
 		msg:="每日 TODO 本次结果未完全确认，请先刷新同步记录"
 		if strings.HasPrefix(err.Error(),"每日 TODO"){msg=err.Error()}
 		c.JSON(http.StatusConflict,gin.H{"error":msg,"result":result});return
 	}
-	diagnostics.ForContext(c.Request.Context()).Info("每日 TODO 执行返回", "event.name", "feishu.daily_todo.execute.returned")
+	diagnostics.ForContext(c.Request.Context()).Info("每日 TODO 执行返回", "event.name", "feishu.daily_todo.execute.returned", "outcome", "confirmed", "confirmed.count",result.Confirmed,"rejected.count",result.Rejected,"unknown.count",result.Unknown,"unchanged.count",result.Unchanged,"skipped.count",result.Skipped)
 	c.JSON(http.StatusOK,gin.H{"result":result})
 }
 func(h *DailyTodoHandler) Auto(c *gin.Context){
@@ -313,12 +321,12 @@ func(h *DailyTodoHandler) Auto(c *gin.Context){
 	c.JSON(http.StatusOK,gin.H{"enabled":r.Enabled})
 }
 func(h *DailyTodoHandler) Records(c *gin.Context){
-	id,err:=strconv.ParseUint(c.Query("target_id"),10,64);if err!=nil||id==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标无效"));return}
+	id,err:=strconv.ParseUint(c.Query("target_id"),10,64);if err!=nil||id==0{todoAPIError(c,diagnostics.Failure("invalid_target","每日 TODO 目标无效",nil));return}
 	ctx:=c.Request.Context()
 	t,err:=h.target(ctx,c.GetUint("userID"),uint(id));if err!=nil{todoAPIError(c,err);return}
 	db:=h.DB.WithContext(ctx)
 	query:=db.Where("target_id = ?",t.ID)
-	if raw:=c.Query("before_id");raw!=""{before,e:=strconv.ParseUint(raw,10,64);if e!=nil||before==0{todoAPIError(c,fmt.Errorf("每日 TODO 记录游标无效"));return};query=query.Where("id < ?",before)}
+	if raw:=c.Query("before_id");raw!=""{before,e:=strconv.ParseUint(raw,10,64);if e!=nil||before==0{todoAPIError(c,diagnostics.Failure("invalid_cursor","每日 TODO 记录游标无效",nil));return};query=query.Where("id < ?",before)}
 	var rows []model.DailyTodoAttempt
 	if err:=query.Order("id DESC").Limit(101).Find(&rows).Error;err!=nil{todoAPIError(c,err);return}
 	more:=len(rows)>100
@@ -358,9 +366,9 @@ func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
 	userID:=c.GetUint("userID")
 	t,err:=h.target(ctx,userID,r.TargetID);if err!=nil{todoAPIError(c,err);return}
-	if t.Revision!=r.Revision||t.RunToken!=""{todoAPIError(c,fmt.Errorf("每日 TODO 配置已变化或正在同步"));return}
+	if t.Revision!=r.Revision||t.RunToken!=""{todoAPIError(c,diagnostics.Failure("revision_or_run_changed","每日 TODO 配置已变化或正在同步",nil));return}
 	var cfg integration.DailyTodoConfig
-	if json.Unmarshal([]byte(t.ConfigJSON),&cfg)!=nil||cfg.Validate()!=nil{todoAPIError(c,fmt.Errorf("每日 TODO 配置无效"));return}
+	if json.Unmarshal([]byte(t.ConfigJSON),&cfg)!=nil||cfg.Validate()!=nil{todoAPIError(c,diagnostics.Failure("invalid_config","每日 TODO 配置无效",nil));return}
 	remote,err:=integration.NewDailyTodoRemote(ctx,integration.NewHandler(h.DB.WithContext(ctx)),userID,t.AppToken,t.TableID);if err!=nil{todoAPIError(c,err);return}
 	snapshot,err:=remote.Snapshot(ctx);if err!=nil{todoAPIError(c,err);return}
 	m:=cfg.Mapping
@@ -378,7 +386,7 @@ func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").First(&user,userID).Error;err!=nil{return err}
 		var current model.DailyTodoTarget
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND user_id = ?",t.ID,userID).First(&current).Error;err!=nil{return err}
-		if current.Revision!=r.Revision||current.RunToken!=""{return fmt.Errorf("每日 TODO 配置已变化")}
+		if current.Revision!=r.Revision||current.RunToken!=""{return diagnostics.Failure("revision_changed","每日 TODO 配置已变化",nil)}
 		scope:=tx.Model(&model.IntegrationMappingTemplate{}).Where("owner_id = ? AND provider = ? AND entity = ?",userID,dailyTodoTemplateProvider,dailyTodoTemplateEntity)
 		var count,existing int64
 		if err:=scope.Count(&count).Error;err!=nil{return err}

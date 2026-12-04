@@ -305,10 +305,10 @@ func (p *FeishuProvider) ListCalendars(credentials map[string]interface{}) ([]Ca
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil { return nil, fmt.Errorf("飞书日历响应无法解析: %w", err) }
 
 	if result.Code != 0 {
-		return nil, fmt.Errorf("获取日历列表失败: %s (code: %d)", result.Msg, result.Code)
+		return nil, diagnostics.ProviderFailure("feishu","list_calendars","飞书日历列表读取失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil, fmt.Errorf("飞书日历 HTTP %d", resp.StatusCode) }
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil, diagnostics.ProviderFailure("feishu","list_calendars","飞书日历返回非成功 HTTP 状态",resp.StatusCode,nil,resp.Header.Get("X-Tt-Logid"),nil) }
 
 	calendars := make([]CalendarInfo, 0, len(result.Data.CalendarList))
 	for _, cal := range result.Data.CalendarList {
@@ -472,7 +472,7 @@ func getFirstTableID(token, appToken string) (string, error) {
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		return "", fmt.Errorf("获取数据表失败，code: %d", result.Code)
+		return "", diagnostics.ProviderFailure("feishu","first_table","飞书数据表读取失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 	if len(result.Data.Items) == 0 {
 		return "", fmt.Errorf("多维表格中没有数据表")
@@ -647,7 +647,7 @@ func listRecords(token, appToken, tableID string) ([]map[string]interface{}, err
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		return nil, fmt.Errorf("获取记录失败，code: %d", result.Code)
+		return nil, diagnostics.ProviderFailure("feishu","list_records","飞书记录读取失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 	return result.Data.Items, nil
 }
@@ -681,7 +681,7 @@ func listBitableTables(token, appToken string) ([]bitableTableInfo, error) {
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		return nil, fmt.Errorf("获取表列表失败，code: %d", result.Code)
+		return nil, diagnostics.ProviderFailure("feishu","list_tables","飞书表列表读取失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 
 	// 为每个表获取字段列表
@@ -721,7 +721,7 @@ func getTableFields(token, appToken, tableID string) ([]struct {
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		return nil, fmt.Errorf("获取字段列表失败，code: %d", result.Code)
+		return nil, diagnostics.ProviderFailure("feishu","list_fields","飞书字段列表读取失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 	return result.Data.Items, nil
 }
