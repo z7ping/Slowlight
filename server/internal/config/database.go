@@ -119,6 +119,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.DailyTodoTarget{},
 		&model.DailyTodoBinding{},
 		&model.DailyTodoAttempt{},
+		&model.IntegrationMappingTemplate{},
 		&model.Webhook{},
 		&model.SystemTag{},
 		&model.BehaviorEvent{},
@@ -127,6 +128,10 @@ func InitDB() (*gorm.DB, error) {
 		&model.MigrationReport{},
 	); err != nil {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
+	}
+
+	if err := migrateIntegrationMappingTemplates(db); err != nil {
+		return nil, fmt.Errorf("映射模板初始化失败: %w", err)
 	}
 
 	// 兼容旧版本：四个默认 SystemTag 保留，但映射到稳定 Dimension。
