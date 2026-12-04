@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+typedef RecordTagUndoEntry = ({String kind, int recordId, int revision});
+
 /// Shared additive schema for Local Data and account-scoped Cloud Cache.
 /// Both databases use local IDs for relationships; server IDs are nullable
 /// mapping fields. Neither database seeds business types or data sources.
@@ -201,6 +203,63 @@ abstract final class RecordSchema {
           where: 'tag_id = ?', whereArgs: [tagId], limit: 1);
       if (rows.isNotEmpty) {
         throw StateError('标签已关联成果或总结，暂不可删除');
+      }
+    }
+  }
+
+  // The kind-to-table mapping is internal, never supplied as SQL by callers.
+  static const _recordTagTables = {
+    'output': ('output_records', 'output_record_tags'),
+    'summary': ('summary_records', 'summary_record_tags'),
+  };
+
+  /// Capture original links and their local revisions, including tombstones.
+  /// The caller must hold the same transaction used to delete the tag.
+  static Future<List<RecordTagUndoEntry>> captureTagUndo(
+      Transaction txn, int tagId) async {
+    final result = <RecordTagUndoEntry>[];
+    for (final entry in _recordTagTables.entries) {
+      final (records, links) = entry.value;
+      final rows = await txn.rawQuery(
+        'SELECT r.id AS record_id, r.local_revision AS revision '
+        'FROM $records r JOIN $links l ON l.record_id = r.id '
+        'WHERE l.tag_id = ? ORDER BY r.id ASC', [tagId]);
+      for (final row in rows) {
+        result.add((kind: entry.key, recordId: row['record_id'] as int,
+          revision: row['revision'] as int));
+      }
+    }
+    return result;
+  }
+
+  /// A stale receipt rolls back the whole delete/undo transaction. Only
+  /// local_revision and updated_at change; source fields and tombstones stay.
+  static Future<void> applyTagUndo(Transaction txn, int tagId,
+      List<RecordTagUndoEntry> entries, {required bool restore}) async {
+    if (entries.isEmpty) return;
+    final tag = await txn.query('tags', columns: ['id'],
+        where: 'id = ?', whereArgs: [tagId], limit: 1);
+    if (tag.length != 1) throw StateError('统一标签身份已变化');
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final entry in entries) {
+      final tables = _recordTagTables[entry.kind];
+      if (tables == null || entry.recordId <= 0 || entry.revision < 1) {
+        throw StateError('标签撤销证据无效');
+      }
+      final (records, links) = tables;
+      final expected = entry.revision + (restore ? 1 : 0);
+      final changed = await txn.update(records, {
+        'local_revision': expected + 1, 'updated_at': now,
+      }, where: 'id = ? AND local_revision = ?',
+         whereArgs: [entry.recordId, expected]);
+      if (changed != 1) throw StateError('关联记录已变化，无法安全操作标签');
+      if (restore) {
+        await txn.insert(links, {'record_id': entry.recordId, 'tag_id': tagId});
+      } else {
+        final removed = await txn.delete(links,
+            where: 'record_id = ? AND tag_id = ?',
+            whereArgs: [entry.recordId, tagId]);
+        if (removed != 1) throw StateError('标签关联已变化');
       }
     }
   }
