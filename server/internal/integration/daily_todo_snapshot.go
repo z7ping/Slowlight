@@ -24,6 +24,26 @@ type DailyTodoField struct {
 	} `json:"property"`
 }
 
+// DailyTodoTable is the minimal read-only target selection metadata.
+type DailyTodoTable struct {
+	ID string `json:"table_id"`
+	Name string `json:"name"`
+}
+
+func readDailyTodoTables(ctx context.Context, client *http.Client, token, appToken string) ([]DailyTodoTable, error) {
+	if strings.TrimSpace(token)=="" || !todoIdentifier(appToken) {
+		return nil, fmt.Errorf("每日 TODO 多维表格或授权未确认")
+	}
+	endpoint := "https://open.feishu.cn/open-apis/bitable/v1/apps/" + appToken + "/tables"
+	tables, err := readTodoPages[DailyTodoTable](ctx, client, token, endpoint, func(t DailyTodoTable) string { return t.ID })
+	if err != nil { return nil, err }
+	for _, table := range tables {
+		if strings.TrimSpace(table.Name)=="" { return nil, fmt.Errorf("每日 TODO 数据表名称缺失") }
+	}
+	if tables == nil { tables = []DailyTodoTable{} }
+	return tables, nil
+}
+
 type DailyTodoRemoteRecord struct {
 	ID     string                     `json:"record_id"`
 	Fields map[string]json.RawMessage `json:"fields"`
@@ -42,15 +62,13 @@ func ReadDailyTodoSnapshot(ctx context.Context, token, appToken, tableID string)
 	return readDailyTodoSnapshot(ctx, client, token, appToken, tableID)
 }
 
-func readDailyTodoSnapshot(ctx context.Context, client *http.Client, token, appToken, tableID string) (*DailyTodoSnapshot, error) {
+func readDailyTodoFields(ctx context.Context, client *http.Client, token, appToken, tableID string) ([]DailyTodoField, error) {
 	if strings.TrimSpace(token) == "" || !todoIdentifier(appToken) || !todoIdentifier(tableID) {
 		return nil, fmt.Errorf("每日 TODO 目标表或授权未确认")
 	}
 	base := "https://open.feishu.cn/open-apis/bitable/v1/apps/" + appToken + "/tables/" + tableID
 	fields, err := readTodoPages[DailyTodoField](ctx, client, token, base+"/fields", func(f DailyTodoField) string { return f.ID })
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	names := make(map[string]bool)
 	for _, f := range fields {
 		if strings.TrimSpace(f.Name) == "" || f.Type <= 0 || names[f.Name] {
@@ -58,14 +76,18 @@ func readDailyTodoSnapshot(ctx context.Context, client *http.Client, token, appT
 		}
 		names[f.Name] = true
 	}
+	if fields == nil { fields = []DailyTodoField{} }
+	return fields, nil
+}
+
+func readDailyTodoSnapshot(ctx context.Context, client *http.Client, token, appToken, tableID string) (*DailyTodoSnapshot, error) {
+	fields, err := readDailyTodoFields(ctx, client, token, appToken, tableID)
+	if err != nil { return nil, err }
+	base := "https://open.feishu.cn/open-apis/bitable/v1/apps/" + appToken + "/tables/" + tableID
 	records, err := readTodoPages[DailyTodoRemoteRecord](ctx, client, token, base+"/records", func(r DailyTodoRemoteRecord) string { return r.ID })
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	for _, r := range records {
-		if r.Fields == nil {
-			return nil, fmt.Errorf("每日 TODO 记录字段缺失")
-		}
+		if r.Fields == nil { return nil, fmt.Errorf("每日 TODO 记录字段缺失") }
 	}
 	return &DailyTodoSnapshot{Fields: fields, Records: records, complete: true}, nil
 }

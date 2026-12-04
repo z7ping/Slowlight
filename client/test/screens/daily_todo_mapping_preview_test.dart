@@ -11,6 +11,7 @@ import '../support/fx_test_host.dart';
 
 class _MappingRepository implements FeishuIntegrationRepository {
   final operations = <String>[];
+  final inspectedLinks = <String>[];
 
   @override
   Future<Map<String, dynamic>> dailyTodo(String operation, {
@@ -30,9 +31,19 @@ class _MappingRepository implements FeishuIntegrationRepository {
           'today': '2026-12-04',
         };
       case 'inspect':
+        final link = body!['link'] as String;
+        inspectedLinks.add(link);
+        final table = Uri.parse(link).queryParameters['table'];
+        if (table == null) return {
+          'app_token': 'baseA', 'table_id': '',
+          'tables': [
+            {'table_id': 'tblA', 'name': '其他表'},
+            {'table_id': 'tblB', 'name': '每日TODO'},
+          ],
+        };
         return {
           'app_token': 'baseA',
-          'table_id': 'tblA',
+          'table_id': table,
           'fields': [
             {'field_id': 'fldTitle', 'field_name': '事项', 'type': 1},
             {'field_id': 'fldDate', 'field_name': '计划日', 'type': 5},
@@ -75,7 +86,7 @@ void main() {
       initialLink: 'https://feishu.cn/base/baseA?table=tblA',
     )));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('确认并检查映射'));
+    await tester.tap(find.text('读取数据表'));
     await tester.pumpAndSettle();
     expect(find.text('映射关系预览'), findsOneWidget);
     final summary = find.byKey(const ValueKey('daily-todo-mapping-summary'));
@@ -104,4 +115,36 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('base link lists tables and only inspects the explicitly selected table',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = _MappingRepository();
+    await tester.pumpWidget(buildFxTestHost(home: DailyTodoScreen(
+      repository: fake, accountId: () async => 7,
+      initialLink: 'https://team.feishu.cn/base/baseA',
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('读取数据表'));
+    await tester.pumpAndSettle();
+    final picker = find.byKey(const ValueKey('daily-todo-target-table-picker'));
+    final select = tester.widget<FxSelect<String>>(picker);
+    expect(select.value, isNull);
+    expect(select.options.map((o) => o.label), ['其他表', '每日TODO']);
+    expect(find.text('映射关系预览'), findsNothing);
+    expect(fake.operations, ['workspace', 'inspect']);
+    select.onChanged!('tblB');
+    await tester.pumpAndSettle();
+    expect(find.text('映射关系预览'), findsOneWidget);
+    expect(fake.inspectedLinks, [
+      'https://team.feishu.cn/base/baseA',
+      'https://feishu.cn/base/baseA?table=tblB',
+    ]);
+    expect(fake.operations, ['workspace', 'inspect', 'inspect']);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }
