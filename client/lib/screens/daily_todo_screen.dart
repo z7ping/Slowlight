@@ -569,7 +569,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
 
   Future<void> _importMapping() async {
     if (_busy || !_inspected || _blocked) return;
-    final controller = TextEditingController();
+    final controller = TextEditingController(text: _draft.validate(_fields) == null
+        ? const JsonEncoder.withIndent('  ').convert(_draft.exportMapping(_app, _table)) : '');
     final epoch = _epoch;
     final app = _app, table = _table;
     try {
@@ -584,7 +585,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _editorActions(ctx, () => Navigator.of(ctx).pop(controller.text.trim())),
         ],
       ));
-      if (raw == null || !_current(epoch) || app != _app || table != _table) return;
+      if (raw == null || !_current(epoch) || _busy || !_inspected || app != _app || table != _table) return;
       String? error;
       try {
         final decoded = jsonDecode(raw);
@@ -615,6 +616,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   void _applyMappingTemplate(Map<String, dynamic> tpl) {
+    if (_busy || _blocked || !_inspected) return;
     if (tpl['ExactMapping'] != null) {
       final error = _draft.importMapping(todoMap(tpl['ExactMapping']), _app, _table, _fields);
       if (error != null) {
