@@ -367,6 +367,7 @@ func TestRecordDomainMigrationPreviewExecuteRecover(t *testing.T) {
 	externalID:="daily-1"
 	snapshot:=MigrationSnapshot{SourceID:"record-domain-test",ConflictPolicy:"reject",
 		Tags:[]MigrationTag{{LocalID:70,Name:"迁移标签"}},
+		SystemTags:[]MigrationTag{{LocalID:71,Name:"迁移观察标签"}},
 		RecordDomain:&migrationRecordDomain{
 			Version:1,
 			Types:[]model.RecordType{
@@ -380,7 +381,7 @@ func TestRecordDomainMigrationPreviewExecuteRecover(t *testing.T) {
 			OutputTags:[]model.OutputRecordTag{{RecordID:20,TagID:70}},
 			SummaryTags:[]model.SummaryRecordTag{{RecordID:21,TagID:70}},
 			Links:[]migrationRecordLink{{RecordLink:model.RecordLink{RecordKind:model.RecordKindOutput,RecordID:20,TargetKind:"task",TargetID:12345,CreatedAt:now},Unavailable:true}},
-			TagAliases:[]migrationTagAlias{},
+			TagAliases:[]migrationTagAlias{{SystemTagID:71,TagID:70}},
 		},
 	}
 	// Real same-name configuration requires explicit policy; no silent merge.
@@ -412,6 +413,8 @@ func TestRecordDomainMigrationPreviewExecuteRecover(t *testing.T) {
 	if executed.Code!=200||json.Unmarshal(executed.Body.Bytes(),&receipt)!=nil||receipt.Created["record_links"]!=1||receipt.IDMap["record_types"]["10"]!=cloud.ID{
 		t.Fatalf("execute %d %s",executed.Code,executed.Body.String())
 	}
+	var alias model.LegacySystemTagAlias
+	if err:=db.Where("user_id = ? AND system_tag_id = ?",user.ID,receipt.IDMap["system_tags"]["71"]).Take(&alias).Error;err!=nil||alias.TagID!=receipt.IDMap["tags"]["70"]{t.Fatalf("alias %+v %v",alias,err)}
 	outID,sumID:=receipt.IDMap["output_records"]["20"],receipt.IDMap["summary_records"]["21"]
 	if outID==0||sumID==0||receipt.IDMap["unavailable_targets"]["task:12345"]==0{t.Fatal("missing mapping")}
 	var out model.OutputRecord
