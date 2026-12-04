@@ -85,6 +85,13 @@ func (h *Handler) GetConfig(c *gin.Context) {
 		resp["tables"] = tables
 	}
 
+	if platform=="feishu" {
+		// Database-only summary; standard-table and calendar configuration
+		// remain independent. Missing/unreadable summaries are not zero targets.
+		if items,err:=DailyTodoSavedOverviews(c.Request.Context(),h.DB,userID);err==nil{
+			resp["daily_todo_summary"]=items
+		}
+	}
 	c.JSON(http.StatusOK, resp)
 }
 
