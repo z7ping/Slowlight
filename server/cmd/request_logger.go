@@ -61,7 +61,7 @@ func requestLogging(logger *slog.Logger) gin.HandlerFunc {
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
 		if status >= http.StatusInternalServerError {
-			log.Error("HTTP 请求失败", "error.type", "http_server_error")
+			log.Error("HTTP 请求失败", "error.type", "http_server_error", "error.code", "http_server_error", "error.message", "请求返回服务端错误；结合 request_id 查询业务日志")
 		} else {
 			log.Info("HTTP 请求结束")
 		}
@@ -87,6 +87,9 @@ func safeRecovery(logger *slog.Logger) gin.HandlerFunc {
 			"event.name", "http.request.panic",
 			"request_id", diagnostics.RequestID(c.Request.Context()),
 			"error.type", "panic",
+			"error.code", "panic",
+			"error.message", "请求处理中发生未捕获异常",
+			"http.route", c.FullPath(),
 			"exception.stacktrace", stack.String(),
 		)
 		c.AbortWithStatus(http.StatusInternalServerError)
