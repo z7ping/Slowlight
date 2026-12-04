@@ -380,6 +380,7 @@ func TestRecordDomainMigrationPreviewExecuteRecover(t *testing.T) {
 			OutputTags:[]model.OutputRecordTag{{RecordID:20,TagID:70}},
 			SummaryTags:[]model.SummaryRecordTag{{RecordID:21,TagID:70}},
 			Links:[]migrationRecordLink{{RecordLink:model.RecordLink{RecordKind:model.RecordKindOutput,RecordID:20,TargetKind:"task",TargetID:12345,CreatedAt:now},Unavailable:true}},
+			TagAliases:[]migrationTagAlias{},
 		},
 	}
 	// Real same-name configuration requires explicit policy; no silent merge.
