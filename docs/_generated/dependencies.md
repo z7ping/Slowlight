@@ -14,6 +14,7 @@
 | `github.com/golang-jwt/jwt/v5` | `v5.2.1` |
 | `github.com/stretchr/testify` | `v1.8.3` |
 | `golang.org/x/crypto` | `v0.14.0` |
+| `golang.org/x/text` | `v0.13.0` |
 | `gorm.io/driver/postgres` | `v1.5.4` |
 | `gorm.io/gorm` | `v1.25.5` |
 
