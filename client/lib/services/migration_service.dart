@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../db/local_db.dart';
+import '../db/record_schema.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
 import 'local_migration_report_store.dart';
@@ -274,41 +275,44 @@ class MigrationService {
       await prefs.setString('slowlight_migration_source_id', sourceID);
     }
     final db = await LocalDb().database;
-    final lists = await db.query('lists', where: 'deleted_at IS NULL');
-    final tags = await db.query('tags');
-    final systemTags = await db.query('system_tags');
-    final habits = await db.query('habits', where: 'deleted_at IS NULL');
-    final tasks = await db.query('tasks', where: 'deleted_at IS NULL');
-    final subtasks = await db.query('subtasks');
-    final taskTags = await db.query('task_tags');
-    final habitLogs = await db.query('habit_logs');
-    final goalRevisions = await db.query('habit_goal_revisions',
-        orderBy: 'habit_id ASC, revision ASC');
-    final sessions = await db.query('work_sessions');
+    return db.transaction((txn) async {
+      await RecordSchema.guardLegacyMigration(txn);
+      final lists = await txn.query('lists', where: 'deleted_at IS NULL');
+      final tags = await txn.query('tags');
+      final systemTags = await txn.query('system_tags');
+      final habits = await txn.query('habits', where: 'deleted_at IS NULL');
+      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL');
+      final subtasks = await txn.query('subtasks');
+      final taskTags = await txn.query('task_tags');
+      final habitLogs = await txn.query('habit_logs');
+      final goalRevisions = await txn.query('habit_goal_revisions',
+          orderBy: 'habit_id ASC, revision ASC');
+      final sessions = await txn.query('work_sessions');
 
-    return {
-      'source_id': sourceID,
-      'lists': lists.map(_list).toList(),
-      'tags': tags.map(_tag).toList(),
-      'system_tags': systemTags.map(_tag).toList(),
-      'habits': habits.map((row) => _habit(
-        row,
-        goalRevisions.where((revision) => revision['habit_id'] == row['id'])
-            .toList(growable: false),
-      )).toList(),
-      'tasks': tasks
-          .map((row) => _task(
-              row,
-              taskTags
-                  .where((link) => link['task_id'] == row['id'])
-                  .map((link) => link['tag_id'])
-                  .whereType<int>()
-                  .toList()))
-          .toList(),
-      'subtasks': subtasks.map(_subtask).toList(),
-      'habit_logs': habitLogs.map(_log).toList(),
-      'sessions': sessions.map(_session).toList(),
-    };
+      return {
+        'source_id': sourceID,
+        'lists': lists.map(_list).toList(),
+        'tags': tags.map(_tag).toList(),
+        'system_tags': systemTags.map(_tag).toList(),
+        'habits': habits.map((row) => _habit(
+          row,
+          goalRevisions.where((revision) => revision['habit_id'] == row['id'])
+              .toList(growable: false),
+        )).toList(),
+        'tasks': tasks
+            .map((row) => _task(
+                row,
+                taskTags
+                    .where((link) => link['task_id'] == row['id'])
+                    .map((link) => link['tag_id'])
+                    .whereType<int>()
+                    .toList()))
+            .toList(),
+        'subtasks': subtasks.map(_subtask).toList(),
+        'habit_logs': habitLogs.map(_log).toList(),
+        'sessions': sessions.map(_session).toList(),
+      };
+    });
   }
 
   Map<String, dynamic> _list(Map<String, Object?> row) => {

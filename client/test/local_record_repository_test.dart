@@ -38,6 +38,15 @@ void main() {
     typeId: typeId ?? outputType, title: title, occurredDate: today, tagIds: tags,
   );
 
+  test('legacy migration rejects record domain data, including unused configuration', () async {
+    // Setup creates unused types: configuration alone must prevent omission.
+    await expectLater(db.transaction(RecordSchema.guardLegacyMigration), throwsStateError);
+    await RecordSchema.clear(db);
+    await db.transaction(RecordSchema.guardLegacyMigration);
+    expect(await db.query('tags'), [{'id': 1, 'name': 'tag'}]);
+    expect(await db.query('tasks'), [{'id': 1, 'title': 'unrelated task'}]);
+  });
+
   test('manual create, deduplicated tags, replay, bounded list, revision and restore', () async {
     final row = await repo.createManual(output, 'request-1', draft(tags: [1, 1]));
     final id = row['id'] as int;
