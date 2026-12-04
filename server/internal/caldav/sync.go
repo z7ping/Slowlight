@@ -88,13 +88,16 @@ func SyncAll(db *gorm.DB, userID uint) (*SyncResult, error) {
 	for _, path := range projectPaths {
 		err := syncProject(db, client, userID, path, result)
 		if err != nil {
+			diagnostics.ForContext(db.Statement.Context).With(diagnostics.ErrorAttrs(err)...).Warn("CalDAV 项目同步失败","event.name","caldav.project.failed","operation","sync","stage","project","outcome","failed")
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", path, err))
 			continue
 		}
 		result.ProjectsSynced++
 	}
 
-	diagnostics.Logger().Info("CalDAV 同步完成", "event.name", "caldav.sync.completed", "project.count", result.ProjectsSynced, "created.count", result.TasksCreated, "updated.count", result.TasksUpdated, "skipped.count", result.TasksSkipped)
+	outcome:="success";if len(result.Errors)>0{outcome="partial";if result.ProjectsSynced==0{outcome="failed"}}
+	log:=diagnostics.ForContext(db.Statement.Context).With("event.name","caldav.sync.completed","outcome",outcome,"project.count",result.ProjectsSynced,"failed.count",len(result.Errors),"created.count",result.TasksCreated,"updated.count",result.TasksUpdated,"skipped.count",result.TasksSkipped)
+	if len(result.Errors)>0{log.Warn("CalDAV 同步未全部完成","error.code","caldav_project_failed","error.type","caldav_project_failed","error.message","一个或多个项目读取或同步失败")}else{log.Info("CalDAV 同步完成")}
 
 	return result, nil
 }
