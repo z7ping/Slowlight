@@ -219,6 +219,23 @@ func todoRequest(c *gin.Context)(dailyTodoRequest,bool){
 	if c.ShouldBindJSON(&r)!=nil||r.TargetID==0||r.Revision==0{todoAPIError(c,fmt.Errorf("每日 TODO 目标或版本无效"));return r,false}
 	return r,true
 }
+// Presentation only: convert date timestamps to the account's civil clock;
+// keep the actual operation and approval digest unchanged.
+func dailyTodoMutationDisplay(item integration.DailyTodoMutation,dateField string,loc *time.Location)gin.H{
+	display:=map[string]any{}
+	format:=func(v any)any{
+		switch n:=v.(type){
+		case float64:return time.UnixMilli(int64(n)).In(loc).Format("2006-01-02 15:04")
+		case int64:return time.UnixMilli(n).In(loc).Format("2006-01-02 15:04")
+		default:return v
+		}
+	}
+	if change,ok:=item.Operation.Changes[dateField];ok{
+		display[dateField]=map[string]any{"Before":format(change.Before),"After":format(change.After)}
+	}
+	return gin.H{"Operation":item.Operation,"Date":item.Date,"Title":item.Title,"display_changes":display}
+}
+
 func(h *DailyTodoHandler) Preview(c *gin.Context){
 	r,ok:=todoRequest(c);if !ok{return}
 	ctx,cancel:=context.WithTimeout(c.Request.Context(),90*time.Second);defer cancel()
@@ -231,7 +248,7 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 	// Recheck revision after remote I/O so a concurrent configuration save
 	// cannot be displayed as a current approved preview.
 	latest,err:=h.target(ctx,userID,t.ID);if err!=nil{todoAPIError(c,err);return}
-	if latest.Revision!=r.Revision||latest.RunToken!=""{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
+	if latest.Revision!=r.Revision||latest.RunToken!=""||!latest.UpdatedAt.Equal(t.UpdatedAt){todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化"));return}
 	summary:=dailyTodoPreviewSummary{State:"ready",Revision:t.Revision,CheckedAt:time.Now().UTC()}
 	if previewErr!=nil{
 		summary.State="read_error"
@@ -259,7 +276,7 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 			display.Fields=p.snapshot.Fields;display.ReadAt=summary.CheckedAt
 			if data,e:=json.Marshal(display);e==nil{updates["display_json"]=string(data)}
 		}
-		result:=h.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = ''",t.ID,userID,t.Revision).Updates(updates)
+		result:=h.DB.WithContext(ctx).Model(&model.DailyTodoTarget{}).Where("id = ? AND user_id = ? AND revision = ? AND run_token = '' AND updated_at = ?",t.ID,userID,t.Revision,t.UpdatedAt).Updates(updates)
 		if result.Error!=nil||result.RowsAffected!=1{todoAPIError(c,fmt.Errorf("每日 TODO 配置或执行状态已变化，请重新读取"));return}
 	}
 	if previewErr!=nil{
@@ -267,7 +284,14 @@ func(h *DailyTodoHandler) Preview(c *gin.Context){
 		if errors.As(previewErr,&issues){c.JSON(http.StatusConflict,gin.H{"error":summary.Message,"preview_summary":summary,"fields":p.snapshot.Fields});return}
 		c.JSON(http.StatusConflict,gin.H{"error":summary.Message,"preview_summary":summary});return
 	}
-	c.JSON(http.StatusOK,gin.H{"digest":p.Digest,"items":p.Items,"revision":t.Revision,"fields":p.snapshot.Fields,"preview_summary":summary})
+	var owner model.User
+	if err:=h.DB.WithContext(ctx).Select("timezone").First(&owner,userID).Error;err!=nil{todoAPIError(c,err);return}
+	loc:=model.UserLocation(owner.Timezone)
+	items:=make([]gin.H,0,len(p.Items))
+	for _,item:=range p.Items{
+		items=append(items,dailyTodoMutationDisplay(item,p.config.Mapping.DateField,loc))
+	}
+	c.JSON(http.StatusOK,gin.H{"digest":p.Digest,"items":items,"revision":t.Revision,"fields":p.snapshot.Fields,"preview_summary":summary})
 }
 func(h *DailyTodoHandler) Execute(c *gin.Context){
 	r,ok:=todoRequest(c);if !ok{return}
