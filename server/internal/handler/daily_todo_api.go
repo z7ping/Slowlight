@@ -18,7 +18,8 @@ import (
 	"slowlight/internal/model"
 )
 
-const dailyTodoTemplateKey="daily_todo_templates"
+const dailyTodoTemplateProvider="feishu"
+const dailyTodoTemplateEntity="habit_occurrence"
 
 type DailyTodoHandler struct{ DB *gorm.DB }
 func NewDailyTodoHandler(db *gorm.DB)*DailyTodoHandler{return &DailyTodoHandler{DB:db}}
@@ -29,15 +30,20 @@ type dailyTodoTemplate struct {
 	Name string
 	Fields map[string]string
 	Statuses map[integration.DailyTodoState]string
+	Builtin bool
 }
 
 func(h *DailyTodoHandler) templates(db *gorm.DB,userID uint)([]dailyTodoTemplate,error){
-	var row model.UserConfig
-	err:=db.Where("user_id = ? AND key = ?",userID,dailyTodoTemplateKey).First(&row).Error
-	if errors.Is(err,gorm.ErrRecordNotFound){return []dailyTodoTemplate{},nil}
-	if err!=nil{return nil,err}
-	var items []dailyTodoTemplate
-	if err:=json.Unmarshal([]byte(row.Value),&items);err!=nil{return nil,err}
+	var rows []model.IntegrationMappingTemplate
+	if err:=db.Where("provider = ? AND entity = ? AND owner_id IN ?",dailyTodoTemplateProvider,dailyTodoTemplateEntity,[]uint{0,userID}).Order("owner_id, id").Find(&rows).Error;err!=nil{return nil,err}
+	items:=make([]dailyTodoTemplate,0,len(rows))
+	for _,row:=range rows{
+		var item dailyTodoTemplate
+		if err:=json.Unmarshal([]byte(row.ConfigJSON),&item);err!=nil{return nil,err}
+		item.Name=row.Name
+		item.Builtin=row.OwnerID==0
+		items=append(items,item)
+	}
 	return items,nil
 }
 
@@ -235,12 +241,13 @@ func(h *DailyTodoHandler) SaveTemplate(c *gin.Context){
 		var current model.DailyTodoTarget
 		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ? AND user_id = ?",t.ID,userID).First(&current).Error;err!=nil{return err}
 		if current.Revision!=r.Revision||current.RunToken!=""{return fmt.Errorf("每日 TODO 配置已变化")}
-		list,err:=h.templates(tx,userID);if err!=nil{return err}
-		found:=false
-		for i:=range list{if list[i].Name==r.Name{list[i]=tpl;found=true;break}}
-		if !found{if len(list)>=50{return fmt.Errorf("每日 TODO 个人模板最多50个")};list=append(list,tpl)}
-		raw,err:=json.Marshal(list);if err!=nil{return err}
-		return tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"key"}},DoUpdates:clause.Assignments(map[string]any{"value":string(raw),"deleted_at":nil})}).Create(&model.UserConfig{UserID:userID,Key:dailyTodoTemplateKey,Value:string(raw)}).Error
+		scope:=tx.Model(&model.IntegrationMappingTemplate{}).Where("owner_id = ? AND provider = ? AND entity = ?",userID,dailyTodoTemplateProvider,dailyTodoTemplateEntity)
+		var count,existing int64
+		if err:=scope.Count(&count).Error;err!=nil{return err}
+		if err:=tx.Model(&model.IntegrationMappingTemplate{}).Where("owner_id = ? AND provider = ? AND entity = ? AND name = ?",userID,dailyTodoTemplateProvider,dailyTodoTemplateEntity,r.Name).Count(&existing).Error;err!=nil{return err}
+		if existing==0&&count>=50{return fmt.Errorf("每日 TODO 个人模板最多50个")}
+		raw,err:=json.Marshal(tpl);if err!=nil{return err}
+		return tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"owner_id"},{Name:"provider"},{Name:"entity"},{Name:"name"}},DoUpdates:clause.Assignments(map[string]any{"config_json":string(raw),"updated_at":time.Now()})}).Create(&model.IntegrationMappingTemplate{OwnerID:userID,Provider:dailyTodoTemplateProvider,Entity:dailyTodoTemplateEntity,Name:r.Name,ConfigJSON:string(raw)}).Error
 	})
 	if err!=nil{todoAPIError(c,err);return}
 	c.JSON(http.StatusOK,gin.H{"template":tpl})
