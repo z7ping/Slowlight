@@ -708,10 +708,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       barrierDismissible: false, showCloseButton: false);
   }
 
-  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => Wrap(
-    alignment: WrapAlignment.end, spacing: SlowlightSpacing.md,
-    runSpacing: SlowlightSpacing.md,
-    children: [
+  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => FxDialogActions(
+    actions: [
       FxButton(label: '取消', variant: FxButtonVariant.outline,
           onPressed: () => Navigator.of(ctx).pop()),
       FxButton(label: '确认', onPressed: confirm),
