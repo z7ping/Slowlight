@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"slowlight/internal/diagnostics"
 	"slowlight/internal/integration"
 	"slowlight/internal/model"
 )
@@ -248,14 +249,21 @@ func StartDailyTodoCron(db *gorm.DB){
 		ticker:=time.NewTicker(dailyTodoInterval)
 		defer ticker.Stop()
 		for now:=range ticker.C{
-			ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+			ctx,cancel:=context.WithTimeout(diagnostics.NewRun(context.Background()),30*time.Second)
 			targets,err:= (integration.DailyTodoStore{DB:db}).Due(ctx,now)
 			cancel()
-			if err!=nil{continue}
+			if err!=nil{diagnostics.ForContext(ctx).With(diagnostics.ErrorAttrs(err)...).Error("每日 TODO 自动同步读取目标失败","event.name","feishu.daily_todo.cron.targets.failed","operation","cron","stage","due_targets","outcome","failed");continue}
 			for _,t:=range targets{
-				runCtx,done:=context.WithTimeout(context.Background(),4*time.Minute)
-				_,_= (DailyTodoService{DB:db}).Run(runCtx,t.UserID,t.ID,t.Revision,"",true,time.Now())
+				runCtx,done:=context.WithTimeout(diagnostics.NewRun(context.Background()),4*time.Minute)
+				started:=time.Now()
+				log:=diagnostics.ForContext(runCtx).With("operation","automatic_sync")
+				log.Info("每日 TODO 自动同步开始","event.name","feishu.daily_todo.cron.started","stage","start")
+				result,err:= (DailyTodoService{DB:db}).Run(runCtx,t.UserID,t.ID,t.Revision,"",true,started)
 				done()
+				outcome:="confirmed"
+				if result.Unknown>0{outcome="unknown"}else if err!=nil||result.Rejected>0{outcome="failed";if result.Confirmed>0{outcome="partial"}}
+				log=log.With("event.name","feishu.daily_todo.cron.finished","stage","finish","outcome",outcome,"duration_ms",time.Since(started).Milliseconds(),"confirmed.count",result.Confirmed,"rejected.count",result.Rejected,"unknown.count",result.Unknown,"unchanged.count",result.Unchanged,"skipped.count",result.Skipped)
+				if err!=nil{log.With(diagnostics.ErrorAttrs(err)...).Error("每日 TODO 自动同步未完成")}else{log.Info("每日 TODO 自动同步结束")}
 			}
 		}
 	}()
