@@ -110,10 +110,12 @@ extension _FeishuScreenSections on _FeishuScreenState {
                         const FxSectionHeader(title: '每日 TODO 同步'),
                         Text(
                           _cloud
-                              ? '按字段映射同步习惯排期与打卡到已有待办表。'
+                              ? _todoSummaryText
                               : '每日 TODO 目前仅支持云端执行；本机标准表同步不受影响。',
                           style: SlowlightTypography.caption(context),
                         ),
+                        if (_cloud && _todoStatusText.isNotEmpty)
+                          Text(_todoStatusText, style: SlowlightTypography.secondary(context)),
                         const SizedBox(height: SlowlightSpacing.md),
                         FxActionBar(actions: [
                           FxButton(
@@ -121,14 +123,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                             onPressed: !_cloud || !_isConfigured ||
                                     _hasConfigurationDraft || _busyWithFeishu
                                 ? null
-                                : () => Navigator.of(context).push<void>(
-                                      MaterialPageRoute(
-                                        builder: (_) => DailyTodoScreen(
-                                          repository: _integration,
-                                          suggestedLink: _savedTableUrl,
-                                        ),
-                                      ),
-                                    ),
+                                : _openTodoWorkspace,
                           ),
                         ]),
                         if (_cloud && !_isConfigured)
