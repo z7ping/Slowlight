@@ -1,3 +1,4 @@
+import '../db/record_schema.dart';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
@@ -727,7 +728,12 @@ class LocalHabitRepository {
 
   Future<void> deleteSystemTag(int id) async {
     final db = await _db.database;
-    await db.delete('system_tags', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      final aliases = await txn.query('legacy_system_tag_aliases',
+          columns: ['tag_id'], where: 'system_tag_id = ?', whereArgs: [id], limit: 1);
+      if (aliases.isNotEmpty) await RecordSchema.guardTagDeletion(txn, aliases.single['tag_id'] as int);
+      await txn.delete('system_tags', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   String _encodeJson(Map<String, dynamic> map) => jsonEncode(map);

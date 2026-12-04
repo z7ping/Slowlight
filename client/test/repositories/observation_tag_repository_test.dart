@@ -3,6 +3,9 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:slowlight/db/local_db.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/local_record_repository.dart';
+import 'package:slowlight/repositories/local_tag_repository.dart';
 import 'package:slowlight/repositories/observation_tag_repository.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 
@@ -144,6 +147,47 @@ void main() {
       whereArgs: [taskId])).single['system_tag_id'], replacement.id);
     expect(await db.query('system_tags', where: 'id = ?',
       whereArgs: [oldTag.id]), isEmpty);
+  });
+
+  test('ordinary and managed tags include record tombstones and refuse stale undo', () async {
+    final records = LocalRecordRepository();
+    final tags = LocalTagRepository();
+    final managed = ObservationTagRepository();
+    final ordinary = await tags.create(name: '普通标签', color: '#1890FF');
+    final observed = await managed.create(name: '观察标签', icon: '🎯', color: '#1890FF');
+    final db = await LocalDb().database;
+    final alias = (await db.query('legacy_system_tag_aliases',
+        where: 'system_tag_id = ?', whereArgs: [observed.id])).single['tag_id'] as int;
+    final outputType = (await records.saveType(kind: RecordKind.output, name: '成果'))['id'] as int;
+    final summaryType = (await records.saveType(kind: RecordKind.summary, name: '总结'))['id'] as int;
+    final day = recordDay(DateTime.now());
+    final output = await records.createManual(RecordKind.output, 'tag-output',
+        RecordDraft(typeId: outputType, title: '成果', occurredDate: day, tagIds: [ordinary.id, alias]));
+    final summary = await records.createManual(RecordKind.summary, 'tag-summary',
+        RecordDraft(typeId: summaryType, title: '总结', contentMarkdown: '正文',
+            periodStart: day, periodEnd: day, tagIds: [ordinary.id, alias]));
+    final summaryId = summary['id'] as int;
+    await records.setDeleted(RecordKind.summary, summaryId, localRevision: 1, sourceRevision: 0, deleted: true);
+    final impact = await tags.getDeletionImpact(ordinary.id);
+    expect(impact.outputs, 1);
+    expect(impact.summaries, 1);
+    await expectLater(tags.delete(ordinary.id), throwsStateError);
+    final undo = await tags.deleteWithUndo(ordinary.id, expectedImpact: impact);
+    expect((await records.get(RecordKind.output, output['id'] as int))['tag_ids'], [alias]);
+    await undo.restore();
+    final restored = await records.get(RecordKind.output, output['id'] as int);
+    expect(restored['local_revision'], 3);
+    expect(restored['tag_ids'], containsAll([ordinary.id, alias]));
+    final managedImpact = await managed.getDeletionImpact(observed);
+    expect(managedImpact?.outputs, 1);
+    expect(managedImpact?.summaries, 1);
+    final managedUndo = await managed.deleteWithUndo(observed, expectedImpact: managedImpact!);
+    await records.editSupplement(RecordKind.output, output['id'] as int, 4,
+        note: 'new', tagIds: [ordinary.id]);
+    await expectLater(managedUndo.restore(), throwsStateError);
+    expect(await db.query('system_tags', where: 'id = ?', whereArgs: [observed.id]), isEmpty);
+    final tombstone = (await db.query('summary_records', where: 'id = ?', whereArgs: [summaryId])).single;
+    expect(tombstone['deleted_at'], isNotNull);
   });
 
   test('P15 本地标签关联仅计入存活任务且去重，旧专注关联删除后清空', () async {

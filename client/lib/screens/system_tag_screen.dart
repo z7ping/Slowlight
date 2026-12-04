@@ -123,9 +123,10 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
     final impact = _usage[tag.id];
     if (impact == null) return _usageLoading ? '关联读取中…' : '关联未核对';
     final total = impact.tasks + impact.habits +
-        impact.sessions + impact.reflections;
+        impact.sessions + impact.reflections + impact.outputs + impact.summaries;
     return '关联影响 ${total} 条 · 任务 ${impact.tasks} / 习惯 ${impact.habits} / '
-        '专注 ${impact.sessions} / 观察 ${impact.reflections}';
+        '专注 ${impact.sessions} / 观察 ${impact.reflections} / '
+        '成果 ${impact.outputs} / 总结 ${impact.summaries}';
   }
 
   List<_ObservationTagGroup> _groups() => _tags.isEmpty
@@ -330,6 +331,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
               if (usage.habits > 0) '习惯 ${usage.habits}',
               if (usage.sessions > 0) '专注 ${usage.sessions}',
               if (usage.reflections > 0) '观察 ${usage.reflections}',
+              if (usage.outputs > 0) '成果 ${usage.outputs}',
+              if (usage.summaries > 0) '总结 ${usage.summaries}',
             ].join(' · ');
       return FxListTile(
         key: ValueKey(tag.id),
@@ -732,7 +735,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
         return;
       }
       final detail = '已核对将解除的关联：任务 ${impact.tasks} 项、习惯 ${impact.habits} 项、'
-          '专注 ${impact.sessions} 项、观察/回应 ${impact.reflections} 项。'
+          '专注 ${impact.sessions} 项、观察/回应 ${impact.reflections} 项、'
+          '成果 ${impact.outputs} 项、总结 ${impact.summaries} 项（含已删除记录的保留关联）。'
           '删除只解除关联，不删除原有记录。';
       final confirmed = await FxDialog.confirm(
         context: context,
