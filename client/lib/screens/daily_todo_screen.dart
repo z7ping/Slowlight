@@ -51,7 +51,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   int? get _targetId => _target['id'] as int?;
   int get _revision => _target['revision'] as int? ?? 0;
   bool get _targetBusy => _target['busy'] == true;
-  bool get _ready => _targetId != null && !_dirty && !_targetBusy &&
+  bool get _ready => _targetId != null && !_showTargetEditor && !_dirty && !_targetBusy &&
       !_writeUncertain && !_blocked && _recordError == null &&
       _unresolved == 0 && _draft.habits.isNotEmpty;
   String get _targetLink => _app.isEmpty || _table.isEmpty
@@ -294,7 +294,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   void _edit(VoidCallback change) {
-    if (_busy || _blocked) return;
+    if (_busy || _blocked || _targetBusy || _writeUncertain) return;
     setState(() {
       change();
       _dirty = true;
@@ -405,7 +405,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
   }
 
   Future<void> _save() async {
-    if (_busy || !_dirty || !_inspected) return;
+    if (!_canSave) return;
     final validation = _draft.validate(_fields);
     if (validation != null) { setState(() { _error = validation; _tab = 1; }); return; }
     if (int.tryParse(_days.text.trim()) != _draft.windowDays) {
@@ -585,6 +585,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
 
   Future<void> _changeTab(int index) async {
     if (_busy || _blocked) return;
+    if (_showTargetEditor && index != 0) {
+      setState(() => _tab = index);
+      return;
+    }
     if ((index == 1 || index == 2) && !_inspected && _targetId != null && !_writeUncertain && !_targetBusy && !_dirty) {
       await _inspect(selectedLink: _targetLink, openTab: index);
       return;
@@ -661,6 +665,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     setState(() {
       _invalidate();
       _retryIds = [id];
+      _previewSummary = {};
       final date = todoText(record['date']);
       _history = _today.isNotEmpty && date.compareTo(_today) < 0;
       _from.text = _history ? date : '';
