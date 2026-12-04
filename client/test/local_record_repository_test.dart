@@ -1,0 +1,189 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/db/record_schema.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/local_record_repository.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Matcher failure(RecordFailure code) =>
+    throwsA(isA<RecordException>().having((e) => e.code, 'code', code));
+
+void main() {
+  sqfliteFfiInit();
+  late Database db;
+  late LocalRecordRepository repo;
+  late int outputType;
+  late int summaryType;
+  late String today;
+  const output = RecordKind.output;
+  const summary = RecordKind.summary;
+
+  setUp(() async {
+    db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await db.execute('PRAGMA foreign_keys = ON');
+    await db.execute('CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT)');
+    await db.execute('CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT)');
+    await db.insert('tags', {'id': 1, 'name': 'tag'});
+    await db.insert('tasks', {'id': 1, 'title': 'unrelated task'});
+    await RecordSchema.ensureTables(db);
+    repo = LocalRecordRepository.forTest(db);
+    today = recordDay(DateTime.now());
+    outputType = (await repo.saveType(kind: output, name: 'custom'))['id'] as int;
+    summaryType = (await repo.saveType(kind: summary, name: 'custom'))['id'] as int;
+  });
+
+  tearDown(() => db.close());
+
+  RecordDraft draft({String title = 'result', List<int> tags = const [1],
+      int? typeId}) => RecordDraft(
+    typeId: typeId ?? outputType, title: title, occurredDate: today, tagIds: tags,
+  );
+
+  test('manual create, deduplicated tags, replay, bounded list, revision and restore', () async {
+    final row = await repo.createManual(output, 'request-1', draft(tags: [1, 1]));
+    final id = row['id'] as int;
+    expect(row['occurred_at'], isNull);
+    expect(row['tag_ids'], [1]);
+    expect(row['local_revision'], 1);
+    expect((await repo.createManual(output, 'request-1', draft()))['id'], id);
+    await expectLater(repo.createManual(output, 'request-1', draft(title: 'changed')),
+      failure(RecordFailure.conflict));
+    await expectLater(repo.createManual(output, 'invalid', draft(typeId: summaryType)),
+      failure(RecordFailure.notFound));
+    await expectLater(repo.createManual(output, 'invalid-tag', draft(tags: [2])),
+      failure(RecordFailure.invalid));
+    expect(await db.query('output_records'), hasLength(1));
+    expect(await repo.list(output, limit: 1), hasLength(1));
+    expect((await repo.list(output, limit: 1)).single.containsKey('description'), isFalse);
+    expect(await repo.list(output, beforeId: id), isEmpty);
+    final edited = await repo.editManual(output, id, 1, draft(title: 'edited', tags: []));
+    expect(edited['local_revision'], 2);
+    expect(edited['tag_ids'], isEmpty);
+    await expectLater(repo.editManual(output, id, 1, draft()), failure(RecordFailure.conflict));
+    await expectLater(repo.createManual(output, 'request-1', draft()), failure(RecordFailure.conflict));
+    expect((await repo.readByRequest(output, 'request-1'))['local_revision'], 2);
+    final deleted = await repo.setDeleted(output, id,
+        localRevision: 2, sourceRevision: 0, deleted: true);
+    expect(deleted['deleted_at'], isNotNull);
+    await expectLater(repo.get(output, id), failure(RecordFailure.notFound));
+    await expectLater(repo.createManual(output, 'request-1', draft()), failure(RecordFailure.deleted));
+    expect(await repo.list(output), isEmpty);
+    final restored = await repo.setDeleted(output, id,
+        localRevision: 3, sourceRevision: 0, deleted: false);
+    expect(restored['id'], id);
+    expect(restored['local_revision'], 4);
+    expect(restored['deleted_at'], isNull);
+    expect(await db.query('tasks'), [{'id': 1, 'title': 'unrelated task'}]);
+  });
+
+  test('type rename and disable retain references, new records cannot use disabled type', () async {
+    await expectLater(repo.saveType(kind: output, name: ' custom '),
+        failure(RecordFailure.conflict));
+    final row = await repo.createManual(output, 'original', draft());
+    final disabled = await repo.saveType(kind: output, name: 'renamed',
+        id: outputType, expected: 1, disabled: true);
+    expect(disabled['revision'], 2);
+    expect(disabled['disabled_at'], isNotNull);
+    expect((await repo.get(output, row['id'] as int))['type_id'], outputType);
+    await expectLater(repo.createManual(output, 'new', draft()), failure(RecordFailure.notFound));
+    expect((await repo.editManual(output, row['id'] as int, 1, draft(title: 'edit')))['title'], 'edit');
+    await expectLater(repo.saveType(kind: summary, name: 'wrong',
+        id: outputType, expected: 2), failure(RecordFailure.notFound));
+    expect(await repo.listTypes(summary), hasLength(1));
+  });
+
+  test('summary preserves range and Markdown and rejects output fields', () async {
+    final row = await repo.createManual(summary, 'summary-1', RecordDraft(
+        typeId: summaryType, title: 'summary', periodStart: '2026-01-01',
+        periodEnd: '2026-01-02', contentMarkdown: '## Heading\n\nText'));
+    expect(row['content_markdown'], '## Heading\n\nText');
+    expect(row['recorded_at'], isNotNull);
+    await expectLater(repo.createManual(summary, 'bad', RecordDraft(
+        typeId: summaryType, title: 'summary', periodStart: '2026-01-02',
+        periodEnd: '2026-01-01', contentMarkdown: 'Text')), failure(RecordFailure.invalid));
+    expect(await repo.list(summary), hasLength(1));
+  });
+
+  test('external fields protected; tombstone and record update atomically', () async {
+    final source = (await repo.saveSource(name: 'custom source'))['id'] as int;
+    final stamp = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('summary_records', {
+      'type_id': summaryType, 'title': 'external', 'source_id': source,
+      'external_id': 'stable-id', 'source_revision': 1,
+      'content_markdown': 'original', 'period_start': today, 'period_end': today,
+      'created_at': stamp, 'updated_at': stamp, 'recorded_at': stamp,
+    });
+    await db.insert('record_external_keys', {
+      'source_id': source, 'external_id': 'stable-id', 'kind': 'summary',
+      'record_id': id, 'created_at': stamp, 'updated_at': stamp,
+    });
+    await expectLater(repo.editManual(summary, id, 1, RecordDraft(
+      typeId: summaryType, title: 'changed', periodStart: today,
+      periodEnd: today, contentMarkdown: 'changed')), failure(RecordFailure.sourceOwned));
+    final updated = await repo.editSupplement(summary, id, 1, note: 'note', tagIds: [1]);
+    expect(updated['content_markdown'], 'original');
+    expect(updated['source_revision'], 1);
+    expect(updated['local_revision'], 2);
+    await expectLater(repo.setDeleted(summary, id,
+        localRevision: 2, sourceRevision: 0, deleted: true), failure(RecordFailure.conflict));
+    await repo.setDeleted(summary, id, localRevision: 2, sourceRevision: 1, deleted: true);
+    expect((await db.query('record_external_keys')).single['deleted_at'], isNotNull);
+    final restored = await repo.setDeleted(summary, id,
+        localRevision: 3, sourceRevision: 1, deleted: false);
+    expect(restored['id'], id);
+    expect(restored['source_revision'], 2);
+    expect(restored['local_revision'], 4);
+    expect((await db.query('record_external_keys')).single['deleted_at'], isNull);
+    // Missing external identity cannot leave the domain row half-deleted.
+    await db.delete('record_external_keys');
+    await expectLater(repo.setDeleted(summary, id,
+        localRevision: 4, sourceRevision: 2, deleted: true), failure(RecordFailure.conflict));
+    expect((await repo.get(summary, id))['deleted_at'], isNull);
+  });
+
+  test('explicit associations preserve targets and allow detaching a deleted target', () async {
+    await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
+    final row = await repo.createManual(output, 'links', draft());
+    final id = row['id'] as int;
+    await expectLater(repo.setLink(output, id, 1, 'task', 2, attached: true),
+        failure(RecordFailure.notFound));
+    final linked = await repo.setLink(output, id, 1, 'task', 1, attached: true);
+    expect(linked['local_revision'], 2);
+    expect((await repo.setLink(output, id, 2, 'task', 1, attached: true))['local_revision'], 2);
+    await expectLater(repo.setLink(output, id, 1, 'task', 1, attached: false),
+        failure(RecordFailure.conflict));
+    expect(await repo.listLinks(output, id), [{'kind': 'task', 'id': 1, 'available': true}]);
+    expect((await db.query('tasks')).single['title'], 'unrelated task');
+    await db.update('tasks', {'deleted_at': '2026-12-04'});
+    expect(await repo.listLinks(output, id), [{'kind': 'task', 'id': 1, 'available': false}]);
+    expect((await repo.setLink(output, id, 2, 'task', 1, attached: false))['local_revision'], 3);
+    expect(await repo.listLinks(output, id), isEmpty);
+  });
+
+  test('legacy tag deletion guard protects live and deleted records', () async {
+    await RecordSchema.guardTagDeletion(db, 1);
+    final row = await repo.createManual(output, 'guard', draft());
+    final id = row['id'] as int;
+    await expectLater(RecordSchema.guardTagDeletion(db, 1), throwsStateError);
+    await repo.setDeleted(output, id, localRevision: 1, sourceRevision: 0, deleted: true);
+    await expectLater(RecordSchema.guardTagDeletion(db, 1), throwsStateError);
+    await repo.setDeleted(output, id, localRevision: 2, sourceRevision: 0, deleted: false);
+    await repo.editSupplement(output, id, 3, note: '', tagIds: []);
+    await RecordSchema.guardTagDeletion(db, 1);
+  });
+
+  test('validation rejects invalid dates, credentials, future facts and malformed text', () {
+    expect(validRecordDay('2026-02-30'), isFalse);
+    expect(validRecordDay('0000-01-01'), isFalse);
+    expect(validRecordDay('2024-02-29'), isTrue);
+    expect(validRecordUrl('javascript:alert(1)'), isFalse);
+    expect(validRecordUrl('https://user:secret@example.com'), isFalse);
+    expect(validRecordUrl('https://example.com/article'), isTrue);
+    expect(validRecordText(String.fromCharCode(0xD800), 100), isFalse);
+    expect(validRecordText('\uFFFD', 100), isTrue);
+    final now = DateTime(2026, 12, 4, 12);
+    expect(() => RecordDraft(typeId: 1, title: 'future', occurredDate: '2026-12-05')
+        .validatedValues(output, now), failure(RecordFailure.invalid));
+    expect(() => RecordDraft(typeId: 1, title: 'wrong day', occurredDate: '2026-12-03',
+        occurredAt: now).validatedValues(output, now), failure(RecordFailure.invalid));
+  });
+}

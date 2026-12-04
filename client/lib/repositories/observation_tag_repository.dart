@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
+import '../db/record_schema.dart';
 import '../db/local_product_core_schema.dart';
 import '../models/dimension.dart';
 import '../models/observation_tag.dart';
@@ -399,6 +400,7 @@ class ObservationTagRepository {
           columns: ['tag_id'], where: 'tag_id = ?',
           whereArgs: [canonicalId], limit: 1);
         if (others.isEmpty) {
+          await RecordSchema.guardTagDeletion(txn, canonicalId);
           for (final links in [
             'task_tags', 'habit_tags', 'work_session_tags', 'reflection_tags',
           ]) {
