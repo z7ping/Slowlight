@@ -205,18 +205,32 @@ abstract final class RecordSchema {
     }
   }
 
+  // Child-first order shared with explicit reset. Include metadata and
+  // tombstones: even an unused type or deleted record must not be omitted.
+  static const _tables = [
+    'record_links',
+    'output_record_tags',
+    'summary_record_tags',
+    'record_external_keys',
+    'output_records',
+    'summary_records',
+    'record_types',
+    'record_sources',
+  ];
+
+  /// The legacy migration protocol does not serialize this domain yet.
+  /// Call inside the snapshot transaction, before reading any legacy rows.
+  static Future<void> guardLegacyMigration(DatabaseExecutor db) async {
+    for (final table in _tables) {
+      if ((await db.rawQuery('SELECT 1 FROM ' + table + ' LIMIT 1')).isNotEmpty) {
+        throw StateError('本机存在成果、总结或相关配置，当前迁移尚不支持这些数据。为避免遗漏，已停止迁移。');
+      }
+    }
+  }
+
   /// Explicit local database reset only. Not a normal record delete path.
   static Future<void> clear(DatabaseExecutor db) async {
-    for (final table in const [
-      'record_links',
-      'output_record_tags',
-      'summary_record_tags',
-      'record_external_keys',
-      'output_records',
-      'summary_records',
-      'record_types',
-      'record_sources',
-    ]) {
+    for (final table in _tables) {
       await db.delete(table);
     }
   }
