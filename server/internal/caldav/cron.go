@@ -1,8 +1,8 @@
 package caldav
 
 import (
+	"slowlight/internal/diagnostics"
 	"errors"
-	"log"
 	"time"
 
 	"slowlight/internal/model"
@@ -16,7 +16,7 @@ func StartCron(db *gorm.DB, interval time.Duration) {
 		interval = 5 * time.Minute
 	}
 
-	log.Printf("[CalDAV] 定时同步已启动，间隔 %v", interval)
+	diagnostics.Logger().Info("CalDAV 定时同步已启动", "event.name", "caldav.cron.started", "interval_ms", interval.Milliseconds())
 
 	go func() {
 		ticker := time.NewTicker(interval)
@@ -31,9 +31,9 @@ func StartCron(db *gorm.DB, interval time.Duration) {
 // SyncOnStartup 启动时对所有配置了 CalDAV 的用户执行一次同步
 func SyncOnStartup(db *gorm.DB) {
 	go func() {
-		log.Println("[CalDAV] 启动同步开始")
+		diagnostics.Logger().Info("CalDAV 启动同步开始", "event.name", "caldav.startup_sync.started")
 		runSyncAll(db)
-		log.Println("[CalDAV] 启动同步完成")
+		diagnostics.Logger().Info("CalDAV 启动同步结束", "event.name", "caldav.startup_sync.finished")
 	}()
 }
 
@@ -42,7 +42,7 @@ func runSyncAll(db *gorm.DB) {
 	var configs []model.UserConfig
 	result := db.Where("key = ?", "caldav").Find(&configs)
 	if result.Error != nil {
-		log.Printf("[CalDAV] 查询配置失败: %v", result.Error)
+		diagnostics.Logger().Error("CalDAV 查询配置失败", "event.name", "caldav.config.read.failed", "error.type", diagnostics.ErrorType(result.Error))
 		return
 	}
 
@@ -59,13 +59,12 @@ func runSyncAll(db *gorm.DB) {
 			if errors.Is(err, ErrConfigIncomplete) {
 				continue
 			}
-			log.Printf("[CalDAV] 用户 %d 同步失败: %v", userID, err)
+			diagnostics.Logger().Error("CalDAV 同步失败", "event.name", "caldav.sync.failed", "error.type", diagnostics.ErrorType(err))
 			continue
 		}
 
 		if result.TasksCreated > 0 || result.TasksUpdated > 0 {
-			log.Printf("[CalDAV] 用户 %d 同步: 项目=%d 新增=%d 更新=%d",
-				userID, result.ProjectsSynced, result.TasksCreated, result.TasksUpdated)
+			diagnostics.Logger().Info("CalDAV 同步结果", "event.name", "caldav.sync.result", "project.count", result.ProjectsSynced, "created.count", result.TasksCreated, "updated.count", result.TasksUpdated)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	"slowlight/internal/diagnostics"
 	"os"
 	"strings"
 	"time"
@@ -16,13 +16,16 @@ import (
 
 func main() {
 	config.LoadEnv(".env")
+	build := currentVersion()
+	diagnostics.Configure(build.Version, build.CommitHash)
 	db, err := config.InitDB()
 	if err != nil {
-		log.Fatal("数据库连接失败:", err)
+		diagnostics.Logger().Error("数据库初始化失败", "event.name", "database.init.failed", "error.type", diagnostics.ErrorType(err))
+		os.Exit(1)
 	}
 
 	r := gin.New()
-	r.Use(gin.LoggerWithFormatter(requestLogFormatter), gin.Recovery())
+	r.Use(requestLogging(diagnostics.Logger()), safeRecovery(diagnostics.Logger()))
 	corsOrigins := getCorsOrigins()
 	r.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
@@ -252,8 +255,11 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
-	log.Printf("服务启动在端口 %s", port)
-	r.Run(":" + port)
+	diagnostics.Logger().Info("服务启动", "event.name", "service.starting", "server.port", port)
+	if err := r.Run(":" + port); err != nil {
+		diagnostics.Logger().Error("服务监听失败", "event.name", "service.listen.failed", "error.type", diagnostics.ErrorType(err))
+		os.Exit(1)
+	}
 }
 
 func getCorsOrigins() []string {
