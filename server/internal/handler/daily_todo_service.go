@@ -22,7 +22,7 @@ type DailyTodoOptions struct {
 }
 func(o DailyTodoOptions) historical()bool{return o.From!=""||o.Through!=""}
 func(o DailyTodoOptions) validate()error{
-	if o.historical()&&(o.From==""||o.Through==""){return fmt.Errorf("每日 TODO 历史范围必须完整")}
+	if o.historical()&&(o.From==""||o.Through==""){return diagnostics.Failure("history_range_incomplete","每日 TODO 历史范围必须完整",nil)}
 	if len(o.Choices)>1000{return fmt.Errorf("每日 TODO 人工处理项过多")}
 	return nil
 }
@@ -41,13 +41,13 @@ type DailyTodoPrepared struct{
 func(s DailyTodoService) Preview(ctx context.Context,userID,targetID uint,now time.Time)(DailyTodoPrepared,error){
 	var target model.DailyTodoTarget
 	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
-	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行或需核对上次结果")}
+	if target.RunToken!=""{return DailyTodoPrepared{},diagnostics.Failure("run_busy_or_unknown","每日 TODO 目标正在执行或需核对上次结果",nil)}
 	return s.prepare(ctx,target,now)
 }
 func(s DailyTodoService) PreviewOptions(ctx context.Context,userID,targetID uint,now time.Time,o DailyTodoOptions)(DailyTodoPrepared,error){
 	var target model.DailyTodoTarget
 	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
-	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行或需核对上次结果")}
+	if target.RunToken!=""{return DailyTodoPrepared{},diagnostics.Failure("run_busy_or_unknown","每日 TODO 目标正在执行或需核对上次结果",nil)}
 	return s.prepare(ctx,target,now,o)
 }
 
@@ -56,9 +56,9 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	var o DailyTodoOptions
 	if len(options)>0{o=options[0]}
 	if err:=o.validate();err!=nil{return p,err}
-	if err:=json.Unmarshal([]byte(target.ConfigJSON),&p.config);err!=nil{return p,fmt.Errorf("每日 TODO 配置无效")}
+	if err:=json.Unmarshal([]byte(target.ConfigJSON),&p.config);err!=nil{return p,diagnostics.Failure("invalid_config","每日 TODO 配置无效",nil)}
 	if err:=p.config.Validate();err!=nil{return p,err}
-	if len(p.config.Habits)==0{return p,fmt.Errorf("每日 TODO 尚未启用习惯")}
+	if len(p.config.Habits)==0{return p,diagnostics.Failure("no_enabled_habits","每日 TODO 尚未启用习惯",nil)}
 	db:=s.DB.WithContext(ctx)
 	var user model.User
 	if err:=db.Select("timezone").First(&user,target.UserID).Error;err!=nil{return p,err}
@@ -70,7 +70,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 		from,through=o.From,o.Through
 		start,e1:=time.ParseInLocation("2006-01-02",from,loc)
 		end,e2:=time.ParseInLocation("2006-01-02",through,loc)
-		if e1!=nil||e2!=nil||start.Format("2006-01-02")!=from||end.Format("2006-01-02")!=through||end.Before(start)||!end.Before(today)||habitCivilDiff(end,start)>=366{return p,fmt.Errorf("每日 TODO 历史日期范围无效")}
+		if e1!=nil||e2!=nil||start.Format("2006-01-02")!=from||end.Format("2006-01-02")!=through||end.Before(start)||!end.Before(today)||habitCivilDiff(end,start)>=366{return p,diagnostics.Failure("invalid_history_range","每日 TODO 历史日期范围无效",nil)}
 	}
 	enabled:=map[uint]integration.DailyTodoHabitConfig{}
 	ids:=make([]uint,0,len(p.config.Habits))
@@ -79,7 +79,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 	// Only the former can produce cancellation candidates.
 	var owned []model.Habit
 	if err:=db.Unscoped().Where("user_id = ? AND id IN ?",target.UserID,ids).Find(&owned).Error;err!=nil{return p,err}
-	if len(owned)!=len(ids){return p,fmt.Errorf("每日 TODO 存在无法确认归属的习惯")}
+	if len(owned)!=len(ids){return p,diagnostics.Failure("habit_ownership_unconfirmed","每日 TODO 存在无法确认归属的习惯",nil)}
 	active:=[]dailyTodoHabitSelection{}
 	for _,h:=range owned{if !h.DeletedAt.Valid{active=append(active,dailyTodoHabitSelection{HabitID:h.ID,Title:enabled[h.ID].Title})}}
 	var slots []dailyTodoSlot
@@ -116,7 +116,7 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 		date,err:=time.ParseInLocation("2006-01-02",slot.Date,loc);if err!=nil{return p,err}
 		// Only a known schedule (or an actual historical fact) supplies a clock.
 		clock:=slot.PlannedTime;if o.historical(){clock=slot.ActualTime}
-		if clock!=""{at,e:=time.ParseInLocation("2006-01-02 15:04",slot.Date+" "+clock,loc);if e!=nil{return p,fmt.Errorf("每日 TODO 排期时间无效")};date=at}
+		if clock!=""{at,e:=time.ParseInLocation("2006-01-02 15:04",slot.Date+" "+clock,loc);if e!=nil{return p,diagnostics.Failure("invalid_schedule_clock","每日 TODO 排期时间无效",nil)};date=at}
 		state:=integration.DailyTodoPending;if slot.Completed{state=integration.DailyTodoCompleted}
 		fields:=map[string]any{m.TitleField:slot.Title,m.DateField:date.UnixMilli(),m.StatusField:states[state]}
 		if slot.HasPlan{
@@ -158,7 +158,7 @@ func(s DailyTodoService) Run(ctx context.Context,userID,targetID uint,revision u
 func(s DailyTodoService) PreviewRetry(ctx context.Context,userID,targetID uint,now time.Time,attemptIDs []uint,options ...DailyTodoOptions)(DailyTodoPrepared,error){
 	var target model.DailyTodoTarget
 	if err:=s.DB.WithContext(ctx).Where("id = ? AND user_id = ?",targetID,userID).First(&target).Error;err!=nil{return DailyTodoPrepared{},err}
-	if target.RunToken!=""{return DailyTodoPrepared{},fmt.Errorf("每日 TODO 目标正在执行")}
+	if target.RunToken!=""{return DailyTodoPrepared{},diagnostics.Failure("run_busy","每日 TODO 目标正在执行",nil)}
 	p,err:=s.prepare(ctx,target,now,options...);if err!=nil{return p,err}
 	err=s.filterRetry(ctx,target,&p,attemptIDs)
 	return p,err
@@ -207,7 +207,7 @@ func(s DailyTodoService) run(ctx context.Context,userID,targetID uint,revision u
 	return result,err
 }
 func(s DailyTodoService) withDailyTodoFence(ctx context.Context,targetID uint,fn func()error)error{
-	if targetID==0||s.DB.Dialector.Name()!="postgres"{return fmt.Errorf("每日 TODO 执行锁不可用")}
+	if targetID==0||s.DB.Dialector.Name()!="postgres"{return diagnostics.Failure("run_lock_unavailable","每日 TODO 执行锁不可用",nil)}
 	// Keep the fence alive while a cancelled request finalizes its durable
 	// receipt and releases the claim. The actual work remains context-bound.
 	fenceCtx,cancel:=context.WithTimeout(context.WithoutCancel(ctx),5*time.Minute)
@@ -215,13 +215,13 @@ func(s DailyTodoService) withDailyTodoFence(ctx context.Context,targetID uint,fn
 	return s.DB.WithContext(fenceCtx).Transaction(func(tx *gorm.DB)error{
 		var locked bool
 		if err:=tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))",fmt.Sprintf("slowlight:daily-todo:%d",targetID)).Scan(&locked).Error;err!=nil{return err}
-		if !locked{return fmt.Errorf("每日 TODO 目标正在执行")}
+		if !locked{return diagnostics.Failure("run_busy","每日 TODO 目标正在执行",nil)}
 		return fn()
 	})
 }
 func(s DailyTodoService) runClaimed(ctx context.Context,userID,targetID uint,revision uint64,approved string,automatic bool,now time.Time,attemptIDs []uint,o DailyTodoOptions)(result integration.DailyTodoExecutionResult,err error){
 	store:=integration.DailyTodoStore{DB:s.DB}
-	if !automatic&&approved==""{return result,fmt.Errorf("每日 TODO 缺少已确认预览")}
+	if !automatic&&approved==""{return result,diagnostics.Failure("preview_approval_required","每日 TODO 缺少已确认预览",nil)}
 	target,err:=store.Claim(ctx,userID,targetID,revision,automatic,now);if err!=nil{return result,err}
 	outcome:="failed"
 	defer func(){
@@ -231,12 +231,12 @@ func(s DailyTodoService) runClaimed(ctx context.Context,userID,targetID uint,rev
 	}()
 	p,err:=s.prepare(ctx,target,now,o);if err!=nil{return result,err}
 	if len(attemptIDs)>0{if err:=s.filterRetry(ctx,target,&p,attemptIDs);err!=nil{return result,err}}
-	if !p.config.ExclusiveConfirmed{return result,fmt.Errorf("每日 TODO 尚未确认同一批行的唯一执行端")}
-	if !automatic&&approved!=p.Digest{return result,fmt.Errorf("每日 TODO 预览已变化，请重新确认")}
+	if !p.config.ExclusiveConfirmed{return result,diagnostics.Failure("exclusive_writer_required","每日 TODO 尚未确认同一批行的唯一执行端",nil)}
+	if !automatic&&approved!=p.Digest{return result,diagnostics.Failure("preview_changed","每日 TODO 预览已变化，请重新确认",nil)}
 	writer,err:=p.remote.Writer(p.snapshot,p.config.Mapping);if err!=nil{return result,err}
 	result,err=integration.ExecuteDailyTodoMutations(ctx,p.Items,integration.DailyTodoDBJournal{Store:store,Target:target},writer)
 	if result.Unknown>0{outcome="unknown"}else if err==nil&&result.Rejected==0{outcome="confirmed"}else if result.Confirmed>0{outcome="partial"}
-	if err==nil&&result.Rejected>0{err=fmt.Errorf("每日 TODO 有明确失败的行，请重新预览后重试")}
+	if err==nil&&result.Rejected>0{err=diagnostics.Failure("rows_rejected","每日 TODO 有明确失败的行，请重新预览后重试",nil)}
 	return result,err
 }
 
