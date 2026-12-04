@@ -245,7 +245,11 @@ func (h *Handler) ConnectExisting(c *gin.Context) {
 
 	result, err := provider.ConnectExisting(credentials, req.TableURL)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "绑定失败: " + err.Error()})
+		if platform == "feishu" && strings.Contains(err.Error(), "未识别到可同步的任务表") {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error":"该表不符合旧版标准任务表，请使用每日 TODO 工作区配置字段映射","code":"feishu_mapping_required"})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"error":"绑定现有表格失败，请检查表格访问权限或链接"})
 		return
 	}
 
