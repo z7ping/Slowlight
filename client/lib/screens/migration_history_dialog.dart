@@ -548,8 +548,19 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
         'habits': '习惯',
         'habit_logs': '打卡',
         'sessions': '专注',
+        'record_types': '类型',
+        'record_sources': '来源',
+        'output_records': '成果',
+        'summary_records': '总结',
+        'record_external_keys': '外部身份',
+        'output_record_tags': '成果标签',
+        'summary_record_tags': '总结标签',
+        'record_links': '显式关联',
       };
       return labels.entries
+          .where((item) => !item.key.startsWith('record_') &&
+              !item.key.startsWith('output_') && !item.key.startsWith('summary_') ||
+              raw.containsKey(item.key))
           .map((item) => '${item.value} ${raw[item.key] ?? '—'}')
           .join(' · ');
     } catch (_) {
