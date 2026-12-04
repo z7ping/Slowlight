@@ -339,7 +339,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
   }
 
   Future<void> _connectExisting() async {
-    if (_busyWithFeishu || !_isConfigured) return;
+    if (_cloud || _busyWithFeishu || !_isConfigured) return;
     if (_hasPendingCredentialChanges) {
       _showError('应用凭据有未保存的修改，请先保存配置');
       return;
@@ -348,12 +348,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
     if (url.isEmpty) {
       setState(() => _editingConfiguration = true);
       _showError('请先在连接配置中填写飞书多维表格链接');
-      return;
-    }
-    if (_cloud) {
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => DailyTodoScreen(repository: _integration, initialLink: url),
-      ));
       return;
     }
     final source = _sourceVersion;
