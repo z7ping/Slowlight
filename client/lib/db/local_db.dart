@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
 import 'unified_tag_schema.dart';
+import 'record_schema.dart';
 
 /// 本地 SQLite 数据库单例
 class LocalDb {
@@ -35,7 +36,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 22,
+        version: 23,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -45,7 +46,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 22,
+      version: 23,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -282,6 +283,7 @@ class LocalDb {
 
     await _createWorkSessionsTable(db);
     await UnifiedTagSchema.ensureTables(db);
+    await RecordSchema.ensureTables(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -550,6 +552,9 @@ class LocalDb {
         );
       }
     }
+    if (oldVersion < 23) {
+      await RecordSchema.ensureTables(db);
+    }
   }
 
   Future<void> _createHabitGoalRevisions(Database db) async {
@@ -667,6 +672,7 @@ class LocalDb {
 
   Future<void> clearAll() async {
     final db = await database;
+    await db.transaction((txn) => RecordSchema.clear(txn));
     await db.delete('legacy_system_tag_aliases');
     await db.delete('habit_tags');
     await db.delete('work_session_tags');
