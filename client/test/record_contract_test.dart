@@ -14,6 +14,20 @@ void main() {
     for (final c in fixture['trim_cases'] as List) {
       expect(trimRecordWhitespace(c['raw'] as String), c['want'], reason: 'trim');
     }
+    final nameCases = fixture['name_cases'] as List;
+    expect(nameCases, isNotEmpty);
+    for (final c in nameCases) {
+      final raw = c['raw'] as String;
+      if (c['valid'] == true) {
+        expect(validateRecordName(raw), c['want'], reason: 'NFC name');
+      } else {
+        expect(() => validateRecordName(raw), throwsA(isA<RecordException>()
+            .having((e) => e.code, 'code', RecordFailure.invalid)));
+      }
+    }
+    expect(() => validateRecordName(String.fromCharCode(0xd800)),
+        throwsA(isA<RecordException>()
+            .having((e) => e.code, 'code', RecordFailure.invalid)));
     for (final c in fixture['url_cases'] as List) {
       expect(validRecordUrl(c['raw'] as String), c['valid'], reason: 'URL');
     }

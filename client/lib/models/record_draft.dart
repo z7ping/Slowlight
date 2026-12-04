@@ -1,9 +1,10 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
-/// Internal input contract for local record operations. Transport and Unicode
-/// NFC parity remain separate release gates.
+/// Internal input contract for local record operations. Transport and exact
+/// cross-version Unicode parity remain separate release gates.
 enum RecordKind { output, summary }
 
 enum RecordFailure { invalid, notFound, conflict, deleted, sourceOwned }
@@ -80,9 +81,11 @@ List<int> normalizeRecordTags(List<int> ids) {
 }
 
 String validateRecordName(String value) {
-  // Until a pinned NFC implementation is verified, use exact trimmed names.
-  // This repository is not exposed to the app.
-  final name = trimRecordWhitespace(value);
+  final trimmed = trimRecordWhitespace(value);
+  // Validate the original encoding before normalization can replace malformed
+  // UTF-16. Apply the 50-code-point limit to the normalized result, as Go does.
+  if (!validRecordText(trimmed, 0x7fffffff)) invalidRecord();
+  final name = unorm.nfc(trimmed);
   if (name.isEmpty || !validRecordText(name, 200) || name.runes.length > 50) {
     invalidRecord();
   }
