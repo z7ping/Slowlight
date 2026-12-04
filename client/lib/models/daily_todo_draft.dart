@@ -21,13 +21,6 @@ class DailyTodoDraft {
     'pending': '未完成 / 撤销打卡', 'completed': '打卡完成',
     'cancelled': '排期取消',
   };
-  static const preset = <String, String>{
-    'date': '日期', 'title': '标题', 'time': '开始时间',
-    'duration': '时长', 'category': '分类', 'status': '状态',
-  };
-  static const presetStates = <String, String>{
-    'pending': '待完成', 'completed': '已完成', 'cancelled': '已取消',
-  };
 
   final fields = <String, String>{};
   final statuses = <String, String>{};
