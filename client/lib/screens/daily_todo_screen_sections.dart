@@ -31,6 +31,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
     if (_targetBusy) return '同步进行中或待核对';
     if (_writeUncertain) return '结果未确认';
     if (_recordError != null) return '读取同步记录失败';
+    if (_targetId != null && !_dirty && _inspected && _draft.validate(_fields) != null) return '已保存的字段需要修正';
     if (_showTargetEditor || _table.isEmpty) return '尚未选择目标表';
     if (_dirty) return '有未保存的修改';
     if (_targetId == null) return '映射待完善';
@@ -50,6 +51,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
   String get _workspaceDescription {
     if (_targetBusy || _writeUncertain) return '请核对同步记录，结果确认前不要重复写入。';
     if (_recordError != null) return '以下为上次已读取的配置，请刷新同步记录。';
+    if (_targetId != null && !_dirty && _inspected && _draft.validate(_fields) != null) return '请检查字段和状态对应关系，保存后重新预览。';
     if (_showTargetEditor || _table.isEmpty) return '粘贴多维表格链接，选择需要同步的表。';
     if (_dirty) return '摘要仍为已保存配置，草稿尚未生效。';
     if (_targetId == null) return '确认字段和习惯的对应关系后保存。';
@@ -102,6 +104,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
         }));
       actions.add(primary('保存配置', _canSave ? _save : null));
     } else if (_targetId == null) {
+      actions.add(primary('完善映射', () => _changeTab(1)));
+    } else if (_inspected && _draft.validate(_fields) != null) {
       actions.add(primary('完善映射', () => _changeTab(1)));
     } else if (_digest != null && _hasConflicts) {
       if (_tab == 3) actions.add(primary('重新预览', _ready ? () => _preview(preserveRetry: true) : null));
