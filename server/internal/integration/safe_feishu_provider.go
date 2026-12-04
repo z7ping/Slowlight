@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"slowlight/internal/diagnostics"
 )
 
 // safeFeishuProvider 是公开预览阶段的云端飞书安全边界。
@@ -69,7 +71,7 @@ func (p *safeFeishuProvider) ValidateCredentials(credentials map[string]interfac
 		return fmt.Errorf("飞书认证响应无效: %w", err)
 	}
 	if result.Code != 0 {
-		return fmt.Errorf("飞书认证失败: %s (code: %d)", result.Msg, result.Code)
+		return diagnostics.ProviderFailure("feishu","authorize","飞书认证失败",resp.StatusCode,&result.Code,resp.Header.Get("X-Tt-Logid"),nil)
 	}
 	if strings.TrimSpace(result.TenantAccessToken) == "" {
 		return fmt.Errorf("飞书认证响应缺少访问令牌")
