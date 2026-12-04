@@ -6,7 +6,51 @@ import 'package:slowlight/ui/fx.dart';
 
 import '../support/fx_test_host.dart';
 
+double _contrast(Color foreground, Color background) {
+  final a = foreground.computeLuminance();
+  final b = background.computeLuminance();
+  return a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
+}
+
 void main() {
+  for (final dark in [false, true]) {
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      testWidgets('UI-01/10 chip foreground contrast $platform dark=$dark', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final theme = dark ? AppTheme.darkTheme() : AppTheme.lightTheme();
+        await tester.pumpWidget(buildFxTestHost(
+          theme: theme,
+          shadTheme: dark ? shadDarkTheme() : shadLightTheme(),
+          home: const Scaffold(body: Column(children: [
+            FxChip(label: '未绑定', icon: LucideIcons.info),
+            FxChip(label: '已选中', variant: FxChipVariant.primary, icon: LucideIcons.check),
+            FxChip(label: '结果未确认', variant: FxChipVariant.destructive),
+            FxChip(label: '普通描边', variant: FxChipVariant.outline),
+          ])),
+        ));
+        final scheme = theme.colorScheme;
+        for (final entry in <String, Color>{
+          '未绑定': scheme.surfaceContainerLow,
+          '已选中': scheme.primary,
+          '结果未确认': scheme.errorContainer,
+          '普通描边': scheme.surface,
+        }.entries) {
+          final label = tester.widget<Text>(find.text(entry.key));
+          final foreground = label.style!.color!;
+          expect(_contrast(foreground, entry.value), greaterThanOrEqualTo(4.5),
+            reason: '${entry.key} must remain legible against its rendered surface');
+        }
+        expect(tester.widget<FxChip>(find.byType(FxChip).first).variant, FxChipVariant.secondary);
+        expect(tester.widget<Icon>(find.byIcon(LucideIcons.info)).color,
+          tester.widget<Text>(find.text('未绑定')).style!.color);
+        expect(tester.widget<Icon>(find.byIcon(LucideIcons.check)).color,
+          tester.widget<Text>(find.text('已选中')).style!.color);
+        expect(tester.takeException(), isNull);
+        await disposeFxTestHost(tester);
+      });
+    }
+  }
+
   testWidgets('FxChip 在 360dp + 200% 字体缩放下保持可用', (tester) async {
     await tester.pumpWidget(
       buildFxTestHost(
