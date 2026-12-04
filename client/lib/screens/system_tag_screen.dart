@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/observation_tag.dart';
+import '../models/classification_visuals.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -34,34 +35,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
   bool _usageLoading = false;
   bool _usageFailed = false;
 
-  static const _presetEmojis = [
-    '🏃',
-    '💪',
-    '🧘',
-    '🧠',
-    '📚',
-    '✍️',
-    '💡',
-    '🎯',
-    '💼',
-    '🏠',
-    '👨‍👩‍👧',
-    '🎨',
-    '🎵',
-    '🌱',
-    '🔧',
-    '📊',
-  ];
-  static const _presetColors = [
-    '#52C41A',
-    '#1890FF',
-    '#FAAD14',
-    '#FF6B6B',
-    '#722ED1',
-    '#13C2C2',
-    '#EB2F96',
-    '#FA8C16',
-  ];
+  static const _presetEmojis = ClassificationVisuals.icons;
+  static const _presetColors = ClassificationVisuals.colors;
 
   @override
   void initState() {

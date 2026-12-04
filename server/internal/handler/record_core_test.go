@@ -128,3 +128,16 @@ func TestRecordRequestFingerprintContract(t *testing.T) {
 	want:="v1:32b0189c583fb8b967c71e13463a2a6b12eb289755568b2963261c09a7a8e65a"
 	if got:=recordRequestFingerprint("output",d);got!=want { t.Fatalf("fingerprint %s want %s",got,want) }
 }
+
+func TestRecordTypeVisualPresets(t *testing.T) {
+	db:=beginTx(t,setupTestDB(t))
+	user:=createTestUser(t,db)
+	kind:=model.RecordKindOutput
+	row,err:=saveRecordType(db,user.ID,kind,0,0,recordTypeDraft{Name:"visual",Icon:"📚",Color:"#1890ff"})
+	if err!=nil || row.Color!="#1890FF" || row.Icon!="📚" { t.Fatalf("preset: %+v %v",row,err) }
+	same,err:=saveRecordType(db,user.ID,kind,row.ID,row.Revision,recordTypeDraft{Name:row.Name,Icon:row.Icon,Color:"#1890ff"})
+	if err!=nil || same.Revision!=row.Revision { t.Fatalf("equivalent visual edit: %+v %v",same,err) }
+	for _,d:=range []recordTypeDraft{{Name:"invalid",Icon:"custom"},{Name:"invalid",Color:"#000000"}} {
+		if _,err:=saveRecordType(db,user.ID,kind,0,0,d);!errors.Is(err,errRecordInput){t.Fatalf("invalid preset accepted: %v",err)}
+	}
+}
