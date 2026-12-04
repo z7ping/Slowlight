@@ -193,7 +193,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
         _loadError = null;
         _isLoading = false;
       });
-      if (_isConfigured && wasCloud) await _loadCalendars();
     } catch (error) {
       if (!current()) return;
       setState(() {
@@ -236,7 +235,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
     } catch (error) {
       if (current()) {
         setState(() => _calendarReadError = error.toString());
-        _showError('读取飞书日历失败：$error');
       }
     } finally {
       if (current()) setState(() => _isLoadingCalendars = false);
@@ -283,7 +281,16 @@ class _FeishuScreenState extends State<FeishuScreen> {
         _showSecret = false;
       });
       _showSuccess(_tablesReady ? '应用凭据已保存' : '应用凭据已保存，请继续创建或绑定数据表');
-      if (wasCloud) await _loadCalendars();
+      if (wasCloud) {
+        ++_calendarReadVersion;
+        setState(() {
+          _calendarLoaded = false;
+          _calendarReadError = null;
+          _isLoadingCalendars = false;
+          _calendars = [];
+          _selectedCalendarId = null;
+        });
+      }
     } catch (error) {
       if (_sameSource(source, wasCloud)) _showError('保存失败：$error');
     } finally {
@@ -341,6 +348,12 @@ class _FeishuScreenState extends State<FeishuScreen> {
     if (url.isEmpty) {
       setState(() => _editingConfiguration = true);
       _showError('请先在连接配置中填写飞书多维表格链接');
+      return;
+    }
+    if (_cloud) {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => DailyTodoScreen(repository: _integration, initialLink: url),
+      ));
       return;
     }
     final source = _sourceVersion;

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slowlight/internal/diagnostics"
 	"bufio"
 	"context"
 	"database/sql"
@@ -72,7 +73,7 @@ func InitDB() (*gorm.DB, error) {
 		return nil, fmt.Errorf("DATABASE_URL environment variable is required")
 	}
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: diagnostics.NewDBLogger()})
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +120,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.DailyTodoTarget{},
 		&model.DailyTodoBinding{},
 		&model.DailyTodoAttempt{},
+		&model.IntegrationMappingTemplate{},
 		&model.Webhook{},
 		&model.SystemTag{},
 		&model.BehaviorEvent{},
@@ -127,6 +129,10 @@ func InitDB() (*gorm.DB, error) {
 		&model.MigrationReport{},
 	); err != nil {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
+	}
+
+	if err := migrateIntegrationMappingTemplates(db); err != nil {
+		return nil, fmt.Errorf("映射模板初始化失败: %w", err)
 	}
 
 	// 兼容旧版本：四个默认 SystemTag 保留，但映射到稳定 Dimension。

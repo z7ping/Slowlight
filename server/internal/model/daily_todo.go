@@ -50,3 +50,16 @@ type DailyTodoAttempt struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
+
+// IntegrationMappingTemplate stores reusable mapping data, not target credentials.
+// OwnerID zero denotes a shared preset; user templates are scoped to their owner.
+type IntegrationMappingTemplate struct {
+	ID uint `gorm:"primaryKey"`
+	OwnerID uint `gorm:"not null;uniqueIndex:idx_integration_mapping_template,priority:1"`
+	Provider string `gorm:"size:32;not null;uniqueIndex:idx_integration_mapping_template,priority:2"`
+	Entity string `gorm:"size:48;not null;uniqueIndex:idx_integration_mapping_template,priority:3"`
+	Name string `gorm:"size:120;not null;uniqueIndex:idx_integration_mapping_template,priority:4"`
+	ConfigJSON string `gorm:"type:text;not null"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}

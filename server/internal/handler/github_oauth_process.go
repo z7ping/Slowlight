@@ -1,9 +1,9 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
     "context"
     "errors"
-    "log"
     "time"
 
     "gorm.io/gorm"
@@ -51,8 +51,7 @@ func (h *GitHubOAuthHandler) processOAuthCallback(session model.OAuthLoginSessio
         h.oauthFailed(session.ID, "token_store", "oauth_account_save_failed", started)
         return
     }
-    log.Printf("github oauth stage=token_ok session=%s duration_ms=%d",
-        oauthHash(session.ID)[:12], time.Since(started).Milliseconds())
+    diagnostics.ForContext(ctx).Info("GitHub OAuth token 阶段完成", "event.name", "github.oauth.token.completed", "oauth.session_hash", oauthHash(session.ID)[:12], "duration_ms", time.Since(started).Milliseconds())
     h.finishGitHubIdentity(ctx, session, token, started)
 }
 
@@ -91,8 +90,7 @@ func (h *GitHubOAuthHandler) finishGitHubIdentity(ctx context.Context, session m
                     "recovery_attempts": session.RecoveryAttempts+1,
                 })
             if result.Error == nil && result.RowsAffected == 1 {
-                log.Printf("github oauth deferred_retry session=%s stage=profile attempt=%d",
-                    oauthHash(session.ID)[:12], session.RecoveryAttempts+1)
+                diagnostics.ForContext(ctx).Warn("GitHub OAuth profile 延后重试", "event.name", "github.oauth.profile.retry", "oauth.session_hash", oauthHash(session.ID)[:12], "retry.attempt", session.RecoveryAttempts+1)
                 return
             }
         }
@@ -120,8 +118,7 @@ func (h *GitHubOAuthHandler) finishGitHubIdentity(ctx context.Context, session m
         h.oauthFailed(session.ID, "account", "oauth_account_save_failed", started)
         return
     }
-    log.Printf("github oauth ready session=%s duration_ms=%d",
-        oauthHash(session.ID)[:12], time.Since(started).Milliseconds())
+    diagnostics.ForContext(ctx).Info("GitHub OAuth 已就绪", "event.name", "github.oauth.ready", "oauth.session_hash", oauthHash(session.ID)[:12], "duration_ms", time.Since(started).Milliseconds())
 }
 
 type oauthRequestSessionKey struct{}
@@ -131,7 +128,7 @@ func oauthLogContext(ctx context.Context, sessionID string) context.Context {
 }
 
 func (h *GitHubOAuthHandler) oauthStage(sessionID, stage string) {
-    log.Printf("github oauth stage=%s session=%s", stage, oauthHash(sessionID)[:12])
+    diagnostics.Logger().Info("GitHub OAuth 阶段变化", "event.name", "github.oauth.stage", "oauth.stage", stage, "oauth.session_hash", oauthHash(sessionID)[:12])
     h.DB.Model(&model.OAuthLoginSession{}).
         Where("id = ? AND status = ?", sessionID, "processing").
         Update("error_stage", stage)
@@ -151,8 +148,7 @@ func (h *GitHubOAuthHandler) oauthFailed(sessionID, stage, code string, started 
             "status": "failed", "error_code": code, "error_stage": stage,
             "recovery_token": "", "code_verifier": "",
         })
-    log.Printf("github oauth failure session=%s stage=%s code=%s duration_ms=%d save_failed=%t",
-        oauthHash(sessionID)[:12], stage, code, time.Since(started).Milliseconds(), result.Error != nil)
+    diagnostics.Logger().Error("GitHub OAuth 失败", "event.name", "github.oauth.failed", "oauth.session_hash", oauthHash(sessionID)[:12], "oauth.stage", stage, "error.type", code, "duration_ms", time.Since(started).Milliseconds(), "save_failed", result.Error != nil)
 }
 
 func (h *GitHubOAuthHandler) resumeIfRequired(session model.OAuthLoginSession) {

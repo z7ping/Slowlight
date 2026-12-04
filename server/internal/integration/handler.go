@@ -1,9 +1,9 @@
 package integration
 
 import (
+	"slowlight/internal/diagnostics"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -208,7 +208,7 @@ func (h *Handler) CreateTemplate(c *gin.Context) {
 		h.saveTableIDs(userID, platform, tables)
 	}
 
-	log.Printf("[CreateTemplate] platform=%s userID=%d tables=%v", platform, userID, result["tables"])
+	diagnostics.ForContext(c.Request.Context()).Info("集成模板创建成功", "event.name", "integration.template.created")
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":   provider.DisplayName() + " 模板创建成功",
@@ -245,8 +245,13 @@ func (h *Handler) ConnectExisting(c *gin.Context) {
 
 	result, err := provider.ConnectExisting(credentials, req.TableURL)
 	if err != nil {
-		log.Printf("[integration] connect-existing userID=%d platform=%s err=%v", userID, platform, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "绑定失败: " + err.Error()})
+		if platform == "feishu" && strings.Contains(err.Error(), "未识别到可同步的任务表") {
+			diagnostics.ForContext(c.Request.Context()).Warn("飞书表格需要字段映射", "event.name", "integration.binding.rejected", "error.type", "feishu_mapping_required")
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error":"该表不符合旧版标准任务表，请使用每日 TODO 工作区配置字段映射","code":"feishu_mapping_required"})
+			return
+		}
+		diagnostics.ForContext(c.Request.Context()).Error("绑定外部表格失败", "event.name", "integration.binding.failed", "error.type", diagnostics.ErrorType(err))
+		c.JSON(http.StatusBadGateway, gin.H{"error":"绑定现有表格失败，请检查表格访问权限或链接"})
 		return
 	}
 
@@ -285,6 +290,7 @@ func (h *Handler) SyncAll(c *gin.Context) {
 
 	result, err := provider.SyncTo(credentials, tableIDs, syncData)
 	if err != nil {
+		diagnostics.ForContext(c.Request.Context()).Error("外部数据同步失败", "event.name", "integration.sync.failed", "error.type", diagnostics.ErrorType(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步失败: " + err.Error()})
 		return
 	}
@@ -352,6 +358,7 @@ func (h *Handler) syncSingleType(c *gin.Context, tableType string) {
 
 	result, err := provider.SyncTo(credentials, tableIDs, filteredData)
 	if err != nil {
+		diagnostics.ForContext(c.Request.Context()).Error("外部数据同步失败", "event.name", "integration.sync.failed", "error.type", diagnostics.ErrorType(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步失败: " + err.Error()})
 		return
 	}
@@ -400,8 +407,13 @@ func (h *Handler) ListCalendars(c *gin.Context) {
 
 	calendars, err := provider.ListCalendars(credentials)
 	if err != nil {
-		log.Printf("[integration] calendars userID=%d platform=%s err=%v", userID, platform, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "获取日历列表失败: " + err.Error()})
+		if platform == "feishu" && strings.Contains(err.Error(), "(code: 99991672)") {
+			diagnostics.ForContext(c.Request.Context()).Warn("飞书缺少日历读取权限", "event.name", "integration.calendar.rejected", "error.type", "feishu_calendar_scope_missing", "provider.error_code", 99991672)
+			c.JSON(http.StatusForbidden, gin.H{"error":"飞书应用缺少日历读取权限，请开通 calendar:calendar:readonly 或 calendar:calendar 后刷新","code":"feishu_calendar_scope_missing"})
+			return
+		}
+		diagnostics.ForContext(c.Request.Context()).Error("获取日历列表失败", "event.name", "integration.calendar.list.failed", "error.type", diagnostics.ErrorType(err))
+		c.JSON(http.StatusBadGateway, gin.H{"error": "获取日历列表失败"})
 		return
 	}
 
@@ -440,6 +452,7 @@ func (h *Handler) SyncToCalendar(c *gin.Context) {
 
 	result, err := provider.SyncToCalendar(credentials, req.CalendarID, calendarData)
 	if err != nil {
+		diagnostics.ForContext(c.Request.Context()).Error("外部日历同步失败", "event.name", "integration.calendar.sync.failed", "error.type", diagnostics.ErrorType(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "同步日历失败: " + err.Error()})
 		return
 	}

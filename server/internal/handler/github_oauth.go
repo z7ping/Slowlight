@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"slowlight/internal/diagnostics"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-    "log"
 	"net/http"
 	"net/url"
 	"os"
@@ -360,8 +360,7 @@ func (h *GitHubOAuthHandler) exchangeToken(ctx context.Context, id, secret, redi
         recordNetworkError(err, time.Since(started))
         return "", &githubOAuthError{Stage: "token", Code: "github_unavailable"}
     }
-    log.Printf("github oauth provider session=%v stage=token http_status=%d duration_ms=%d",
-        ctx.Value(oauthRequestSessionKey{}), resp.StatusCode, time.Since(started).Milliseconds())
+    diagnostics.ForContext(ctx).Info("GitHub OAuth token 请求结束", "event.name", "github.oauth.token.response", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "http.response.status_code", resp.StatusCode, "duration_ms", time.Since(started).Milliseconds())
     defer resp.Body.Close()
     if resp.StatusCode != http.StatusOK {
         if resp.StatusCode == 429 || resp.StatusCode >= 500 {
@@ -408,12 +407,10 @@ func (h *GitHubOAuthHandler) loadProfile(ctx context.Context, accessToken string
         started := time.Now()
         resp, err := h.Client.Do(req)
         if err != nil {
-            log.Printf("github oauth provider session=%v stage=profile attempt=%d network_error=true duration_ms=%d",
-                ctx.Value(oauthRequestSessionKey{}), attempt+1, time.Since(started).Milliseconds())
+            diagnostics.ForContext(ctx).Warn("GitHub OAuth profile 网络请求失败", "event.name", "github.oauth.profile.network_failed", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "retry.attempt", attempt+1, "error.type", diagnostics.ErrorType(err), "duration_ms", time.Since(started).Milliseconds())
             continue
         }
-        log.Printf("github oauth provider session=%v stage=profile attempt=%d http_status=%d duration_ms=%d",
-            ctx.Value(oauthRequestSessionKey{}), attempt+1, resp.StatusCode, time.Since(started).Milliseconds())
+        diagnostics.ForContext(ctx).Info("GitHub OAuth profile 请求结束", "event.name", "github.oauth.profile.response", "oauth.session_hash", ctx.Value(oauthRequestSessionKey{}), "retry.attempt", attempt+1, "http.response.status_code", resp.StatusCode, "duration_ms", time.Since(started).Milliseconds())
         if resp.StatusCode == http.StatusOK {
             var profile githubProfile
             decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&profile)

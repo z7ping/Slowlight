@@ -1,10 +1,10 @@
 package integration
 
 import (
+	"slowlight/internal/diagnostics"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -261,7 +261,7 @@ func (p *FeishuProvider) SyncFrom(credentials map[string]interface{}, tableIDs m
 	}
 
 	// 返回原始记录供 handler 处理
-	log.Printf("[FeishuProvider.SyncFrom] got %d records", len(records))
+	diagnostics.Logger().Info("飞书读取记录完成", "event.name", "feishu.records.read", "record.count", len(records))
 
 	return &ImportResult{
 		Imported: len(records),
@@ -302,11 +302,13 @@ func (p *FeishuProvider) ListCalendars(credentials map[string]interface{}) ([]Ca
 			} `json:"calendar_list"`
 		} `json:"data"`
 	}
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil { return nil, fmt.Errorf("飞书日历响应无法解析: %w", err) }
 
 	if result.Code != 0 {
 		return nil, fmt.Errorf("获取日历列表失败: %s (code: %d)", result.Msg, result.Code)
 	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 { return nil, fmt.Errorf("飞书日历 HTTP %d", resp.StatusCode) }
 
 	calendars := make([]CalendarInfo, 0, len(result.Data.CalendarList))
 	for _, cal := range result.Data.CalendarList {
@@ -505,7 +507,7 @@ func createBitable(token, name string) (string, error) {
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		log.Printf("[createBitable] code=%d msg=%s", result.Code, result.Msg)
+		diagnostics.Logger().Error("飞书创建多维表格失败", "event.name", "feishu.bitable.create.failed", "error.type", "provider_error", "provider.error_code", result.Code)
 		return "", fmt.Errorf("创建多维表格失败 (code: %d): %s", result.Code, result.Msg)
 	}
 	return result.Data.App.AppToken, nil
@@ -555,7 +557,7 @@ func createTable(token, appToken, name, defaultViewName string, fields []bitable
 	json.NewDecoder(resp.Body).Decode(&result)
 
 	if result.Code != 0 {
-		log.Printf("[createTable] name=%s code=%d msg=%s", name, result.Code, result.Msg)
+		diagnostics.Logger().Error("飞书创建数据表失败", "event.name", "feishu.table.create.failed", "error.type", "provider_error", "provider.error_code", result.Code)
 		return "", fmt.Errorf("创建表 %s 失败 (code: %d): %s", name, result.Code, result.Msg)
 	}
 	return result.Data.TableID, nil
