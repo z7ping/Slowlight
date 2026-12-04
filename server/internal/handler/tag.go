@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -100,11 +101,24 @@ func (h *TagHandler) DeleteTag(c *gin.Context) {
 		return
 	}
 
-	// 删除标签关联关系
-	h.DB.Where("tag_id = ?", tag.ID).Delete(&model.TaskTag{})
-
-	// 删除标签
-	h.DB.Delete(&tag)
+	// Keep the old deletion contract, but never detach a new-domain link
+	// without a confirmed impact and undo contract.
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := guardRecordTagDeletion(tx, userID, tag.ID); err != nil {
+			return err
+		}
+		if err := tx.Where("tag_id = ?", tag.ID).Delete(&model.TaskTag{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&tag).Error
+	}); err != nil {
+		if errors.Is(err, errRecordTagInUse) {
+			c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，暂不可删除"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除标签失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
 }
