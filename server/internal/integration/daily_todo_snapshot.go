@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"slowlight/internal/diagnostics"
 )
 
 // DailyTodoField and DailyTodoRemoteRecord preserve the real field/record IDs.
@@ -105,7 +107,15 @@ func todoIdentifier(s string) bool {
 	return true
 }
 
-func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpoint string, id func(T) string) ([]T, error) {
+func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpoint string, id func(T) string) (items []T, failure error) {
+	started:=time.Now()
+	pages, records:=0,0
+	operation:="read"
+	for _, suffix:=range []string{"tables","fields","records"} { if strings.HasSuffix(endpoint,"/"+suffix) { operation=suffix; break } }
+	defer func(){
+		log:=diagnostics.ForContext(ctx).With("event.name","feishu.pagination.completed","operation","feishu.pagination","stage",operation,"page.count",pages,"record.count",records,"duration_ms",time.Since(started).Milliseconds())
+		if failure!=nil { log.With(diagnostics.ErrorAttrs(failure)...).Warn("飞书分页读取失败","outcome","failed") } else { log.Info("飞书分页读取完成","outcome","success","provider","feishu","provider.operation",operation) }
+	}()
 	var all []T
 	seenIDs, seenTokens := make(map[string]bool), make(map[string]bool)
 	pageToken := ""
@@ -117,12 +127,12 @@ func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpo
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
 		if err != nil {
-			return nil, fmt.Errorf("每日 TODO 无法构造读取请求")
+			return nil, diagnostics.Failure("request_build_failed","每日 TODO 无法构造读取请求",err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("每日 TODO 读取请求失败")
+			return nil, diagnostics.ProviderFailure("feishu",operation,"每日 TODO 读取请求失败",0,nil,"",err)
 		}
 		var result struct {
 			Code *int `json:"code"`
@@ -133,39 +143,41 @@ func readTodoPages[T any](ctx context.Context, client *http.Client, token, endpo
 				Total     *int   `json:"total"`
 			} `json:"data"`
 		}
+		pages++
 		err = decodeFeishuResponse(resp, &result)
 		resp.Body.Close()
 		if err != nil || result.Code == nil || *result.Code != 0 || result.Data == nil || result.Data.HasMore == nil || result.Data.Items == nil {
-			return nil, fmt.Errorf("每日 TODO 分页响应无效或读取失败")
+			return nil, diagnostics.ProviderFailure("feishu",operation,"每日 TODO 分页响应无效或读取失败",resp.StatusCode,result.Code,resp.Header.Get("X-Tt-Logid"),err)
 		}
 		data := result.Data
 		if data.Total != nil {
 			if *data.Total < 0 || expectedTotal != nil && *expectedTotal != *data.Total {
-				return nil, fmt.Errorf("每日 TODO 分页期间记录总数发生变化")
+				return nil, diagnostics.Failure("pagination_total_changed","每日 TODO 分页期间记录总数发生变化",nil)
 			}
 			expectedTotal = data.Total
 		}
 		for _, item := range data.Items {
 			key := id(item)
 			if !todoIdentifier(key) || seenIDs[key] {
-				return nil, fmt.Errorf("每日 TODO 分页记录标识缺失或重复")
+				return nil, diagnostics.Failure("pagination_invalid_id","每日 TODO 分页记录标识缺失或重复",nil)
 			}
 			seenIDs[key] = true
 			all = append(all, item)
+			records++
 		}
 		if !*data.HasMore {
 			if expectedTotal != nil && len(all) != *expectedTotal {
-				return nil, fmt.Errorf("每日 TODO 分页数量不完整")
+				return nil, diagnostics.Failure("pagination_incomplete","每日 TODO 分页数量不完整",nil)
 			}
 			return all, nil
 		}
 		if data.PageToken == "" || seenTokens[data.PageToken] {
-			return nil, fmt.Errorf("每日 TODO 分页游标缺失或重复")
+			return nil, diagnostics.Failure("pagination_invalid_cursor","每日 TODO 分页游标缺失或重复",nil)
 		}
 		pageToken = data.PageToken
 		seenTokens[pageToken] = true
 	}
-	return nil, fmt.Errorf("每日 TODO 分页超过安全上限")
+	return nil, diagnostics.Failure("pagination_limit","每日 TODO 分页超过安全上限",nil)
 }
 
 // ResolveDailyTodoFields validates the mapped field types and resolves stable
