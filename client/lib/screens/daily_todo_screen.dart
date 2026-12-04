@@ -106,7 +106,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           _busy = false;
           _targets = []; _habits = []; _templates = []; _target = {};
           _fields = []; _items = []; _records = [];
-      _clearTableDiscovery();
+          _clearTableDiscovery();
           _draft = DailyTodoDraft(); _digest = null; _link.clear();
           _dirty = false;
           _error = '云端账户已变化，请返回后重新进入。';
@@ -286,6 +286,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     if (link.isEmpty) { setState(() => _error = '请填写飞书多维表格链接'); return; }
     final epoch = _epoch;
     await _perform(() async {
+      if (selectedTable == null && !_inspected) {
+        setState(_clearTableDiscovery);
+      }
       final data = await _request('inspect', body: {'link': link});
       final app = todoText(data['app_token']), table = todoText(data['table_id']);
       if (app.isEmpty) throw StateError('未读取到有效的多维表格');
