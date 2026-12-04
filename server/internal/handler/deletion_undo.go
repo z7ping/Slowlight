@@ -101,7 +101,7 @@ func validDeletionUndoToken(token string) bool {
 func GetDeletionUndoReceipt(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		kind := c.Query("kind")
-		if kind != "list" && kind != "system_tag" {
+		if kind != "list" && kind != "system_tag" && kind != "tag" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效撤销类型"})
 			return
 		}

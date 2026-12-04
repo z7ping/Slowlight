@@ -29,6 +29,8 @@ func newTagRouter(h *TagHandler, userID uint) *gin.Engine {
 	r.POST("/tags", h.CreateTag)
 	r.PUT("/tags/:id", h.UpdateTag)
 	r.DELETE("/tags/:id", h.DeleteTag)
+	r.GET("/tags/:id/usage", h.GetDeletionImpact)
+	r.POST("/tags/undo", h.UndoTagDelete)
 	return r
 }
 

@@ -4,11 +4,12 @@ import (
     "errors"
     "fmt"
 	"net/http"
-	"strconv"
+	"time"
     "strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -105,135 +106,13 @@ func (h *SystemTagHandler) CreateSystemTag(c *gin.Context) {
 	if tag.Color == "" {
 		tag.Color = "#1890ff"
 	}
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-        if err := tx.Create(&tag).Error; err != nil { return err }
-        return syncSystemTagToCanonical(tx, tag)
-    }); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建标签失败"})
-		return
-	}
-	c.JSON(http.StatusCreated, tag)
-}
-
-func (h *SystemTagHandler) UpdateSystemTag(c *gin.Context) {
-	userID := c.GetUint("userID")
-	id := c.Param("id")
-	var tag model.SystemTag
-	if err := h.DB.Where("user_id = ? AND id = ?", userID, id).First(&tag).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "观察标签不存在"})
-		return
-	}
-
-	var req struct {
-		Name         *string             `json:"name"`
-		Icon         *string             `json:"icon"`
-		Color        *string             `json:"color"`
-		DimensionKey *model.DimensionKey `json:"dimension_key"`
-		SortOrder    *int                `json:"sort_order"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误: " + err.Error()})
-		return
-	}
-
-	updates := make(map[string]interface{})
-	if req.Name != nil {
-		var existing int64
-		h.DB.Model(&model.SystemTag{}).Where("user_id = ? AND name = ? AND id != ?", userID, *req.Name, tag.ID).Count(&existing)
-		if existing > 0 {
-			c.JSON(http.StatusConflict, gin.H{"error": "标签名称已存在"})
-			return
-		}
-		updates["name"] = *req.Name
-	}
-	if req.Icon != nil {
-		updates["icon"] = *req.Icon
-	}
-	if req.Color != nil {
-		updates["color"] = *req.Color
-	}
-	if req.DimensionKey != nil {
-		if !model.IsValidDimensionKey(*req.DimensionKey) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的 dimension_key"})
-			return
-		}
-		updates["dimension_key"] = *req.DimensionKey
-	}
-	if req.SortOrder != nil {
-		updates["sort_order"] = *req.SortOrder
-	}
-	if len(updates) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "至少需要提供一个字段"})
-		return
-	}
-
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-        if err := tx.Model(&tag).Updates(updates).Error; err != nil { return err }
-        if err := tx.First(&tag, tag.ID).Error; err != nil { return err }
-        return syncSystemTagToCanonical(tx, tag)
-    }); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "更新标签失败，请检查名称是否与已有标签冲突"})
-		return
-	}
-	c.JSON(http.StatusOK, tag)
-}
-
-func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
-	userID := c.GetUint("userID")
-	id := c.Param("id")
-	var tag model.SystemTag
-	if err := h.DB.Where("user_id = ? AND id = ?", userID, id).First(&tag).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "观察标签不存在"})
-		return
-	}
-	if tag.IsDefault {
-		c.JSON(http.StatusForbidden, gin.H{"error": "默认观察标签不可删除，但可以重命名"})
-		return
-	}
-
-	// Old callers without conditions remain compatible. The new X08 dialog
-	// sends all four confirmed counts, never an unverified partial subset.
-	fields := []string{"expected_tasks", "expected_habits", "expected_sessions", "expected_reflections"}
-	var expected systemTagUsage
-	provided := 0
-	for i, key := range fields {
-		raw, ok := c.GetQuery(key)
-		if !ok { continue }
-		provided++
-		value, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || value < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "标签关联核对参数无效"})
-			return
-		}
-		switch i {
-		case 0: expected.Tasks = value
-		case 1: expected.Habits = value
-		case 2: expected.Sessions = value
-		case 3: expected.Reflections = value
-		}
-	}
-	if provided != 0 && provided != len(fields) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "标签关联核对参数不完整"})
-		return
-	}
-	errImpactChanged := errors.New("tag association impact changed")
-	undoable := c.Query("undoable") == "true"
-	clientUndoToken := c.Query("undo_token")
-	if clientUndoToken != "" && (!undoable || !validDeletionUndoToken(clientUndoToken)) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效撤销凭据"})
-		return
-	}
-	if undoable && provided != len(fields) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "可撤销删除需要完整的四类关联核对"})
-		return
-	}
-	var undoToken string
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-        if provided == len(fields) {
-            current, err := h.usageForTagDB(tx, userID, tag.ID)
-            if err != nil { return err }
-            if current != expected { return errImpactChanged }
-        }
+	if err := recordTransaction(h.DB,userID,func(tx *gorm.DB,_ *time.Location) error {
+		// Re-read the managed identity inside the same transaction as confirmation.
+		if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("user_id = ? AND id = ?",userID,tag.ID).Take(&tag).Error;err!=nil{return err}
+		if tag.IsDefault{return errTagImpactChanged}
+		current,err:=h.usageForTagDB(tx,userID,tag.ID)
+		if err!=nil{return err}
+		if err:=checkTagImpact(current,expected,provided,undoable,c.GetBool(integrationContextKey));err!=nil{return err}
         var undoSnap *systemTagDeletionSnapshot
         if undoable {
             var err error
@@ -247,26 +126,14 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
         if err := tx.Model(&model.WorkSession{}).Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).
             Update("system_tag_id", nil).Error; err != nil { return err }
         var alias model.LegacySystemTagAlias
-        err := tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error
+        err = tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error
         if err == nil {
             if err := tx.Delete(&alias).Error; err != nil { return err }
             var other int64
             if err := tx.Model(&model.LegacySystemTagAlias{}).
                 Where("user_id = ? AND tag_id = ?", userID, alias.TagID).Count(&other).Error; err != nil { return err }
             if other == 0 {
-                if err := guardRecordTagDeletion(tx, userID, alias.TagID); err != nil { return err }
-                // Removing a managed label also removes its canonical associations.
-                for _, link := range []interface{}{&model.TaskTag{}, &model.HabitTag{}, &model.WorkSessionTag{}, &model.ReflectionTag{}} {
-                    if err := tx.Where("tag_id = ?", alias.TagID).Delete(link).Error; err != nil { return err }
-                }
-                if undoable {
-                    result := tx.Model(&model.Tag{}).
-                        Where("id = ? AND user_id = ?", alias.TagID, userID).
-                        Update("deleted_at", undoSnap.DeletedAt)
-                    if result.Error != nil { return result.Error }
-                    if result.RowsAffected != 1 { return errDeletionUndoUnavailable }
-                } else if err := tx.Where("id = ? AND user_id = ?", alias.TagID, userID).
-                    Delete(&model.Tag{}).Error; err != nil { return err }
+                if err:=deleteCanonicalTag(tx,userID,alias.TagID,undoSnap);err!=nil{return err}
             }
         } else if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
         if !undoable { return tx.Delete(&tag).Error }
@@ -281,10 +148,10 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
         return nil
     }); err != nil {
         if errors.Is(err, errRecordTagInUse) {
-            c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，暂不可删除"})
+            c.JSON(http.StatusConflict, gin.H{"error": "标签关联成果或总结，需账户会话核对六类关联并可撤销删除"})
             return
         }
-        if errors.Is(err, errImpactChanged) {
+        if errors.Is(err, errTagImpactChanged) {
             c.JSON(http.StatusConflict, gin.H{"error": "标签关联已变化，请重新核对删除范围"})
             return
         }
