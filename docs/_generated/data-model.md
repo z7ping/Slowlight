@@ -30,6 +30,14 @@
 | CLILoginSession | `server/internal/model/oauth.go` | `CodeHash:string`<br>`PollHash:string`<br>`UserID:uint`<br>`ExpiresAt:time.Time` |
 | OAuthIdentity | `server/internal/model/oauth.go` | `ID:uint`<br>`UserID:uint`<br>`Provider:string`<br>`ProviderUserID:string` |
 | OAuthLoginSession | `server/internal/model/oauth.go` | `ID:string`<br>`StateHash:string`<br>`PollHash:string`<br>`CodeVerifier:string`<br>`Status:string`<br>`ErrorCode:string`<br>`ErrorStage:string`<br>`RecoveryToken:string`<br>`DeviceCodeCiphertext:string`<br>`DevicePollInterval:int`<br>`RecoveryAttempts:int`<br>`TargetUserID:uint`<br>`ResultUserID:uint`<br>`ExpiresAt:time.Time` |
+| RecordType | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`Kind:string`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`SortOrder:int`<br>`DisabledAt:*time.Time`<br>`Revision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
+| RecordSource | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`DisabledAt:*time.Time`<br>`Revision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
+| OutputRecord | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`TypeID:uint`<br>`Title:string`<br>`Description:string`<br>`OccurredAt:*time.Time`<br>`OccurredDate:string`<br>`SourceID:*uint`<br>`ExternalID:*string`<br>`SourceURL:string`<br>`LocalNote:string`<br>`ClientRequestID:*string`<br>`SourceRevision:int`<br>`LocalRevision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| SummaryRecord | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`TypeID:uint`<br>`Title:string`<br>`ContentMarkdown:string`<br>`PeriodStart:string`<br>`PeriodEnd:string`<br>`RecordedAt:time.Time`<br>`SourceID:*uint`<br>`ExternalID:*string`<br>`SourceURL:string`<br>`LocalNote:string`<br>`ClientRequestID:*string`<br>`SourceRevision:int`<br>`LocalRevision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| RecordExternalKey | `server/internal/model/record.go` | `UserID:uint`<br>`SourceID:uint`<br>`ExternalID:string`<br>`Kind:string`<br>`RecordID:uint`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| OutputRecordTag | `server/internal/model/record.go` | `RecordID:uint`<br>`TagID:uint` |
+| SummaryRecordTag | `server/internal/model/record.go` | `RecordID:uint`<br>`TagID:uint` |
+| RecordLink | `server/internal/model/record.go` | `UserID:uint`<br>`RecordKind:string`<br>`RecordID:uint`<br>`TargetKind:string`<br>`TargetID:uint`<br>`CreatedAt:time.Time` |
 | Reflection | `server/internal/model/reflection.go` | `ID:uint`<br>`UserID:uint`<br>`ClientRequestID:*string`<br>`EntryType:string`<br>`QuestionID:string`<br>`DimensionKey:DimensionKey`<br>`Content:string`<br>`Context:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | ReminderConfig | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`WorkMinutes:int`<br>`MicroRestSeconds:int`<br>`LongRestMinutes:int`<br>`MicroRestsBeforeLong:int`<br>`LockScreenMode:string`<br>`NotifyBeforeSec:int`<br>`AutoLoop:bool`<br>`AutoStartOnLaunch:bool`<br>`MicroRestStrict:bool`<br>`LongRestStrict:bool`<br>`AllowPostponeMicro:bool`<br>`AllowPostponeLong:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | ReminderSession | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`StartedAt:time.Time`<br>`WorkEndedAt:*time.Time`<br>`RestEndedAt:*time.Time`<br>`WorkSeconds:int`<br>`RestSeconds:int`<br>`SkippedRest:bool`<br>`Device:string`<br>`CreatedAt:time.Time` |
@@ -76,6 +84,14 @@
 | SystemTag | `server/internal/config/database.go` |
 | BehaviorEvent | `server/internal/config/database.go` |
 | Reflection | `server/internal/config/database.go` |
+| RecordType | `server/internal/config/database.go` |
+| RecordSource | `server/internal/config/database.go` |
+| OutputRecord | `server/internal/config/database.go` |
+| SummaryRecord | `server/internal/config/database.go` |
+| RecordExternalKey | `server/internal/config/database.go` |
+| OutputRecordTag | `server/internal/config/database.go` |
+| SummaryRecordTag | `server/internal/config/database.go` |
+| RecordLink | `server/internal/config/database.go` |
 | CalDAVSyncState | `server/internal/config/database.go` |
 | MigrationReport | `server/internal/config/database.go` |
 | User | `server/internal/config/tag_migration_test.go` |
@@ -122,6 +138,14 @@
 | SystemTag | `server/internal/handler/test_helper.go` |
 | BehaviorEvent | `server/internal/handler/test_helper.go` |
 | Reflection | `server/internal/handler/test_helper.go` |
+| RecordType | `server/internal/handler/test_helper.go` |
+| RecordSource | `server/internal/handler/test_helper.go` |
+| OutputRecord | `server/internal/handler/test_helper.go` |
+| SummaryRecord | `server/internal/handler/test_helper.go` |
+| RecordExternalKey | `server/internal/handler/test_helper.go` |
+| OutputRecordTag | `server/internal/handler/test_helper.go` |
+| SummaryRecordTag | `server/internal/handler/test_helper.go` |
+| RecordLink | `server/internal/handler/test_helper.go` |
 | WorkSession | `server/internal/handler/test_helper.go` |
 | ReminderConfig | `server/internal/handler/test_helper.go` |
 | ReminderSession | `server/internal/handler/test_helper.go` |
@@ -129,4 +153,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 81 个 Model/位置组合。
+共扫描到 97 个 Model/位置组合。
