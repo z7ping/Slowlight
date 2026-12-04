@@ -142,19 +142,14 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FxSelect<String>(placeholder: '应用内置预设或个人模板', enabled: !_busy,
           options: [
-            const FxSelectOption(value: '__preset', label: '已有待办表（内置预设）'),
             for (var i = 0; i < _templates.length; i++)
-              FxSelectOption(value: '$i', label: todoText(_templates[i]['Name'])),
+              FxSelectOption(value: '$i', label: '${todoText(_templates[i]['Name'])}${_templates[i]['Builtin'] == true ? '（内置）' : ''}'),
           ],
           onChanged: (value) {
             if (value == null) return;
             _edit(() {
-              if (value == '__preset') {
-                _draft.applyTemplate(_fields, DailyTodoDraft.preset, DailyTodoDraft.presetStates);
-              } else {
-                final tpl = _templates[int.parse(value)];
-                _draft.applyTemplate(_fields, todoMap(tpl['Fields']), todoMap(tpl['Statuses']));
-              }
+              final tpl = _templates[int.parse(value)];
+              _draft.applyTemplate(_fields, todoMap(tpl['Fields']), todoMap(tpl['Statuses']));
             });
           }),
         _gap(),
