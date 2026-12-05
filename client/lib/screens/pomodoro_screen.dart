@@ -265,7 +265,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     setState(() => _restoringSession = true);
     try {
       await _restoreActiveSession();
-      if (mounted && !_sessionStatusUnknown) await _loadTodayStats();
+      if (mounted && !_sessionStatusUnknown) {
+        await Future.wait([_loadTodayStats(), _loadTodayTasks()]);
+      }
     } finally {
       if (mounted) {
         setState(() => _restoringSession = false);
@@ -356,6 +358,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (mounted) _message('专注偏好读取失败，已使用默认设置');
     } finally {
       if (mounted) await _restoreActiveSession();
+      if (mounted && !_sessionStatusUnknown && !_todayStatsKnown) {
+        await _loadTodayStats();
+      }
       if (mounted) {
         setState(() => _restoringSession = false);
         _completeExpiredRoundOnReturn();
@@ -607,7 +612,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     var tagsSaved = true;
     int? naturalRounds;
     try {
-      if (_activeSession) {
+      await _requireSessionScope();
+      if (!_activeSession || _sessionId == null) throw StateError('原会话已变化');
+      {
         final result = await _endSessionWithTags(
           tagIds,
           naturallyCompleted: true,
@@ -711,7 +718,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     if (!mounted) return;
     var tagsSaved = true;
     try {
-      if (_activeSession) {
+      await _requireSessionScope();
+      if (!_activeSession || _sessionId == null) throw StateError('原会话已变化');
+      {
         final result = await _endSessionWithTags(
           tagIds,
           naturallyCompleted: false,
