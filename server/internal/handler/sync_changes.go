@@ -65,6 +65,26 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 		ServerTime: serverTime,
 	}
 
+	if c.Query("record_domain") == "1" {
+		var recordSince *time.Time
+		if raw:=c.Query("record_since");raw!=""{
+			parsed,err:=time.Parse(time.RFC3339Nano,raw)
+			if err!=nil||parsed.After(time.Now().UTC()){
+				c.JSON(http.StatusBadRequest,gin.H{"error":"invalid record_since, expected RFC3339"})
+				return
+			}
+			recordSince=&parsed
+		}
+		domain,err:=loadRecordSyncDomain(h.DB.WithContext(c.Request.Context()),userID,recordSince)
+		if err!=nil{h.fail(c,err);return}
+		response.RecordDomain=&domain
+		if c.Query("record_only") == "1" {
+			c.Header("Cache-Control","no-store")
+			c.JSON(http.StatusOK,gin.H{"record_domain":domain})
+			return
+		}
+	}
+
 	window := func(db *gorm.DB) *gorm.DB {
 		return db.Where("updated_at > ? AND updated_at <= ?", since, serverTime)
 	}
@@ -130,20 +150,7 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 	}
 	response.Deleted["habit_logs"] = deletedHabitLogs
 
-	if c.Query("record_domain") == "1" {
-		var recordSince *time.Time
-		if raw:=c.Query("record_since");raw!=""{
-			parsed,err:=time.Parse(time.RFC3339Nano,raw)
-			if err!=nil||parsed.After(time.Now().UTC()){
-				c.JSON(http.StatusBadRequest,gin.H{"error":"invalid record_since, expected RFC3339"})
-				return
-			}
-			recordSince=&parsed
-		}
-		domain,err:=loadRecordSyncDomain(h.DB.WithContext(c.Request.Context()),userID,recordSince)
-		if err!=nil{h.fail(c,err);return}
-		response.RecordDomain=&domain
-	}
+
 	c.JSON(http.StatusOK, response)
 }
 
