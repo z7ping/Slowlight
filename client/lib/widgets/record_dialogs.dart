@@ -1,0 +1,487 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models/observation_tag.dart';
+import '../models/record_draft.dart';
+import '../repositories/cloud_record_intent_store.dart';
+import '../repositories/record_repository.dart';
+import '../ui/fx.dart';
+import 'record_configuration_dialog.dart';
+import 'tag_choice_field.dart';
+
+enum QuickRecordChoice { observation, output, summary }
+
+String recordKindLabel(RecordKind kind) => kind==RecordKind.output?'成果':'总结';
+
+bool _mobile(BuildContext context) =>
+    Theme.of(context).platform==TargetPlatform.android ||
+    Theme.of(context).platform==TargetPlatform.iOS;
+
+/// Feature-level entry points share the existing platform dialog/sheet,
+/// not a new visual primitive or persistent navigation destination.
+abstract final class RecordDialogs {
+  static Future<QuickRecordChoice?> choose(BuildContext context) {
+    Widget content(BuildContext ctx)=>Column(mainAxisSize:MainAxisSize.min,
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        for(final choice in QuickRecordChoice.values)
+          FxListTile(
+            density:FxListTileDensity.standard,
+            title:switch(choice){
+              QuickRecordChoice.observation=>'记录观察',
+              QuickRecordChoice.output=>'记录成果',
+              QuickRecordChoice.summary=>'记录总结',
+            },
+            leading:Icon(switch(choice){
+              QuickRecordChoice.observation=>LucideIcons.penLine,
+              QuickRecordChoice.output=>LucideIcons.bookOpen,
+              QuickRecordChoice.summary=>LucideIcons.fileText,
+            }),
+            trailing:const Icon(LucideIcons.chevronRight),
+            onTap:()=>Navigator.of(ctx).pop(choice)),
+      ]);
+    if(_mobile(context))return FxSheet.show<QuickRecordChoice>(
+      context:context,showDragHandle:true,showCloseButton:false,
+      builder:content,useSafeArea:true);
+    return FxDialog.show<QuickRecordChoice>(context:context,title:'快速记录',
+      width:360,child:Builder(builder:content));
+  }
+
+  static Future<bool> detail(BuildContext context,RecordKind kind,int id) async {
+    final key=GlobalKey<_RecordDetailState>();
+    Widget content()=>_RecordDetail(key:key,kind:kind,id:id);
+    if(_mobile(context)){
+      return await FxSheet.show<bool>(context:context,showDragHandle:true,
+        showCloseButton:false,draggable:false,isDismissible:false,
+        onDismissRequested:() async {key.currentState?._finish();},
+        padding:EdgeInsets.zero,backgroundColor:fxSurface(context),
+        shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(
+          top:Radius.circular(SlowlightRadius.xl))),
+        builder:(ctx)=>SafeArea(top:false,child:Padding(
+          padding:const EdgeInsets.fromLTRB(SlowlightSpacing.xxxl,0,
+            SlowlightSpacing.xxxl,SlowlightSpacing.xxxl),
+          child:content())))==true;
+    }
+    return await FxDialog.show<bool>(context:context,title:recordKindLabel(kind)+'详情',
+      width:560,barrierDismissible:false,showCloseButton:false,child:content())==true;
+  }
+
+  static Future<bool> edit(BuildContext context,RecordKind kind,
+      {RecordRepository? repository,Map<String,Object?>? existing,String? day}) async {
+    final key=GlobalKey<_RecordEditorState>();
+    final title=(existing==null?'记录':'编辑')+recordKindLabel(kind);
+    Widget content()=>_RecordEditor(key:key,kind:kind,repository:repository,
+      existing:existing,day:day);
+    if(_mobile(context)){
+      return await FxSheet.show<bool>(context:context,showDragHandle:true,
+        showCloseButton:false,draggable:false,isDismissible:false,
+        onDismissRequested:() async {await key.currentState?.requestClose();},
+        padding:EdgeInsets.zero,backgroundColor:fxSurface(context),
+        shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(
+          top:Radius.circular(SlowlightRadius.xl))),
+        builder:(ctx)=>SafeArea(top:false,child:Padding(
+          padding:const EdgeInsets.fromLTRB(SlowlightSpacing.xxxl,0,
+            SlowlightSpacing.xxxl,SlowlightSpacing.xxxl),
+          child:ConstrainedBox(constraints:BoxConstraints(
+            maxHeight:MediaQuery.sizeOf(ctx).height*.76),
+            child:Column(mainAxisSize:MainAxisSize.min,
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(title,style:SlowlightTypography.cardTitle(ctx)),
+                const SizedBox(height:SlowlightSpacing.md),
+                Flexible(child:content()),
+              ])))))==true;
+    }
+    return await FxDialog.show<bool>(context:context,title:title,width:560,
+      showCloseButton:false,barrierDismissible:false,
+      child:content())==true;
+  }
+}
+
+class _RecordEditor extends StatefulWidget {
+  const _RecordEditor({super.key,required this.kind,this.repository,this.existing,this.day});
+  final RecordKind kind;
+  final RecordRepository? repository;
+  final Map<String,Object?>? existing;
+  final String? day;
+  @override
+  State<_RecordEditor> createState()=>_RecordEditorState();
+}
+
+class _RecordEditorState extends State<_RecordEditor>{
+  late final _requestId=CloudRecordIntentStore.newRequestId();
+  late final _title=TextEditingController(text:_old('title'));
+  late final _body=TextEditingController(text:_old(_summary?'content_markdown':'description'));
+  late final _url=TextEditingController(text:_old('source_url'));
+  late final _note=TextEditingController(text:_old('local_note'));
+  late final _defaultDay=widget.day??recordDay(DateTime.now());
+  late String _start=widget.existing==null?_defaultDay:
+      _old(_summary?'period_start':'occurred_date');
+  late String _end=_summary?(widget.existing==null?_start:_old('period_end')):'';
+  late DateTime? _instant=DateTime.tryParse(_old('occurred_at'));
+  late int? _type=widget.existing?['type_id'] as int?;
+  late Set<int> _selected={..._originalTags};
+  Set<int> get _originalTags=>
+      ((widget.existing?['tag_ids'] as List?)??const []).cast<int>().toSet();
+  RecordRepository? _repo;
+  List<Map<String,Object?>> _types=[];
+  List<ObservationTag> _tags=[];
+  bool _loading=true,_loaded=false,_saving=false,_closing=false,_allowPop=false,_unknown=false,_changed=false,_conflict=false;
+  String? _error;
+  bool get _summary=>widget.kind==RecordKind.summary;
+  bool get _external=>widget.existing?['source_id']!=null;
+  String _old(String field)=>widget.existing?[field] as String? ?? '';
+  bool get _enabled=>_loaded&&!_loading&&!_saving&&!_unknown&&!_conflict&&_repo!=null;
+  bool get _dirty=>_title.text!=_old('title')||
+    _body.text!=_old(_summary?'content_markdown':'description')||
+    _url.text!=_old('source_url')||_note.text!=_old('local_note')||
+    _type!=widget.existing?['type_id']||
+    _start!=(widget.existing==null?_defaultDay:
+      _old(_summary?'period_start':'occurred_date'))||
+    (_summary&&_end!=(widget.existing==null?_defaultDay:_old('period_end')))||
+    _instant!=DateTime.tryParse(_old('occurred_at'))||!setEquals(_selected,_originalTags);
+
+  @override
+  void initState(){super.initState();_load();}
+  @override
+  void dispose(){_title.dispose();_body.dispose();_url.dispose();_note.dispose();super.dispose();}
+
+  Future<void> _load() async{
+    setState((){_loading=true;_loaded=false;_error=null;});
+    try{
+      final repo=_repo??widget.repository??await RecordRepository.open();
+      _repo=repo;
+      if(!await repo.cacheInitialized())throw StateError('记录缓存尚未初始化');
+      final types=await repo.listTypes(widget.kind);
+      final tags=await repo.tagChoices();
+      if(!mounted)return;
+      setState((){_repo=repo;_types=types;_tags=tags;_loading=false;_loaded=true;});
+    }catch(_){if(mounted)setState((){_loading=false;_error='类型或标签读取未确认，请重试。';});}
+  }
+
+  void _finish(bool changed){
+    if(!mounted)return;
+    setState(()=>_allowPop=true);
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted)Navigator.of(context).pop(changed);
+    });
+  }
+
+  Future<void> requestClose() async{
+    if(_saving||_closing||_allowPop)return;
+    if(!_dirty&&!_unknown){_finish(_changed);return;}
+    _closing=true;
+    try{
+      final confirmed=await FxDialog.confirm(context:context,
+        title:_unknown?'记录结果未确认':'放弃未保存的修改？',
+        content:_unknown?'本次操作可能已保存在本机，请返回轨迹核对，不要重复创建。':'关闭后将丢失尚未保存的内容。',
+        confirmText:_unknown?'返回核对':'放弃修改',
+        destructive:!_unknown,draftDiscard:!_unknown);
+      if(mounted&&confirmed==true)_finish(_unknown||_changed);
+    }finally{_closing=false;}
+  }
+
+  Future<void> _pickDay(bool end) async{
+    final current=DateTime.parse(end?_end:_start);
+    final now=DateTime.now();
+    final chosen=await showFxDatePicker(context:context,initialDate:current,
+      firstDate:current.year<2020?DateTime(current.year):DateTime(2020),
+      lastDate:_summary?DateTime(now.year+10,12,31):now);
+    if(chosen==null||!mounted)return;
+    setState((){
+      if(end){_end=recordDay(chosen);}
+      else{
+        _start=recordDay(chosen);
+        if(_summary&&_end.compareTo(_start)<0)_end=_start;
+        if(!_summary&&_instant!=null){
+          final old=_instant!.toLocal();
+          _instant=DateTime(chosen.year,chosen.month,chosen.day,old.hour,old.minute,old.second,old.millisecond,old.microsecond);
+        }
+      }
+    });
+  }
+
+  Future<void> _pickTime() async{
+    final time=await showFxTimePicker(context:context,
+      initialTime:_instant==null?TimeOfDay.now():TimeOfDay.fromDateTime(_instant!.toLocal()));
+    if(time==null||!mounted)return;
+    final day=DateTime.parse(_start);
+    setState(()=>_instant=DateTime(day.year,day.month,day.day,time.hour,time.minute));
+  }
+
+  Future<void> _save() async{
+    if(!_enabled)return;
+    final repo=_repo!;
+    final draft=RecordDraft(typeId:_type??0,title:_title.text,
+      description:_summary?'':_body.text,contentMarkdown:_summary?_body.text:'',
+      occurredDate:_summary?'':_start,occurredAt:_summary?null:_instant,
+      periodStart:_summary?_start:'',periodEnd:_summary?_end:'',
+      sourceUrl:_url.text,localNote:_note.text,tagIds:_selected.toList());
+    try{
+      if(!_external)draft.validatedValues(widget.kind,DateTime.now());
+      else{normalizeRecordTags(draft.tagIds);if(!validRecordText(draft.localNote,256*1024))invalidRecord();}
+    }catch(_){setState(()=>_error='请检查标题、类型、日期、正文及链接格式。');return;}
+    setState((){_saving=true;_error=null;});
+    try{
+      final old=widget.existing;
+      final result=old==null
+        ?await repo.createManual(widget.kind,_requestId,draft)
+        :_external
+          ?await repo.editSupplement(widget.kind,old['id'] as int,old['local_revision'] as int,
+              note:draft.localNote,tagIds:draft.tagIds)
+          :await repo.editManual(widget.kind,old['id'] as int,old['local_revision'] as int,draft);
+      if(!mounted)return;
+      FxNotice.success(context,result.queued?'已保存在本机，待同步':'记录已保存');
+      _finish(true);
+    }on RecordException catch(e){
+      if(mounted)setState((){
+        _conflict=e.code==RecordFailure.conflict&&widget.existing!=null;
+        _changed=_conflict;
+        _error=_conflict?'记录版本已变化，请返回详情重新读取。':'记录未保存，请检查输入及类型、标签状态。';
+      });
+    }catch(_){
+      if(mounted)setState((){_unknown=true;_error='保存结果未确认，输入已保留，请返回核对。';});
+    }finally{if(mounted)setState(()=>_saving=false);}
+  }
+
+  @override
+  Widget build(BuildContext context){
+    final readOnly=_external||!_enabled;
+    final options=_types.where((t)=>t['disabled_at']==null||t['id']==_type).toList();
+    final hasType=options.any((t)=>t['id']==_type);
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)requestClose();},
+      child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.66),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(_loading)
+            const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),child:Center(child:FxSpinner()))
+          else if(!_loaded)
+            FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_load)
+          else Flexible(child:SingleChildScrollView(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              if(_external)Text('来源字段只读；本地可补充标签、备注。',style:SlowlightTypography.caption(context)),
+              FxInput(label:'标题',controller:_title,readOnly:readOnly,enabled:!_saving,autofocus:widget.existing==null),
+              const SizedBox(height:SlowlightSpacing.md),
+              FxFormField(label:'类型',child:FxSelect<int>(
+                value:hasType?_type:null,enabled:!readOnly,
+                placeholder:'选择类型',
+                options:options.map((t)=>FxSelectOption(value:t['id'] as int,
+                  label:(t['name'] as String)+(t['disabled_at']!=null?'（已停用）':''))).toList(),
+                onChanged:(v)=>setState(()=>_type=v))),
+              if(!_external&&options.isEmpty)
+                FxButton(label:'配置'+recordKindLabel(widget.kind)+'类型',variant:FxButtonVariant.outline,
+                  onPressed:_enabled?() async {
+                    await RecordConfigurationDialog.show(context,widget.kind);
+                    if(mounted)await _load();
+                  }:null),
+              const SizedBox(height:SlowlightSpacing.md),
+              FxFormField(label:_summary?'所属开始日期':'发生日期',
+                child:FxButton(label:_start,variant:FxButtonVariant.outline,
+                  icon:LucideIcons.calendarDays,onPressed:readOnly?null:()=>_pickDay(false))),
+              const SizedBox(height:SlowlightSpacing.md),
+              if(_summary)
+                FxFormField(label:'所属结束日期',child:FxButton(label:_end,
+                  variant:FxButtonVariant.outline,icon:LucideIcons.calendarDays,
+                  onPressed:readOnly?null:()=>_pickDay(true)))
+              else
+                FxFormField(label:'发生时间（选填）',child:Wrap(spacing:SlowlightSpacing.md,children:[
+                  FxButton(label:_instant==null?'未指定':TimeOfDay.fromDateTime(_instant!.toLocal()).format(context),
+                    variant:FxButtonVariant.outline,onPressed:readOnly?null:_pickTime),
+                  if(_instant!=null)FxButton(label:'清除',variant:FxButtonVariant.ghost,
+                    onPressed:readOnly?null:()=>setState(()=>_instant=null)),
+                ])),
+              const SizedBox(height:SlowlightSpacing.md),
+              FxInput(label:_summary?'Markdown 正文':'描述',controller:_body,minLines:4,maxLines:10,
+                readOnly:readOnly,enabled:!_saving),
+              const SizedBox(height:SlowlightSpacing.md),
+              FxInput(label:'原始链接（选填）',controller:_url,readOnly:readOnly,
+                enabled:!_saving,keyboardType:TextInputType.url),
+              const SizedBox(height:SlowlightSpacing.md),
+              TagChoiceField(tags:_tags,selectedTagIds:_selected,enabled:_enabled,
+                onMultipleChanged:(v)=>setState(()=>_selected=v)),
+              const SizedBox(height:SlowlightSpacing.md),
+              FxInput(label:'本地备注（选填）',controller:_note,minLines:2,maxLines:5,enabled:_enabled),
+            ]))),
+          if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
+            child:Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error))),
+          const SizedBox(height:SlowlightSpacing.md),
+          FxDialogActions(actions:[
+            FxButton(label:_unknown?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:requestClose),
+            FxButton(label:_saving?'保存中…':'保存',onPressed:_enabled&&(_external||hasType)?_save:null),
+          ]),
+        ])));
+  }
+}
+
+class _RecordDetail extends StatefulWidget {
+  const _RecordDetail({super.key,required this.kind,required this.id});
+  final RecordKind kind;
+  final int id;
+  @override
+  State<_RecordDetail> createState()=>_RecordDetailState();
+}
+
+class _RecordDetailState extends State<_RecordDetail>{
+  RecordRepository? _repo;
+  Map<String,Object?>? _row;
+  List<Map<String,Object?>> _types=[],_sources=[];
+  List<ObservationTag> _tags=[];
+  Map<String,dynamic>? _pending;
+  bool _loading=true,_busy=false,_changed=false,_allowPop=false,_unknown=false;
+  String? _error;
+
+  @override
+  void initState(){super.initState();_load();}
+
+  Future<void> _load() async{
+    setState((){_loading=true;_error=null;});
+    try{
+      final repo=_repo??await RecordRepository.open();
+      _repo=repo;
+      final row=await repo.get(widget.kind,widget.id);
+      final types=await repo.listTypes(widget.kind);
+      final sources=await repo.listSources();
+      final tags=await repo.tagChoices();
+      final pending=await repo.pendingFor(widget.kind,widget.id);
+      if(!mounted)return;
+      setState((){_repo=repo;_row=row;_types=types;_sources=sources;
+        _tags=tags;_pending=pending;_loading=false;});
+    }on RecordException catch(e){
+      if(!mounted)return;
+      if(_changed&&e.code==RecordFailure.notFound){setState(()=>_busy=false);_finish();return;}
+      setState((){_loading=false;_error='记录已不可用，请返回轨迹重新读取。';});
+    }catch(_){if(mounted)setState((){_loading=false;_error='记录读取未确认，请重试。';});}
+  }
+
+  void _finish(){
+    if(_busy||_allowPop)return;
+    setState(()=>_allowPop=true);
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted)Navigator.of(context).pop(_changed||_unknown);
+    });
+  }
+
+  Future<void> _edit() async {
+    if(!_writable)return;
+    setState(()=>_busy=true);
+    try{
+      final changed=await RecordDialogs.edit(context,widget.kind,repository:_repo,existing:_row);
+      if(!mounted)return;
+      if(changed){_changed=true;await _load();}
+    }finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  Future<void> _delete() async{
+    if(!_writable)return;
+    setState(()=>_busy=true);
+    try{
+      final confirmed=await FxDialog.confirm(context:context,title:'删除此记录？',
+        content:'只删除 Slowlight 中的「${_row!['title']}」，不删除来源系统的数据。',
+        confirmText:'确认删除',destructive:true);
+      if(!mounted||confirmed!=true)return;
+      final result=await _repo!.setDeleted(widget.kind,widget.id,
+        localRevision:_row!['local_revision'] as int,
+        sourceRevision:_row!['source_revision'] as int,deleted:true);
+      if(!mounted)return;
+      _changed=true;
+      FxNotice.success(context,result.queued?'删除已保存在本机，待同步':'记录已删除');
+      if(result.queued)await _load();
+      else {setState(()=>_busy=false);_finish();}
+    }on RecordException{
+      if(mounted)setState(()=>_error='删除未完成，请重新读取记录版本。');
+    }catch(_){
+      if(mounted)setState((){_unknown=true;_error='删除结果未确认，请返回核对。';});
+    }finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  bool get _writable=>!_loading&&!_busy&&!_unknown&&_error==null&&
+      _row!=null&&_row!['sync_status']=='synced'&&_pending==null;
+  String _name(List<Map<String,Object?>> rows,Object? id,String fallback){
+    for(final row in rows){if(row['id']==id)return row['name'] as String;}
+    return fallback;
+  }
+
+  @override
+  Widget build(BuildContext context){
+    final row=_row;
+    final summary=widget.kind==RecordKind.summary;
+    final selected=((row?['tag_ids'] as List?)??const []).cast<int>().toSet();
+    final source=row?['source_id'];
+    final date=summary
+      ?'${row?['period_start']??''} 至 ${row?['period_end']??''}'
+      :'${row?['occurred_date']??''}';
+    final url=row?['source_url'] as String? ?? '';
+    final externalId=row?['external_id'] as String? ?? '';
+    final body=row?[summary?'content_markdown':'description'] as String? ?? '';
+    final note=row?['local_note'] as String? ?? '';
+    final stamp=DateTime.tryParse(row?[summary?'recorded_at':'occurred_at'] as String? ?? '')?.toLocal();
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)_finish();},
+      child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.72),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(_mobile(context))...[
+            Text(recordKindLabel(widget.kind)+'详情',style:SlowlightTypography.cardTitle(context)),
+            const SizedBox(height:SlowlightSpacing.md),
+          ],
+          if(_loading&&row==null)
+            const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),child:Center(child:FxSpinner())),
+          if(_error!=null)...[
+            Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error)),
+            if(!_unknown)FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_busy||_loading?null:_load),
+          ],
+          if(row!=null&&_error==null)
+            Flexible(child:SingleChildScrollView(child:Column(
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(row['title'] as String,style:SlowlightTypography.cardTitle(context)),
+                const SizedBox(height:SlowlightSpacing.xs),
+                Text('${_name(_types,row['type_id'],'类型未确认')} · ${source==null?'手动记录':_name(_sources,source,'来源未确认')} · $date',
+                  style:SlowlightTypography.caption(context)),
+                if(stamp!=null)Text((summary?'记录于 ':'发生于 ')+recordDay(stamp)+' '+TimeOfDay.fromDateTime(stamp).format(context),
+                  style:SlowlightTypography.caption(context)),
+                if(row['sync_status']!='synced'||_pending!=null)...[
+                  const SizedBox(height:SlowlightSpacing.md),
+                  Text(switch(_pending?['state']){
+                    'sent'=>'写入结果待核对',
+                    'conflict'||'rejected'=>'存在待处理冲突，显示最后确认内容',
+                    'acknowledged'=>'云端已确认，等待缓存核对',
+                    _=>'已保存在本机，待同步',
+                  },style:SlowlightTypography.secondary(context)),
+                ],
+                const SizedBox(height:SlowlightSpacing.xl),
+                if(body.isNotEmpty)SelectableText(body,style:SlowlightTypography.body(context))
+                else Text('无描述',style:SlowlightTypography.caption(context)),
+                if(selected.isNotEmpty)...[
+                  const SizedBox(height:SlowlightSpacing.xl),
+                  Text('标签',style:SlowlightTypography.componentFieldLabel(context)),
+                  Wrap(spacing:SlowlightSpacing.xs,runSpacing:SlowlightSpacing.xs,
+                    children:[for(final tag in _tags.where((t)=>selected.contains(t.id)))FxChip(label:tag.name)]),
+                ],
+                if(note.isNotEmpty)...[
+                  const SizedBox(height:SlowlightSpacing.xl),
+                  Text('本地备注',style:SlowlightTypography.componentFieldLabel(context)),
+                  SelectableText(note,style:SlowlightTypography.body(context)),
+                ],
+                if(externalId.isNotEmpty||url.isNotEmpty)...[
+                  const SizedBox(height:SlowlightSpacing.xl),
+                  FxExpansionTile(title:const Text('来源信息'),children:[
+                    if(externalId.isNotEmpty)SelectableText('外部 ID：$externalId'),
+                    if(url.isNotEmpty)SelectableText(url),
+                    if(url.isNotEmpty&&validRecordUrl(url))FxButton(label:'打开原始链接',
+                      variant:FxButtonVariant.outline,onPressed:() async {
+                        try{
+                          if(!await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication)&&mounted){
+                            FxNotice.warning(context,'无法打开原始链接');
+                          }
+                        }catch(_){if(mounted)FxNotice.warning(context,'无法打开原始链接');}
+                      }),
+                  ]),
+                ],
+              ]))),
+          const SizedBox(height:SlowlightSpacing.md),
+          FxDialogActions(
+            leading:row==null?null:FxButton(label:'删除',variant:FxButtonVariant.ghost,onPressed:_writable?_delete:null),
+            actions:[
+              FxButton(label:'关闭',variant:FxButtonVariant.outline,onPressed:_busy?null:_finish),
+              if(row!=null)FxButton(label:'编辑',onPressed:_writable?_edit:null),
+            ]),
+        ])));
+  }
+}

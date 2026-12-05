@@ -6,6 +6,8 @@ class TodayTimelineItem {
   final String title;
   final int durationMinutes;
   final DateTime occurredAt;
+  final bool timeKnown;
+  final String? recordMeta;
 
   const TodayTimelineItem({
     required this.id,
@@ -13,6 +15,8 @@ class TodayTimelineItem {
     required this.title,
     required this.durationMinutes,
     required this.occurredAt,
+    this.timeKnown=true,
+    this.recordMeta,
   });
 
   static TodayTimelineItem? fromJson(Map<String, dynamic> json) {
@@ -33,6 +37,8 @@ class TodayTimelineItem {
     'session_ended' => '专注',
     'observation' => '观察',
     'reflection' => '反思',
+    'output' => '成果',
+    'summary' => '总结',
     _ => '记录',
   };
 
@@ -45,7 +51,7 @@ class TodayTimelineItem {
     _ => title,
   };
 
-  String get timeLabel =>
+  String get timeLabel => !timeKnown?'—':
       '${occurredAt.hour.toString().padLeft(2, '0')}:${occurredAt.minute.toString().padLeft(2, '0')}';
 
   // Match the database's numeric-ID DESC tie break for stable pagination.
