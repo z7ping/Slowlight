@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/actual_rest.dart';
@@ -117,7 +116,7 @@ class ReminderLocal {
   }
 
   /// 结束休息
-  Future<void> endRest({bool skipped = false}) {
+  Future<void> endRest({bool skipped = false, bool requireStarted = false}) {
     final now = DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
     return _serializeRest(() async {
     try {
@@ -125,6 +124,7 @@ class ReminderLocal {
       // Never finish an abandoned cloud-owned row after a failed start or restart.
       final activeId = _activeRestId;
       _activeRestId = null;
+      if (requireStarted && activeId == null) return;
       final rows = await db.query(
         'reminder_sessions',
         where: activeId == null
@@ -213,8 +213,8 @@ class ReminderLocal {
   }
 
   /// 跳过休息
-  Future<void> skipRest() async {
-    await endRest(skipped: true);
+  Future<void> skipRest({bool requireStarted = false}) async {
+    await endRest(skipped: true, requireStarted: requireStarted);
   }
 
   // ── 统计 ──
