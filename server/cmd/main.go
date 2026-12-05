@@ -152,6 +152,7 @@ func main() {
 		r.GET("/api/reminder/stats", integrationTokens.Authorize("mcp:reminder:read"), reminderHandler.GetStats)
 		r.GET("/api/reminder/today", integrationTokens.Authorize("mcp:reminder:read"), reminderHandler.GetTodayStats)
 		api.POST("/reminder/rest-facts", reminderHandler.UploadRestFact)
+		api.GET("/reminder/rest-facts", reminderHandler.ListRestFacts)
 
 		habitHandler := handler.NewHabitHandler(db)
 		r.GET("/api/habits", integrationTokens.Authorize("mcp:habits:read"), habitHandler.GetHabits)
