@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/calendar_record.dart';
+import '../models/record_draft.dart';
+import '../widgets/record_dialogs.dart';
 import '../models/todo_list.dart';
 import '../repositories/calendar_repository.dart';
 import '../theme/app_theme.dart';
@@ -357,6 +359,7 @@ class CalendarScreen extends StatefulWidget {
   final bool headerInAppBar;
   /// Main shell refreshes this when revisiting the Calendar tab.
   final int refreshTick;
+  final VoidCallback? onRecordsChanged;
   /// Allows deterministic editor-entry widget tests without remote list reads.
   final List<TodoList>? createListsOverride;
   final Future<void> Function(BuildContext context, DateTime date)?
@@ -370,6 +373,7 @@ class CalendarScreen extends StatefulWidget {
     this.headerController,
     this.headerInAppBar = false,
     this.refreshTick = 0,
+    this.onRecordsChanged,
     this.createListsOverride,
     this.createTaskOverride,
   });
@@ -1396,6 +1400,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
         CalendarRecordType.habit => '习惯',
         CalendarRecordType.focus => '专注',
         CalendarRecordType.reflection => '观察',
+        CalendarRecordType.output => '成果',
+        CalendarRecordType.summary => '总结',
       },
     );
     return Padding(
@@ -1649,7 +1655,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ? '部分数据源未读取成功，请重试后核对当天记录。'
                   : taskSection
                       ? '当天没有任务计划。'
-                      : '当天还没有习惯、专注或观察记录。',
+                      : '当天还没有实际活动记录。',
               style: SlowlightTypography.secondary(
                 context,
               ).copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -1735,6 +1741,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
     // matching the prototype; opening a dialog alone left a stale day panel.
     await _selectDate(record.date);
     if (!mounted) return;
+    if (record.localRecordId != null && record.recordScope != null &&
+        (record.type == CalendarRecordType.output ||
+         record.type == CalendarRecordType.summary)) {
+      final changed = await RecordDialogs.detail(context,
+          record.type == CalendarRecordType.output ? RecordKind.output : RecordKind.summary,
+          record.localRecordId!, expectedScope: record.recordScope);
+      if (mounted && changed) {
+        await _refresh(keepCurrent: true);
+        if (mounted) widget.onRecordsChanged?.call();
+      }
+      return;
+    }
     if (record.task != null) {
       // The canonical editor already loads and validates real lists with
       // failure feedback; a second pre-read here could throw uncaught.
