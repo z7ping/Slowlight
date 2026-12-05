@@ -9,6 +9,7 @@ import '../repositories/cloud_record_intent_store.dart';
 import '../repositories/record_repository.dart';
 import '../ui/fx.dart';
 import 'record_configuration_dialog.dart';
+import 'record_markdown_body.dart';
 import 'tag_choice_field.dart';
 
 enum QuickRecordChoice { observation, output, summary }
@@ -451,7 +452,9 @@ class _RecordDetailState extends State<_RecordDetail>{
                   },style:SlowlightTypography.secondary(context)),
                 ],
                 const SizedBox(height:SlowlightSpacing.xl),
-                if(body.isNotEmpty)SelectableText(body,style:SlowlightTypography.body(context))
+                if(body.isNotEmpty)
+                  if(summary) RecordMarkdownBody(data:body)
+                  else SelectableText(body,style:SlowlightTypography.body(context))
                 else Text('无描述',style:SlowlightTypography.caption(context)),
                 if(selected.isNotEmpty)...[
                   const SizedBox(height:SlowlightSpacing.xl),
