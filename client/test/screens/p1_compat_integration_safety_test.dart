@@ -20,6 +20,13 @@ void main() {
     );
   });
 
+  test('CalDAV 非法统计值不能被确认为任务数量', () {
+    for (final value in [-1, '4', 2.5, true]) {
+      expect(calDavSyncedTaskLabel({'task_count': value},
+          loading: false, stale: false), '状态未知');
+    }
+  });
+
   test('Webhook 批量重试只排除同一地址同一事件的已存在回调', () {
     final records = [
       {'url': 'https://hooks.example/a', 'event': 'task.completed'},

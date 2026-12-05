@@ -21,7 +21,7 @@ String calDavSyncedTaskLabel(
 }) {
   if (status == null) return loading ? '读取中…' : '状态未知';
   final count = status['task_count'];
-  if (count == null) return '状态未知';
+  if (count is! int || count < 0) return '状态未知';
   return '$count 个${stale ? '（上次记录）' : ''}';
 }
 
@@ -55,6 +55,8 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
   bool _saving = false;
   bool _syncing = false;
   bool _statusLoading = false;
+  int _statusVersion = 0;
+  int _configVersion = 0;
   String? _statusError;
   bool _testing = false;
   bool _configured = false;
@@ -88,13 +90,18 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
       _usernameController.text.trim() == _savedUsername;
 
   Future<void> _loadConfig() async {
+    final version = ++_configVersion;
+    ++_statusVersion;
     if (mounted && !_loading) {
       setState(() { _loading = true; _configReadFailed = false; });
     }
     try {
       final config = await ApiService.getCalDAVConfig();
-      if (!mounted) return;
+      if (!mounted || version != _configVersion) return;
       setState(() {
+        _status = null;
+        _statusLoading = false;
+        _statusError = null;
         _configured = config['configured'] == true;
         _configReadFailed = false;
         _lastError = null;
@@ -117,10 +124,10 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
       });
 
       if (_configured) {
-        _loadStatus();
+        _loadStatus(force: true);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || version != _configVersion) return;
       setState(() {
         _loading = false;
         _configReadFailed = true;
@@ -129,19 +136,21 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
     }
   }
 
-  Future<void> _loadStatus() async {
-    if (_statusLoading) return;
-    if (mounted) setState(() {
+  Future<void> _loadStatus({bool force = false}) async {
+    if (_statusLoading && !force) return;
+    final version = ++_statusVersion;
+    bool current() => mounted && version == _statusVersion;
+    if (current()) setState(() {
       _statusLoading = true;
       _statusError = null;
     });
     try {
       final status = await ApiService.getCalDAVStatus();
-      if (mounted) setState(() => _status = status);
+      if (current()) setState(() => _status = status);
     } catch (error) {
-      if (mounted) setState(() => _statusError = error.toString());
+      if (current()) setState(() => _statusError = error.toString());
     } finally {
-      if (mounted) setState(() => _statusLoading = false);
+      if (current()) setState(() => _statusLoading = false);
     }
   }
 
@@ -171,15 +180,15 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
       if (mounted) {
         final connected = result['connected'] ?? false;
         final queryOk = result['query_ok'] ?? false;
-        final taskCount = result['task_count'] ?? 0;
+        final taskCount = result['task_count'];
         final error = result['error'] as String?;
 
         String message;
         FxNoticeVariant noticeVariant;
-        if (connected && queryOk) {
+        if (connected == true && queryOk == true && taskCount is int && taskCount >= 0) {
           message = '连接成功！找到 $taskCount 个任务';
           noticeVariant = FxNoticeVariant.success;
-        } else if (connected) {
+        } else if (connected == true) {
           message = '已连接，但查询失败：${error ?? "未知错误"}';
           noticeVariant = FxNoticeVariant.warning;
         } else {
@@ -234,7 +243,11 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
       );
 
       if (!mounted) return;
+      ++_statusVersion;
       setState(() {
+        _status = null;
+        _statusLoading = false;
+        _statusError = null;
         _configured = true;
         _hasStoredPassword = true;
         _savedBaseUrl = _baseUrlController.text.trim();
@@ -243,7 +256,7 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
         _saving = false;
       });
 
-      _loadStatus();
+      _loadStatus(force: true);
 
       FxNotice.showContent(
         context,
@@ -273,9 +286,12 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
     try {
       final result = await ApiService.syncCalDAV();
       if (mounted) {
-        final created = result['tasks_created'] ?? 0;
-        final updated = result['tasks_updated'] ?? 0;
-        final skipped = result['tasks_skipped'] ?? 0;
+        final created = result['tasks_created'];
+        final updated = result['tasks_updated'];
+        final skipped = result['tasks_skipped'];
+        if ([created, updated, skipped].any((v) => v is! int || v < 0)) {
+          throw StateError('同步回执未确认，缺少有效任务数量');
+        }
         final errors = result['errors'] as List?;
 
         String message = '同步完成：创建 $created，更新 $updated，跳过 $skipped';
@@ -293,7 +309,7 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
                   : FxNoticeVariant.success,
         );
 
-        await _loadStatus();
+        await _loadStatus(force: true);
       }
     } catch (e) {
       if (mounted) {

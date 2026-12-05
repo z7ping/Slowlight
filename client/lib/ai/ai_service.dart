@@ -25,11 +25,12 @@ class AiService {
   Future<bool> isEnabled() async => (await configStore.load()).enabled;
 
   Future<AiResponse> complete(List<AiMessage> messages) async {
-    final config = await configStore.load();
+    final active = await configStore.loadActiveRequest();
+    final config = active.config;
     if (!config.enabled) {
       throw const AiProviderException('AI 功能未启用');
     }
-    final key = await configStore.loadApiKey(config.provider) ?? '';
+    final key = active.apiKey;
     final provider = factory.create(config: config, apiKey: key, client: client);
     return provider.complete(AiRequest(messages: messages));
   }
