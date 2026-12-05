@@ -283,7 +283,7 @@ class CloudRecordIntentSync {
       attempted++;
       try{
         final status=await _process(item);
-        if(status=='unknown'){unknown++;failed++;}
+        if(status=='unknown'){unknown++;failed++;break;}
         if(status=='failed')failed++;
       }catch(error){
         failed++;
@@ -293,7 +293,11 @@ class CloudRecordIntentSync {
         final current=await store.db.query('sync_intents',
           where:'entity_type = ? AND entity_local_id = ? AND intent = ?',
           whereArgs:[item['entity_type'],item['entity_local_id'],CloudRecordIntentStore.intent],limit:1);
-        if(current.isNotEmpty && CloudRecordIntentStore.decode(current.single)['state']=='sent')unknown++;
+        if(current.isNotEmpty && CloudRecordIntentStore.decode(current.single)['state']=='sent'){
+          unknown++;
+          break;
+        }
+        if(error is SocketException)break;
       }
     }
     return (attempted:attempted,failed:failed,unknown:unknown,networkUnreachable:network);
