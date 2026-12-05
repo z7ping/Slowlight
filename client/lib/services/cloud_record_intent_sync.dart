@@ -185,6 +185,7 @@ class CloudRecordIntentSync {
         !CloudRecordIntentStore.entityTypes.contains(snapshot['entity_type'])) {
       throw const FormatException('记录意图身份不符');
     }
+    final wasSent = data['state'] == 'sent';
     switch(data['state']){
       case 'acknowledged':return 'acknowledged';
       case 'conflict':case 'rejected':return 'failed';
@@ -201,25 +202,28 @@ class CloudRecordIntentSync {
         request['request_id'] != data['request_id'] || request['kind'] != data['kind'] ||
         request['operation'] != data['operation']) throw const FormatException('冻结意图身份不符');
 
-    // Even the first send checks for prior application. After process death,
-    // a confirmed structured not-found permits only the SAME frozen bytes.
-    final lookup = await HttpUtil.get(
-      Uri.parse('${ApiService.baseUrl}$_path').replace(queryParameters:{
-        'account_id':store.accountId.toString(),
-        'request_id':data['request_id'] as String,'request_hash':_hash(wire),
-      }),headers:await _headers(),timeout:ApiService.getTimeout);
-    await store.requireValid();
-    final read = _object(lookup.body);
-    if (lookup.statusCode == 200) {
-      if (!_validReceipt(read,request,wire)) return 'unknown';
-      await _ack(snapshot,data,read!);
-      return 'acknowledged';
+    // After a lost ACK or process death, first reconcile by the exact hash.
+    // A fresh, newly frozen intent can go directly to its first POST.
+    if (wasSent) {
+      final lookup = await HttpUtil.get(
+        Uri.parse('${ApiService.baseUrl}$_path').replace(queryParameters:{
+          'account_id':store.accountId.toString(),
+          'request_id':data['request_id'] as String,'request_hash':_hash(wire),
+        }),headers:await _headers(),timeout:ApiService.getTimeout);
+      await store.requireValid();
+      final read = _object(lookup.body);
+      if (lookup.statusCode == 200) {
+        if (!_validReceipt(read,request,wire)) return 'unknown';
+        await _ack(snapshot,data,read!);
+        return 'acknowledged';
+      }
+      if (lookup.statusCode == 409 && read?['code'] == 'record_conflict') {
+        await _reject(snapshot,data,'conflict','record_conflict');
+        return 'failed';
+      }
+      if (lookup.statusCode != 404 || read?['code'] != 'record_not_found') return 'unknown';
+  
     }
-    if (lookup.statusCode == 409 && read?['code'] == 'record_conflict') {
-      await _reject(snapshot,data,'conflict','record_conflict');
-      return 'failed';
-    }
-    if (lookup.statusCode != 404 || read?['code'] != 'record_not_found') return 'unknown';
 
     final response = await HttpUtil.post(Uri.parse('${ApiService.baseUrl}$_path'),
       headers:await _headers(),body:wire,timeout:ApiService.postTimeout);
@@ -247,10 +251,16 @@ class CloudRecordIntentSync {
   Future<RecordIntentRun> run() async {
     var attempted=0,failed=0,unknown=0;
     var network=false;
+    var submitted=0;
     for(final item in await store.pending()){
       await store.requireValid();
       final data=CloudRecordIntentStore.decode(item);
       if(data['state']=='acknowledged')continue;
+      if(data['state']=='conflict'||data['state']=='rejected'){
+        attempted++;failed++;continue;
+      }
+      if(submitted>=50)continue;
+      submitted++;
       attempted++;
       try{
         final status=await _process(item);
@@ -260,6 +270,7 @@ class CloudRecordIntentSync {
         failed++;
         network |= error is SocketException;
         // A crash/timeout must retain the original frozen payload.
+        await store.requireValid();
         final current=await store.db.query('sync_intents',
           where:'entity_type = ? AND entity_local_id = ? AND intent = ?',
           whereArgs:[item['entity_type'],item['entity_local_id'],CloudRecordIntentStore.intent],limit:1);
