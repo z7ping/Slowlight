@@ -542,6 +542,11 @@ class SyncService extends ChangeNotifier {
         [limit],
       );
 
+  static const _unconfirmedWrite = '写入已发起，结果尚未确认（禁止自动重发）';
+
+  bool _hasUnconfirmedWrite(String error) =>
+      error.startsWith(_unconfirmedWrite);
+
   /// 返回单项错误供外层汇总；真正冲突必须由用户确认，禁止自动推送。
   bool _isAmbiguousSyncError(String error) {
     final value = error.toLowerCase();
@@ -567,9 +572,10 @@ class SyncService extends ChangeNotifier {
     final operation = item['operation'] as String;
     // Old failed queues may predate the ambiguity guard. Do not replay a
     // timeout/reset write just because the application restarted.
-    final previousError = (item['last_error'] as String? ?? '').toLowerCase();
-    if ((item['retry_count'] as int? ?? 0) > 0 &&
-        _isAmbiguousSyncError(previousError) &&
+    final previousError = item['last_error'] as String? ?? '';
+    if ((_hasUnconfirmedWrite(previousError) ||
+        ((item['retry_count'] as int? ?? 0) > 0 &&
+         _isAmbiguousSyncError(previousError))) &&
         table != 'habit_logs' &&
         await _hasColumn(db, table, 'sync_status')) {
       await db.update(table, {'sync_status': 'conflict'},
@@ -586,13 +592,46 @@ class SyncService extends ChangeNotifier {
         return '$table #$localId 存在待处理的冲突';
       }
     }
+    // Persist the uncertain outcome immediately before the first actual HTTP
+    // dispatch. A process death or closed DB after dispatch cannot erase it.
+    var snapshot = item;
+    var marked = false;
+    var active = true;
+    Future<void> beforeSend() async {
+      if (!active) throw StateError('同步请求已结束');
+      await _requireQueueScope(db, accountId, generation);
+      final next = await db.transaction<Map<String, Object?>>((txn) async {
+        final current = await txn.query('sync_queue',
+            where: 'id = ?', whereArgs: [snapshot['id']], limit: 1);
+        if (!active || current.isEmpty ||
+            !_sameQueueSnapshot(snapshot, current.single)) {
+          throw StateError('同步队列已变化，旧请求未发送');
+        }
+        if (marked) return snapshot; // same-account 401 retry
+        final updated = <String, Object?>{
+          'last_error': _unconfirmedWrite,
+          'updated_at': _now(),
+        };
+        await txn.update('sync_queue', updated,
+            where: 'id = ?', whereArgs: [snapshot['id']]);
+        return {...snapshot, ...updated};
+      });
+      snapshot = next;
+      marked = true;
+      if (!active) throw StateError('同步请求已结束');
+      await _requireQueueScope(db, accountId, generation);
+      if (!active) throw StateError('同步请求已结束');
+    }
+
     try {
       if (debugQueuePush == null) {
         await _requireQueueScope(db, accountId, generation);
-        await _syncItem(db, Map<String, dynamic>.from(item), accountId);
+        await _syncItem(db, Map<String, dynamic>.from(item), accountId,
+            beforeSend);
       } else {
         await debugQueuePush!(db, item);
       }
+      active = false;
 
       // Another user action may have replaced this queue row while the
       // network request was in flight. A successful *old* response must not
@@ -604,7 +643,7 @@ class SyncService extends ChangeNotifier {
           where: 'id = ?', whereArgs: [item['id']], limit: 1,
         );
         if (current.isEmpty ||
-            !_sameQueueSnapshot(item, current.single)) return false;
+            !_sameQueueSnapshot(snapshot, current.single)) return false;
         final removed = await txn.delete(
           'sync_queue', where: 'id = ?', whereArgs: [item['id']],
         );
@@ -631,11 +670,15 @@ class SyncService extends ChangeNotifier {
           ? null
           : '$table #$localId 同步期间发生新修改，旧回执未清除新队列';
     } catch (e) {
+      active = false;
       if (e is SocketException) _lastNetworkUnreachable = true;
       final retries = (item['retry_count'] as int? ?? 0) + 1;
       final errorText = e.toString();
-      final ambiguous = e is TimeoutException ||
-          _isAmbiguousSyncError(errorText);
+      final confirmedRejection =
+          (e is TaskCreateException && e.confirmedNotCreated) ||
+          (e is TaskUpdateException && e.confirmedNotUpdated);
+      final ambiguous = (marked && !confirmedRejection) ||
+          e is TimeoutException || _isAmbiguousSyncError(errorText);
       final hasStatus = await _hasColumn(db, table, 'sync_status');
       // A late error from an old request cannot overwrite the retry count,
       // error message or operation of the user's newer queue row.
@@ -645,7 +688,7 @@ class SyncService extends ChangeNotifier {
           where: 'id = ?', whereArgs: [item['id']], limit: 1,
         );
         if (current.isEmpty ||
-            !_sameQueueSnapshot(item, current.single)) {
+            !_sameQueueSnapshot(snapshot, current.single)) {
           if (ambiguous && hasStatus) {
             // The older write may have committed. Block automatic replay of
             // the newer operation until the user confirms remote state.
@@ -656,7 +699,8 @@ class SyncService extends ChangeNotifier {
         }
         await txn.update('sync_queue', {
           'retry_count': retries,
-          'last_error': errorText,
+          'last_error': marked && ambiguous
+              ? '$_unconfirmedWrite：$errorText' : errorText,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, where: 'id = ?', whereArgs: [item['id']]);
         if (ambiguous && table != 'habit_logs' && hasStatus) {
@@ -689,7 +733,8 @@ class SyncService extends ChangeNotifier {
     'created_at', 'updated_at',
   ].every((key) => original[key] == current[key]);
 
-  Future<void> _syncItem(Database db, Map<String, dynamic> item, int accountId) async {
+  Future<void> _syncItem(Database db, Map<String, dynamic> item,
+      int accountId, Future<void> Function() beforeSend) async {
     _requireCloudMode();
     final table = item['entity_type'] as String;
     final op = item['operation'] as String;
@@ -697,15 +742,15 @@ class SyncService extends ChangeNotifier {
     final serverId = item['entity_server_id'] as int?;
     switch (table) {
       case 'tasks':
-        return _pushTask(db, op, localId, serverId, accountId);
+        return _pushTask(db, op, localId, serverId, accountId, beforeSend);
       case 'lists':
-        return _pushList(db, op, localId, serverId, accountId);
+        return _pushList(db, op, localId, serverId, accountId, beforeSend);
       case 'tags':
-        return _pushTag(db, op, localId, serverId, accountId);
+        return _pushTag(db, op, localId, serverId, accountId, beforeSend);
       case 'system_tags':
-        return _pushSystemTag(db, op, localId, serverId, accountId);
+        return _pushSystemTag(db, op, localId, serverId, accountId, beforeSend);
       case 'habits':
-        return _pushHabit(db, op, localId, serverId, accountId);
+        return _pushHabit(db, op, localId, serverId, accountId, beforeSend);
       case 'habit_logs':
         return _pushHabitLog(db, op, localId, serverId, accountId);
       default:
@@ -719,10 +764,11 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId)
+        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -738,7 +784,7 @@ class SyncService extends ChangeNotifier {
     final tagIds = await _remoteTagIds(db, localId);
 
     Future<Task> create() => TaskApi.createTask(
-          expectedAccountId: accountId,
+          expectedAccountId: accountId, beforeSend: beforeSend,
           listId: listId,
           title: row['title'] as String,
           description: row['description'] as String?,
@@ -774,7 +820,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
     await TaskApi.updateTask(
-      expectedAccountId: accountId,
+      expectedAccountId: accountId, beforeSend: beforeSend,
       taskId: sid,
       listId: listId,
       title: row['title'] as String,
@@ -806,10 +852,11 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteList(queuedServerId, expectedAccountId: accountId)
+        await ApiService.deleteList(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -817,7 +864,7 @@ class SyncService extends ChangeNotifier {
     final row = await _row(db, 'lists', localId);
     if (op == 'create') {
       final remote = await ApiService.createList(
-        expectedAccountId: accountId,
+        expectedAccountId: accountId, beforeSend: beforeSend,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '📋',
         color: row['color'] as String? ?? '#1890ff',
@@ -830,7 +877,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('List has no server id');
     await ApiService.updateList(
-      expectedAccountId: accountId,
+      expectedAccountId: accountId, beforeSend: beforeSend,
       id: sid,
       name: row['name'] as String?,
       icon: row['icon'] as String?,
@@ -844,10 +891,11 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteTag(queuedServerId, expectedAccountId: accountId)
+        await ApiService.deleteTag(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -855,7 +903,7 @@ class SyncService extends ChangeNotifier {
     final row = await _row(db, 'tags', localId);
     if (op == 'create') {
       final remote = await ApiService.createTag(
-        expectedAccountId: accountId,
+        expectedAccountId: accountId, beforeSend: beforeSend,
         name: row['name'] as String,
         color: row['color'] as String? ?? '#0075de',
       ).timeout(const Duration(seconds: 10));
@@ -866,7 +914,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Tag has no server id');
     await ApiService.updateTag(
-      expectedAccountId: accountId,
+      expectedAccountId: accountId, beforeSend: beforeSend,
       id: sid,
       name: row['name'] as String?,
       color: row['color'] as String?,
@@ -879,10 +927,11 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteSystemTag(queuedServerId, expectedAccountId: accountId)
+        await ApiService.deleteSystemTag(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -891,7 +940,7 @@ class SyncService extends ChangeNotifier {
     final dimensionKey = row['dimension_key'] as String? ?? '';
     if (op == 'create') {
       final remote = await SyncRemoteApi.createSystemTag(
-        expectedAccountId: accountId,
+        expectedAccountId: accountId, beforeSend: beforeSend,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '🏷️',
         color: row['color'] as String? ?? '#1890ff',
@@ -907,7 +956,7 @@ class SyncService extends ChangeNotifier {
     }
     await SyncRemoteApi.updateSystemTag(
       sid,
-      expectedAccountId: accountId,
+      expectedAccountId: accountId, beforeSend: beforeSend,
       name: row['name'] as String?,
       icon: row['icon'] as String?,
       color: row['color'] as String?,
@@ -921,10 +970,11 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteHabit(queuedServerId, expectedAccountId: accountId)
+        await ApiService.deleteHabit(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -942,7 +992,7 @@ class SyncService extends ChangeNotifier {
     final scheduleRule = _jsonMap(row['schedule_rule']);
     if (op == 'create') {
       final remote = await ApiService.createHabit(
-        expectedAccountId: accountId,
+        expectedAccountId: accountId, beforeSend: beforeSend,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '✅',
         color: row['color'] as String? ?? '#52c41a',
@@ -991,7 +1041,7 @@ class SyncService extends ChangeNotifier {
       'show_checkin_dialog': (row['show_checkin_dialog'] as int? ?? 0) == 1,
       'specific_time': row['specific_time'],
       'reminder_at': reminderAt,
-    }, expectedAccountId: accountId).timeout(const Duration(seconds: 10));
+    }, expectedAccountId: accountId, beforeSend: beforeSend).timeout(const Duration(seconds: 10));
   }
 
   Future<void> _pushHabitLog(
