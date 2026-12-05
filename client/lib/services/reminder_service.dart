@@ -333,7 +333,7 @@ class ReminderService extends ChangeNotifier {
     }
     LockScreenManager().unlock();
 
-    _local.skipRest().then((_) async {
+    _local.skipRest(requireStarted: true).then((_) async {
       await _refreshLocalStats();
     if (_autoLoop && !_paused) {
       startWork();
@@ -360,7 +360,7 @@ class ReminderService extends ChangeNotifier {
     LockScreenManager().unlock();
 
     // 无论当前完成哪种休息，都先进入下一轮工作，避免休息紧接休息。
-    _local.endRest().then((_) async {
+    _local.endRest(requireStarted: true).then((_) async {
       unawaited(RestFactSync().syncNow());
       await _refreshLocalStats();
       if (_autoLoop && !_paused) {
