@@ -184,8 +184,8 @@ class AiConfigStore {
       await _putProfileKey(target,
           deletedProfile != null || clearKey ? null : newApiKey!.trim());
     }
+    final prefs = await SharedPreferences.getInstance();
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (!await prefs.setString(_profilesKey, jsonEncode(catalog.toJson()))) {
         throw StateError('AI 配置持久化失败');
       }
@@ -197,6 +197,7 @@ class AiConfigStore {
           throw StateError('AI 配置保存失败，密钥恢复失败，请重新核对');
         }
       }
+      await prefs.reload();
       rethrow;
     }
   });
@@ -204,6 +205,7 @@ class AiConfigStore {
   Future<void> save(AiConfig config) async {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setString(_configKey, jsonEncode(config.toJson()))) {
+      await prefs.reload();
       throw StateError('AI 配置持久化失败');
     }
   }
