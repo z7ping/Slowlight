@@ -10,6 +10,7 @@ type IntegrationToken struct {
 	TokenHash string     `json:"-" gorm:"size:64;not null;uniqueIndex"`
 	Name      string     `json:"name" gorm:"size:100;not null"`
 	Scopes    []string   `json:"scopes" gorm:"serializer:json;not null"`
+	RecordSourceID *uint `json:"record_source_id,omitempty" gorm:"index"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt time.Time  `json:"expires_at" gorm:"not null"`
 	RevokedAt *time.Time `json:"revoked_at"`

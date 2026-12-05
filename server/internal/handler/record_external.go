@@ -68,9 +68,14 @@ func readExternalRecordRow(tx *gorm.DB, key model.RecordExternalKey) (recordRow,
 // Read-only receipt lookup, including tombstones. Serialize the key + record
 // reads with the same account lock as writes so the result cannot mix revisions.
 func readExternalRecord(db *gorm.DB, userID, sourceID uint, externalID string) (externalRecordResult, error) {
+	return readExternalRecordGuarded(db, userID, sourceID, externalID, nil)
+}
+
+func readExternalRecordGuarded(db *gorm.DB, userID, sourceID uint, externalID string, guard recordSourceGuard) (externalRecordResult, error) {
 	var result externalRecordResult
 	if !validExternalRecordID(externalID) { return result, errRecordInput }
 	err := recordTransaction(db, userID, func(tx *gorm.DB, _ *time.Location) error {
+		if guard != nil { if err := guard(tx); err != nil { return err } }
 		if _, err := readExternalRecordSource(tx, userID, sourceID); err != nil { return err }
 		key, err := readExternalRecordKey(tx, userID, sourceID, externalID)
 		if err != nil { return err }
@@ -110,6 +115,14 @@ func normalizeExternalRecordLinks(links []externalRecordLink) ([]externalRecordL
 // Authentication/extra scopes for initial supplements belong to the API layer;
 // it must never expose this internal operation directly to untrusted callers.
 func upsertExternalRecord(db *gorm.DB, userID, sourceID uint, input externalRecordDraft) (externalRecordResult, error) {
+	return upsertExternalRecordGuarded(db, userID, sourceID, input, nil)
+}
+
+// Guard runs inside the account-locked transaction, not merely at HTTP
+// middleware entry. A revoked token cannot authorize a later batch item.
+type recordSourceGuard func(*gorm.DB) error
+
+func upsertExternalRecordGuarded(db *gorm.DB, userID, sourceID uint, input externalRecordDraft, guard recordSourceGuard) (externalRecordResult, error) {
 	var result externalRecordResult
 	spec, err := recordSpecFor(input.Kind)
 	if err != nil || !validExternalRecordID(input.ExternalID) || sourceID == 0 ||
@@ -119,6 +132,7 @@ func upsertExternalRecord(db *gorm.DB, userID, sourceID uint, input externalReco
 	links, err := normalizeExternalRecordLinks(input.InitialLinks)
 	if err != nil { return result, err }
 	err = recordTransaction(db, userID, func(tx *gorm.DB, loc *time.Location) error {
+		if guard != nil { if err := guard(tx); err != nil { return err } }
 		source, err := readExternalRecordSource(tx, userID, sourceID)
 		if err != nil { return err }
 		now := time.Now().UTC().Truncate(time.Microsecond)
