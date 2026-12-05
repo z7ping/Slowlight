@@ -422,6 +422,100 @@ void main() {
     });
   }
 
+  test('回执核对拒绝错误账号凭据，不以其他账号的空列表确认删除', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '待确认删除', 'server_id': 901, 'sync_status': 'conflict',
+      'created_at': now, 'updated_at': now, 'deleted_at': now,
+    });
+    await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': id,
+      'entity_server_id': 901, 'operation': 'delete',
+      'retry_count': 1, 'last_error': 'timeout',
+      'created_at': now, 'updated_at': now,
+    });
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      final result = await SyncService().reconcileFailedWrites();
+      expect(result.verified, 0);
+      expect(result.unknown, 1);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse([]);
+    }));
+    expect(requests, 0);
+    expect(await db.query('sync_queue'), hasLength(1));
+    expect((await db.query('lists')).single['sync_status'], 'conflict');
+  });
+
+  test('核对期间队列 payload 改变，即使时间与操作不变也保留新队列', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '待核对', 'server_id': 902, 'sync_status': 'conflict',
+      'created_at': now, 'updated_at': now, 'deleted_at': now,
+    });
+    final qid = await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': id,
+      'entity_server_id': 902, 'operation': 'delete',
+      'retry_count': 1, 'last_error': 'timeout',
+      'created_at': now, 'updated_at': now,
+    });
+    SyncService().debugRemoteRead = (database, table, sid, local) async {
+      await database.update('sync_queue', {'payload': '{"new":true}'},
+          where: 'id = ?', whereArgs: [qid]);
+      return null;
+    };
+    final result = await SyncService().reconcileFailedWrites();
+    expect(result.verified, 0);
+    expect(result.unknown, 1);
+    expect((await db.query('sync_queue')).single['payload'], '{"new":true}');
+  });
+
+  test('创建过程中离线修改未重新入队，确认创建后只补交新版本', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '初始草稿', 'sync_status': 'pending',
+      'created_at': now, 'updated_at': now, 'last_modified': now,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        operation: 'create');
+    final methods = <String>[];
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      final queued = (await db.query('sync_queue')).single;
+      expect(queued['operation'], 'update');
+      expect(queued['entity_server_id'], 903);
+      expect((await db.query('lists')).single['sync_status'], 'pending');
+      await SyncService().syncBatch();
+      expect(await db.query('sync_queue'), isEmpty);
+      expect((await db.query('lists')).single['sync_status'], 'synced');
+    }, () => MockClient((request) async {
+      methods.add(request.method);
+      final body = jsonDecode(request.body) as Map;
+      if (request.method == 'POST') {
+        expect(body['name'], '初始草稿');
+        await db.update('lists', {
+          'name': '新版草稿',
+          'last_modified': 'new-revision',
+        }, where: 'id = ?', whereArgs: [id]);
+        return jsonResponse({'id': 903, 'name': '初始草稿',
+          'created_at': now}, 201);
+      }
+      expect(request.method, 'PUT');
+      expect(request.url.path, endsWith('/lists/903'));
+      expect(body['name'], '新版草稿');
+      return jsonResponse({'id': 903, 'name': '新版草稿', 'created_at': now});
+    }));
+    expect(methods, ['POST', 'PUT']);
+  });
+
   test('创建请求发送前已落盘未知回执，缓存关闭重开后禁止盲重发', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
