@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"time"
 
 	"slowlight/internal/model"
@@ -100,4 +101,65 @@ func (h *ReminderHandler) UploadRestFact(c *gin.Context) {
 	}
 	fact.StartedAt, fact.EndedAt = fact.StartedAt.UTC(), fact.EndedAt.UTC()
 	c.JSON(http.StatusOK, gin.H{"version": 1, "rest_fact": fact})
+}
+
+
+// ListRestFacts returns a bounded, complete start-time window from one
+// authenticated account. No legacy paired sessions are inferred as facts.
+// The single SELECT gives a consistent statement snapshot; overflow is an
+// explicit error, never a truncated successful history.
+func (h *ReminderHandler) ListRestFacts(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	account := c.GetUint("userID")
+	requested, err := strconv.ParseUint(c.Query("account_id"), 10, 64)
+	if err != nil || requested == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "invalid_rest_account"})
+		return
+	}
+	if account == 0 || uint64(account) != requested {
+		c.JSON(http.StatusForbidden, gin.H{"code": "rest_account_mismatch"})
+		return
+	}
+	db := h.DB.WithContext(c.Request.Context()).Where("user_id = ?", account)
+	if key := c.Query("client_key"); key != "" {
+		if !restFactKey.MatchString(key) || c.Query("from") != "" || c.Query("until") != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"code": "invalid_rest_key"})
+			return
+		}
+		var fact model.ReminderRestFact
+		err := db.Where("client_key = ?", key).Take(&fact).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"version": 1, "account_id": account, "client_key": key, "code": "rest_fact_not_found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"code": "rest_fact_unconfirmed"})
+			return
+		}
+		fact.StartedAt, fact.EndedAt = fact.StartedAt.UTC(), fact.EndedAt.UTC()
+		c.JSON(http.StatusOK, gin.H{"version": 1, "rest_fact": fact})
+		return
+	}
+	from, e1 := time.Parse(time.RFC3339Nano, c.Query("from"))
+	until, e2 := time.Parse(time.RFC3339Nano, c.Query("until"))
+	if e1 != nil || e2 != nil || !until.After(from) || until.Sub(from) > 33*24*time.Hour {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "invalid_rest_window"})
+		return
+	}
+	const maxFacts = 2000
+	facts := make([]model.ReminderRestFact, 0)
+	if err := db.Where("started_at >= ? AND started_at < ?", from, until).
+		Order("started_at ASC, id ASC").Limit(maxFacts+1).Find(&facts).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": "rest_fact_unconfirmed"})
+		return
+	}
+	if len(facts) > maxFacts {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"code": "rest_history_capacity"})
+		return
+	}
+	for i := range facts {
+		facts[i].StartedAt, facts[i].EndedAt = facts[i].StartedAt.UTC(), facts[i].EndedAt.UTC()
+	}
+	c.JSON(http.StatusOK, gin.H{"version": 1, "account_id": account,
+		"from": from.UTC(), "until": until.UTC(), "complete": true, "rows": facts})
 }
