@@ -9,7 +9,7 @@ import 'record_name_unicode15.dart';
 /// Unicode 15 stream-safe repertoire; transport remains a separate release gate.
 enum RecordKind { output, summary }
 
-enum RecordFailure { invalid, notFound, conflict, deleted, sourceOwned }
+enum RecordFailure { invalid, notFound, conflict, deleted, sourceOwned, sourceDisabled }
 
 class RecordException implements Exception {
   const RecordException(this.code);
