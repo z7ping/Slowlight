@@ -24,6 +24,26 @@ class AuthService {
   static const Duration _refreshAhead = Duration(minutes: 5);
   static Future<String?>? _refreshInFlight;
   static int _credentialEpoch = 0;
+
+  /// Cached identity evidence only, not authorization. A refresh-expired JWT
+  /// can still identify whose offline fact was captured. Upload must use
+  /// authenticated server authorization and an explicit account assertion.
+  static Future<int?> captureCloudAccountId() async {
+    final epoch = _credentialEpoch;
+    try {
+      final token = await getToken(source: 'rest_identity');
+      final user = await getUser();
+      if (token == null || user == null || user.id <= 0) return null;
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final id = payload is Map ? payload['user_id'] : null;
+      if (id is! int || id != user.id || epoch != _credentialEpoch) return null;
+      return id;
+    } catch (_) {
+      return null;
+    }
+  }
   static const String _userKey = 'user_data';
   static const String _loginMethodKey = 'auth_login_method';
   static const _secureStorage = slowlightSecureStorage;
