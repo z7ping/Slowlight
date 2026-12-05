@@ -1955,33 +1955,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        if (RecordRepository.available) ...[
-          const SizedBox(height: SlowlightSpacing.page),
-          _label('记录配置'),
-          if(android)
-            FxCard(expanded:true,padding:EdgeInsets.zero,child:Column(children:[
-              for(final kind in <RecordKind?>[RecordKind.output,RecordKind.summary,null]) ...[
-                if(kind!=RecordKind.output)FxSeparator.horizontal(height:1),
-                FxListTile(
-                  key:ValueKey('settings.records.${kind?.name??'source'}'),
-                  density:FxListTileDensity.detailed,
-                  leading:Icon(kind==null?LucideIcons.database:LucideIcons.layers),
-                  title:recordConfigurationTitle(kind),
-                  subtitle:kind==null?'管理外部记录来源':'自定义分类与启用状态',
-                  trailing:const Icon(LucideIcons.chevronRight),
-                  onTap:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind)),
-              ],
-            ]))
-          else
-            for(final kind in <RecordKind?>[RecordKind.output,RecordKind.summary,null])
-              _settingLine(recordConfigurationTitle(kind),
-                kind==null?'管理外部记录来源':'自定义分类与启用状态',
-                trailing:FxButton(
-                  key:ValueKey('settings.records.${kind?.name??'source'}'),
-                  label:recordConfigurationTitle(kind),variant:FxButtonVariant.outline,
-                  size:FxButtonSize.sm,
-                  onPressed:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind))),
-        ],
         const SizedBox(height: SlowlightSpacing.page),
         if (android) ...[
           _label('迁移与记录'),
@@ -2031,6 +2004,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => MigrationHistoryDialog.show(context),
             ),
           ),
+        ],
+        if (RecordRepository.available) ...[
+          const SizedBox(height: SlowlightSpacing.page),
+          _label('记录与分类'),
+          if(android)
+            FxCard(expanded:true,padding:EdgeInsets.zero,child:Column(children:[
+              for(final kind in <RecordKind?>[RecordKind.output,RecordKind.summary,null]) ...[
+                if(kind!=RecordKind.output)FxSeparator.horizontal(height:1),
+                FxListTile(
+                  key:ValueKey('settings.records.${kind?.name??'source'}'),
+                  density:FxListTileDensity.detailed,
+                  leading:Icon(kind==null?LucideIcons.database:LucideIcons.layers),
+                  title:recordConfigurationTitle(kind),
+                  subtitle:kind==null?'管理外部记录来源':'自定义分类与启用状态',
+                  trailing:const Icon(LucideIcons.chevronRight),
+                  onTap:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind)),
+              ],
+            ]))
+          else
+            Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.md,children:[
+              for(final kind in <RecordKind?>[RecordKind.output,RecordKind.summary,null])
+                FxButton(
+                  key:ValueKey('settings.records.${kind?.name??'source'}'),
+                  label:recordConfigurationTitle(kind),variant:FxButtonVariant.outline,
+                  size:FxButtonSize.sm,
+                  onPressed:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind)),
+            ]),
         ],
       ],
     );
