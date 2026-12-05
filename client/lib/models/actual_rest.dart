@@ -13,8 +13,8 @@ class ActualRest {
   static ActualRest? fromLocalRow(Map<String, Object?> row) {
     final id = row['id'];
     final seconds = row['duration_seconds'];
-    final start = DateTime.tryParse(row['started_at']?.toString() ?? '')?.toLocal();
-    final end = DateTime.tryParse(row['ended_at']?.toString() ?? '')?.toLocal();
+    final start = DateTime.tryParse((row['rest_started_utc'] ?? row['started_at'])?.toString() ?? '')?.toLocal();
+    final end = DateTime.tryParse((row['rest_ended_utc'] ?? row['ended_at'])?.toString() ?? '')?.toLocal();
     if (id is! int || id <= 0 || seconds is! int || seconds <= 0 ||
         start == null || end == null || end.isBefore(start) ||
         end.difference(start).inSeconds != seconds) return null;
