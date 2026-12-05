@@ -11,7 +11,8 @@ UNION ALL SELECT 'record_external_keys', count(*) FROM record_external_keys
 UNION ALL SELECT 'output_record_tags', count(*) FROM output_record_tags
 UNION ALL SELECT 'summary_record_tags', count(*) FROM summary_record_tags
 UNION ALL SELECT 'record_links', count(*) FROM record_links
-UNION ALL SELECT 'record_intent_receipts', count(*) FROM record_intent_receipts;
+UNION ALL SELECT 'record_intent_receipts', count(*) FROM record_intent_receipts
+UNION ALL SELECT 'reminder_rest_facts', count(*) FROM reminder_rest_facts;
 
 DO $$
 DECLARE bad bigint;
@@ -61,5 +62,24 @@ BEGIN
   IF bad <> 0 THEN
     RAISE EXCEPTION 'record restore integrity failed: % violations', bad;
   END IF;
-END $$;
+END $;
+
+DO $
+DECLARE bad bigint;
+BEGIN
+  SELECT count(*) INTO bad FROM (
+    SELECT 1 FROM reminder_rest_facts f LEFT JOIN users u ON u.id = f.user_id
+      WHERE u.id IS NULL OR f.id <= 0 OR f.client_key !~ '^rest-[0-9a-f]{32}
+
+         OR f.device_id !~ '^[0-9a-f]{64}
+ OR f.duration_seconds <= 0
+         OR f.ended_at <= f.started_at
+         OR floor(extract(epoch FROM f.ended_at - f.started_at)) <> f.duration_seconds
+    UNION ALL
+    SELECT 1 FROM reminder_rest_facts GROUP BY user_id, client_key HAVING count(*) > 1
+  ) issues;
+  IF bad <> 0 THEN
+    RAISE EXCEPTION 'rest fact restore integrity failed: % violations', bad;
+  END IF;
+END $;
 COMMIT;
