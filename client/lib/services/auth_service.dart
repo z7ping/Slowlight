@@ -34,15 +34,22 @@ class AuthService {
       final token = await getToken(source: 'rest_identity');
       final user = await getUser();
       if (token == null || user == null || user.id <= 0) return null;
-      final parts = token.split('.');
-      if (parts.length != 3) return null;
-      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
-      final id = payload is Map ? payload['user_id'] : null;
-      if (id is! int || id != user.id || epoch != _credentialEpoch) return null;
+      final id = cloudAccountIdForToken(token);
+      if (id == null || id != user.id || epoch != _credentialEpoch) return null;
       return id;
     } catch (_) {
       return null;
     }
+  }
+  // Identity hint only; the server still authenticates the bearer.
+  static int? cloudAccountIdForToken(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final id = payload is Map ? payload['user_id'] : null;
+      return id is int && id > 0 ? id : null;
+    } catch (_) { return null; }
   }
   static const String _userKey = 'user_data';
   static const String _loginMethodKey = 'auth_login_method';

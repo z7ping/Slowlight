@@ -5,11 +5,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/actual_rest.dart';
 import '../../models/record_draft.dart';
+import '../../models/reflection_entry.dart';
 import '../../models/review_overview.dart';
 import '../../models/review_timeline.dart';
 import '../../models/review_window.dart';
 import '../../models/tag.dart';
 import '../../repositories/record_repository.dart';
+import '../../repositories/reflection_repository.dart';
 import '../../services/api/review_api.dart';
 import '../../services/data_mode_manager.dart';
 import '../../ui/fx.dart';
@@ -19,8 +21,7 @@ import '../timeline_type_label.dart';
 import 'review_timeline_item.dart';
 
 /// Six-period fact workspace. A selection never consumes a response from
-/// another period/filter/account. The existing response tools are retained
-/// by the host until the period-scoped response contract is ready.
+/// another period/filter/account. Drafts remain scoped to stable civil periods.
 class ReviewPeriodWorkspace extends StatefulWidget {
   const ReviewPeriodWorkspace({
     super.key,required this.onOpenRelated, this.onRecordsChanged,
@@ -30,6 +31,7 @@ class ReviewPeriodWorkspace extends StatefulWidget {
     this.openTimeline=ReviewApi.openTimeline,
     this.loadPage=ReviewApi.getTimelinePage,
     this.loadTags=ReviewApi.getWindowTags,
+    this.loadResponse,this.saveResponse,
   });
 
   final ValueChanged<String> onOpenRelated;
@@ -41,9 +43,18 @@ class ReviewPeriodWorkspace extends StatefulWidget {
   final Future<ReviewTimelineSelection> Function(ReviewWindow,{String? kind,int? tagId}) openTimeline;
   final Future<ReviewTimelinePage> Function(ReviewTimelineSelection,{int limit,ReviewTimelineCursor? before}) loadPage;
   final Future<List<Tag>> Function(ReviewWindow) loadTags;
+  final Future<ReflectionEntry?> Function(ReviewWindow)? loadResponse;
+  final Future<ReflectionEntry> Function(ReviewWindow,String)? saveResponse;
 
   @override
   State<ReviewPeriodWorkspace> createState()=>_ReviewPeriodWorkspaceState();
+}
+
+class _PeriodResponseState {
+  final draft=TextEditingController();
+  ReflectionEntry? saved;
+  bool loading=false,checked=false,saving=false,unknown=false;
+  int revision=0;
 }
 
 class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
@@ -73,6 +84,12 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   String? _tagMessage;
   final _scroll=ScrollController();
   final _filtersKey=GlobalKey();
+  final _responseRepository=ReflectionRepository();
+  final _responses=<(int?,String?,String),_PeriodResponseState>{};
+
+  (int?,String?,String) _responseKey(ReviewWindow w)=>(w.accountId,w.accountTimezone,w.responseQuestionId);
+  _PeriodResponseState _responseFor(ReviewWindow w)=>
+      _responses.putIfAbsent(_responseKey(w),_PeriodResponseState.new);
 
   bool _current(int version)=>mounted&&version==_epoch;
   bool _currentPage(int version,int pageVersion)=>_current(version)&&pageVersion==_timelineEpoch;
@@ -111,6 +128,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _epoch++;_timelineEpoch++;
     DataModeManager().removeListener(_modeChanged);
     _scroll.dispose();
+    for(final response in _responses.values){response.draft.dispose();}
     super.dispose();
   }
 
@@ -161,6 +179,106 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _readOverview(version,window),
       _readFirstPage(version,window),
       _readTags(version,window),
+      _readResponse(window),
+    ]);
+  }
+
+  // Reads and writes are independent of overview and timeline; a draft never
+  // migrates to another account or to a different natural/custom period.
+  Future<void> _readResponse(ReviewWindow window) async {
+    if(window.includesFuture||!mounted)return;
+    final state=_responseFor(window);
+    if(state.saving)return;
+    final revision=++state.revision,generation=DataModeManager().generation;
+    bool valid()=>mounted&&state.revision==revision&&DataModeManager().generation==generation;
+    setState((){state.loading=true;state.checked=false;});
+    try{
+      final saved=await (widget.loadResponse??_responseRepository.findForReview)(window);
+      if(!valid())return;
+      setState((){
+        state.saved=saved;state.checked=true;state.unknown=false;
+        if(saved!=null&&state.draft.text.trim()==saved.content)state.draft.clear();
+      });
+    }catch(_){
+      if(valid())setState(()=>state.checked=false);
+    }finally{
+      if(mounted&&state.revision==revision)setState(()=>state.loading=false);
+    }
+  }
+
+  Future<void> _saveResponse(ReviewWindow window,_PeriodResponseState state) async {
+    final content=state.draft.text.trim();
+    if(!widget.active||_resolving||_window==null||
+        !_sameWindow(_window!,window)||window.includesFuture||content.isEmpty||
+        !state.checked||state.loading||state.saving||state.unknown||state.saved!=null)return;
+    final revision=++state.revision,generation=DataModeManager().generation;
+    bool valid()=>mounted&&state.revision==revision&&DataModeManager().generation==generation;
+    setState((){state.saving=true;state.checked=false;});
+    try{
+      final saved=await (widget.saveResponse??_responseRepository.createForReview)(window,content);
+      if(!valid())return;
+      if(saved.id==0||saved.questionId!=window.responseQuestionId||saved.content!=content){
+        throw const FormatException('回应回执未确认');
+      }
+      setState((){
+        state.saved=saved;state.checked=true;state.unknown=false;
+        state.draft.clear();
+      });
+    }catch(_){
+      if(valid())setState(()=>state.unknown=true);
+    }finally{
+      if(mounted&&state.revision==revision)setState(()=>state.saving=false);
+    }
+  }
+
+  Widget _responsePanel(){
+    final window=_window;
+    if(window==null||_resolving)return const SizedBox.shrink();
+    final state=_responseFor(window),saved=state.saved;
+    final busy=state.loading||state.saving;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const FxSectionHeader(title:'留给本期的思考'),
+      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(window.includesFuture)_quiet('包含未来日期，暂不能保存本期回应。')
+          else ...[
+            if(saved!=null)...[
+              _quiet(state.checked?(saved.id<0?'已保存到本机 · 待同步':'已保存'):
+                '上次确认的回应 · 本次尚未核对'),
+              const SizedBox(height:SlowlightSpacing.xs),
+              Text(saved.content,style:SlowlightTypography.body(context)),
+              if(state.draft.text.trim().isNotEmpty)...[
+                const SizedBox(height:SlowlightSpacing.md),
+                _quiet('尚未提交的草稿已保留：'),
+                FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
+                  controller:state.draft,readOnly:true,maxLines:4),
+              ],
+            ]else...[
+              FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
+                controller:state.draft,label:'本期最值得记住的一件事是什么？',
+                placeholder:'写下此刻真实的想法…',maxLines:4,
+                readOnly:state.saving),
+              const SizedBox(height:SlowlightSpacing.sm),
+            ],
+            if(state.loading)_quiet('正在核对回应…')
+            else if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。')
+            else if(!state.checked&&!state.saving)_quiet('回应记录尚未确认，不能安全保存。'),
+            if(state.saving)_quiet('正在保存回应…'),
+            if(!busy&&(!state.checked||state.unknown||(saved?.id??0)<0))
+              Align(alignment:Alignment.centerRight,child:FxButton(
+                key:const ValueKey('review.response.check'),label:'核对回应',
+                size:FxButtonSize.sm,variant:FxButtonVariant.secondary,
+                onPressed:()=>_readResponse(window)))
+            else if(saved==null)
+              Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
+                valueListenable:state.draft,builder:(context,value,child)=>FxButton(
+                  key:const ValueKey('review.response.save'),
+                  label:state.saving?'保存中…':'保存回应',size:FxButtonSize.sm,
+                  onPressed:busy||!state.checked||value.text.trim().isEmpty?
+                    null:()=>_saveResponse(window,state)))),
+          ],
+        ])),
+      const SizedBox(height:SlowlightSpacing.xl),
     ]);
   }
 
@@ -549,6 +667,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     final responseLabel=_period==ReviewPeriod.week?'每周回顾与回应':'今日回应与问题';
     final responseTool=_period==ReviewPeriod.week?'weekly':'today';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      _responsePanel(),
       const FxSectionHeader(title:'复盘与改进'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -558,8 +677,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           _quiet('总结作为复盘材料，不计作成果。'),
           _action('查看本期总结',_window==null||_resolving?null:()=>_filterAndReveal('summary')),
           const SizedBox(height:SlowlightSpacing.md),
-          _quiet('周期回应暂沿用原有入口；不将其他周期的回应冒充本期。'),
-          if(_period!=ReviewPeriod.week)_action(responseLabel,()=>widget.onOpenRelated(responseTool)),
+          if(_period==ReviewPeriod.today)_action('今日回应与问题',()=>widget.onOpenRelated(responseTool)),
         ])),
       const SizedBox(height:SlowlightSpacing.xl),
       const FxSectionHeader(title:'回顾相关工具'),

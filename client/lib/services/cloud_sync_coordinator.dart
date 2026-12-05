@@ -625,9 +625,11 @@ class CloudSyncCoordinator {
           .map((value) => value.toInt())
           .toList(growable: false);
 
+      if(!await _isRunValid(accountId:accountId,generation:generation))break;
       attempted++;
       try {
         final remote = await ReflectionApi.create(
+          expectedAccountId:accountId,
           content: row['content'] as String? ?? '',
           entryType: row['entry_type'] as String? ?? 'reflection',
           questionId: row['question_id'] as String?,
@@ -645,8 +647,10 @@ class CloudSyncCoordinator {
         );
         if (!await _isRunValid(accountId: accountId, generation: generation))
           break;
-        if (remote.id <= 0) {
-          throw const FormatException('观察同步回执缺少有效记录 ID');
+        if (remote.id<=0||remote.content!=(row['content'] as String? ?? '')||
+            remote.entryType!=(row['entry_type'] as String? ?? 'reflection')||
+            (remote.questionId??'')!=(row['question_id'] as String? ?? '')) {
+          throw const FormatException('观察同步回执身份未确认');
         }
         await _reflectionCache.markCreateSynced(db, localId, remote);
       } catch (error) {

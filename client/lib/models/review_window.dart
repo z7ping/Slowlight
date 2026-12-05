@@ -100,6 +100,14 @@ class ReviewWindow {
   bool get periodOpen => _naturalUntil.isAfter(_today);
   bool get isCloud => accountId!=null;
 
+  // Natural periods keep their response identity as the elapsed window grows.
+  String get naturalLastDay => LocalTimeBoundary.dateKey(_add(_naturalUntil,-1));
+  String get responseQuestionId => switch(period){
+    ReviewPeriod.week => 'review-week:$firstDay:$naturalLastDay',
+    ReviewPeriod.custom => 'review-custom:$firstDay:$lastDay',
+    _ => 'review-${period.name}:$firstDay',
+  };
+
   DateTime calendarInstant(DateTime instant) => _location==null
       ? instant.toLocal() : tz.TZDateTime.from(instant,_location!);
   String dayOf(DateTime instant) => LocalTimeBoundary.dateKey(calendarInstant(instant));

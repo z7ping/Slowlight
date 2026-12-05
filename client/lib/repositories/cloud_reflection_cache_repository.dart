@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as p;
 
 import '../db/cloud_cache_db.dart';
 import '../models/reflection_entry.dart';
@@ -12,6 +13,15 @@ import '../models/reflection_entry.dart';
 class CloudReflectionCacheRepository {
   final CloudCacheDb _cache = CloudCacheDb();
 
+  Future<Database> _databaseFor(int? accountId) async {
+    final db=await _cache.database;
+    if(accountId!=null&&(_cache.currentAccountId!=accountId||
+        p.basename(db.path)!='slowlight_cloud_cache_user_$accountId.db')){
+      throw StateError('回应缓存账号已变化');
+    }
+    return db;
+  }
+
   Future<ReflectionEntry> createPending({
     required String content,
     required String entryType,
@@ -20,11 +30,24 @@ class CloudReflectionCacheRepository {
     required Map<String, dynamic> context,
     List<int> tagIds = const [],
     String? clientRequestId,
+    int? expectedAccountId,
   }) async {
-    final db = await _cache.database;
+    final db = await _databaseFor(expectedAccountId);
     final now = DateTime.now().toUtc().toIso8601String();
     late int localId;
+    ReflectionEntry? existingPending;
     await db.transaction((txn) async {
+      if(clientRequestId?.startsWith('period:')==true&&questionId!=null){
+        final existing=await txn.query('reflections',
+          where: 'question_id = ? AND entry_type = ? AND sync_status = ?',
+          whereArgs:[questionId,entryType,'pending'],limit:1);
+        if(existing.isNotEmpty){
+          final entry=_fromRow(existing.first);
+          if(entry.content!=content)throw StateError('已有待同步回应，请先核对');
+          existingPending=entry;
+          return;
+        }
+      }
       localId = await txn.insert('reflections', {
         'entry_type': entryType,
         'question_id': questionId,
@@ -51,6 +74,7 @@ class CloudReflectionCacheRepository {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
+    if(existingPending!=null)return existingPending!;
     return ReflectionEntry(
       id: -localId,
       entryType: entryType,
@@ -62,8 +86,8 @@ class CloudReflectionCacheRepository {
     );
   }
 
-  Future<void> cacheRemote(Iterable<ReflectionEntry> entries) async {
-    final db = await _cache.database;
+  Future<void> cacheRemote(Iterable<ReflectionEntry> entries,{int? expectedAccountId}) async {
+    final db = await _databaseFor(expectedAccountId);
     await db.transaction((txn) async {
       for (final entry in entries) {
         if (entry.id <= 0) continue;
@@ -143,8 +167,8 @@ class CloudReflectionCacheRepository {
 
   /// Local pending submissions remain visible even when the exact Cloud
   /// period lookup returns no confirmed record.
-  Future<ReflectionEntry?> pendingByQuestionId(String questionId) async {
-    final db = await _cache.database;
+  Future<ReflectionEntry?> pendingByQuestionId(String questionId,{int? expectedAccountId}) async {
+    final db = await _databaseFor(expectedAccountId);
     final rows = await db.query(
       'reflections',
       where: 'question_id = ? AND entry_type = ? AND sync_status = ?',
@@ -162,6 +186,20 @@ class CloudReflectionCacheRepository {
   ) async {
     final values = _remoteValues(remote);
     await db.transaction((txn) async {
+      final current=await txn.query('reflections',columns:['server_id','content','question_id','entry_type'],
+        where:'id = ?',whereArgs:[localId],limit:1);
+      if(current.isEmpty||
+          (current.single['server_id']!=null&&current.single['server_id']!=remote.id)||
+          current.single['content']!=remote.content||
+          (current.single['question_id']??'')!=(remote.questionId??'')||
+          current.single['entry_type']!=remote.entryType){
+        throw StateError('待补交回应已变化');
+      }
+      // A read may cache the remote row before the pending POST replay ACK.
+      // Consolidate the already-confirmed duplicate before assigning server_id.
+      await txn.delete('reflections',
+        where:"server_id = ? AND id != ? AND sync_status = 'synced'",
+        whereArgs:[remote.id,localId]);
       await txn.update(
         'reflections',
         values,
