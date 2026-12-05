@@ -91,7 +91,7 @@ class LocalMigrationReportStore {
           'status': 'failed',
           'error_summary': _summary(error),
         },
-        where: 'id = ?',
+        where: "id = ? AND status IN ('running', 'failed')",
         whereArgs: [id]);
   }
 
