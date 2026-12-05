@@ -232,7 +232,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             if(r['sync_status']=='conflict')'待核对'].join(' · ');
           return TodayTimelineItem(id:'${r['kind']}:${r['id']}',
             kind:r['kind'] as String,title:r['title'] as String,durationMinutes:0,
-            occurredAt:known?instant:DateTime.parse(day),
+            occurredAt:known?instant!:DateTime.parse(day),
             timeKnown:known,recordMeta:meta);
         }).toList();
         if(!mounted||version!=_loadVersion)return;
@@ -503,7 +503,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                     onPressed: widget.onViewReview,
                   ),
                 if (widget.onWriteObservation != null &&
-                    (combined.isNotEmpty || _timelineLoading || _timelineLoadFailed))
+                    (widget.recordsEnabled || combined.isNotEmpty || loading || failed))
                   FxIconButton(
                     icon: LucideIcons.penLine,
                     tooltip: widget.recordsEnabled?'快速记录':'记录观察',
@@ -528,7 +528,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                 Text(
                     combined.isEmpty
                         ? '已有任务和习惯仍可使用，记录没有被清空。'
-                        : '以下为上次成功读取的记录，请重新加载核对。',
+                        : '以下包含已读取记录；部分来源未确认，请重新加载核对。',
                     style: SlowlightTypography.caption(context)),
                 FxButton(
                   label: '重新加载',
@@ -567,7 +567,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                 const SizedBox(height: SlowlightSpacing.xs),
                 Text('先记住一件真实发生的事就好。',
                     style: SlowlightTypography.caption(context)),
-                if (widget.onWriteObservation != null)
+                if (widget.onWriteObservation != null && !widget.recordsEnabled)
                   FxButton(
                     label: widget.recordsEnabled?'快速记录':'记录观察',
                     variant: FxButtonVariant.outline,
@@ -578,7 +578,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             ),
           ),
         if((_recordTotal??0)>_recordTimeline.length)
-          Text('仅显示近期 100 条成果与总结，完整记录请在回顾中查看。',style:SlowlightTypography.caption(context)),
+          Text('成果与总结仅展示最多 100 条，数量为当日总数。',style:SlowlightTypography.caption(context)),
         if (combined.isNotEmpty) ...[
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0 && !mobile)
