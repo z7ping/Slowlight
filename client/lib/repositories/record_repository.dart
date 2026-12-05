@@ -100,6 +100,29 @@ class RecordRepository {
         icon:'',color:r['color'] as String? ?? '#0075de')).toList();
   });
 
+  /// Review uses output occurrence dates and overlapping summary ranges.
+  /// This predicate is also used for the review lookup, never for legacy
+  /// calendar/search (which place summaries on their start date).
+  static String _reviewMembership(RecordKind kind) =>
+      kind == RecordKind.output
+          ? 'r.occurred_date BETWEEN ? AND ?'
+          : 'r.period_end >= ? AND r.period_start <= ?';
+
+  /// Local authority only; a Cloud Cache total is not a server-confirmed
+  /// period total, even if its initial pull once succeeded.
+  Future<({int outputs,int summaries})> reviewCounts(String startDay,String endDay) =>
+      _read(() async {
+    if(!isLocal||!validRecordDay(startDay)||!validRecordDay(endDay)||
+        startDay.compareTo(endDay)>0) invalidRecord();
+    final db=await _database();
+    final rows=await db.rawQuery(
+      'SELECT '
+      '(SELECT COUNT(*) FROM output_records r WHERE r.deleted_at IS NULL AND ${_reviewMembership(RecordKind.output)}) AS outputs, '
+      '(SELECT COUNT(*) FROM summary_records r WHERE r.deleted_at IS NULL AND ${_reviewMembership(RecordKind.summary)}) AS summaries',
+      [startDay,endDay,startDay,endDay]);
+    return (outputs:rows.single['outputs'] as int,summaries:rows.single['summaries'] as int);
+  });
+
   /// Day membership is based on the recorded day/period start, not created_at.
   /// Count is independent of the bounded display result.
   Future<({List<Map<String,Object?>> rows,int outputCount,int total})> dayFacts(String day,
@@ -138,6 +161,7 @@ class RecordRepository {
   Future<RecordLookupResult> lookup({
     String? query, String? startDay, String? endDay,
     RecordKind? onlyKind, String? beforeDay, int? beforeId, int? limit = 20,
+    bool intersectSummaries = false,
   }) => _read(() async {
     final keyword = query?.trim();
     final dateRange = startDay != null && endDay != null;
@@ -150,6 +174,7 @@ class RecordRepository {
         ((beforeDay != null || beforeId != null) &&
           (!cursor || onlyKind == null || !validRecordDay(beforeDay!) ||
             beforeId! <= 0)) ||
+        (intersectSummaries && !dateRange) ||
         (!dateRange && (keyword == null || keyword.isEmpty))) {
       invalidRecord();
     }
@@ -168,7 +193,7 @@ class RecordRepository {
         final where = <String>['r.deleted_at IS NULL'];
         final args = <Object?>[];
         if (dateRange) {
-          where.add('r.$date BETWEEN ? AND ?');
+          where.add(intersectSummaries ? _reviewMembership(kind) : 'r.$date BETWEEN ? AND ?');
           args.addAll([startDay, endDay]);
         }
         if (cursor) {
