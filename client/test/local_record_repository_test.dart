@@ -68,6 +68,11 @@ void main() {
         ['created', 'failed', 'failed', 'created']);
     expect(result[1].code, 'notFound');
     expect(result[2].code, 'conflict');
+    final current = await service.inspect(plan, 0);
+    expect(current.status, 'found');
+    expect(current.id, result[0].recordId);
+    expect(current.sourceRevision, 1);
+    expect((await service.inspect(plan, 1)).status, 'not_found');
     final again = await service.execute(plan, confirmed: true);
     expect(again[0].status, 'unchanged');
     expect(again[0].recordId, result[0].recordId);
