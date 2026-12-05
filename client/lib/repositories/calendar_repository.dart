@@ -74,40 +74,17 @@ class CalendarRepository {
     List<CalendarRecord> target,
     Set<CalendarRecordType> unavailable,
   ) async {
-    // A due date is a civil *plan*, never the date a task was completed.
-    // Actual task facts use completed_at and retain their own identity.
-    void addTask(Task task) {
-      final due = task.dueDate;
-      final completedAt = task.isCompleted ? task.completedAt?.toLocal() : null;
-      final completionInMonth =
-          completedAt != null && _inMonth(completedAt, month);
-      if (due != null && _inMonth(due, month) &&
-          !(completionInMonth && completedAt != null &&
-                _sameCivilDay(due, completedAt))) {
-        final id = 'task-${task.id}-plan';
-        if (!target.any((row) => row.id == id)) {
-          target.add(_taskPlan(task, due));
-        }
-      }
-      if (completionInMonth && completedAt != null) {
-        final id = 'task-${task.id}-actual';
-        if (!target.any((row) => row.id == id)) {
-          target.add(_taskActual(task, completedAt));
-        }
-        // The calendar shouldn't show two entries when a plan and its
-        // actual completion belong to the same civil day.
-        target.removeWhere((row) =>
-            row.id == 'task-${task.id}-plan' &&
-            _sameCivilDay(row.date, completedAt));
-      }
-    }
+    // Keep independent results until both reads settle. Response order
+    // must not choose the displayed due date or completion fact.
+    final plans = <int, Task>{};
+    final completions = <int, Task>{};
 
     Future<void> loadPlans() async {
       try {
         final scheduled = await (_taskLoader?.call(month.year, month.month) ??
             ApiService.getTasksForMonth(month.year, month.month));
         for (final task in scheduled) {
-          addTask(task);
+          plans[task.id] = task;
         }
       } catch (_) {
         unavailable.add(CalendarRecordType.task);
@@ -119,21 +96,46 @@ class CalendarRepository {
         final completed = await (_completedTaskLoader?.call() ??
             ApiService.getCompletedTasks());
         for (final task in completed) {
-          if (task.isCompleted) addTask(task);
+          if (task.isCompleted) completions[task.id] = task;
         }
       } catch (_) {
         unavailable.add(CalendarRecordType.task);
       }
     }
 
-    // Independent requests run together, so all-time completion history
-    // doesn't serially delay due-date plans. This deliberately reuses the
-    // existing task endpoints without touching the P06-owned API.
     await Future.wait([
       loadPlans(),
       if (_taskLoader == null || _completedTaskLoader != null)
         loadCompletions(),
     ]);
+    for (final id in {...plans.keys, ...completions.keys}) {
+      final planned = plans[id];
+      final completed = completions[id];
+      // The scheduled endpoint owns the plan and the completed endpoint
+      // owns the fact; preserve available evidence if either read fails.
+      final plan = planned ?? completed!;
+      final actual = completed ?? planned!;
+      final due = plan.dueDate;
+      final completedAt = actual.isCompleted ? actual.completedAt?.toLocal() : null;
+      if (planned != null && completed != null &&
+          (planned.isCompleted != completed.isCompleted ||
+           planned.completedAt != completed.completedAt ||
+           planned.dueDate != completed.dueDate)) {
+        unavailable.add(CalendarRecordType.task);
+      }
+      if (actual.isCompleted && completedAt == null) {
+        unavailable.add(CalendarRecordType.task);
+      }
+      final completionInMonth =
+          completedAt != null && _inMonth(completedAt, month);
+      if (due != null && _inMonth(due, month) &&
+          !(completionInMonth && _sameCivilDay(due, completedAt!))) {
+        target.add(_taskPlan(plan, due));
+      }
+      if (completionInMonth) {
+        target.add(_taskActual(actual, completedAt!));
+      }
+    }
   }
 
   bool _sameCivilDay(DateTime a, DateTime b) =>
