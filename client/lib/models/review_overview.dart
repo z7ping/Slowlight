@@ -37,7 +37,8 @@ class ReviewExtendedFacts {
   factory ReviewExtendedFacts.fromJson(ReviewWindow window,Map<String,dynamic> json) {
     ReviewCoreFacts.requireCloudEnvelope(window,json,'extended_counts');
     final raw=json['extended_counts'];
-    if(raw is! List||raw.length!=3||
+    final invalidRest=json['rest_invalid_count'];
+    if(raw is! List||raw.length!=3||invalidRest is! int||invalidRest<0||
         json['rest_coverage']!='verified_protocol_only') {
       throw const FormatException('周期扩展事实覆盖范围未确认');
     }
@@ -52,7 +53,7 @@ class ReviewExtendedFacts {
         throw const FormatException('扩展事实计数无效');
       }
       values[kind]=ReviewMeasure(count,
-          kind=='rest'?ReviewCoverage.protocolOnly:ReviewCoverage.confirmed,
+          kind=='rest'?(invalidRest>0?ReviewCoverage.partial:ReviewCoverage.protocolOnly):ReviewCoverage.confirmed,
           seconds:kind=='rest'?seconds:null);
     }
     return ReviewExtendedFacts(output:values['output']!,
