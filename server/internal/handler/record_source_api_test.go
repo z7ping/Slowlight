@@ -64,6 +64,23 @@ func TestRecordSourceBoundAPI(t *testing.T) {
 	integrationRequest(t,r,"PUT",path,token,body("bad","x",`,"user_id":99`),400)
 	integrationRequest(t,r,"PUT",path,token,body("bad","x",`,"local_note":"forbidden"`),403)
 	integrationRequest(t,r,"PUT",path,token,body("bad","x",`,"initial_links":[{"kind":"task","id":1}]`),403)
+	// Explicit supplemental permissions allow initial fields without granting
+	// access to unrelated account routes or returning private supplements.
+	tag:=model.Tag{UserID:owner.ID,Name:uniqueName("source tag")}
+	require.NoError(t,db.Create(&tag).Error)
+	extra:=issue(a.ID,`["mcp:records:ingest","mcp:tag-links:write","mcp:tags:read"]`,201)
+	initial:=fmt.Sprintf(`,"local_note":"initial","tag_ids":[%d]`,tag.ID)
+	w:=integrationRequest(t,r,"PUT",path,extra,body("initial","title",initial),201)
+	require.NotContains(t,w.Body.String(),"local_note")
+	storedRecord,err:=readExternalRecord(db,owner.ID,a.ID,"initial")
+	require.NoError(t,err)
+	require.Equal(t,"initial",storedRecord.Record.LocalNote)
+	require.Equal(t,[]uint{tag.ID},storedRecord.Record.TagIDs)
+	integrationRequest(t,r,"PUT",path,extra,body("initial","title",`,"local_note":"replacement","tag_ids":[]`),200)
+	storedRecord,err=readExternalRecord(db,owner.ID,a.ID,"initial")
+	require.NoError(t,err)
+	require.Equal(t,"initial",storedRecord.Record.LocalNote)
+	require.Equal(t,[]uint{tag.ID},storedRecord.Record.TagIDs)
 	first:=integrationRequest(t,r,"PUT",path,token,body("x","title",""),201)
 	var created struct{ID uint `json:"id"`;SourceRevision int `json:"source_revision"`;Status string `json:"status"`}
 	require.NoError(t,json.Unmarshal(first.Body.Bytes(),&created))
