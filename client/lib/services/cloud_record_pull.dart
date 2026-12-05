@@ -180,7 +180,9 @@ class CloudRecordPull {
         final table = '${kind}_records';
         for (final remote in rows[table]!) {
           final id = _id(remote['id']);
-          if (remote['kind'] != kind) _invalid();
+          if (remote['kind'] != kind || !remote.containsKey('deleted_at') ||
+              !remote.containsKey('source_id') || !remote.containsKey('external_id') ||
+              !remote.containsKey('client_request_id')) _invalid();
           final prior = await _find(txn,table,id);
           final localRevision = _revision(remote['local_revision']);
           final sourceRevision = _revision(remote['source_revision'],zero:true);
@@ -193,6 +195,8 @@ class CloudRecordPull {
           if ((source != null) != (key != null) ||
               (remote['source_id'] != null) != (source != null) ||
               (remote['external_id'] != null) != (key != null)) _invalid();
+          if ((source != null && sourceRevision < 1) ||
+              (source == null && sourceRevision != 0)) _invalid();
           if (key != null && (key['source_id'] != remote['source_id'] ||
               key['external_id'] != remote['external_id'] ||
               (key['deleted_at'] == null) != (remote['deleted_at'] == null))) _invalid();
@@ -227,9 +231,15 @@ class CloudRecordPull {
             }
           }
           final tagTable = '${kind}_record_tags';
-          await txn.delete(tagTable,where:'record_id = ?',whereArgs:[localId]);
-          for (final tagId in tagIds) {
-            await txn.insert(tagTable,{'record_id':localId,'tag_id':tagId});
+          final existingTags = (await txn.query(tagTable,columns:['tag_id'],
+              where:'record_id = ?',whereArgs:[localId]))
+              .map((row) => row['tag_id'] as int).toSet();
+          if (existingTags.length != tagIds.length ||
+              !existingTags.containsAll(tagIds)) {
+            await txn.delete(tagTable,where:'record_id = ?',whereArgs:[localId]);
+            for (final tagId in tagIds) {
+              await txn.insert(tagTable,{'record_id':localId,'tag_id':tagId});
+            }
           }
           await txn.delete('record_external_keys',
               where:'kind = ? AND record_id = ?',whereArgs:[kind,localId]);
