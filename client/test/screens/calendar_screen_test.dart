@@ -16,6 +16,37 @@ import '../support/fx_test_host.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('错误月份的响应不能覆盖已经确认的月历', (tester) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final date = DateTime(2026, 8, 21);
+    var reads = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: CalendarScreen(
+        initialMonth: DateTime(2026, 8),
+        initialSelectedDate: date,
+        monthLoader: (month) async {
+          if (++reads == 1) {
+            return CalendarMonthData(month: month, records: [
+              CalendarRecord(id: 'confirmed', type: CalendarRecordType.task,
+                kind: CalendarRecordKind.plan, date: date, title: '已确认任务'),
+            ]);
+          }
+          return CalendarMonthData(month: DateTime(2026, 9), records: const []);
+        },
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已确认任务'), findsWidgets);
+    await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已确认任务'), findsWidgets);
+    expect(reads, 2);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('月视图下拉刷新仅使用 FxRefresh 指示器，保留已确认事项', (tester) async {
     tester.view.physicalSize = const Size(360, 900);
     tester.view.devicePixelRatio = 1;
