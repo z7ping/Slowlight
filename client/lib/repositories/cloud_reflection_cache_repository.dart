@@ -186,6 +186,11 @@ class CloudReflectionCacheRepository {
   ) async {
     final values = _remoteValues(remote);
     await db.transaction((txn) async {
+      // A read may cache the remote row before the pending POST replay ACK.
+      // Consolidate the already-confirmed duplicate before assigning server_id.
+      await txn.delete('reflections',
+        where:"server_id = ? AND id != ? AND sync_status = 'synced'",
+        whereArgs:[remote.id,localId]);
       await txn.update(
         'reflections',
         values,
