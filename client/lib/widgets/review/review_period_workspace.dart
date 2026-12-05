@@ -221,7 +221,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     final selection=_selection,before=_next;
     if(selection==null||before==null||_pageLoading||_timelineLoading)return;
     final version=_epoch,pageVersion=_timelineEpoch;
-    setState(()=>{_pageLoading=true,_pageFailed=false});
+    setState((){_pageLoading=true;_pageFailed=false;});
     try{
       final page=await widget.loadPage(selection,limit:40,before:before);
       if(!_currentPage(version,pageVersion))return;
@@ -337,7 +337,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     if(_overview==null&&_overviewLoading){
       return const FxSkeletonGroup(child:FxCard(expanded:true,child:FxResponsiveFormGrid(
         minColumnWidth:96,maxColumns:6,children:[
-          for(var i=0;i<6;i++)FxSkeleton(height:42),
+          FxSkeleton(height:42),FxSkeleton(height:42),FxSkeleton(height:42),
+          FxSkeleton(height:42),FxSkeleton(height:42),FxSkeleton(height:42),
         ])));
     }
     final mobile=SlowlightPlatformDensity.usesMobileTouchTargets;
@@ -421,7 +422,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool get _extendedUnknown{
     final selection=_selection;
     if(selection==null)return false;
-    return selection.requestsExtended&&selection.extendedCoverage!=ReviewCoverage.confirmed;
+    if(!selection.requestsExtended)return false;
+    if(!selection.includesExtended)return true;
+    return (selection.kind==null||selection.kind=='rest')&&
+        (selection.window.isCloud||_measure('rest').coverage==ReviewCoverage.partial);
   }
 
   Widget _timelineFooter(){
@@ -435,7 +439,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       if(_extendedUnknown)_quiet(switch(_selection!.extendedCoverage){
         ReviewCoverage.notEnabled=>'云端扩展记录尚未开放。',
         ReviewCoverage.unavailable=>'扩展事实暂不可读取。',
-        _=>'休息只包含新协议确认的记录，旧历史不自动补齐。',
+        ReviewCoverage.protocolOnly=>'休息只包含新协议确认的记录，旧历史不自动补齐。',
+        _=>'部分休息记录未确认。',
       }),
       if(_rows.isEmpty&&!unknown&&_next==null)
         const FxEmptyState(icon:LucideIcons.list,title:'没有符合条件的记录',subtitle:'当前周期与筛选已读取完成。',
@@ -449,27 +454,24 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   }
 
   Widget _related(){
-    final responseLabel=switch(_period){
-      ReviewPeriod.today=>'今日回应与问题',
-      ReviewPeriod.week=>'每周回顾与回应',
-      _=>'既有回应记录',
-    };
+    final responseLabel=_period==ReviewPeriod.week?'每周回顾与回应':'今日回应与问题';
     final responseTool=_period==ReviewPeriod.week?'weekly':'today';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       const FxSectionHeader(title:'复盘与改进'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          _quiet('本期总结 ${_value('summary')} 条 · ${_coverageLabel(_measure('summary').coverage)}'),
+          _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'),
+          if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_quiet(_coverageLabel(_measure('summary').coverage)),
           _quiet('总结作为复盘材料，不计作成果。'),
           _action('查看本期总结',()=>_filter(kind:'summary',tag:null)),
           const SizedBox(height:SlowlightSpacing.md),
           _quiet('周期回应暂沿用原有入口；不将其他周期的回应冒充本期。'),
-          _action(responseLabel,()=>widget.onOpenRelated(responseTool)),
+          if(_period!=ReviewPeriod.week)_action(responseLabel,()=>widget.onOpenRelated(responseTool)),
         ])),
       const SizedBox(height:SlowlightSpacing.xl),
       const FxSectionHeader(title:'回顾相关工具'),
       Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,children:[
-        for(final tool in [('stats','统计'),('weekly','每周回顾'),('rolling','近 30 天'),
+        for(final tool in [('stats','统计'),('weekly',_period==ReviewPeriod.week?responseLabel:'每周回顾'),('rolling','近 30 天'),
           ('distribution','时间分配'),('rest','休息回顾')])
           _action(tool.$2,()=>widget.onOpenRelated(tool.$1)),
       ]),
