@@ -46,9 +46,9 @@ func recordTargetAvailable(tx *gorm.DB, userID uint, kind string, id uint, lock 
 }
 
 type recordLinkView struct {
-	Kind      string
-	ID        uint
-	Available bool
+	Kind      string `json:"kind"`
+	ID        uint `json:"id"`
+	Available bool `json:"available"`
 }
 
 func listRecordLinks(db *gorm.DB, userID uint, kind string, id uint) ([]recordLinkView, error) {
