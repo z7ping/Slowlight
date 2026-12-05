@@ -77,6 +77,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    DataModeManager().addListener(_onModeChanged);
     _ripple = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -89,9 +90,25 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    DataModeManager().removeListener(_onModeChanged);
     _timer?.cancel();
     _ripple.dispose();
     super.dispose();
+  }
+
+  void _onModeChanged() {
+    if (!mounted) return;
+    _timer?.cancel();
+    ++_statsRevision;
+    ++_taskRevision;
+    setState(() {
+      _sessionStatusUnknown = true;
+      _running = false;
+      _todayStatsKnown = false;
+      _confirmedNaturalWorkRounds = null;
+      _todayTasks = const [];
+      _linkedTaskId = null;
+    });
   }
 
   @override
@@ -223,7 +240,14 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (mounted) setState(() => _sessionStatusUnknown = false);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _sessionStatusUnknown = true);
+      _timer?.cancel();
+      setState(() {
+        _sessionStatusUnknown = true;
+        _running = false;
+        _todayStatsKnown = false;
+        _confirmedNaturalWorkRounds = null;
+        ++_statsRevision;
+      });
       _message('专注状态未核对，先重新查询再开始新的一轮');
     }
   }
