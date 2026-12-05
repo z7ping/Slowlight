@@ -167,15 +167,18 @@ class RecordRepository {
     return _queued(id);
   }
 
-  /// Cloud link targets are task/habit local IDs or session server IDs.
+  /// Cloud targets default to local IDs, except sessions. Existing link
+  /// projections carry server IDs; pass targetIsServer explicitly to detach.
   Future<RecordMutationResult> setLink(RecordKind kind,int id,int expected,
-      String targetKind,int targetId,{required bool attached}) async {
+      String targetKind,int targetId,{required bool attached,bool targetIsServer=false}) async {
     await _valid();
     if(isLocal){
+      if(targetIsServer)invalidRecord();
       await _local!.setLink(kind,id,expected,targetKind,targetId,attached:attached);
       return (localId:id,queued:false);
     }
-    await _cloud!.linkPending(kind,id,expected,targetKind,targetId,attached:attached);
+    await _cloud!.linkPending(kind,id,expected,targetKind,targetId,
+        attached:attached,targetIsServer:targetIsServer);
     return _queued(id);
   }
 
