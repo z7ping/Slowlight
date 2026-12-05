@@ -205,7 +205,7 @@ class CloudRecordIntentSync {
     });
   }
 
-  Future<String> _process(Map<String,Object?> snapshot) async {
+  Future<String> _process(Map<String,Object?> snapshot,{bool lookupOnly=false}) async {
     var data = CloudRecordIntentStore.decode(snapshot);
     if (data['account_id'] != store.accountId ||
         snapshot['entity_type'] != '${data['kind']}_records' ||
@@ -213,6 +213,7 @@ class CloudRecordIntentSync {
       throw const FormatException('记录意图身份不符');
     }
     final wasSent = data['state'] == 'sent';
+    if (lookupOnly && !wasSent) return 'not_attempted';
     switch(data['state']){
       case 'acknowledged':return 'acknowledged';
       case 'conflict':case 'rejected':return 'failed';
@@ -256,6 +257,7 @@ class CloudRecordIntentSync {
         return 'failed';
       }
       if (lookup.statusCode != 404 || read?['code'] != 'record_not_found') return 'unknown';
+      if (lookupOnly) return 'unknown';
   
     }
 
@@ -280,6 +282,25 @@ class CloudRecordIntentSync {
       return 'failed';
     }
     return 'unknown';
+  }
+
+  /// Explicit read-only reconciliation: never freeze queued work or POST.
+  Future<({int verified,int conflicts,int unknown})> reconcileSent() async {
+    var verified=0,conflicts=0,unknown=0;
+    for(final item in await store.pending()){
+      await store.requireValid();
+      if(CloudRecordIntentStore.decode(item)['state']!='sent')continue;
+      try{
+        final status=await _process(item,lookupOnly:true);
+        if(status=='acknowledged')verified++;
+        else if(status=='failed')conflicts++;
+        else unknown++;
+      }catch(_){
+        await store.requireValid();
+        unknown++;
+      }
+    }
+    return (verified:verified,conflicts:conflicts,unknown:unknown);
   }
 
   Future<RecordIntentRun> run() async {
