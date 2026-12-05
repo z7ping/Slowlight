@@ -14,6 +14,7 @@ class ReminderLocal {
 
   final actualRestRevision = ValueNotifier<int>(0);
   Future<void> _restTail = Future<void>.value();
+  int? _activeRestId;
 
   Future<T> _serializeRest<T>(Future<T> Function() action) {
     final next = _restTail.then((_) => action());
@@ -79,7 +80,8 @@ class ReminderLocal {
         final db = await LocalDb().database;
         final ownership = await scope;
         final now = instant.toIso8601String();
-        return await db.transaction((txn) async {
+        _activeRestId = null;
+        final id = await db.transaction((txn) async {
           // A new timer start supersedes an incomplete device rest; never
           // complete an abandoned row as if it were the new interval.
           await txn.delete('reminder_sessions', where: "type = 'rest' AND ended_at IS NULL");
@@ -89,7 +91,10 @@ class ReminderLocal {
             ...ownership,
           });
         });
+        _activeRestId = id;
+        return id;
       } catch (_) {
+        _activeRestId = null;
         return -1;
       }
     });
@@ -117,11 +122,15 @@ class ReminderLocal {
     return _serializeRest(() async {
     try {
       final db = await LocalDb().database;
-      // 找到最近一条未结束的 rest 记录
+      // Never finish an abandoned cloud-owned row after a failed start or restart.
+      final activeId = _activeRestId;
+      _activeRestId = null;
       final rows = await db.query(
         'reminder_sessions',
-        where: 'type = ? AND ended_at IS NULL',
-        whereArgs: ['rest'],
+        where: activeId == null
+            ? 'type = ? AND ended_at IS NULL AND rest_account_id IS NULL'
+            : 'type = ? AND ended_at IS NULL AND id = ?',
+        whereArgs: ['rest', if (activeId != null) activeId],
         orderBy: 'id DESC',
         limit: 1,
       );
@@ -153,6 +162,7 @@ class ReminderLocal {
 
   /// 取消当前休息，不计入休息时长、完成轮次或跳过次数。
   Future<void> cancelActiveRest() => _serializeRest(() async {
+    _activeRestId = null;
     try {
       final db = await LocalDb().database;
       await db.delete(
@@ -341,7 +351,8 @@ class ReminderLocal {
     if (from.compareTo(until) >= 0) throw ArgumentError('Invalid rest range');
     final db = await LocalDb().database;
     final rows = await db.query('reminder_sessions',
-      columns: ['id', 'started_at', 'ended_at', 'duration_seconds'],
+      columns: ['id', 'started_at', 'ended_at', 'duration_seconds',
+        'rest_started_utc', 'rest_ended_utc'],
       where: 'type = ? AND ended_at IS NOT NULL AND skipped = 0 '
           'AND duration_seconds > 0 AND started_at >= ? AND started_at < ? '
           'AND (rest_account_id IS NULL OR rest_account_id = 0)',
