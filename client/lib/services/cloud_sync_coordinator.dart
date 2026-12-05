@@ -13,6 +13,7 @@ import 'api/task_api.dart';
 import 'auth_service.dart';
 import 'cloud_record_pull.dart';
 import 'cloud_record_capability.dart';
+import 'rest_fact_sync.dart';
 import 'cloud_record_intent_sync.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
@@ -150,7 +151,13 @@ class CloudSyncCoordinator {
       if (!valid) {
         throw StateError('Cloud account changed during queue count');
       }
-      standalonePendingCount.value = rows.single['cnt'] as int;
+      final restPending = await RestFactSync.pendingCount(accountId);
+      if (readVersion != _pendingReadVersion) return;
+      if (!await _isRunValid(accountId:accountId,generation:generation)) {
+        throw StateError('Cloud account changed during rest queue count');
+      }
+      if (readVersion != _pendingReadVersion) return;
+      standalonePendingCount.value = (rows.single['cnt'] as int) + restPending;
       standalonePendingUnknown.value = false;
     } catch (_) {
       if (readVersion != _pendingReadVersion) return;
@@ -410,6 +417,7 @@ class CloudSyncCoordinator {
         networkUnreachable |= records.networkUnreachable;
         await CloudRecordPull.pull(db, accountId, valid: valid);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
+        if (!await RestFactSync().syncNow()) _recordPullFailed = true;
       } catch (error) {
         if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
         _recordPullFailed = true;
