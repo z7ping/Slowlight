@@ -51,6 +51,90 @@ void main() {
     await databaseFactory.deleteDatabase(cloudDbPath);
   });
 
+  test('离线入队失败时清单创建和删除均回滚', () async {
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.insert('lists', {
+      'server_id': 501, 'name': '原清单',
+      'created_at': now, 'updated_at': now,
+    });
+    await db.execute("""
+      CREATE TRIGGER reject_queue_insert BEFORE INSERT ON sync_queue
+      BEGIN SELECT RAISE(ABORT, 'test queue failure'); END
+    """);
+    final repo = CloudCacheRepository();
+    await expectLater(repo.createList(name: '新清单'), throwsA(isA<DatabaseException>()));
+    await expectLater(repo.deleteList(501), throwsA(isA<DatabaseException>()));
+    final rows = await db.query('lists');
+    expect(rows, hasLength(1));
+    expect(rows.single['deleted_at'], isNull);
+    expect(await db.query('sync_queue'), isEmpty);
+  });
+
+  test('任务标签关联失败回滚任务字段、原标签和队列', () async {
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final listId = await db.insert('lists', {
+      'server_id': 501, 'name': '清单', 'created_at': now, 'updated_at': now,
+    });
+    final taskId = await db.insert('tasks', {
+      'server_id': 901, 'list_id': listId, 'title': '原任务',
+      'created_at': now, 'updated_at': now,
+    });
+    final tagId = await db.insert('tags', {
+      'server_id': 701, 'name': '原标签',
+      'created_at': now, 'updated_at': now,
+    });
+    await db.insert('task_tags', {'task_id': taskId, 'tag_id': tagId});
+    final repo = CloudCacheRepository();
+    await expectLater(repo.updateTask(
+      taskId: 901, listId: 501, title: '新标题', tagIds: [999999],
+    ), throwsStateError);
+    expect((await db.query('tasks')).single['title'], '原任务');
+    expect((await db.query('task_tags')).single['tag_id'], tagId);
+    expect(await db.query('sync_queue'), isEmpty);
+  });
+
+  test('事务中切换账号时原账号的记录与队列一起回滚', () async {
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await expectLater(
+      SyncService().writeCache<void>((txn, deviceId) async {
+        final id = await txn.insert('lists', {
+          'name': '不应提交', 'created_at': now, 'updated_at': now,
+        });
+        await SyncService().enqueueInTransaction(txn, deviceId: deviceId,
+            entityType: 'lists', entityLocalId: id, operation: 'create');
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_data', jsonEncode({
+          'id': userId + 1, 'username': 'other',
+          'email': 'other@example.com', 'created_at': now,
+        }));
+      }), throwsStateError,
+    );
+    expect(await db.query('lists'), isEmpty);
+    expect(await db.query('sync_queue'), isEmpty);
+  });
+
+  test('撤销已同步打卡时墓碑和删除队列一起落盘且不再显示日志', () async {
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final habitId = await db.insert('habits', {
+      'server_id': 501, 'name': '阅读', 'created_at': now, 'updated_at': now,
+    });
+    await db.insert('habit_logs', {
+      'server_id': 601, 'habit_id': habitId,
+      'date': '2026-08-21', 'created_at': now,
+    });
+    final repo = CloudCacheRepository();
+    await repo.deleteHabitLog(501, 601);
+    expect((await db.query('habit_logs')).single['sync_status'], 'pending_delete');
+    final queued = (await db.query('sync_queue')).single;
+    expect(queued['entity_server_id'], 601);
+    expect(queued['operation'], 'delete');
+    expect((await repo.getHabitLogs(501))['logs'], isEmpty);
+  });
+
   test('已同步 Cloud row 对 UI 暴露 server id 而不是 cache local id', () async {
     final db = await CloudCacheDb().database;
     final now = DateTime.now().toUtc().toIso8601String();
