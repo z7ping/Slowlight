@@ -186,6 +186,15 @@ class CloudReflectionCacheRepository {
   ) async {
     final values = _remoteValues(remote);
     await db.transaction((txn) async {
+      final current=await txn.query('reflections',columns:['server_id','content','question_id','entry_type'],
+        where:'id = ?',whereArgs:[localId],limit:1);
+      if(current.isEmpty||
+          (current.single['server_id']!=null&&current.single['server_id']!=remote.id)||
+          current.single['content']!=remote.content||
+          (current.single['question_id']??'')!=(remote.questionId??'')||
+          current.single['entry_type']!=remote.entryType){
+        throw StateError('待补交回应已变化');
+      }
       // A read may cache the remote row before the pending POST replay ACK.
       // Consolidate the already-confirmed duplicate before assigning server_id.
       await txn.delete('reflections',
