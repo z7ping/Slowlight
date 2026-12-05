@@ -14,7 +14,7 @@ class SyncRemoteApi {
     required String icon,
     required String color,
     String? dimensionKey,
-    int? expectedAccountId,
+    int? expectedAccountId, Future<void> Function()? beforeSend,
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
@@ -25,7 +25,7 @@ class SyncRemoteApi {
     }
     final response = await HttpUtil.post(
       Uri.parse('${ApiService.baseUrl}/system-tags'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
       body: jsonEncode({
         'name': name,
         'icon': icon,
@@ -45,7 +45,7 @@ class SyncRemoteApi {
     String? icon,
     String? color,
     String? dimensionKey,
-    int? expectedAccountId,
+    int? expectedAccountId, Future<void> Function()? beforeSend,
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
@@ -62,7 +62,7 @@ class SyncRemoteApi {
 
     final response = await HttpUtil.put(
       Uri.parse('${ApiService.baseUrl}/system-tags/$id'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
       body: jsonEncode(body),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode != 200) {
