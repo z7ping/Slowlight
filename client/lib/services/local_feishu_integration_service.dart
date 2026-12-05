@@ -5,19 +5,33 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
 import 'local_feishu_config_store.dart';
+import 'data_mode_manager.dart';
 
 /// 本机模式飞书适配器：只读 SQLite，直接调用飞书开放平台，不访问 Slowlight Server。
 class LocalFeishuIntegrationService {
+  static bool _busy = false;
+  static Future<T> _exclusive<T>(Future<T> Function() action) async {
+    if (_busy) throw StateError('本机飞书已有操作进行中，请先核对结果');
+    _busy = true;
+    try {
+      return await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
   static const _api = 'https://open.feishu.cn/open-apis/bitable/v1';
 
-  Future<Map<String, dynamic>> createTemplate() async {
-    final token = await _token();
+  Future<Map<String, dynamic>> createTemplate() => _exclusive(() async {
+    final scope = await _scope();
+    final token = await _token(scope);
     final app = await _request('POST', '$_api/apps', token,
         body: {'name': 'Slowlight 本机数据'});
     final appToken = (app['app'] as Map?)?['app_token']?.toString() ?? '';
     if (appToken.isEmpty) throw StateError('飞书未返回多维表格标识');
     final tables = <String, String>{};
     for (final definition in _definitions) {
+      await scope.verify();
       final data =
           await _request('POST', '$_api/apps/$appToken/tables', token, body: {
         'table': {'name': definition.name, 'fields': definition.fields}
@@ -27,12 +41,15 @@ class LocalFeishuIntegrationService {
       tables[definition.name] = tableID;
     }
     final tableUrl = 'https://feishu.cn/base/$appToken?table=${tables['任务表']}';
-    await LocalFeishuConfigStore().saveTables(tables, tableUrl: tableUrl);
+    await scope.verify();
+    await LocalFeishuConfigStore().saveTables(tables, tableUrl: tableUrl,
+        expectedRevision: scope.revision);
     return {'message': '已创建本机飞书模板', 'bitable_url': tableUrl, 'tables': tables};
-  }
+  });
 
-  Future<Map<String, dynamic>> connect(String tableUrl) async {
-    final token = await _token();
+  Future<Map<String, dynamic>> connect(String tableUrl) => _exclusive(() async {
+    final scope = await _scope();
+    final token = await _token(scope);
     final appToken = _appToken(tableUrl);
     if (appToken.isEmpty) throw StateError('请输入有效的飞书多维表格链接');
     final data = await _request(
@@ -48,8 +65,10 @@ class LocalFeishuIntegrationService {
           table['name'].toString(): table['table_id'].toString(),
     };
     final selected = Uri.tryParse(tableUrl)?.queryParameters['table'];
-    if (!tables.containsKey('任务表') && selected != null && selected.isNotEmpty)
+    if (!tables.containsKey('任务表') && selected != null &&
+        remoteTables.any((table) => table['table_id'] == selected && table['name'] == '任务表')) {
       tables['任务表'] = selected;
+    }
     if (tables['任务表'] == null) throw StateError('未找到任务表；请先创建本机飞书模板或选择包含任务表的链接');
     await LocalFeishuConfigStore().saveTables(tables, tableUrl: tableUrl);
     return {
@@ -57,15 +76,18 @@ class LocalFeishuIntegrationService {
       'tables': tables,
       'all_tables': remoteTables
     };
-  }
+  });
 
-  Future<Map<String, dynamic>> syncAll() async {
+  Future<Map<String, dynamic>> syncAll() => _exclusive(() async {
+    final scope = await _scope();
+    final context = await _context(scope);
     final results = <String, int>{};
     final errors = <String>[];
     for (final definition in _definitions) {
       try {
-        results[definition.name] = await _sync(definition);
+        results[definition.name] = await _sync(definition, context);
       } catch (error) {
+        await scope.verify();
         errors.add('${definition.name}: $error');
       }
     }
@@ -74,26 +96,32 @@ class LocalFeishuIntegrationService {
       'results': results,
       'errors': errors
     };
-  }
+  });
 
   Future<Map<String, dynamic>> syncTasks() => _single('任务表');
   Future<Map<String, dynamic>> syncSessions() => _single('番茄钟表');
   Future<Map<String, dynamic>> syncTags() => _single('标签表');
   Future<Map<String, dynamic>> syncReminders() => _single('休息提醒表');
 
-  Future<Map<String, dynamic>> _single(String name) async {
-    final count =
-        await _sync(_definitions.firstWhere((item) => item.name == name));
+  Future<Map<String, dynamic>> _single(String name) => _exclusive(() async {
+    final scope = await _scope();
+    final count = await _sync(_definitions.firstWhere((item) => item.name == name),
+        await _context(scope));
     return {'message': '$name已同步到飞书', 'synced': count};
-  }
+  });
 
-  Future<int> _sync(_TableDefinition definition) async {
-    final context = await _context(definition.name);
+  Future<int> _sync(_TableDefinition definition, _Context context) async {
+    await context.scope.verify();
+    if (context.tables[definition.name] == null) {
+      throw StateError('请先创建或绑定包含${definition.name}的本机飞书模板');
+    }
     final rows = await definition.rows(await LocalDb().database);
     for (final row in rows) {
+      await context.scope.verify();
       final id = row['id'];
       if (id is int) {
         await _upsert(
+            scope: context.scope,
             token: context.token,
             appToken: context.appToken,
             tableID: context.tables[definition.name]!,
@@ -102,25 +130,33 @@ class LocalFeishuIntegrationService {
             fields: definition.toFields(row));
       }
     }
+    await context.scope.verify();
     return rows.length;
   }
 
-  Future<_Context> _context(String requiredTable) async {
-    final config = await LocalFeishuConfigStore().load();
+  Future<_Scope> _scope() async {
+    final generation = DataModeManager().generation;
+    final snapshot = await LocalFeishuConfigStore().snapshot();
+    final scope = _Scope(snapshot.config, snapshot.secret, snapshot.revision, generation);
+    await scope.verify();
+    return scope;
+  }
+
+  Future<_Context> _context(_Scope scope) async {
+    final config = scope.config;
     final tables = <String, String>{
       for (final entry in ((config['tables'] as Map?) ?? const {}).entries)
         '${entry.key}': '${entry.value}',
     };
     final appToken = _appToken(config['table_url']?.toString() ?? '');
-    if (appToken.isEmpty || tables[requiredTable] == null)
-      throw StateError('请先创建或绑定包含$requiredTable的本机飞书模板');
-    return _Context(await _token(), appToken, tables);
+    if (appToken.isEmpty) throw StateError('请先创建或绑定本机飞书模板');
+    return _Context(await _token(scope), appToken, tables, scope);
   }
 
-  Future<String> _token() async {
-    final store = LocalFeishuConfigStore();
-    final config = await store.load();
-    final secret = await store.readSecret();
+  Future<String> _token(_Scope scope) async {
+    await scope.verify();
+    final config = scope.config;
+    final secret = scope.secret;
     final appID = config['app_id']?.toString() ?? '';
     if (appID.isEmpty || secret == null || secret.isEmpty)
       throw StateError('请先保存本机飞书应用标识和应用密钥');
@@ -128,7 +164,9 @@ class LocalFeishuIntegrationService {
         Uri.parse(
             'https://open.feishu.cn/open-apis/auth/v3/app_access_token/internal'),
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'app_id': appID, 'app_secret': secret}));
+        body: jsonEncode({'app_id': appID, 'app_secret': secret}))
+        .timeout(const Duration(seconds: 30));
+    await scope.verify();
     final data = _body(response);
     final token = data['app_access_token']?.toString() ?? '';
     if (response.statusCode != 200 || token.isEmpty)
@@ -137,7 +175,8 @@ class LocalFeishuIntegrationService {
   }
 
   Future<void> _upsert(
-      {required String token,
+      {required _Scope scope,
+      required String token,
       required String appToken,
       required String tableID,
       required String entityType,
@@ -156,7 +195,9 @@ class LocalFeishuIntegrationService {
         ? '$_api/apps/$appToken/tables/$tableID/records'
         : '$_api/apps/$appToken/tables/$tableID/records/$recordID';
     try {
+      await scope.verify();
       final data = await _request(method, url, token, body: {'fields': fields});
+      await scope.verify();
       final returnedID =
           recordID ?? (data['record'] as Map?)?['record_id']?.toString();
       if (returnedID == null || returnedID.isEmpty)
@@ -172,11 +213,13 @@ class LocalFeishuIntegrationService {
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
     } on StateError catch (error) {
-      if (recordID == null || !error.toString().contains('404')) rethrow;
+      if (recordID == null || !error.toString().startsWith('Bad state: 404 ')) rethrow;
+      await scope.verify();
       await db.delete('feishu_record_mappings',
           where: 'entity_type = ? AND entity_id = ? AND table_id = ?',
           whereArgs: [entityType, entityID, tableID]);
       await _upsert(
+          scope: scope,
           token: token,
           appToken: appToken,
           tableID: tableID,
@@ -202,7 +245,8 @@ class LocalFeishuIntegrationService {
         'Content-Type': 'application/json'
       });
     if (body != null) request.body = jsonEncode(body);
-    final response = await http.Response.fromStream(await request.send());
+    final response = await (() async => http.Response.fromStream(await request.send()))()
+        .timeout(const Duration(seconds: 30));
     final data = _body(response);
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
@@ -224,8 +268,24 @@ class LocalFeishuIntegrationService {
   }
 }
 
+class _Scope {
+  const _Scope(this.config, this.secret, this.revision, this.generation);
+  final Map<String, dynamic> config;
+  final String? secret;
+  final int revision, generation;
+
+  Future<void> verify() async {
+    final snapshot = await LocalFeishuConfigStore().snapshot();
+    if (!DataModeManager().isLocal || DataModeManager().generation != generation ||
+        snapshot.revision != revision) {
+      throw StateError('本机飞书配置或数据模式已变化，请核对已提交的操作');
+    }
+  }
+}
+
 class _Context {
-  const _Context(this.token, this.appToken, this.tables);
+  const _Context(this.token, this.appToken, this.tables, this.scope);
+  final _Scope scope;
   final String token;
   final String appToken;
   final Map<String, String> tables;
