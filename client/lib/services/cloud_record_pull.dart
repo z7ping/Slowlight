@@ -1,0 +1,304 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../db/cloud_cache_db.dart';
+import '../models/record_draft.dart';
+import 'api_service.dart';
+import 'auth_service.dart';
+import 'data_mode_manager.dart';
+import 'http_util.dart';
+
+/// New-domain pull runs with the existing cloud coordinator, after legacy
+/// mappings are available. It has its own cursor, committed in SQLite.
+class CloudRecordPull {
+  static const fullInterval = Duration(days: 1);
+  static const _tables = [
+    'record_types', 'record_sources', 'output_records', 'summary_records',
+  ];
+
+  static Never _invalid() => throw const FormatException('记录同步数据不完整或版本无效');
+
+  static int _id(Object? value) {
+    if (value is! int || value <= 0) _invalid();
+    return value;
+  }
+
+  static int _revision(Object? value, {bool zero = false}) {
+    if (value is! int || value < (zero ? 0 : 1)) _invalid();
+    return value;
+  }
+
+  static String _text(Object? value) {
+    if (value is! String) _invalid();
+    return value;
+  }
+
+  static String _time(Object? value) {
+    final text = _text(value);
+    if (!RegExp(r'(Z|[+-]\d{2}:\d{2})$').hasMatch(text)) _invalid();
+    final date = DateTime.tryParse(text);
+    if (date == null) _invalid();
+    return date.toUtc().toIso8601String();
+  }
+
+  static List<Map<String, dynamic>> _rows(Map domain, String name) {
+    final values = domain[name];
+    if (values is! List || values.any((row) => row is! Map<String, dynamic>)) {
+      _invalid();
+    }
+    return values.cast<Map<String, dynamic>>();
+  }
+
+  static Future<void> pull(Database db, int accountId,
+      {required Future<bool> Function() valid}) async {
+    if (!await valid()) throw StateError('云端账号已变化');
+    final state = await db.query('record_sync_state', where: 'id = 1');
+    final previous = state.isEmpty ? null : state.single;
+    final lastFull = DateTime.tryParse(previous?['last_full_at'] as String? ?? '');
+    final cursor = DateTime.tryParse(previous?['cursor'] as String? ?? '');
+    final full = lastFull == null || cursor == null ||
+        cursor.isBefore(lastFull) || cursor.difference(lastFull) >= fullInterval ||
+        DateTime.now().toUtc().difference(lastFull) >= fullInterval;
+    final headers = await ApiService.authHeaders();
+    if (!await valid() || headers['Authorization'] == null) {
+      throw StateError('云端账号已变化');
+    }
+    final uri = Uri.parse('${ApiService.baseUrl}/sync/changes').replace(
+      queryParameters: {
+        'record_domain': '1',
+        'record_only': '1',
+        if (!full) 'record_since': previous!['cursor'] as String,
+      },
+    );
+    final response = await HttpUtil.get(uri, headers: headers, timeout: ApiService.getTimeout);
+    if (response.statusCode != 200) throw StateError('记录增量读取失败');
+    final raw = jsonDecode(response.body);
+    if (raw is! Map<String, dynamic> || raw['record_domain'] is! Map<String, dynamic>) {
+      // Old server is unknown capability, not a successful empty pull.
+      _invalid();
+    }
+    if (!await valid()) throw StateError('云端账号已变化');
+    await apply(db, raw['record_domain'] as Map<String, dynamic>, accountId,
+        expectedFull: full, valid: valid);
+  }
+
+  static Future<void> apply(Database db, Map<String, dynamic> domain, int accountId,
+      {required bool expectedFull, required Future<bool> Function() valid}) async {
+    if (domain['version'] != 1 || domain['account_id'] != accountId ||
+        domain['full'] != expectedFull) _invalid();
+    final time = _time(domain['server_time']);
+    // Preserve the wire timestamp for the next server query.
+    final wireTime = domain['server_time'] as String;
+    final rows = {for (final table in _tables) table: _rows(domain, table)};
+    final keys = _rows(domain, 'record_external_keys');
+    final links = _rows(domain, 'record_links');
+    final seen = <String, Set<int>>{};
+    for (final table in _tables) {
+      final ids = <int>{};
+      for (final row in rows[table]!) {
+        if (!ids.add(_id(row['id']))) _invalid();
+      }
+      seen[table] = ids;
+    }
+    final keyMap = <(String, int), Map<String, dynamic>>{};
+    for (final key in keys) {
+      final kind = _text(key['kind']);
+      final id = _id(key['record_id']);
+      if (kind != 'output' && kind != 'summary' ||
+          !seen['${kind}_records']!.contains(id) ||
+          keyMap.containsKey((kind, id))) _invalid();
+      keyMap[(kind, id)] = key;
+    }
+    final byOwner = <(String,int), List<Map<String,dynamic>>>{};
+    final uniqueLinks = <(String,int,String,int)>{};
+    for (final link in links) {
+      final kind = _text(link['record_kind']);
+      final id = _id(link['record_id']);
+      final target = _text(link['target_kind']);
+      final targetId = _id(link['target_id']);
+      if (kind != 'output' && kind != 'summary' ||
+          !seen['${kind}_records']!.contains(id) ||
+          !const ['task','habit','session'].contains(target) ||
+          link['available'] is! bool ||
+          !uniqueLinks.add((kind,id,target,targetId))) _invalid();
+      (byOwner[(kind,id)] ??= []).add(link);
+    }
+    if (!await valid()) throw StateError('云端账号已变化');
+    await db.transaction((txn) async {
+      final state = await txn.query('record_sync_state', where: 'id = 1');
+      final previous = state.isEmpty ? null : state.single;
+      if (previous == null && !expectedFull) _invalid();
+      if (previous != null && DateTime.parse(time).isBefore(DateTime.parse(previous['cursor'] as String))) {
+        _invalid();
+      }
+      for (final table in _tables) {
+        // Full missing identities are inconsistencies, never implicit deletes.
+        if (expectedFull) {
+          final mapped = await txn.query(table, columns: ['server_id'],
+              where: 'server_id IS NOT NULL');
+          if (mapped.any((row) => !seen[table]!.contains(row['server_id']))) {
+            throw StateError('完整对账缺少已缓存身份，保留原缓存');
+          }
+        }
+      }
+
+      // Configuration is online-only. Temporarily release changed names
+      // within the same transaction to handle cloud rename swaps safely.
+      for (final table in ['record_types','record_sources']) {
+        for (final remote in rows[table]!) {
+          final id = _id(remote['id']);
+          final prior = await _find(txn,table,id);
+          final revision = _revision(remote['revision']);
+          _checkWritable(prior, revision, null);
+          if (prior != null && prior['name'] != remote['name']) {
+            if (prior['revision'] == revision) _invalid();
+            await txn.update(table, {'name': '\u0000sync-$id'},
+                where: 'id = ?', whereArgs: [prior['id']]);
+          }
+        }
+        for (final remote in rows[table]!) {
+          final values = <String,Object?>{
+            'server_id': _id(remote['id']),
+            'name': validateRecordName(_text(remote['name'])),
+            'revision': _revision(remote['revision']),
+            'disabled_at': remote['disabled_at'] == null ? null : _time(remote['disabled_at']),
+            'created_at': _time(remote['created_at']),
+            'updated_at': _time(remote['updated_at']),
+            'sync_status': 'synced',
+          };
+          if (table == 'record_types') {
+            final kind = _text(remote['kind']);
+            if (kind != 'output' && kind != 'summary') _invalid();
+            values.addAll({'kind': kind, 'icon': _text(remote['icon']),
+              'color': _text(remote['color']), 'sort_order': _revision(remote['sort_order'],zero:true)});
+          }
+          await _upsert(txn,table,values);
+        }
+      }
+      for (final kind in ['output','summary']) {
+        final table = '${kind}_records';
+        for (final remote in rows[table]!) {
+          final id = _id(remote['id']);
+          if (remote['kind'] != kind || !remote.containsKey('deleted_at') ||
+              !remote.containsKey('source_id') || !remote.containsKey('external_id') ||
+              !remote.containsKey('client_request_id')) _invalid();
+          final prior = await _find(txn,table,id);
+          final localRevision = _revision(remote['local_revision']);
+          final sourceRevision = _revision(remote['source_revision'],zero:true);
+          _checkWritable(prior,localRevision,sourceRevision);
+          final type = await _find(txn,'record_types',_id(remote['type_id']));
+          if (type == null || type['kind'] != kind) _invalid();
+          final source = remote['source_id'] == null ? null :
+              await _find(txn,'record_sources',_id(remote['source_id']));
+          final key = keyMap[(kind,id)];
+          if ((source != null) != (key != null) ||
+              (remote['source_id'] != null) != (source != null) ||
+              (remote['external_id'] != null) != (key != null)) _invalid();
+          if ((source != null && sourceRevision < 1) ||
+              (source == null && sourceRevision != 0)) _invalid();
+          if (key != null && (key['source_id'] != remote['source_id'] ||
+              key['external_id'] != remote['external_id'] ||
+              (key['deleted_at'] == null) != (remote['deleted_at'] == null))) _invalid();
+          final values = <String,Object?>{
+            'server_id':id, 'type_id':type['id'], 'source_id':source?['id'],
+            'external_id':remote['external_id'] == null ? null : _text(remote['external_id']),
+            'title':_text(remote['title']), 'source_url':_text(remote['source_url']),
+            'local_note':_text(remote['local_note']),
+            'client_request_id':remote['client_request_id'] == null ? null : _text(remote['client_request_id']),
+            'local_revision':localRevision, 'source_revision':sourceRevision,
+            'created_at':_time(remote['created_at']), 'updated_at':_time(remote['updated_at']),
+            'deleted_at':remote['deleted_at'] == null ? null : _time(remote['deleted_at']),
+            'sync_status':'synced',
+          };
+          if (kind == 'output') {
+            values.addAll({'description':_text(remote['description']),
+              'occurred_date':_text(remote['occurred_date']),
+              'occurred_at':remote['occurred_at'] == null ? null : _time(remote['occurred_at'])});
+          } else {
+            values.addAll({'content_markdown':_text(remote['content_markdown']),
+              'period_start':_text(remote['period_start']), 'period_end':_text(remote['period_end']),
+              'recorded_at':_time(remote['recorded_at'])});
+          }
+          final localId = await _upsert(txn,table,values);
+          final rawTags = remote['tag_ids'];
+          if (rawTags is! List || rawTags.length > 64) _invalid();
+          final tagIds = <int>{};
+          for (final raw in rawTags) {
+            final tag = await _find(txn,'tags',_id(raw));
+            if (tag == null || !tagIds.add(_id(tag['id']))) {
+              throw StateError('记录标签映射未完成');
+            }
+          }
+          final tagTable = '${kind}_record_tags';
+          final existingTags = (await txn.query(tagTable,columns:['tag_id'],
+              where:'record_id = ?',whereArgs:[localId]))
+              .map((row) => row['tag_id'] as int).toSet();
+          if (existingTags.length != tagIds.length ||
+              !existingTags.containsAll(tagIds)) {
+            await txn.delete(tagTable,where:'record_id = ?',whereArgs:[localId]);
+            for (final tagId in tagIds) {
+              await txn.insert(tagTable,{'record_id':localId,'tag_id':tagId});
+            }
+          }
+          await txn.delete('record_external_keys',
+              where:'kind = ? AND record_id = ?',whereArgs:[kind,localId]);
+          if (key != null) {
+            await txn.insert('record_external_keys',{
+              'source_id':source!['id'],'external_id':_text(key['external_id']),
+              'kind':kind,'record_id':localId,'created_at':_time(key['created_at']),
+              'updated_at':_time(key['updated_at']),
+              'deleted_at':key['deleted_at'] == null ? null : _time(key['deleted_at']),
+            });
+          }
+          await txn.delete('cloud_record_links',
+              where:'record_kind = ? AND record_id = ?',whereArgs:[kind,localId]);
+          for (final link in byOwner[(kind,id)] ?? const <Map<String,dynamic>>[]) {
+            await txn.insert('cloud_record_links',{
+              'record_kind':kind,'record_id':localId,'target_kind':link['target_kind'],
+              'target_server_id':link['target_id'],'available':link['available'] == true ? 1 : 0,
+              'created_at':_time(link['created_at']),
+            });
+          }
+        }
+      }
+      if (!await valid()) throw StateError('云端账号已变化');
+      await txn.insert('record_sync_state', {
+        'id':1, 'cursor':wireTime,
+        'last_full_at':expectedFull ? wireTime : previous!['last_full_at'],
+      },conflictAlgorithm:ConflictAlgorithm.replace);
+    });
+  }
+
+  static Future<Map<String,Object?>?> _find(DatabaseExecutor db,String table,int serverId) async {
+    final rows = await db.query(table,where:'server_id = ?',whereArgs:[serverId],limit:2);
+    if (rows.length > 1) _invalid();
+    return rows.isEmpty ? null : rows.single;
+  }
+
+  static void _checkWritable(Map<String,Object?>? prior,int revision,int? sourceRevision) {
+    if (prior == null) return;
+    if (prior['sync_status'] != 'synced') {
+      throw StateError('记录存在本地待处理修改，保留原缓存和游标');
+    }
+    final old = prior[sourceRevision == null ? 'revision' : 'local_revision'] as int;
+    if (revision < old || sourceRevision != null && sourceRevision < (prior['source_revision'] as int)) {
+      throw StateError('远端记录版本回退，保留原缓存和游标');
+    }
+  }
+
+  static Future<int> _upsert(DatabaseExecutor db,String table,Map<String,Object?> values) async {
+    final prior = await _find(db,table,_id(values['server_id']));
+    if (prior == null) return db.insert(table,values);
+    final id = _id(prior['id']);
+    if (values.entries.every((entry) => prior[entry.key] == entry.value)) return id;
+    if (await db.update(table,values,where:'id = ?',whereArgs:[id]) != 1) _invalid();
+    return id;
+  }
+
+  /// Use the same account and database handle captured by the coordinator.
+  static Future<bool> accountValid(Database db,int accountId) async =>
+      DataModeManager().isCloud && db.isOpen &&
+      CloudCacheDb().currentAccountId == accountId &&
+      (await AuthService.getUser())?.id == accountId;
+}
