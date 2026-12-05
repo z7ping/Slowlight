@@ -228,7 +228,7 @@ class CloudCacheDb {
     await _createReflections(db);
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
-    await _createRecordSyncProjection(db);
+    await ensureRecordSyncProjection(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -323,13 +323,13 @@ class CloudCacheDb {
       await RecordSchema.ensureTables(db);
     }
     if (oldVersion < 11) {
-      await _createRecordSyncProjection(db);
+      await ensureRecordSyncProjection(db);
     }
   }
 
   // Account-scoped cursor commits with the new-domain graph. Remote targets
   // are not fake local IDs: Cloud Cache has no work_sessions table.
-  Future<void> _createRecordSyncProjection(Database db) async {
+  static Future<void> ensureRecordSyncProjection(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS record_sync_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
