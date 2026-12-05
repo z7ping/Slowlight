@@ -212,13 +212,14 @@ func TestRecordCapabilitiesAccountBindingAndLegacyResponse(t *testing.T) {
 			RecordDomainVersion int `json:"record_domain_version"`
 			RecordIntentsVersion int `json:"record_intents_version"`
 			RestFactsVersion int `json:"rest_facts_version"`
+			RestHistoryVersion int `json:"rest_history_version"`
 			ReleaseReady bool `json:"release_ready"`
 		} `json:"record_capabilities"`
 	}
 	if err := json.Unmarshal(ok.Body.Bytes(), &response); err != nil { t.Fatal(err) }
 	c := response.Capabilities
 	if c.Version != 1 || c.AccountID != 7 || c.RecordDomainVersion != 1 ||
-		c.RecordIntentsVersion != 1 || c.RestFactsVersion != 1 || c.ReleaseReady {
+		c.RecordIntentsVersion != 1 || c.RestFactsVersion != 1 || c.RestHistoryVersion != 1 || c.ReleaseReady {
 		t.Fatalf("wrong capabilities: %+v", c)
 	}
 	for _, tc := range []struct{ query string; code int }{
