@@ -368,6 +368,8 @@ Color calendarRecordColor(CalendarRecord record, BuildContext context) {
     CalendarRecordType.habit => AppTheme.success,
     CalendarRecordType.focus => SlowlightSemanticColor.focus,
     CalendarRecordType.reflection => AppTheme.warning,
+    CalendarRecordType.output => Theme.of(context).colorScheme.primary,
+    CalendarRecordType.summary => SlowlightSemanticColor.focus,
   };
 }
 
