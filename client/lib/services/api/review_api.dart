@@ -10,6 +10,8 @@ import '../../models/review_window.dart';
 import '../../models/review_core_facts.dart';
 import '../../models/review_overview.dart';
 import '../../models/review_timeline.dart';
+import '../../models/tag.dart';
+import '../../repositories/tag_repository.dart';
 import '../local_review_timeline.dart';
 import '../../repositories/record_repository.dart';
 import '../reminder_local.dart';
@@ -212,6 +214,20 @@ class ReviewApi {
     if(!await valid())throw StateError('回顾账号或日历已变化');
     return ReviewTimelineSelection(window,kind:kind,tagId:tagId,
         extendedCoverage:coverage,modeGeneration:generation);
+  }
+
+  /// TagRepository uses SQLite IDs in Local and server IDs in Cloud,
+  /// exactly the namespace required by the timeline filter.
+  static Future<List<Tag>> getWindowTags(ReviewWindow window) async {
+    final generation=DataModeManager().generation;
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    final tags=await TagRepository().getTags();
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    final ids=<int>{};
+    if(tags.any((tag)=>tag.id<=0||!ids.add(tag.id))) {
+      throw const FormatException('标签身份未确认');
+    }
+    return tags;
   }
 
   static Future<ReviewTimelinePage> getTimelinePage(ReviewTimelineSelection selection,{
