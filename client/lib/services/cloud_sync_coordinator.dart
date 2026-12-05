@@ -216,17 +216,18 @@ class CloudSyncCoordinator {
     }
     isSyncing.value = true;
     final generation = _generation;
+    final modeGeneration = DataModeManager().generation;
     var verified = 0;
     var unknown = 0;
     try {
       final accountId = (await AuthService.getUser())?.id;
       if (accountId == null ||
-          !await _isRunValid(accountId: accountId, generation: generation)) {
+          !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('云端账号不可用，请重新核对');
       }
       final db = await _cache.database;
       if (_cache.currentAccountId != accountId ||
-          !await _isRunValid(accountId: accountId, generation: generation)) {
+          !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('云端账号已变化，原核对结果已作废');
       }
       final intents = await db.query(
@@ -235,7 +236,7 @@ class CloudSyncCoordinator {
             "AND value IN ('0:sent', '1:sent')",
       );
       for (final intent in intents) {
-        if (!await _isRunValid(accountId: accountId, generation: generation)) {
+        if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
           throw StateError('云端账号已变化，原核对结果已作废');
         }
         try {
@@ -244,6 +245,7 @@ class CloudSyncCoordinator {
             db: db,
             accountId: accountId,
             generation: generation,
+            modeGeneration: modeGeneration,
             entityLocalId: intent['entity_local_id'] as int,
             intentValue: value,
             intentUpdatedAt: intent['updated_at'] as String?,
@@ -257,7 +259,7 @@ class CloudSyncCoordinator {
           unknown++;
         }
       }
-      if (!await _isRunValid(accountId: accountId, generation: generation)) {
+      if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('云端账号已变化，原核对结果已作废');
       }
       return SyncReconciliationReport(
@@ -277,14 +279,15 @@ class CloudSyncCoordinator {
     }
     isSyncing.value=true;
     final generation=_generation;
+    final modeGeneration = DataModeManager().generation;
     try{
       final accountId=(await AuthService.getUser())?.id;
-      if(accountId==null||!await _isRunValid(accountId:accountId,generation:generation)){
+      if(accountId==null||!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)){
         throw StateError('云端账号不可用');
       }
       final db=await _cache.database;
       Future<bool> valid() async =>
-        await _isRunValid(accountId:accountId,generation:generation) &&
+        await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) &&
         await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
       await CloudRecordCapability.requirePreview(accountId, valid: valid);
       await CloudCacheDb.resetRecordProjection(db,valid:valid);
@@ -302,14 +305,15 @@ class CloudSyncCoordinator {
     }
     isSyncing.value=true;
     final generation=_generation;
+    final modeGeneration = DataModeManager().generation;
     try{
       final accountId=(await AuthService.getUser())?.id;
-      if(accountId==null || !await _isRunValid(accountId:accountId,generation:generation)){
+      if(accountId==null || !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)){
         throw StateError('云端账号不可用');
       }
       final db=await _cache.database;
       Future<bool> valid() async =>
-          await _isRunValid(accountId:accountId,generation:generation) &&
+          await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) &&
           await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
       final store=CloudRecordIntentStore(db,accountId,valid);
       await CloudRecordCapability.requirePreview(accountId, valid: valid);
@@ -332,14 +336,14 @@ class CloudSyncCoordinator {
     final accountId = (await AuthService.getUser())?.id;
     if (accountId == null ||
         accountId <= 0 ||
-        !await _isRunValid(accountId: accountId, generation: generation)) {
+        !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
     final sync = SyncService();
     await sync.init(startPeriodic: false);
     final db = await _cache.database;
     if (_cache.currentAccountId != accountId ||
-        !await _isRunValid(accountId: accountId, generation: generation)) {
+        !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
 
@@ -356,7 +360,7 @@ class CloudSyncCoordinator {
       await sync.syncBatch(batchSize: 50, expectedAccountId: accountId,
           expectedGeneration: modeGeneration);
       for (final intent in taskIntents) {
-        if (!await _isRunValid(accountId: accountId, generation: generation)) {
+        if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
           return false;
         }
         final localId = intent['entity_local_id'] as int;
@@ -365,6 +369,7 @@ class CloudSyncCoordinator {
             db: db,
             accountId: accountId,
             generation: generation,
+            modeGeneration: modeGeneration,
             entityLocalId: localId,
             intentValue: intent['value'] as String,
             intentUpdatedAt: intent['updated_at'] as String?,
@@ -385,8 +390,9 @@ class CloudSyncCoordinator {
       db: db,
       accountId: accountId,
       generation: generation,
+      modeGeneration: modeGeneration,
     );
-    if (!await _isRunValid(accountId: accountId, generation: generation)) {
+    if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
     attempted += reflection.attempted;
@@ -407,14 +413,14 @@ class CloudSyncCoordinator {
     )) ?? 0;
     final ordinarySucceeded = canPull && await sync.manualSync(
         expectedAccountId: accountId, expectedGeneration: modeGeneration);
-    if (!await _isRunValid(accountId: accountId, generation: generation)) {
+    if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
     _recordPullFailed = false;
     if (_recordsPreview && ordinarySucceeded) {
       try {
         Future<bool> valid() async =>
-            await _isRunValid(accountId: accountId, generation: generation) &&
+            await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) &&
             await CloudRecordPull.accountValid(db, accountId) &&
             generation == _generation;
         // Capability must be confirmed BEFORE freezing/sending any intent.
@@ -430,13 +436,13 @@ class CloudSyncCoordinator {
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
         if (!await RestFactSync().syncNow()) _recordPullFailed = true;
       } catch (error) {
-        if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
+        if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) return false;
         _recordPullFailed = true;
         networkUnreachable |= error is SocketException;
       }
     }
     if (DataModeManager().generation != modeGeneration ||
-        !await _isRunValid(accountId: accountId, generation: generation)) return false;
+        !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) return false;
     _preflightRun = identical(preflight, sync.lastQueueRun) ? null : preflight;
     _intentNetworkUnreachable = networkUnreachable;
     lastIntentRun.value = attempted == 0 && unknown == 0
@@ -449,6 +455,7 @@ class CloudSyncCoordinator {
     required Database db,
     required int accountId,
     required int generation,
+    required int modeGeneration,
     required int entityLocalId,
     required String intentValue,
     required String? intentUpdatedAt,
@@ -486,14 +493,14 @@ class CloudSyncCoordinator {
     }
     final serverId = rows.first['server_id'] as int?;
     if (serverId == null || serverId <= 0) return false;
-    if (!await _isRunValid(accountId: accountId, generation: generation)) {
+    if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
 
     // A lost PATCH receipt is reconciled by this GET on the next pass.
     // Completion is never re-enqueued as an unrelated ordinary field update.
     final remote = await TaskApi.getTask(serverId, expectedAccountId: accountId);
-    if (!await _isRunValid(accountId: accountId, generation: generation) ||
+    if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) ||
         !await _isTaskIntentCurrent(
           db,
           entityLocalId,
@@ -517,7 +524,7 @@ class CloudSyncCoordinator {
           expectedCompletedAt: remote.completedAt,
           expectedAccountId: accountId,
           beforeSend: () async {
-            if (!await _isRunValid(accountId: accountId, generation: generation) ||
+            if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) ||
                 _cache.currentAccountId != accountId || !db.isOpen) {
               throw StateError('任务完成意图已变化，取消旧请求');
             }
@@ -533,7 +540,7 @@ class CloudSyncCoordinator {
               }
               reserved = true;
             }
-            if (!await _isRunValid(accountId: accountId, generation: generation) ||
+            if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) ||
                 !await _isTaskIntentCurrent(db, entityLocalId,
                     expectedIntentValue, intentUpdatedAt)) {
               throw StateError('任务完成意图已变化，取消旧请求');
@@ -542,7 +549,7 @@ class CloudSyncCoordinator {
         );
       } catch (error) {
         if (reserved && NetworkRetry.requestNotSent(error) &&
-            await _isRunValid(accountId: accountId, generation: generation)) {
+            await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
           await db.update(
             'sync_intents',
             {'value': intentValue},
@@ -559,11 +566,11 @@ class CloudSyncCoordinator {
     }
     if (applied.id != serverId ||
         applied.isCompleted != desiredCompleted ||
-        !await _isRunValid(accountId: accountId, generation: generation)) {
+        !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
     return db.transaction((txn) async {
-      if (!await _isRunValid(accountId: accountId, generation: generation) ||
+      if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration) ||
           _cache.currentAccountId != accountId || !db.isOpen) return false;
       final removed = await _deleteTaskIntent(
         txn,
@@ -582,7 +589,7 @@ class CloudSyncCoordinator {
         "WHERE id = ? AND deleted_at IS NULL",
         [applied.completedAt?.toUtc().toIso8601String(), entityLocalId],
       );
-      if (!await _isRunValid(accountId: accountId, generation: generation)) {
+      if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('任务完成回执已过期');
       }
       return true;
@@ -594,6 +601,7 @@ class CloudSyncCoordinator {
     required Database db,
     required int accountId,
     required int generation,
+    required int modeGeneration,
   }) async {
     final intents = await db.query(
       'sync_intents',
@@ -605,7 +613,7 @@ class CloudSyncCoordinator {
     var failed = 0;
     var networkUnreachable = false;
     for (final intent in intents) {
-      if (!await _isRunValid(accountId: accountId, generation: generation))
+      if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration))
         break;
       final localId = intent['entity_local_id'] as int;
       final rows = await db.query(
@@ -651,7 +659,7 @@ class CloudSyncCoordinator {
           .map((value) => value.toInt())
           .toList(growable: false);
 
-      if(!await _isRunValid(accountId:accountId,generation:generation))break;
+      if(!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration))break;
       attempted++;
       try {
         final remote = await ReflectionApi.create(
@@ -671,7 +679,7 @@ class CloudSyncCoordinator {
               ) ??
               '${SyncService().deviceId}:reflection:$localId',
         );
-        if (!await _isRunValid(accountId: accountId, generation: generation))
+        if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration))
           break;
         if (remote.id<=0||remote.content!=(row['content'] as String? ?? '')||
             remote.entryType!=(row['entry_type'] as String? ?? 'reflection')||
@@ -681,8 +689,7 @@ class CloudSyncCoordinator {
         await _reflectionCache.markCreateSynced(db, localId, remote,
             expectedIntent: intent,
             valid: () async => _cache.currentAccountId == accountId &&
-                db.isOpen && await _isRunValid(
-                    accountId: accountId, generation: generation));
+                db.isOpen && await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration));
       } catch (error) {
         failed++;
         networkUnreachable |= error is SocketException;
@@ -746,10 +753,13 @@ class CloudSyncCoordinator {
   Future<bool> _isRunValid({
     required int accountId,
     required int generation,
+    int? modeGeneration,
   }) async {
-    if (!DataModeManager().isCloud || generation != _generation) return false;
+    if (!DataModeManager().isCloud || generation != _generation ||
+        (modeGeneration != null && modeGeneration != DataModeManager().generation)) return false;
     final user = await AuthService.getUser();
     return DataModeManager().isCloud && generation == _generation &&
+        (modeGeneration == null || modeGeneration == DataModeManager().generation) &&
         user != null && user.id == accountId;
   }
 
