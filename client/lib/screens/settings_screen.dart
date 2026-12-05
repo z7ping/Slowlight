@@ -12,6 +12,7 @@ import '../models/user.dart';
 import '../models/record_draft.dart';
 import '../repositories/record_repository.dart';
 import '../widgets/record_configuration_dialog.dart';
+import '../widgets/local_record_import_dialog.dart';
 import '../main.dart' show AuthGate, authStateNotifier;
 import '../services/auth_service.dart';
 import '../services/app_error_logger.dart';
@@ -72,6 +73,7 @@ String accountEmailLabel(String email) {
 
 class SettingsScreen extends StatefulWidget {
   final String initialSection;
+  final VoidCallback? onRecordsChanged;
   // Explicit seams for validating the existing Settings data sources without
   // replacing the production AI store or cloud conflict repository.
   final Future<AiConfig> Function()? aiConfigLoader;
@@ -82,6 +84,7 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     this.initialSection = 'appearance',
+    this.onRecordsChanged,
     this.aiConfigLoader,
     this.conflictLoader,
     this.logoutAction,
@@ -2021,6 +2024,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing:const Icon(LucideIcons.chevronRight),
                   onTap:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind)),
               ],
+              if (DataModeManager().isLocal) ...[
+                FxSeparator.horizontal(height:1),
+                FxListTile(key:const ValueKey('settings.records.import'),
+                  density:FxListTileDensity.detailed,
+                  leading:const Icon(LucideIcons.fileText),
+                  title:'导入记录', subtitle:'选择本地 JSON 文件，预览后确认',
+                  trailing:const Icon(LucideIcons.chevronRight),
+                  onTap:_switchingMode?null:_openRecordImport),
+              ],
             ]))
           else
             Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.md,children:[
@@ -2030,10 +2042,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label:recordConfigurationTitle(kind),variant:FxButtonVariant.outline,
                   size:FxButtonSize.sm,
                   onPressed:_switchingMode?null:()=>RecordConfigurationDialog.show(context,kind)),
+              if (DataModeManager().isLocal)
+                FxButton(key:const ValueKey('settings.records.import'),
+                  label:'导入记录',variant:FxButtonVariant.outline,size:FxButtonSize.sm,
+                  onPressed:_switchingMode?null:_openRecordImport),
             ]),
         ],
       ],
     );
+  }
+
+  Future<void> _openRecordImport() async {
+    if (_switchingMode || !DataModeManager().isLocal) return;
+    final attempted = await LocalRecordImportDialog.show(context);
+    if (mounted && attempted) widget.onRecordsChanged?.call();
   }
 
   Widget _syncPanel() => ListenableBuilder(
