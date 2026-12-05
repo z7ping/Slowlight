@@ -18,10 +18,13 @@ class ReviewWindow {
   final String? accountTimezone;
   final int? accountId;
   final tz.Location? _location;
+  final UtcRange utcRange;
+  ({ReviewWindow current,ReviewWindow previous})? _comparison;
 
-  const ReviewWindow._(this.period, this._first, this._until,
+  ReviewWindow._(this.period, this._first, this._until,
       this._naturalUntil, this._today, this.accountTimezone,
-      this.accountId, this._location);
+      this.accountId, this._location)
+      : utcRange=_buildUtcRange(_first,_until,_location);
 
   static const maxDays = 366;
 
@@ -85,7 +88,7 @@ class ReviewWindow {
         accountTimezone,accountId,location);
     // A civil day can be skipped by a timezone transition. Never silently
     // normalize its requested boundary to another calendar date.
-    result.utcRange;
+    result._comparison=result._buildComparison();
     return result;
   }
 
@@ -97,18 +100,18 @@ class ReviewWindow {
   bool get periodOpen => _naturalUntil.isAfter(_today);
   bool get isCloud => accountId!=null;
 
-  DateTime _boundary(DateTime day) {
-    final value=_location==null?
+  static DateTime _boundary(DateTime day,tz.Location? location) {
+    final value=location==null?
         LocalTimeBoundary.dayStart(day):
-        tz.TZDateTime(_location!,day.year,day.month,day.day);
+        tz.TZDateTime(location,day.year,day.month,day.day);
     if (LocalTimeBoundary.dateKey(value)!=LocalTimeBoundary.dateKey(day)) {
       throw const FormatException('日历边界无法确定');
     }
     return value;
   }
 
-  UtcRange get utcRange {
-    final start=_boundary(_first),end=_boundary(_until);
+  static UtcRange _buildUtcRange(DateTime first,DateTime until,tz.Location? location) {
+    final start=_boundary(first,location),end=_boundary(until,location);
     if(!end.isAfter(start))throw const FormatException('日历时间范围无效');
     return LocalTimeBoundary.range(start,end);
   }
@@ -116,7 +119,9 @@ class ReviewWindow {
   /// Compare equal civil-day coverage, never a partial week/month to a full
   /// prior period. If the previous natural period is shorter, both sides
   /// are shortened to the same number of days; the full overview is unchanged.
-  ({ReviewWindow current,ReviewWindow previous})? get comparison {
+  ({ReviewWindow current,ReviewWindow previous})? get comparison => _comparison;
+
+  ({ReviewWindow current,ReviewWindow previous})? _buildComparison() {
     if(includesFuture)return null;
     final priorStart=switch(period) {
       ReviewPeriod.today=>_add(_first,-1),
