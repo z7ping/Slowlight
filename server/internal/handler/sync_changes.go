@@ -38,6 +38,26 @@ type SyncChangesResponse struct {
 // 删除必须通过 tombstone 显式返回，客户端不得用“本次列表中缺失”推断删除。
 func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 	userID := c.GetUint("userID")
+	// Explicit metadata-only handshake. Older clients never request it;
+	// capability flags describe implemented contracts, not rollout approval.
+	if c.Query("record_capabilities") != "" {
+		account, err := strconv.ParseUint(c.Query("record_account_id"), 10, 64)
+		if c.Query("record_capabilities") != "1" || err != nil || account == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid record capability request"})
+			return
+		}
+		if account != uint64(userID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "record account mismatch"})
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"record_capabilities": gin.H{
+			"version": 1, "account_id": userID,
+			"record_domain_version": 1, "record_intents_version": 1,
+			"rest_facts_version": 0, "release_ready": false,
+		}})
+		return
+	}
 	serverTime := time.Now().UTC()
 	since := time.Time{}
 	if raw := c.Query("since"); raw != "" {

@@ -191,3 +191,42 @@ func TestRecordSyncKeysetPagesPreserveOwnerGraph(t *testing.T){
 		if w:=send(q);w.Code!=400{t.Fatalf("invalid query %q status %d",q,w.Code)}
 	}
 }
+
+func TestRecordCapabilitiesAccountBindingAndLegacyResponse(t *testing.T) {
+	// Metadata-only path needs no database, so the test also proves it
+	// never loads an ordinary projection.
+	r := newSyncChangesRouter(NewSyncChangesHandler(nil), 7)
+	send := func(query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/sync/changes?"+query, nil))
+		return w
+	}
+	ok := send("record_capabilities=1&record_account_id=7")
+	if ok.Code != http.StatusOK || ok.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("capability response %d", ok.Code)
+	}
+	var response struct {
+		Capabilities struct {
+			Version int `json:"version"`
+			AccountID uint `json:"account_id"`
+			RecordDomainVersion int `json:"record_domain_version"`
+			RecordIntentsVersion int `json:"record_intents_version"`
+			RestFactsVersion int `json:"rest_facts_version"`
+			ReleaseReady bool `json:"release_ready"`
+		} `json:"record_capabilities"`
+	}
+	if err := json.Unmarshal(ok.Body.Bytes(), &response); err != nil { t.Fatal(err) }
+	c := response.Capabilities
+	if c.Version != 1 || c.AccountID != 7 || c.RecordDomainVersion != 1 ||
+		c.RecordIntentsVersion != 1 || c.RestFactsVersion != 0 || c.ReleaseReady {
+		t.Fatalf("wrong capabilities: %+v", c)
+	}
+	for _, tc := range []struct{ query string; code int }{
+		{"record_capabilities=1&record_account_id=8", 403},
+		{"record_capabilities=1", 400},
+		{"record_capabilities=1&record_account_id=0", 400},
+		{"record_capabilities=2&record_account_id=7", 400},
+	} {
+		if w := send(tc.query); w.Code != tc.code { t.Fatalf("query %s: %d", tc.query, w.Code) }
+	}
+}

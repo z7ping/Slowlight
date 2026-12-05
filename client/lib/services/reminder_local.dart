@@ -4,7 +4,7 @@ import '../models/actual_rest.dart';
 import '../utils/local_time_boundary.dart';
 import '../db/local_db.dart';
 
-/// 休息提醒本地数据访问 — 先写本地，再异步同步服务端
+/// 休息提醒设备本地数据访问；历史同步字段保留，不代表服务端回执。
 class ReminderLocal {
   static final ReminderLocal _instance = ReminderLocal._();
   factory ReminderLocal() => _instance;
@@ -542,47 +542,6 @@ class ReminderLocal {
       return {'best_work_seconds': 0, 'longest_streak': 0};
     }
   }
-  // ── 同步队列 ──
-
-  /// 获取未同步的会话记录
-  Future<List<Map<String, dynamic>>> getPendingSync({int limit = 50}) async {
-    try {
-      final db = await LocalDb().database;
-      return await db.query(
-        'reminder_sessions',
-        where: 'synced = 0 AND ended_at IS NOT NULL',
-        orderBy: 'id ASC',
-        limit: limit,
-      );
-    } catch (e) {
-      return [];
-    }
-  }
-
-  /// 标记已同步
-  Future<void> markSynced(int localId, int serverId) async {
-    try {
-      final db = await LocalDb().database;
-      await db.update(
-        'reminder_sessions',
-        {'synced': 1, 'server_id': serverId},
-        where: 'id = ?',
-        whereArgs: [localId],
-      );
-    } catch (e) {
-      // 表不存在时忽略
-    }
-  }
-
-  /// 获取未同步记录数
-  Future<int> getPendingCount() async {
-    try {
-      final db = await LocalDb().database;
-      final result = await db.rawQuery(
-          'SELECT COUNT(*) as count FROM reminder_sessions WHERE synced = 0 AND ended_at IS NOT NULL');
-      return (result.first['count'] as int?) ?? 0;
-    } catch (e) {
-      return 0;
-    }
-  }
+  // Legacy synced/server_id fields are retained for recovery and diagnostics.
+  // No new writes may mark an unowned history row as synced.
 }
