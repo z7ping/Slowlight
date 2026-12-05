@@ -57,10 +57,11 @@ class ReviewApi {
   static Future<ReviewWindow> resolveWindow(ReviewPeriod period, {
     DateTime? now, String? customStart, String? customEnd,
   }) async {
+    final instant=now??DateTime.now();
     final mode=DataModeManager();
     final generation=mode.generation;
     if(mode.isLocal) {
-      return ReviewWindow.resolve(period,now:now,
+      return ReviewWindow.resolve(period,now:instant,
           customStart:customStart,customEnd:customEnd);
     }
     final account=await AuthService.captureCloudAccountId();
@@ -69,7 +70,7 @@ class ReviewApi {
         !mode.isCloud||mode.generation!=generation) {
       throw StateError('云端账号或时区未确认');
     }
-    return ReviewWindow.resolve(period,now:now,accountId:account,
+    return ReviewWindow.resolve(period,now:instant,accountId:account,
         accountTimezone:user.timezone,customStart:customStart,customEnd:customEnd);
   }
 
