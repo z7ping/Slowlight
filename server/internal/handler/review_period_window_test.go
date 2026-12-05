@@ -106,6 +106,28 @@ func TestReviewCoreCountsCanonicalAccountWindow(t *testing.T){
 		delete(want,row.Kind)
 	}
 	if len(want)!=0{t.Fatalf("missing kinds %+v",want)}
+	trendQ:=cloneReviewQuery(q)
+	trendQ.Set("projection","core_trend")
+	trendQ.Set("bucket_days","1")
+	trendQ.Set("from_day","2026-08-20")
+	trendQ.Set("from_utc",start.AddDate(0,0,-1).Format(time.RFC3339))
+	tw:=reviewTestRequest(r,trendQ)
+	var trend struct{
+		BucketDays int `json:"bucket_days"`
+		Buckets []reviewTrendBucket `json:"buckets"`
+	}
+	if tw.Code!=200||json.Unmarshal(tw.Body.Bytes(),&trend)!=nil||trend.BucketDays!=1||len(trend.Buckets)!=2{
+		t.Fatalf("trend %d %s",tw.Code,tw.Body.String())
+	}
+	if trend.Buckets[0]!=(reviewTrendBucket{FromDay:"2026-08-20",UntilDay:"2026-08-21"})||
+		trend.Buckets[1]!=(reviewTrendBucket{FromDay:"2026-08-21",UntilDay:"2026-08-22",TaskCount:1,HabitCount:2,ObservationCount:45}){
+		t.Fatalf("unexpected trend %+v",trend.Buckets)
+	}
+	trendQ.Set("bucket_days","0")
+	if tw:=reviewTestRequest(r,trendQ);tw.Code!=400{t.Fatalf("invalid bucket %d",tw.Code)}
+	trendQ.Set("bucket_days","1")
+	trendQ.Set("account_id",fmt.Sprint(other.ID))
+	if tw:=reviewTestRequest(r,trendQ);tw.Code!=403{t.Fatalf("foreign trend %d",tw.Code)}
 	timeline:=reviewTestAllFacts(t,r,q,false,7)
 	assertReviewFactCounts(t,timeline,result.Counts)
 	for _,row:=range timeline {
