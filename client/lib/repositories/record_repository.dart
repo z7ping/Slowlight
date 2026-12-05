@@ -133,17 +133,23 @@ class RecordRepository {
 
   /// Search only the current account's visible projection. Date membership
   /// follows dayFacts: an output's occurrence day or a summary's period start.
-  /// Keep a bounded, explicitly partial result rather than reporting a false
-  /// complete count when a large history exceeds the display budget.
+  /// Search pages use a stable (day,id) cursor within each kind.
+  /// An unbounded projection is allowed only for a finite calendar range.
   Future<RecordLookupResult> lookup({
-    String? query, String? startDay, String? endDay, int limit = 500,
+    String? query, String? startDay, String? endDay,
+    RecordKind? onlyKind, String? beforeDay, int? beforeId, int? limit = 20,
   }) => _read(() async {
     final keyword = query?.trim();
     final dateRange = startDay != null && endDay != null;
-    if (limit < 1 || limit > 1000 ||
+    final cursor = beforeDay != null && beforeId != null;
+    if ((limit == null && !dateRange) ||
+        (limit != null && (limit < 1 || limit > 1000)) ||
         ((startDay != null || endDay != null) &&
           (!dateRange || !validRecordDay(startDay!) ||
             !validRecordDay(endDay!) || startDay!.compareTo(endDay!) > 0)) ||
+        ((beforeDay != null || beforeId != null) &&
+          (!cursor || onlyKind == null || !validRecordDay(beforeDay!) ||
+            beforeId! <= 0)) ||
         (!dateRange && (keyword == null || keyword.isEmpty))) {
       invalidRecord();
     }
@@ -152,7 +158,7 @@ class RecordRepository {
     return db.transaction((txn) async {
       final rows = <RecordListItem>[];
       final incomplete = <RecordKind>{};
-      for (final kind in RecordKind.values) {
+      for (final kind in RecordKind.values.where((k) => onlyKind == null || k == onlyKind)) {
         final table = CloudRecordIntentStore.table(kind);
         final tags = CloudRecordIntentStore.tagTable(kind);
         final output = kind == RecordKind.output;
@@ -165,6 +171,10 @@ class RecordRepository {
           where.add('r.$date BETWEEN ? AND ?');
           args.addAll([startDay, endDay]);
         }
+        if (cursor) {
+          where.add('(r.$date < ? OR (r.$date = ? AND r.id < ?))');
+          args.addAll([beforeDay, beforeDay, beforeId]);
+        }
         if (keyword != null && keyword.isNotEmpty) {
           final fields = ['r.title', 'r.$body', 'r.local_note', 't.name', 's.name'];
           final matches = [
@@ -176,21 +186,23 @@ class RecordRepository {
           args.addAll(List.filled(matches.length, keyword));
         }
         final found = await txn.rawQuery(
-          'SELECT r.id,r.title,r.$date AS day,r.$instant AS instant,r.sync_status,'
+          'SELECT r.id,r.title,r.$date AS day,r.$instant AS instant,r.sync_status,r.source_id,'
           't.name AS type_name,s.name AS source_name '
           'FROM $table r JOIN record_types t ON t.id=r.type_id '
           'LEFT JOIN record_sources s ON s.id=r.source_id '
-          'WHERE ${where.join(' AND ')} ORDER BY r.$date DESC,r.id DESC LIMIT ?',
-          [...args, limit + 1],
+          'WHERE ${where.join(' AND ')} ORDER BY r.$date DESC,r.id DESC'
+          '${limit == null ? '' : ' LIMIT ?'}',
+          [...args, if (limit != null) limit + 1],
         );
-        if (found.length > limit) incomplete.add(kind);
-        for (final row in found.take(limit)) {
+        if (limit != null && found.length > limit) incomplete.add(kind);
+        for (final row in limit == null ? found : found.take(limit)) {
           rows.add((
             kind: kind, id: row['id'] as int, scope: scope,
             title: row['title'] as String, day: row['day'] as String,
             instant: row['instant'] as String? ?? '',
             typeName: row['type_name'] as String,
-            sourceName: row['source_name'] as String? ?? '手动记录',
+            sourceName: row['source_id'] == null ? '手动记录'
+                : row['source_name'] as String? ?? '来源未确认',
             syncStatus: row['sync_status'] as String,
           ));
         }
