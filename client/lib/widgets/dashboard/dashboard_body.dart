@@ -8,6 +8,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/habit.dart';
 import '../../models/task.dart';
 import '../../models/today_timeline_item.dart';
+import '../../models/record_draft.dart';
+import '../../repositories/record_repository.dart';
 import '../../services/api/analytics_api.dart';
 import '../../services/api/review_api.dart';
 import '../../services/data_service.dart';
@@ -34,6 +36,8 @@ class DashboardBody extends StatefulWidget {
   final Future<List<TodayTimelineItem>> Function()? timelineLoader;
   final VoidCallback? onQuickAdd;
   final VoidCallback? onWriteObservation;
+  final bool recordsEnabled;
+  final void Function(RecordKind,int)? onRecordTap;
   final VoidCallback? onStartFocus;
   final FutureOr<void> Function()? onRefresh;
   final bool tasksLoading;
@@ -63,6 +67,8 @@ class DashboardBody extends StatefulWidget {
     this.timelineLoader,
     this.onQuickAdd,
     this.onWriteObservation,
+    this.recordsEnabled=false,
+    this.onRecordTap,
     this.onStartFocus,
     this.onRefresh,
     this.tasksLoading = false,
@@ -89,6 +95,11 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _timelineLoadFailed = false;
   bool _timelineExpanded = false;
   List<TodayTimelineItem> _timeline = const [];
+  List<TodayTimelineItem> _recordTimeline=const [];
+  int? _outputCount,_recordTotal;
+  bool _recordLoading=false,_recordFailed=false;
+  String? _recordDay;
+  List<TodayTimelineItem> get _combinedTimeline=>TodayTimelineItem.sorted([..._timeline,..._recordTimeline]);
   List<Map<String, dynamic>> _dimensions = const [];
   List<Insight> _insights = const [];
   Map<String, dynamic> _facts = const {};
@@ -200,7 +211,40 @@ class _DashboardBodyState extends State<DashboardBody> {
       });
     }
 
-    await Future.wait([loadDimensions(), loadReview(), loadTimeline()]);
+    Future<void> loadRecords() async {
+      if(!widget.recordsEnabled)return;
+      final day=recordDay(DateTime.now());
+      if(mounted)setState((){
+        if(_recordDay!=day){
+          _recordTimeline=const [];_outputCount=null;_recordTotal=null;_recordDay=day;
+        }
+        _recordLoading=true;_recordFailed=false;
+      });
+      try{
+        final repo=await RecordRepository.open();
+        final facts=await repo.dayFacts(day);
+        final items=facts.rows.map((r){
+          final instant=DateTime.tryParse(r['instant'] as String? ?? '')?.toLocal();
+          final known=instant!=null&&recordDay(instant)==day;
+          final meta=[r['type_name'] as String,
+            r['source_name'] as String? ?? '手动记录',
+            if(r['sync_status']=='pending')'待同步',
+            if(r['sync_status']=='conflict')'待核对'].join(' · ');
+          return TodayTimelineItem(id:'${r['kind']}:${r['id']}',
+            kind:r['kind'] as String,title:r['title'] as String,durationMinutes:0,
+            occurredAt:known?instant!:DateTime.parse(day),
+            timeKnown:known,recordMeta:meta);
+        }).toList();
+        if(!mounted||version!=_loadVersion)return;
+        setState((){_recordTimeline=items;_outputCount=facts.outputCount;
+          _recordTotal=facts.total;_recordLoading=false;});
+      }catch(_){
+        if(!mounted||version!=_loadVersion)return;
+        setState((){_recordLoading=false;_recordFailed=true;});
+      }
+    }
+
+    await Future.wait([loadDimensions(), loadReview(), loadTimeline(),loadRecords()]);
   }
 
   Widget _card(Widget child, {EdgeInsetsGeometry? padding}) {
@@ -357,6 +401,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       ('任务完成', _factNumber('task_completed')),
       ('专注分钟', _factNumber('focus_minutes')),
       ('习惯记录', _factNumber('habit_checked')),
+      if(widget.recordsEnabled)('成果',_recordFailed?'—':_outputCount?.toString()??'—'),
     ];
     return _card(
       Column(
@@ -420,15 +465,18 @@ class _DashboardBodyState extends State<DashboardBody> {
   }
 
   Widget _timelineCard({bool mobile = false}) {
+    final combined=_combinedTimeline;
+    final failed=_timelineLoadFailed||_recordFailed;
+    final loading=_timelineLoading||_recordLoading;
     final previewLimit = mobile ? 3 : 5;
     final items = _timelineExpanded
-        ? _timeline
-        : _timeline.take(previewLimit).toList(growable: false);
-    final status = _timelineLoadFailed
-        ? (_timeline.isEmpty ? '读取失败' : '上次数据')
-        : _timelineLoading
+        ? combined
+        : combined.take(previewLimit).toList(growable: false);
+    final status = failed
+        ? (combined.isEmpty ? '读取失败' : '上次数据')
+        : loading
             ? '读取中'
-            : '${_timeline.length} 条记录';
+            : '${_timeline.length+(_recordTotal??0)} 条记录';
     final header = FxSectionHeader(
       title: '今天的轨迹',
       titleStyle: mobile
@@ -455,10 +503,10 @@ class _DashboardBodyState extends State<DashboardBody> {
                     onPressed: widget.onViewReview,
                   ),
                 if (widget.onWriteObservation != null &&
-                    (_timeline.isNotEmpty || _timelineLoading || _timelineLoadFailed))
+                    (widget.recordsEnabled || combined.isNotEmpty || loading || failed))
                   FxIconButton(
                     icon: LucideIcons.penLine,
-                    tooltip: '记录观察',
+                    tooltip: widget.recordsEnabled?'快速记录':'记录观察',
                     onPressed: widget.onWriteObservation,
                   ),
               ],
@@ -467,20 +515,20 @@ class _DashboardBodyState extends State<DashboardBody> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_timelineLoadFailed)
+        if (failed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_timeline.isEmpty ? '轨迹暂时没有读到' : '轨迹刷新未确认',
+                Text(combined.isEmpty ? '轨迹暂时没有读到' : '轨迹刷新未确认',
                     style: SlowlightTypography.secondary(context)
                         .copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: SlowlightSpacing.xs),
                 Text(
-                    _timeline.isEmpty
+                    combined.isEmpty
                         ? '已有任务和习惯仍可使用，记录没有被清空。'
-                        : '以下为上次成功读取的记录，请重新加载核对。',
+                        : '以下包含已读取记录；部分来源未确认，请重新加载核对。',
                     style: SlowlightTypography.caption(context)),
                 FxButton(
                   label: '重新加载',
@@ -493,7 +541,7 @@ class _DashboardBodyState extends State<DashboardBody> {
               ],
             ),
           ),
-        if (_timelineLoading && _timeline.isEmpty)
+        if (loading && combined.isEmpty)
           mobile
               ? const FxSkeletonGroup(
                   child: FxSkeletonList(kind: FxSkeletonRowKind.timeline),
@@ -507,7 +555,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                     ),
                   ],
                 )
-        else if (_timeline.isEmpty && !_timelineLoadFailed)
+        else if (combined.isEmpty && !failed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
             child: Column(
@@ -519,9 +567,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                 const SizedBox(height: SlowlightSpacing.xs),
                 Text('先记住一件真实发生的事就好。',
                     style: SlowlightTypography.caption(context)),
-                if (widget.onWriteObservation != null)
+                if (widget.onWriteObservation != null && !widget.recordsEnabled)
                   FxButton(
-                    label: '记录观察',
+                    label: widget.recordsEnabled?'快速记录':'记录观察',
                     variant: FxButtonVariant.outline,
                     size: FxButtonSize.sm,
                     onPressed: widget.onWriteObservation,
@@ -529,13 +577,15 @@ class _DashboardBodyState extends State<DashboardBody> {
               ],
             ),
           ),
-        if (_timeline.isNotEmpty) ...[
+        if((_recordTotal??0)>_recordTimeline.length)
+          Text('成果与总结仅展示最多 100 条，数量为当日总数。',style:SlowlightTypography.caption(context)),
+        if (combined.isNotEmpty) ...[
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0 && !mobile)
               FxSeparator.horizontal(color: fxDivider(context)),
             _timelineRow(items[i], mobile: mobile),
           ],
-          if (_timeline.length > previewLimit)
+          if (combined.length > previewLimit)
             Align(
               alignment: Alignment.centerLeft,
               child: FxButton(
@@ -581,6 +631,21 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   Widget _timelineRow(TodayTimelineItem item, {bool mobile = false}) {
     final theme = Theme.of(context);
+    if(item.kind=='output'||item.kind=='summary'){
+      final id=int.tryParse(item.id.split(':').last);
+      return Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+        if(mobile)SizedBox(width:42,child:Text(item.timeLabel,style:SlowlightTypography.caption(context)))
+        else Icon(LucideIcons.bookOpen,size:16,color:theme.colorScheme.onSurfaceVariant),
+        Expanded(child:FxListTile(
+          key:ValueKey('today.timeline.row.${item.id}'),
+          density:FxListTileDensity.detailed,
+          title:item.title,
+          subtitle:'${item.category} · ${item.recordMeta??''}${mobile?'':' · '+item.timeLabel}',
+          trailing:const Icon(LucideIcons.chevronRight,size:16),
+          onTap:id==null||widget.onRecordTap==null?null:()=>widget.onRecordTap!(
+            item.kind=='output'?RecordKind.output:RecordKind.summary,id))),
+      ]);
+    }
     if (mobile) {
       // The Android prototype uses a time column, then title and type.
       // Desktop intentionally keeps the existing icon-led timeline.

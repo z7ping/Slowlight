@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { cliApi } from './cli_session.js';
-import { apiRoutes, routeCommand, routePath } from './routes.js';
+import { apiRoutes, recordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
 
 type Options = {
   query?: string[];
@@ -82,13 +82,13 @@ function guardBusinessWrite(method: string, path: string, body: Record<string, u
   }
 }
 
-export function registerApiCommands(program: Command): void {
+export function registerApiCommands(program: Command, routes: readonly ApiRoute[] = apiRoutes): void {
   const api = program.command('api').description('完整服务端 API 命令');
   api.command('list')
     .description('列出当前版本所有路由、命令及授权方式')
     .option('--json', '输出 JSON')
     .action(({ json }: { json?: boolean }) => {
-      const items = apiRoutes.map(route => {
+      const items = routes.map(route => {
         const { group, action, params } = routeCommand(route);
         return {
           ...route,
@@ -101,7 +101,7 @@ export function registerApiCommands(program: Command): void {
     });
 
   const groups = new Map<string, Command>();
-  for (const route of apiRoutes) {
+  for (const route of routes) {
     const { group, action, params } = routeCommand(route);
     let resource = groups.get(group);
     if (!resource) {
@@ -140,7 +140,10 @@ export function registerApiCommands(program: Command): void {
         throw new Error('请求超时必须为 1 至 600 秒的整数。');
       }
       const path = routePath(route, values) + queryString(options);
-      const mode = sessionInbox || route.auth === 'session' || route.mcpScope?.startsWith('mcp:')
+      const recordRoute = recordRoutes.includes(route);
+      const mode = recordRoute && route.auth === 'business'
+        ? (process.env.SLOWLIGHT_SESSION_TOKEN?.trim() && !process.env.SLOWLIGHT_TOKEN?.trim() ? 'session' : 'business')
+        : sessionInbox || route.auth === 'session' || route.mcpScope?.startsWith('mcp:')
         ? 'session'
         : route.auth === 'public' ? 'public'
           : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';

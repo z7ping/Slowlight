@@ -22,11 +22,12 @@ type recordTypeDraft struct {
 func saveRecordType(db *gorm.DB,userID uint,kind string,id uint,expected int,draft recordTypeDraft) (model.RecordType,error) {
 	var result model.RecordType
 	name,err := recordName(draft.Name)
-	if _,kindErr := recordSpecFor(kind); kindErr != nil || err != nil ||
-		!recordText(draft.Icon,50) || !recordText(draft.Color,20) ||
+	color,validVisual := normalizeRecordTypeVisual(draft.Icon,draft.Color)
+	if _,kindErr := recordSpecFor(kind); kindErr != nil || err != nil || !validVisual ||
 		draft.SortOrder < 0 || (id == 0 && expected != 0) || (id != 0 && expected < 1) {
 		return result,errRecordInput
 	}
+	draft.Color=color
 	err = recordTransaction(db,userID,func(tx *gorm.DB,_ *time.Location) error {
 		var current model.RecordType
 		if id != 0 {

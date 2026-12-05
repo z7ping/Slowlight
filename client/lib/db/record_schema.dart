@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+typedef RecordTagUndoEntry = ({String kind, int recordId, int revision});
+
 /// Shared additive schema for Local Data and account-scoped Cloud Cache.
 /// Both databases use local IDs for relationships; server IDs are nullable
 /// mapping fields. Neither database seeds business types or data sources.
@@ -50,6 +52,7 @@ abstract final class RecordSchema {
         source_url TEXT NOT NULL DEFAULT '',
         local_note TEXT NOT NULL DEFAULT '',
         client_request_id TEXT UNIQUE,
+        request_fingerprint TEXT,
         source_revision INTEGER NOT NULL DEFAULT 0,
         local_revision INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
@@ -75,6 +78,7 @@ abstract final class RecordSchema {
         source_url TEXT NOT NULL DEFAULT '',
         local_note TEXT NOT NULL DEFAULT '',
         client_request_id TEXT UNIQUE,
+        request_fingerprint TEXT,
         source_revision INTEGER NOT NULL DEFAULT 0,
         local_revision INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
@@ -181,6 +185,14 @@ abstract final class RecordSchema {
     for (final statement in statements) {
       await db.execute(statement);
     }
+    // CREATE IF NOT EXISTS does not change existing v23/v9 tables.
+    // Leave old fingerprints NULL: their original request may be unknown.
+    for (final table in const ['output_records', 'summary_records']) {
+      final columns = await db.rawQuery('PRAGMA table_info(' + table + ')');
+      if (!columns.any((column) => column['name'] == 'request_fingerprint')) {
+        await db.execute('ALTER TABLE ' + table + ' ADD COLUMN request_fingerprint TEXT');
+      }
+    }
   }
 
   /// Fail closed until the existing deletion/undo contract includes both
@@ -195,18 +207,134 @@ abstract final class RecordSchema {
     }
   }
 
+  // The kind-to-table mapping is internal, never supplied as SQL by callers.
+  static const _recordTagTables = {
+    'output': ('output_records', 'output_record_tags'),
+    'summary': ('summary_records', 'summary_record_tags'),
+  };
+
+  /// Capture original links and their local revisions, including tombstones.
+  /// The caller must hold the same transaction used to delete the tag.
+  static Future<List<RecordTagUndoEntry>> captureTagUndo(
+      Transaction txn, int tagId) async {
+    final result = <RecordTagUndoEntry>[];
+    for (final entry in _recordTagTables.entries) {
+      final (records, links) = entry.value;
+      final rows = await txn.rawQuery(
+        'SELECT r.id AS record_id, r.local_revision AS revision '
+        'FROM $records r JOIN $links l ON l.record_id = r.id '
+        'WHERE l.tag_id = ? ORDER BY r.id ASC', [tagId]);
+      for (final row in rows) {
+        result.add((kind: entry.key, recordId: row['record_id'] as int,
+          revision: row['revision'] as int));
+      }
+    }
+    return result;
+  }
+
+  /// A stale receipt rolls back the whole delete/undo transaction. Only
+  /// local_revision and updated_at change; source fields and tombstones stay.
+  static Future<void> applyTagUndo(Transaction txn, int tagId,
+      List<RecordTagUndoEntry> entries, {required bool restore}) async {
+    if (entries.isEmpty) return;
+    final tag = await txn.query('tags', columns: ['id'],
+        where: 'id = ?', whereArgs: [tagId], limit: 1);
+    if (tag.length != 1) throw StateError('统一标签身份已变化');
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final entry in entries) {
+      final tables = _recordTagTables[entry.kind];
+      if (tables == null || entry.recordId <= 0 || entry.revision < 1) {
+        throw StateError('标签撤销证据无效');
+      }
+      final (records, links) = tables;
+      final expected = entry.revision + (restore ? 1 : 0);
+      final changed = await txn.update(records, {
+        'local_revision': expected + 1, 'updated_at': now,
+      }, where: 'id = ? AND local_revision = ?',
+         whereArgs: [entry.recordId, expected]);
+      if (changed != 1) throw StateError('关联记录已变化，无法安全操作标签');
+      if (restore) {
+        await txn.insert(links, {'record_id': entry.recordId, 'tag_id': tagId});
+      } else {
+        final removed = await txn.delete(links,
+            where: 'record_id = ? AND tag_id = ?',
+            whereArgs: [entry.recordId, tagId]);
+        if (removed != 1) throw StateError('标签关联已变化');
+      }
+    }
+  }
+
+  // Parent-first portable snapshot order; reset reverses this list.
+  // Include metadata, external identity keys and all tombstones.
+  static const migrationPrimaryTables = [
+    'record_types', 'record_sources', 'output_records', 'summary_records',
+  ];
+  static const migrationTables = [
+    ...migrationPrimaryTables,
+    'record_external_keys', 'output_record_tags', 'summary_record_tags',
+    'record_links',
+  ];
+  static const _migrationOrders = {
+    'record_external_keys': 'source_id, external_id',
+    'output_record_tags': 'record_id, tag_id',
+    'summary_record_tags': 'record_id, tag_id',
+    'record_links': 'record_kind, record_id, target_kind, target_id',
+  };
+
+  /// Capture all eight tables within the existing migration transaction.
+  /// Exclude local cache/mapping fields from the portable source identity.
+  static Future<Map<String, dynamic>?> migrationSnapshot(
+      Transaction txn, Map<String, Set<int>> liveTargets) async {
+    final domain = <String, dynamic>{'version': 1};
+    var count = 0;
+    for (final table in migrationTables) {
+      final rows = await txn.query(table,
+          orderBy: _migrationOrders[table] ?? 'id');
+      domain[table] = rows.map((row) {
+        final value = Map<String, Object?>.of(row)
+          ..remove('server_id')..remove('sync_status');
+        if (table == 'record_links') {
+          final kind = value['target_kind'];
+          final id = value['target_id'];
+          if (kind is! String || id is! int || !liveTargets.containsKey(kind)) {
+            throw StateError('记录关联目标无效，无法安全迁移');
+          }
+          value['target_unavailable'] = !liveTargets[kind]!.contains(id);
+        }
+        return value;
+      }).toList(growable: false);
+      count += rows.length;
+    }
+    if (count == 0) return null;
+    domain['tag_aliases'] = await txn.query('legacy_system_tag_aliases',
+        columns: ['system_tag_id', 'tag_id'], orderBy: 'system_tag_id');
+    return domain;
+  }
+
+  static Map<String, int> migrationCounts(Map<String, dynamic> snapshot) {
+    final domain = snapshot['record_domain'];
+    if (domain == null) return {for (final table in migrationTables) table: 0};
+    if (domain is! Map || domain['version'] != 1) {
+      throw const FormatException('成果与总结迁移版本不支持');
+    }
+    return {
+      for (final table in migrationTables)
+        table: (domain[table] as List).length,
+    };
+  }
+
+  /// Compatibility check for any explicitly legacy-only export path.
+  static Future<void> guardLegacyMigration(DatabaseExecutor db) async {
+    for (final table in migrationTables.reversed) {
+      if ((await db.rawQuery('SELECT 1 FROM ' + table + ' LIMIT 1')).isNotEmpty) {
+        throw StateError('本机存在成果、总结或相关配置，当前迁移尚不支持这些数据。为避免遗漏，已停止迁移。');
+      }
+    }
+  }
+
   /// Explicit local database reset only. Not a normal record delete path.
   static Future<void> clear(DatabaseExecutor db) async {
-    for (final table in const [
-      'record_links',
-      'output_record_tags',
-      'summary_record_tags',
-      'record_external_keys',
-      'output_records',
-      'summary_records',
-      'record_types',
-      'record_sources',
-    ]) {
+    for (final table in migrationTables.reversed) {
       await db.delete(table);
     }
   }

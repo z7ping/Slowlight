@@ -29,6 +29,9 @@ func newTagRouter(h *TagHandler, userID uint) *gin.Engine {
 	r.POST("/tags", h.CreateTag)
 	r.PUT("/tags/:id", h.UpdateTag)
 	r.DELETE("/tags/:id", h.DeleteTag)
+	r.GET("/tags/:id/usage", h.GetDeletionImpact)
+	r.POST("/tags/undo", h.UndoTagDelete)
+	r.GET("/undo-receipt", GetDeletionUndoReceipt(h.DB))
 	return r
 }
 
@@ -351,4 +354,57 @@ func TestGetTagStats_WithTasks(t *testing.T) {
 	assertEqual(t, stats[0].Name, "标签A", "tag name")
 	assertEqual(t, stats[0].Color, "#123456", "tag color")
 	assertEqual(t, stats[0].TaskNum, int64(2), "tag task_num")
+}
+
+func TestOrdinaryTagRecordUndo(t *testing.T) {
+	db,h,userID:=setupTagTest(t)
+	tag:=model.Tag{UserID:userID,Name:uniqueName("ordinary")}
+	if err:=db.Create(&tag).Error;err!=nil{t.Fatal(err)}
+	typ,err:=saveRecordType(db,userID,model.RecordKindSummary,0,0,recordTypeDraft{Name:"summary"})
+	if err!=nil{t.Fatal(err)}
+	row,err:=createManualRecord(db,userID,model.RecordKindSummary,"ordinary-undo",recordDraft{TypeID:typ.ID,Title:"summary",ContentMarkdown:"text",PeriodStart:"2026-01-01",PeriodEnd:"2026-01-01",TagIDs:[]uint{tag.ID}})
+	if err!=nil{t.Fatal(err)}
+	r:=newTagRouter(h,userID)
+	path:="/tags/"+itoa(tag.ID)
+	send:=func(method,url string,body []byte)*httptest.ResponseRecorder{
+		w:=httptest.NewRecorder()
+		req:=httptest.NewRequest(method,url,bytes.NewReader(body))
+		req.Header.Set("Content-Type","application/json")
+		r.ServeHTTP(w,req)
+		return w
+	}
+	w:=send("GET",path+"/usage",nil)
+	var impact systemTagUsage
+	if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&impact)!=nil||impact.Summaries!=1{t.Fatalf("impact %d %s",w.Code,w.Body.String())}
+	if w=send("DELETE",path,nil);w.Code!=409{t.Fatalf("old delete %d",w.Code)}
+	query:="?undoable=true&expected_tasks=0&expected_habits=0&expected_sessions=0&expected_reflections=0&expected_outputs=0&expected_summaries="
+	if w=send("DELETE",path+query+"0",nil);w.Code!=409{t.Fatalf("stale impact %d",w.Code)}
+	w=send("DELETE",path+query+"1",nil)
+	var receipt struct{Token string `json:"undo_token"`}
+	if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&receipt)!=nil||receipt.Token==""{t.Fatalf("delete %d %s",w.Code,w.Body.String())}
+	check:=func(revision int,links int64){
+		t.Helper()
+		var current model.SummaryRecord
+		if err:=db.Where("user_id = ? AND id = ?",userID,row.ID).Take(&current).Error;err!=nil||current.LocalRevision!=revision||current.ContentMarkdown!="text"{t.Fatalf("record %+v %v",current,err)}
+		var count int64
+		if err:=db.Model(&model.SummaryRecordTag{}).Where("record_id = ? AND tag_id = ?",row.ID,tag.ID).Count(&count).Error;err!=nil||count!=links{t.Fatalf("links %d %v",count,err)}
+	}
+	check(2,0)
+	if w=send("GET","/undo-receipt?kind=tag&token="+receipt.Token,nil);w.Code!=200{t.Fatalf("receipt %d",w.Code)}
+	body,_:=json.Marshal(map[string]string{"token":receipt.Token})
+	if w=send("POST","/tags/undo",body);w.Code!=200{t.Fatalf("undo %d %s",w.Code,w.Body.String())}
+	check(3,1)
+	if w=send("POST","/tags/undo",body);w.Code!=409{t.Fatalf("replay %d",w.Code)}
+}
+
+func TestOrdinaryTagProtectsManagedIdentity(t *testing.T) {
+	db,h,userID:=setupTagTest(t)
+	tag:=model.SystemTag{UserID:userID,Name:uniqueName("managed")}
+	if err:=db.Create(&tag).Error;err!=nil{t.Fatal(err)}
+	if err:=syncSystemTagToCanonical(db,tag);err!=nil{t.Fatal(err)}
+	var alias model.LegacySystemTagAlias
+	if err:=db.Where("user_id = ? AND system_tag_id = ?",userID,tag.ID).Take(&alias).Error;err!=nil{t.Fatal(err)}
+	w:=httptest.NewRecorder()
+	newTagRouter(h,userID).ServeHTTP(w,httptest.NewRequest("DELETE","/tags/"+itoa(alias.TagID),nil))
+	if w.Code!=409{t.Fatalf("managed tag delete %d",w.Code)}
 }

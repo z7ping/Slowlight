@@ -27,6 +27,8 @@
 | `flutter` | `SDK/嵌套配置` |
 | `flutter_localizations` | `SDK/嵌套配置` |
 | `http` | `^1.1.0` |
+| `crypto` | `^3.0.7` |
+| `unorm_dart` | `0.3.2` |
 | `provider` | `^6.1.1` |
 | `flutter_local_notifications` | `^17.2.1` |
 | `local_notifier` | `^0.1.5` |
@@ -46,6 +48,7 @@
 | `lucide_icons_flutter` | `^3.0.0` |
 | `package_info_plus` | `^8.0.2` |
 | `url_launcher` | `^6.3.0` |
+| `flutter_markdown_plus` | `1.0.3` |
 
 ## Flutter 开发依赖
 

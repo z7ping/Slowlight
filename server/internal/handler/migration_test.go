@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"slowlight/internal/model"
 )
 
@@ -306,4 +308,138 @@ func TestMigrationWizardStalePreviewIsRejected(t *testing.T) {
  var count int64
  tx.Model(&model.List{}).Where("user_id = ? AND name = ?", user.ID, name).Count(&count)
  if count != 1 { t.Fatalf("stale preview unexpectedly inserted: %d", count) }
+}
+
+func TestMigrationSnapshotRejectsUnknownTopLevel(t *testing.T) {
+	// The legacy client includes extra local fields inside goal_history rows.
+	body := []byte(`{"source_id":"old","habits":[{"id":1,"goal_history":[{"id":4,"habit_id":1,"revision":1,"goal_value":3}]}]}`)
+	var snapshot MigrationSnapshot
+	if err := json.Unmarshal(body, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SourceID != "old" || len(snapshot.Habits) != 1 ||
+		len(snapshot.Habits[0].GoalHistory) != 1 || snapshot.Habits[0].GoalHistory[0].GoalValue != 3 {
+		t.Fatalf("legacy payload lost data: %+v", snapshot)
+	}
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type legacySnapshot MigrationSnapshot
+	previous, err := json.Marshal(legacySnapshot(snapshot))
+	if err != nil || !bytes.Equal(encoded, previous) {
+		t.Fatal("legacy fingerprint serialization changed")
+	}
+	for _, raw := range []string{
+		`null`, `[]`, `{"record_types":[]}`, `{"record_sources":[]}`,
+		`{"output_records":[{"id":1}]}`, `{"summary_records":[]}`,
+		`{"record_links":[]}`, `{"record_external_keys":[]}`,
+		`{"output_record_tags":[]}`, `{"summary_record_tags":[]}`,
+		`{"schema_version":2}`, `{"review_reports":[]}`,
+	} {
+		if err := json.Unmarshal([]byte(raw), &snapshot); err == nil {
+			t.Errorf("unsupported snapshot accepted: %s", raw)
+		}
+	}
+}
+
+func TestMigrationRoutesRejectUnsupportedSnapshotBeforeDatabase(t *testing.T) {
+	router := migrationRouter(NewMigrationHandler(nil), 1)
+	for _, path := range []string{"/migration/preview", "/migration/execute", "/migration/recover"} {
+		req := httptest.NewRequest(http.MethodPost, path,
+			bytes.NewBufferString(`{"source_id":"test","output_records":[{"id":1}]}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s returned %d, want 400", path, rec.Code)
+		}
+	}
+}
+
+func TestRecordDomainMigrationPreviewExecuteRecover(t *testing.T) {
+	db:=beginTx(t,setupTestDB(t))
+	user:=createTestUser(t,db)
+	now:=time.Now().UTC().Truncate(time.Microsecond)
+	requestID:="local-request"
+	fingerprint:="v1:"+strings.Repeat("a",64)
+	sourceID:=uint(90)
+	externalID:="daily-1"
+	snapshot:=MigrationSnapshot{SourceID:"record-domain-test",ConflictPolicy:"reject",
+		Tags:[]MigrationTag{{LocalID:70,Name:"迁移标签"}},
+		SystemTags:[]MigrationTag{{LocalID:71,Name:"迁移观察标签"}},
+		RecordDomain:&migrationRecordDomain{
+			Version:1,
+			Types:[]model.RecordType{
+				{ID:10,Kind:model.RecordKindOutput,Name:"成果",Revision:1,CreatedAt:now,UpdatedAt:now},
+				{ID:11,Kind:model.RecordKindSummary,Name:"总结",Revision:2,CreatedAt:now,UpdatedAt:now,DisabledAt:&now},
+			},
+			Sources:[]model.RecordSource{{ID:sourceID,Name:"来源",Revision:1,CreatedAt:now,UpdatedAt:now}},
+			Outputs:[]migrationOutput{{OutputRecord:model.OutputRecord{ID:20,TypeID:10,Title:"文章",OccurredDate:"2026-01-01",LocalRevision:2,CreatedAt:now,UpdatedAt:now},RequestID:&requestID,Fingerprint:&fingerprint}},
+			Summaries:[]migrationSummary{{SummaryRecord:model.SummaryRecord{ID:21,TypeID:11,Title:"总结",ContentMarkdown:"text",PeriodStart:"2026-01-01",PeriodEnd:"2026-01-02",RecordedAt:now,SourceID:&sourceID,ExternalID:&externalID,SourceRevision:3,LocalRevision:4,CreatedAt:now,UpdatedAt:now,DeletedAt:gorm.DeletedAt{Time:now,Valid:true}}}},
+			Keys:[]model.RecordExternalKey{{SourceID:sourceID,ExternalID:externalID,Kind:model.RecordKindSummary,RecordID:21,CreatedAt:now,UpdatedAt:now,DeletedAt:gorm.DeletedAt{Time:now,Valid:true}}},
+			OutputTags:[]model.OutputRecordTag{{RecordID:20,TagID:70}},
+			SummaryTags:[]model.SummaryRecordTag{{RecordID:21,TagID:70}},
+			Links:[]migrationRecordLink{{RecordLink:model.RecordLink{RecordKind:model.RecordKindOutput,RecordID:20,TargetKind:"task",TargetID:12345,CreatedAt:now},Unavailable:true}},
+			TagAliases:[]migrationTagAlias{{SystemTagID:71,TagID:70}},
+		},
+	}
+	// Real same-name configuration requires explicit policy; no silent merge.
+	cloud,err:=saveRecordType(db,user.ID,model.RecordKindOutput,0,0,recordTypeDraft{Name:"成果"})
+	if err!=nil{t.Fatal(err)}
+	r:=migrationRouter(NewMigrationHandler(db),user.ID)
+	send:=func(path string)*httptest.ResponseRecorder{
+		raw,err:=json.Marshal(snapshot);if err!=nil{t.Fatal(err)}
+		w:=httptest.NewRecorder()
+		req:=httptest.NewRequest("POST",path,bytes.NewReader(raw));req.Header.Set("Content-Type","application/json")
+		r.ServeHTTP(w,req);return w
+	}
+	preview:=send("/migration/preview")
+	var result struct{
+		Summary map[string]int `json:"summary"`
+		Conflicts []MigrationConflict `json:"conflicts"`
+		PreviewVersion string `json:"preview_version"`
+	}
+	if preview.Code!=200||json.Unmarshal(preview.Body.Bytes(),&result)!=nil||result.Summary["record_external_keys"]!=1||len(result.Conflicts)!=1||result.Conflicts[0].Entity!="record_type"||result.Conflicts[0].RemoteID!=cloud.ID{
+		t.Fatalf("preview %d %s",preview.Code,preview.Body.String())
+	}
+	snapshot.PreviewVersion=result.PreviewVersion
+	snapshot.ConflictChoices=[]MigrationConflictChoice{{Entity:"record_type",LocalID:10,Policy:"cloud"}}
+	executed:=send("/migration/execute")
+	var receipt struct{
+		Created map[string]int `json:"created"`
+		IDMap map[string]map[string]uint `json:"id_map"`
+	}
+	if executed.Code!=200||json.Unmarshal(executed.Body.Bytes(),&receipt)!=nil||receipt.Created["record_links"]!=1||receipt.IDMap["record_types"]["10"]!=cloud.ID{
+		t.Fatalf("execute %d %s",executed.Code,executed.Body.String())
+	}
+	var alias model.LegacySystemTagAlias
+	if err:=db.Where("user_id = ? AND system_tag_id = ?",user.ID,receipt.IDMap["system_tags"]["71"]).Take(&alias).Error;err!=nil||alias.TagID!=receipt.IDMap["tags"]["70"]{t.Fatalf("alias %+v %v",alias,err)}
+	outID,sumID:=receipt.IDMap["output_records"]["20"],receipt.IDMap["summary_records"]["21"]
+	if outID==0||sumID==0||receipt.IDMap["unavailable_targets"]["task:12345"]==0{t.Fatal("missing mapping")}
+	var out model.OutputRecord
+	if err:=db.Where("id = ? AND user_id = ?",outID,user.ID).Take(&out).Error;err!=nil||out.TypeID!=cloud.ID||out.LocalRevision!=2||out.OccurredAt!=nil||out.RequestFingerprint==nil||*out.RequestFingerprint!="m1:"+strings.Repeat("a",64){t.Fatalf("output %+v %v",out,err)}
+	var summary model.SummaryRecord
+	if err:=db.Unscoped().Where("id = ? AND user_id = ?",sumID,user.ID).Take(&summary).Error;err!=nil||!summary.DeletedAt.Valid||summary.SourceRevision!=3||summary.LocalRevision!=4{t.Fatalf("summary %+v %v",summary,err)}
+	var key model.RecordExternalKey
+	if err:=db.Unscoped().Where("user_id = ? AND source_id = ? AND external_id = ?",user.ID,summary.SourceID,externalID).Take(&key).Error;err!=nil||key.RecordID!=sumID||!key.DeletedAt.Valid{t.Fatalf("external key %+v %v",key,err)}
+	links,err:=listRecordLinks(db,user.ID,model.RecordKindOutput,outID)
+	if err!=nil||len(links)!=1||links[0].Available{t.Fatalf("unavailable link %+v %v",links,err)}
+	for _,path:=range []string{"/migration/execute","/migration/recover"}{
+		w:=send(path)
+		var replay struct{IDMap map[string]map[string]uint `json:"id_map"`}
+		if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&replay)!=nil||replay.IDMap["output_records"]["20"]!=outID||replay.IDMap["unavailable_targets"]["task:12345"]!=receipt.IDMap["unavailable_targets"]["task:12345"]{t.Fatalf("replay %d %s",w.Code,w.Body.String())}
+	}
+}
+
+func TestRecordMigrationRejectsMissingTablesAndUnknownVersion(t *testing.T) {
+	for _,raw:=range []string{
+		`{"source_id":"test","record_domain":null}`,
+		`{"source_id":"test","record_domain":{"version":1}}`,
+		`{"source_id":"test","record_domain":{"version":2,"record_types":[],"record_sources":[],"output_records":[],"summary_records":[],"record_external_keys":[],"output_record_tags":[],"summary_record_tags":[],"record_links":[]}}`,
+		`{"source_id":"test","record_domain":{"version":1,"record_types":[],"record_sources":[],"output_records":[],"summary_records":[],"record_external_keys":[],"output_record_tags":[],"summary_record_tags":[],"record_links":[],"unknown":[]}}`,
+	}{
+		var snapshot MigrationSnapshot
+		if err:=json.Unmarshal([]byte(raw),&snapshot);err==nil{t.Fatalf("accepted %s",raw)}
+	}
 }

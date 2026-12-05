@@ -28,7 +28,7 @@ class _TagReads extends ObservationTagRepository {
   Future<Map<int, ObservationTagUsage>> getAssociationUsage(
       List<ObservationTag> tags) async => {
     for (final tag in tags)
-      tag.id: (tasks: 0, habits: 0, sessions: 0, reflections: 0),
+      tag.id: (tasks: 0, habits: 0, sessions: 0, reflections: 0, outputs: 0, summaries: 0),
   };
 }
 
@@ -47,15 +47,15 @@ class _TagImpactRepo extends ObservationTagRepository {
   Future<Map<int, ObservationTagUsage>> getAssociationUsage(
       List<ObservationTag> tags) async => {
     for (final tag in tags)
-      tag.id: (tasks: 2, habits: 1, sessions: 3, reflections: 4),
+      tag.id: (tasks: 2, habits: 1, sessions: 3, reflections: 4, outputs: 2, summaries: 1),
   };
 
   @override
-  Future<({int tasks, int habits, int sessions, int reflections})?>
+  Future<ObservationTagUsage?>
       getDeletionImpact(ObservationTag tag) async {
     previewCalls++;
     if (failPreview) throw StateError('association count unavailable');
-    return (tasks: 2, habits: 1, sessions: 3, reflections: 4);
+    return (tasks: 2, habits: 1, sessions: 3, reflections: 4, outputs: 2, summaries: 1);
   }
 
   @override
@@ -86,7 +86,7 @@ class _TagUsageReads extends ObservationTagRepository {
   Future<Map<int, ObservationTagUsage>> getAssociationUsage(
       List<ObservationTag> tags) async {
     if (++countCalls == 1) throw StateError('usage temporarily unavailable');
-    return {7: (tasks: 1, habits: 0, sessions: 1, reflections: 0)};
+    return {7: (tasks: 1, habits: 0, sessions: 1, reflections: 0, outputs: 0, summaries: 0)};
   }
 }
 
@@ -102,7 +102,7 @@ class _TagDelayedUsage extends ObservationTagRepository {
       List<ObservationTag> tags) {
     if (++calls == 1) return firstUsage.future;
     return Future.value({
-      7: (tasks: 2, habits: 0, sessions: 0, reflections: 0),
+      7: (tasks: 2, habits: 0, sessions: 0, reflections: 0, outputs: 0, summaries: 0),
     });
   }
 }
@@ -123,6 +123,7 @@ void main() {
     expect(find.text('删除标签并解除关联？'), findsOneWidget);
     expect(find.textContaining('任务 2 项、习惯 1 项'), findsOneWidget);
     expect(find.textContaining('专注 3 项、观察/回应 4 项'), findsOneWidget);
+    expect(find.textContaining('成果 2 项、总结 1 项'), findsOneWidget);
     await tester.tap(find.text('保留标签'));
     await tester.pumpAndSettle();
     expect(repository.deleteCalls, 0);
@@ -144,7 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.deleteCalls, 1);
     expect(repository.approvedImpact,
-      (tasks: 2, habits: 1, sessions: 3, reflections: 4));
+      (tasks: 2, habits: 1, sessions: 3, reflections: 4, outputs: 2, summaries: 1));
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
@@ -163,7 +164,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.deleteCalls, 1);
     expect(repo.approvedImpact,
-      (tasks: 2, habits: 1, sessions: 3, reflections: 4));
+      (tasks: 2, habits: 1, sessions: 3, reflections: 4, outputs: 2, summaries: 1));
     expect(find.text('撤销'), findsOneWidget);
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
@@ -266,11 +267,11 @@ void main() {
       home: Scaffold(body: SystemTagScreen(repository: repository)),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('关联影响 10 条'), findsOneWidget);
+    expect(find.textContaining('关联影响 13 条'), findsOneWidget);
     await tester.tap(find.text('#阅读'));
     await tester.pumpAndSettle();
     expect(find.text('编辑标签'), findsOneWidget);
-    expect(find.textContaining('关联影响 10 条'), findsWidgets);
+    expect(find.textContaining('关联影响 13 条'), findsWidgets);
     expect(find.byType(FxInput), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -303,7 +304,7 @@ void main() {
     await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
     await tester.pump();
     repository.firstUsage.complete({
-      7: (tasks: 999, habits: 0, sessions: 0, reflections: 0),
+      7: (tasks: 999, habits: 0, sessions: 0, reflections: 0, outputs: 0, summaries: 0),
     });
     await tester.pumpAndSettle();
     expect(find.textContaining('关联影响 999 条'), findsNothing);

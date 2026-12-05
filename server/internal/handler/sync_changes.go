@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+	"errors"
+	"strconv"
 	"time"
 
 	"slowlight/internal/model"
@@ -21,6 +23,7 @@ func NewSyncChangesHandler(db *gorm.DB) *SyncChangesHandler {
 
 type SyncChangesResponse struct {
 	ServerTime time.Time          `json:"server_time"`
+	RecordDomain *recordSyncDomain `json:"record_domain,omitempty"`
 	Lists      []model.List       `json:"lists"`
 	Tags       []model.Tag        `json:"tags"`
 	SystemTags []model.SystemTag  `json:"system_tags"`
@@ -62,6 +65,43 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 			"habit_logs":  {},
 		},
 		ServerTime: serverTime,
+	}
+
+	if c.Query("record_domain") == "1" {
+		var recordSince *time.Time
+		if raw:=c.Query("record_since");raw!=""{
+			parsed,err:=time.Parse(time.RFC3339Nano,raw)
+			if err!=nil||parsed.After(time.Now().UTC()){
+				c.JSON(http.StatusBadRequest,gin.H{"error":"invalid record_since, expected RFC3339"})
+				return
+			}
+			recordSince=&parsed
+		}
+		var page *recordSyncPageRequest
+		if table:=c.Query("record_page");table!=""{
+			if c.Query("record_only")!="1" { c.JSON(400,gin.H{"error":"record pages require record_only=1"});return }
+			switch table{case "record_types","record_sources","output_records","summary_records":default:c.JSON(400,gin.H{"error":"invalid record_page"});return}
+			after,err:=strconv.ParseUint(c.DefaultQuery("record_after","0"),10,64)
+			if err!=nil||uint64(uint(after))!=after {c.JSON(400,gin.H{"error":"invalid record_after"});return}
+			page=&recordSyncPageRequest{Table:table,AfterID:uint(after)}
+			if raw:=c.Query("record_until");raw!=""{
+				until,err:=time.Parse(time.RFC3339Nano,raw)
+				if err!=nil||until.After(time.Now().UTC()){c.JSON(400,gin.H{"error":"invalid record_until"});return}
+				page.Until=&until
+			}else if after!=0||table!="record_types"{c.JSON(400,gin.H{"error":"record_until required after first page"});return}
+		}else if c.Query("record_after")!=""||c.Query("record_until")!="" {
+			c.JSON(400,gin.H{"error":"record_page required"});return
+		}
+		domain,err:=loadRecordSyncPage(h.DB.WithContext(c.Request.Context()),userID,recordSince,page)
+		if errors.Is(err,errRecordSyncCapacity){c.JSON(413,gin.H{"code":"record_sync_capacity","error":"记录同步容量超限"});return}
+		if errors.Is(err,errRecordInput){c.JSON(400,gin.H{"error":"invalid record sync window"});return}
+		if err!=nil{h.fail(c,err);return}
+		response.RecordDomain=&domain
+		if c.Query("record_only") == "1" {
+			c.Header("Cache-Control","no-store")
+			c.JSON(http.StatusOK,gin.H{"record_domain":domain})
+			return
+		}
 	}
 
 	window := func(db *gorm.DB) *gorm.DB {
@@ -128,6 +168,7 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 		return
 	}
 	response.Deleted["habit_logs"] = deletedHabitLogs
+
 
 	c.JSON(http.StatusOK, response)
 }

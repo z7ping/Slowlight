@@ -102,6 +102,17 @@ export function serveMcp(version: string): void {
           }
           throw new SlowlightError('服务端响应不符合业务契约。', 'invalid_response', result.status);
         }
+        if (route.mcpScope === 'mcp:records:ingest') {
+          const input = args as Record<string, unknown>;
+          const expected = (input.body ?? input.query) as Record<string, unknown>;
+          const receipt = parsed.data.body as { source_id?: number; external_id?: string; kind?: string; status?: string; deleted?: boolean };
+          if (receipt.source_id !== input.id || receipt.external_id !== expected.external_id ||
+              (route.method === 'PUT' && (receipt.kind !== expected.kind || receipt.deleted ||
+                !['created','updated','unchanged'].includes(receipt.status ?? ''))) ||
+              (route.method === 'GET' && !['found','deleted'].includes(receipt.status ?? ''))) {
+            throw new SlowlightError('来源回执身份不符，先核对原记录。', route.method === 'GET' ? 'invalid_response' : 'write_unconfirmed', result.status);
+          }
+        }
         return parsed.data;
       }));
     }

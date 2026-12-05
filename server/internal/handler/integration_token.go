@@ -73,6 +73,12 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 			// A list cascade also deletes tasks. A list undo can restore tasks.
 			// Do not allow the list scope to bypass the separate task permissions.
 			route := c.Request.Method + " " + c.FullPath()
+			if token.RecordSourceID != nil {
+				if !authorizeBoundRecordSource(c, db, token, route) { return }
+			} else if scope == ScopeRecordIngest {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "来源写入需要绑定来源的令牌"})
+				return
+			}
 			if (route == "DELETE /api/lists/:id" && c.Query("delete_tasks") == "true" &&
 				!slices.Contains(token.Scopes, "mcp:tasks:delete")) ||
 				(route == "POST /api/lists/undo" && !slices.Contains(token.Scopes, "mcp:tasks:write")) {
@@ -115,6 +121,7 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 			c.Header("Cache-Control", "no-store")
 			c.Set("userID", token.UserID)
 			c.Set(integrationContextKey, true)
+			c.Set(recordIntegrationTokenKey, token)
 			c.Next()
 		}
 	}
@@ -213,6 +220,9 @@ func (h *IntegrationTokenHandler) accountDB(c *gin.Context) *gorm.DB {
 // Additional scopes are opt-in; the legacy defaults never expand.
 var allowedAdditionalIntegrationScopes = map[string]bool{
 	"mcp:analytics:read": true,
+	ScopeRecordIngest: true,
+	"mcp:outputs:read": true,
+	"mcp:summaries:read": true,
 	"mcp:habits:delete": true,
 	"mcp:habits:read": true,
 	"mcp:habits:write": true,
@@ -246,6 +256,7 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		Name       string `json:"name"`
 		InboxWrite bool   `json:"inbox_write"`
 		Scopes     []string `json:"scopes"`
+		RecordSourceID *uint `json:"record_source_id"`
 	}
 	if err := decodeIntegrationJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "集成令牌参数无效"})
@@ -258,11 +269,20 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 	}
 
 	scopes := []string{ScopeTasksRead, ScopeReviewRead}
+	if req.RecordSourceID != nil {
+		if *req.RecordSourceID == 0 || req.InboxWrite || !slices.Contains(req.Scopes, ScopeRecordIngest) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "来源令牌必须绑定来源并明确授予写入权限，不能使用收集箱权限"})
+			return
+		}
+		scopes = []string{}
+	}
 	if req.InboxWrite {
 		scopes = append(scopes, ScopeInboxWrite)
 	}
 	for _, scope := range req.Scopes {
-		if !allowedAdditionalIntegrationScopes[scope] {
+		if !allowedAdditionalIntegrationScopes[scope] ||
+			(req.RecordSourceID != nil && !allowedSourceBoundScope(scope)) ||
+			(req.RecordSourceID == nil && scope == ScopeRecordIngest) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的集成权限"})
 			return
 		}
@@ -288,10 +308,24 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		TokenHash: refreshHash(value),
 		Name:      name,
 		Scopes:    scopes,
+		RecordSourceID: req.RecordSourceID,
 		CreatedAt: now,
 		ExpiresAt: now.Add(integrationTokenTTL),
 	}
-	if err := db.Create(&token).Error; err != nil {
+	save := func() error {
+		if token.RecordSourceID == nil { return db.Create(&token).Error }
+		return recordTransaction(db, token.UserID, func(tx *gorm.DB, _ *time.Location) error {
+			source, err := readExternalRecordSource(tx, token.UserID, *token.RecordSourceID)
+			if err != nil { return err }
+			if source.DisabledAt != nil { return errRecordSourceDisabled }
+			return tx.Create(&token).Error
+		})
+	}
+	if err := save(); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, errRecordSourceDisabled) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "来源不存在或已停用"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存集成令牌失败"})
 		return
 	}

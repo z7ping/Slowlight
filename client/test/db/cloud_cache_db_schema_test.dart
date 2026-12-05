@@ -104,7 +104,7 @@ void main() {
     expect((await db.query('habit_logs')).single['count_value'], 2);
   });
 
-  test('v4 Cloud Cache 原地升级 v6，保留旧习惯、打卡与待同步队列', () async {
+  test('v4 Cloud Cache 原地升级 v11，保留旧习惯、打卡与待同步队列', () async {
     const now = '2026-10-23T02:43:18.835056Z';
     final oldDb = await openDatabase(
       databasePath,
@@ -155,7 +155,9 @@ void main() {
 
     final upgraded = await CloudCacheDb().database;
     await expectRecordColumns(upgraded);
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 7);
+    expect(await columns(upgraded, 'record_sync_state'), containsAll(['cursor','last_full_at']));
+    expect(await columns(upgraded, 'cloud_record_links'), containsAll(['record_id','target_server_id','available']));
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 11);
     final oldHabit = (await upgraded.query('habits', where: 'id = 7')).single;
     expect(oldHabit['server_id'], 27);
     expect(oldHabit['name'], '喝水');
@@ -206,6 +208,6 @@ void main() {
     await oldDb.close();
     final upgraded = await CloudCacheDb().database;
     await expectRecordColumns(upgraded);
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 7);
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 11);
   });
 }

@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { Command } from 'commander';
-import { apiRoutes, routeCommand, routePath } from '../dist/routes.js';
+import { apiRoutes, recordRoutes, routeCommand, routePath } from '../dist/routes.js';
 import { registerApiCommands } from '../dist/api_commands.js';
-import { mcpRoutes, additionalMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
+import { mcpRoutes, additionalMcpRoutes, recordMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
 
 test('every registered server HTTP route has exactly one CLI command and the correct auth mode', () => {
   const go = readFileSync(new URL('../../server/cmd/main.go', import.meta.url), 'utf8');
@@ -21,6 +21,17 @@ test('every registered server HTTP route has exactly one CLI command and the cor
           ({ ScopeTasksRead: 'tasks:read', ScopeReviewRead: 'review:read', ScopeInboxWrite: 'inbox:write' })[args.match(/Authorize\(handler\.(\w+)\)/)?.[1]],
       } : {}),
     }));
+  assert.ok(go.includes('handler.RegisterRecordCRUDRoutes('));
+  assert.ok(go.includes('handler.RegisterRecordSourceRoutes('));
+  for (const file of ['record_intents.go','record_config_api.go','record_source_api.go']) {
+    const source = readFileSync(new URL('../../server/internal/handler/'+file,import.meta.url),'utf8');
+    for(const [,method,path,args] of source.matchAll(/^\s*r\.(GET|POST|PUT|PATCH|DELETE)\("([^"]+)"([^\n]*)/gm)){
+      const business=args.includes('tokens.Authorize');
+      expected.push({method,path,auth:business?'business':'session',
+        ...(business?{mcpScope:args.match(/Authorize\("([^"]+)"\)/)?.[1]??
+          (args.includes('Authorize(ScopeRecordIngest)')?'mcp:records:ingest':undefined)}:{})});
+    }
+  }
   assert.ok(expected.length > 100);
   assert.deepEqual(apiRoutes, expected);
   const program = new Command();
@@ -72,7 +83,7 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   const run = (args, input = '', extra = {}) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['dist/index.js', ...args], {
       env: { ...process.env, SLOWLIGHT_URL: url + '/api', SLOWLIGHT_SESSION_TOKEN: 'session-test',
-        SLOWLIGHT_TOKEN: 'sl_int_test', ...extra },
+        SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_RECORDS_PREVIEW: '', ...extra },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '', err = '';
@@ -136,10 +147,12 @@ test('full commands preserve method, query, JSON body, auth and actual response'
 
 test('MCP scopes and tool names cover precisely the explicitly authorized routes', () => {
   const source = readFileSync(new URL('../../server/internal/handler/integration_token.go', import.meta.url), 'utf8');
-  const declared = [...source.matchAll(/"(mcp:[^"]+)":\s*true/g)].map(m => m[1]).sort();
+  const declared = [...source.matchAll(/"(mcp:[^"]+)":\s*true/g)].map(m => m[1]);
+  if (source.includes('ScopeRecordIngest: true')) declared.push('mcp:records:ingest');
+  declared.sort();
   const scopes = [...new Set(additionalMcpRoutes.map(r => r.mcpScope))].sort();
   assert.deepEqual(scopes, declared);
-  assert.equal(mcpRoutes.length, apiRoutes.filter(r => r.auth === 'business').length);
+  assert.equal(mcpRoutes.length, apiRoutes.filter(r => r.auth === 'business' && !r.path.endsWith('/records/import')).length);
   assert.equal(new Set(mcpRoutes.map(mcpToolName)).size, mcpRoutes.length);
   assert.ok(mcpRoutes.every(r => !new RegExp('^/api/(auth|sync|migration|integration|caldav|webhooks|feishu)(/|$)').test(r.path)));
   for (const route of additionalMcpRoutes) {
@@ -166,4 +179,22 @@ test('every MCP response contract rejects missing or malformed receipts', () => 
   const task = { id: 1, title: 'sample', is_completed: false, extra: 'preserved' };
   assert.deepEqual(definition('tasks_get').outputSchema.parse({status: 200, body: task}).body, task);
   assert.equal(definition('habits_list').outputSchema.safeParse({status: 200, body: null}).success, true);
+});
+
+test('record live catalog has 27 routes and six restricted MCP tools', () => {
+  assert.equal(recordRoutes.length,27);
+  assert.equal(recordMcpRoutes.length,6);
+  const names=apiRoutes.map(route=>{
+    const {group,action}=routeCommand(route);return group+' '+action;
+  });
+  assert.equal(new Set(names).size,names.length);
+  assert.ok(recordMcpRoutes.every(r=>r.auth==='business'&&!r.path.endsWith('/import')));
+  const lookup=mcpRouteDefinition(recordMcpRoutes.find(r=>r.mcpScope==='mcp:records:ingest'&&r.method==='GET'));
+  assert.equal(lookup.inputSchema.safeParse({id:1}).success,false);
+  assert.equal(lookup.inputSchema.safeParse({id:1,query:{external_id:'a/b'}}).success,true);
+  const write=mcpRouteDefinition(recordMcpRoutes.find(r=>r.method==='PUT'));
+  const body={kind:'summary',external_id:'x',type_id:1,title:'result',period_start:'2026-01-01',period_end:'2026-01-01',content_markdown:'body'};
+  assert.equal(write.inputSchema.safeParse({id:1,body}).success,false);
+  assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body}).success,true);
+  assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body:{...body,user_id:99}}).success,false);
 });

@@ -12,6 +12,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../main.dart' show authStateNotifier;
 import '../models/habit.dart';
+import '../models/record_draft.dart';
+import '../repositories/record_repository.dart';
+import '../widgets/record_dialogs.dart';
 import '../models/reflection_entry.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
@@ -127,6 +130,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   late Future<Map<String, String>> _accountFuture;
   bool _shortcutModifierPressed = false;
   int _dashboardRefreshTick = 0;
+  int _dashboardAccountEpoch = 0;
   final FocusNode _shortcutFocusNode = FocusNode(
     debugLabel: 'Slowlight global shortcuts',
   );
@@ -626,6 +630,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       context,
       MaterialPageRoute(
         builder: (searchContext) => SearchScreen(
+          onRecordsChanged: () => _refreshRecordSurfaces(),
           onOpenHabit: (habit) {
             Navigator.of(searchContext).pop();
             if (!mounted) return;
@@ -639,6 +644,21 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _quickRecord() async {
+    if(!RecordRepository.available){await _writeObservation();return;}
+    final choice=await RecordDialogs.choose(context);
+    if(!mounted||choice==null)return;
+    if(choice==QuickRecordChoice.observation){await _writeObservation();return;}
+    final changed=await RecordDialogs.edit(context,
+        choice==QuickRecordChoice.output?RecordKind.output:RecordKind.summary);
+    if(mounted&&changed)await _reload();
+  }
+
+  Future<void> _openRecord(RecordKind kind,int id) async {
+    final changed=await RecordDialogs.detail(context,kind,id);
+    if(mounted&&changed)await _reload();
   }
 
   Future<void> _writeObservation() async {
@@ -795,8 +815,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                 FxIconButton(
                   icon: LucideIcons.pencil,
                   iconSize: 18,
-                  tooltip: '记录观察',
-                  onPressed: _writeObservation,
+                  tooltip: RecordRepository.available?'快速记录':'记录观察',
+                  onPressed: _quickRecord,
                 ),
               ],
               const SizedBox(width: 4),
@@ -1097,6 +1117,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   // Keep the same Today element mounted across Today / Review tab changes.
   // Recreating DashboardBody would restart its loaders and reset expansion state.
   Widget _buildTodayDashboard() => DashboardBody(
+    key:ValueKey('today.account.$_dashboardAccountEpoch'),
     tasks: _tasks,
     tasksLoading: _coreLoading.contains('任务'),
     habitsLoading: _coreLoading.contains('习惯'),
@@ -1116,12 +1137,22 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     onCreateHabit: _createHabitFromToday,
     onViewReview: () => _openPrimary(HomePrimarySection.review),
     onQuickAdd: _quickAdd,
-    onWriteObservation: _writeObservation,
+    onWriteObservation: _quickRecord,
+    recordsEnabled: RecordRepository.available,
+    onRecordTap: _openRecord,
     onStartFocus: _startFocus,
     onRefresh: _reload,
   );
 
+  void _refreshRecordSurfaces({bool calendar = true}) {
+    if (mounted) setState(() {
+      _dashboardRefreshTick++;
+      if (calendar) _calendarActivation++;
+    });
+  }
+
   Widget _calendarContent() => CalendarScreen(
+        onRecordsChanged: () => _refreshRecordSurfaces(calendar: false),
         headerController: _calendarHeaderController,
         headerInAppBar: !ResponsiveLayout.isDesktopOrWider(context),
         refreshTick: _calendarActivation,
@@ -1166,6 +1197,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     if (!mounted) return;
     setState(() {
       _accountFuture = _loadAccountDisplay();
+      _dashboardAccountEpoch++;
       _workspaceKey = GlobalKey(debugLabel: '回顾工作区');
       _taskToolKey = GlobalKey<TaskToolScreenState>();
       _reviewOpened = _navigation.isReview;

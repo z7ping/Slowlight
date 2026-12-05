@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/observation_tag.dart';
+import '../models/classification_visuals.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -34,34 +35,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
   bool _usageLoading = false;
   bool _usageFailed = false;
 
-  static const _presetEmojis = [
-    '🏃',
-    '💪',
-    '🧘',
-    '🧠',
-    '📚',
-    '✍️',
-    '💡',
-    '🎯',
-    '💼',
-    '🏠',
-    '👨‍👩‍👧',
-    '🎨',
-    '🎵',
-    '🌱',
-    '🔧',
-    '📊',
-  ];
-  static const _presetColors = [
-    '#52C41A',
-    '#1890FF',
-    '#FAAD14',
-    '#FF6B6B',
-    '#722ED1',
-    '#13C2C2',
-    '#EB2F96',
-    '#FA8C16',
-  ];
+  static const _presetEmojis = ClassificationVisuals.icons;
+  static const _presetColors = ClassificationVisuals.colors;
 
   @override
   void initState() {
@@ -148,9 +123,11 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
     final impact = _usage[tag.id];
     if (impact == null) return _usageLoading ? '关联读取中…' : '关联未核对';
     final total = impact.tasks + impact.habits +
-        impact.sessions + impact.reflections;
-    return '关联影响 ${total} 条 · 任务 ${impact.tasks} / 习惯 ${impact.habits} / '
-        '专注 ${impact.sessions} / 观察 ${impact.reflections}';
+        impact.sessions + impact.reflections + impact.outputs + impact.summaries;
+    return '关联影响 $total 条 · 任务 ${impact.tasks} / 习惯 ${impact.habits} / '
+        '专注 ${impact.sessions} / 观察 ${impact.reflections}'
+        '${impact.outputs > 0 ? " / 成果 ${impact.outputs}" : ""}'
+        '${impact.summaries > 0 ? " / 总结 ${impact.summaries}" : ""}';
   }
 
   List<_ObservationTagGroup> _groups() => _tags.isEmpty
@@ -355,6 +332,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
               if (usage.habits > 0) '习惯 ${usage.habits}',
               if (usage.sessions > 0) '专注 ${usage.sessions}',
               if (usage.reflections > 0) '观察 ${usage.reflections}',
+              if (usage.outputs > 0) '成果 ${usage.outputs}',
+              if (usage.summaries > 0) '总结 ${usage.summaries}',
             ].join(' · ');
       return FxListTile(
         key: ValueKey(tag.id),
@@ -757,8 +736,9 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
         return;
       }
       final detail = '已核对将解除的关联：任务 ${impact.tasks} 项、习惯 ${impact.habits} 项、'
-          '专注 ${impact.sessions} 项、观察/回应 ${impact.reflections} 项。'
-          '删除只解除关联，不删除原有记录。';
+          '专注 ${impact.sessions} 项、观察/回应 ${impact.reflections} 项、'
+          '成果 ${impact.outputs} 项、总结 ${impact.summaries} 项。'
+          '成果和总结包含已删除的历史记录关联。删除只解除关联，不删除原有记录。';
       final confirmed = await FxDialog.confirm(
         context: context,
         title: '删除标签并解除关联？',

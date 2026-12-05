@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../db/local_db.dart';
+import '../db/record_schema.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
 import 'local_migration_report_store.dart';
@@ -26,8 +27,16 @@ class MigrationPlan {
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
 
-  Map<String, dynamic> get counts =>
-      Map<String, dynamic>.from(preview['summary'] as Map);
+  Map<String, dynamic> get counts {
+    final counts = Map<String, dynamic>.from(preview['summary'] as Map);
+    // The old wire format remains valid only when the captured domain is empty.
+    if (!snapshot.containsKey('record_domain')) {
+      for (final table in RecordSchema.migrationTables) {
+        counts.putIfAbsent(table, () => 0);
+      }
+    }
+    return counts;
+  }
 }
 
 class MigrationExecutionException implements Exception {
@@ -61,11 +70,17 @@ class MigrationService {
         (preview['preview_version'] as String).isEmpty) {
       throw const FormatException('服务端迁移预览版本缺失，请升级服务端');
     }
-    return MigrationPlan(
+    final plan = MigrationPlan(
       snapshot: snapshot,
       preview: preview,
       authToken: token,
     );
+    for (final entry in RecordSchema.migrationCounts(snapshot).entries) {
+      if (plan.counts[entry.key] != entry.value) {
+        throw const FormatException('云端未确认完整成果与总结迁移范围，请升级服务端');
+      }
+    }
+    return plan;
   }
 
   /// Submit the exact preview snapshot and explicit choices.
@@ -171,7 +186,7 @@ class MigrationService {
       // If another login was used mid-request, the remote commit may have
       // succeeded; retain the receipt as unknown but never apply its ID map.
       await _verifyCloudIdentity(identity);
-      _verifyIdMap(snapshot, result['id_map']);
+      _verifyIdMap(snapshot, result['id_map'], result['created']);
       await _applyIdMap(result['id_map']);
       await store.succeed(localID, result);
       return result;
@@ -201,14 +216,14 @@ class MigrationService {
     final snapshot = pending.snapshot;
     final result = await ApiService.recoverMigration(snapshot);
     await _verifyCloudIdentity(identity);
-    _verifyIdMap(snapshot, result['id_map']);
+    _verifyIdMap(snapshot, result['id_map'], result['created']);
     await _applyIdMap(result['id_map']);
     await store.succeed(localReportId, result);
     return result;
   }
 
   /// A 200 response with a partial mapping must not be reported as a successful import.
-  void _verifyIdMap(Map<String, dynamic> snapshot, Object? rawMap) {
+  void _verifyIdMap(Map<String, dynamic> snapshot, Object? rawMap, Object? created) {
     if (rawMap is! Map) {
       throw StateError('云端未返回可恢复的迁移 ID 映射');
     }
@@ -232,11 +247,56 @@ class MigrationService {
         }
       }
     }
+    final domain = snapshot['record_domain'];
+    if (domain is Map) {
+      if (created is! Map) throw StateError('云端未返回成果与总结迁移结果');
+      for (final entry in RecordSchema.migrationCounts(snapshot).entries) {
+        if (created[entry.key] != entry.value) {
+          throw StateError('云端未确认完整 ${entry.key} 迁移结果');
+        }
+      }
+      for (final table in RecordSchema.migrationPrimaryTables) {
+        final rows = domain[table] as List;
+        final map = rawMap[table];
+        if (map is! Map || map.length != rows.length) {
+          throw StateError('云端缺少完整 $table 映射');
+        }
+        for (final row in rows) {
+          final id = (row as Map)['id'].toString();
+          final remote = map[id];
+          if (remote is! int || remote <= 0) {
+            throw StateError('云端未确认 $table 记录 $id');
+          }
+        }
+      }
+      final aliases = domain['tag_aliases'] as List;
+      final aliasMap = rawMap['tag_aliases'];
+      final tags = rawMap['tags'];
+      if (aliasMap is! Map || aliasMap.length != aliases.length || tags is! Map ||
+          aliases.any((row) {
+            final alias = row as Map;
+            return aliasMap[alias['system_tag_id'].toString()] !=
+                tags[alias['tag_id'].toString()];
+          })) {
+        throw StateError('云端未确认统一标签身份映射');
+      }
+      final unavailable = rawMap['unavailable_targets'];
+      final missing = (domain['record_links'] as List).where(
+          (row) => (row as Map)['target_unavailable'] == true).map((row) {
+        final link = row as Map;
+        return '${link['target_kind']}:${link['target_id']}';
+      }).toSet();
+      if (unavailable is! Map || unavailable.length != missing.length ||
+          missing.any((key) => unavailable[key] is! int ||
+              (unavailable[key] as int) <= 0)) {
+        throw StateError('云端未确认失效关联映射');
+      }
+    }
   }
 
   Future<void> _applyIdMap(Object? rawMap) async {
     if (rawMap is! Map) return;
-    const tables = {
+    final tables = {
       'lists': 'lists',
       'tags': 'tags',
       'system_tags': 'system_tags',
@@ -244,6 +304,7 @@ class MigrationService {
       'tasks': 'tasks',
       'subtasks': 'subtasks',
       'habit_logs': 'habit_logs',
+      for (final table in RecordSchema.migrationPrimaryTables) table: table,
     };
     final db = await LocalDb().database;
     await db.transaction((txn) async {
@@ -256,8 +317,15 @@ class MigrationService {
               ? (mapping.value as num).toInt()
               : int.tryParse(mapping.value.toString());
           if (localID == null || serverID == null) continue;
-          await txn.update(entry.value, {'server_id': serverID},
-              where: 'id = ?', whereArgs: [localID]);
+          final isRecord = RecordSchema.migrationPrimaryTables.contains(entry.key);
+          final changed = await txn.update(entry.value, {'server_id': serverID},
+              where: isRecord
+                  ? 'id = ? AND (server_id IS NULL OR server_id = ?)'
+                  : 'id = ?',
+              whereArgs: [localID, if (isRecord) serverID]);
+          if (isRecord && changed != 1) {
+            throw StateError('本机记录身份已变化，未应用迁移映射');
+          }
         }
       }
     });
@@ -274,41 +342,49 @@ class MigrationService {
       await prefs.setString('slowlight_migration_source_id', sourceID);
     }
     final db = await LocalDb().database;
-    final lists = await db.query('lists', where: 'deleted_at IS NULL');
-    final tags = await db.query('tags');
-    final systemTags = await db.query('system_tags');
-    final habits = await db.query('habits', where: 'deleted_at IS NULL');
-    final tasks = await db.query('tasks', where: 'deleted_at IS NULL');
-    final subtasks = await db.query('subtasks');
-    final taskTags = await db.query('task_tags');
-    final habitLogs = await db.query('habit_logs');
-    final goalRevisions = await db.query('habit_goal_revisions',
-        orderBy: 'habit_id ASC, revision ASC');
-    final sessions = await db.query('work_sessions');
+    return db.transaction((txn) async {
+      final lists = await txn.query('lists', where: 'deleted_at IS NULL');
+      final tags = await txn.query('tags');
+      final systemTags = await txn.query('system_tags');
+      final habits = await txn.query('habits', where: 'deleted_at IS NULL');
+      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL');
+      final subtasks = await txn.query('subtasks');
+      final taskTags = await txn.query('task_tags');
+      final habitLogs = await txn.query('habit_logs');
+      final goalRevisions = await txn.query('habit_goal_revisions',
+          orderBy: 'habit_id ASC, revision ASC');
+      final sessions = await txn.query('work_sessions');
+      final recordDomain = await RecordSchema.migrationSnapshot(txn, {
+        'task': tasks.map((row) => row['id'] as int).toSet(),
+        'habit': habits.map((row) => row['id'] as int).toSet(),
+        'session': sessions.map((row) => row['id'] as int).toSet(),
+      });
 
-    return {
-      'source_id': sourceID,
-      'lists': lists.map(_list).toList(),
-      'tags': tags.map(_tag).toList(),
-      'system_tags': systemTags.map(_tag).toList(),
-      'habits': habits.map((row) => _habit(
-        row,
-        goalRevisions.where((revision) => revision['habit_id'] == row['id'])
-            .toList(growable: false),
-      )).toList(),
-      'tasks': tasks
-          .map((row) => _task(
-              row,
-              taskTags
-                  .where((link) => link['task_id'] == row['id'])
-                  .map((link) => link['tag_id'])
-                  .whereType<int>()
-                  .toList()))
-          .toList(),
-      'subtasks': subtasks.map(_subtask).toList(),
-      'habit_logs': habitLogs.map(_log).toList(),
-      'sessions': sessions.map(_session).toList(),
-    };
+      return {
+        'source_id': sourceID,
+        'lists': lists.map(_list).toList(),
+        'tags': tags.map(_tag).toList(),
+        'system_tags': systemTags.map(_tag).toList(),
+        'habits': habits.map((row) => _habit(
+          row,
+          goalRevisions.where((revision) => revision['habit_id'] == row['id'])
+              .toList(growable: false),
+        )).toList(),
+        'tasks': tasks
+            .map((row) => _task(
+                row,
+                taskTags
+                    .where((link) => link['task_id'] == row['id'])
+                    .map((link) => link['tag_id'])
+                    .whereType<int>()
+                    .toList()))
+            .toList(),
+        'subtasks': subtasks.map(_subtask).toList(),
+        'habit_logs': habitLogs.map(_log).toList(),
+        'sessions': sessions.map(_session).toList(),
+        if (recordDomain != null) 'record_domain': recordDomain,
+      };
+    });
   }
 
   Map<String, dynamic> _list(Map<String, Object?> row) => {
