@@ -183,6 +183,13 @@ class RecordRepository {
     return _queued(id);
   }
 
+  Future<void> resetCloudProjection({required bool confirmed}) async {
+    await _valid();
+    if(isLocal)throw StateError('本地数据不能作为云端缓存重置');
+    await CloudSyncCoordinator().resetRecordCache(confirmed:confirmed);
+    await _valid();
+  }
+
   Future<SyncReconciliationReport> reconcileSent() async {
     await _valid();
     if(isLocal)throw StateError('本地模式没有云端待核对操作');
