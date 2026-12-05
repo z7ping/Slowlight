@@ -82,6 +82,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   bool _legacyOpen = false;
   bool _legacyLoaded = false;
   bool _legacyVisited = false;
+  int _legacyRefreshTick = 0;
   int _periodIndex = 0;
   String _reviewFilter = 'all';
   List<TodayTimelineItem>? _nativeToday;
@@ -371,20 +372,24 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
     }
   }
 
+  void _returnToPeriod() {
+    setState(() { _legacyOpen=false; _legacyRefreshTick++; });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.periodWorkspace) return _legacyView();
     return IndexedStack(index: _legacyOpen ? 1 : 0,children:[
       TickerMode(enabled:widget.active&&!_legacyOpen,
         child:ReviewPeriodWorkspace(
-          active:widget.active&&!_legacyOpen,refreshTick:widget.refreshTick,
+          active:widget.active&&!_legacyOpen,refreshTick:widget.refreshTick+_legacyRefreshTick,
           onRecordsChanged:widget.onRecordsChanged,onOpenRelated:_openRelated)),
       if(_legacyVisited)TickerMode(enabled:widget.active&&_legacyOpen,
         child:Column(children:[
-          Padding(padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
+          if(_viewIndex==0)Padding(padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
             child:Align(alignment:Alignment.centerLeft,child:FxButton(
               label:'返回周期回顾',variant:FxButtonVariant.ghost,size:FxButtonSize.sm,
-              onPressed:()=>setState(()=>_legacyOpen=false)))),
+              onPressed:_returnToPeriod))),
           Expanded(child:_legacyView()),
         ]))
       else const SizedBox.shrink(),
@@ -410,10 +415,10 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                     return Row(
                       children: [
                         FxButton(
-                          label: '返回回顾',
+                          label: widget.periodWorkspace?'返回周期回顾':'返回回顾',
                           variant: FxButtonVariant.ghost,
                           size: FxButtonSize.sm,
-                          onPressed: () {setState(() => _viewIndex = 0);
+                          onPressed: widget.periodWorkspace?_returnToPeriod:() {setState(() => _viewIndex = 0);
                             if(_periodIndex==0&&!_legacyLoaded){_legacyLoaded=true;unawaited(_load());}
                           },
                         ),
