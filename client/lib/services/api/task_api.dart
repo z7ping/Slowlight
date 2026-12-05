@@ -144,7 +144,11 @@ class TaskApi {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isLocal) {
       return _localTaskRepo.create(
         listId: listId,
@@ -171,6 +175,9 @@ class TaskApi {
     }
 
     final headers = await ApiService.authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{
       'list_id': listId,
       'title': title,
@@ -196,7 +203,7 @@ class TaskApi {
 
     final response = await HttpUtil.post(
       Uri.parse('${ApiService.baseUrl}/tasks'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(const Duration(seconds: 15));
     if (response.statusCode == 201) {
@@ -228,7 +235,11 @@ class TaskApi {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isLocal) {
       return _localTaskRepo.update(
         id: taskId,
@@ -256,6 +267,9 @@ class TaskApi {
     }
 
     final headers = await ApiService.authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{
       'list_id': listId,
       'title': title,
@@ -281,7 +295,7 @@ class TaskApi {
 
     final response = await HttpUtil.put(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {
@@ -291,14 +305,20 @@ class TaskApi {
   }
 
   /// 删除任务
-  static Future<void> deleteTask(int taskId) async {
+  static Future<void> deleteTask(int taskId, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isLocal) {
       return _localApi.deleteTask(taskId);
     }
     final headers = await ApiService.authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.delete(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode != 200) throw Exception('删除失败');
   }

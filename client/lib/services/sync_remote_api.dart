@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'api_service.dart';
+import 'data_mode_manager.dart';
 import 'http_util.dart';
 
 /// SyncService 专用的 Cloud API。
@@ -13,11 +14,18 @@ class SyncRemoteApi {
     required String icon,
     required String color,
     String? dimensionKey,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final headers = await ApiService.authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.post(
       Uri.parse('${ApiService.baseUrl}/system-tags'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: jsonEncode({
         'name': name,
         'icon': icon,
@@ -37,8 +45,15 @@ class SyncRemoteApi {
     String? icon,
     String? color,
     String? dimensionKey,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final headers = await ApiService.authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (icon != null) body['icon'] = icon;
@@ -47,7 +62,7 @@ class SyncRemoteApi {
 
     final response = await HttpUtil.put(
       Uri.parse('${ApiService.baseUrl}/system-tags/$id'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: jsonEncode(body),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode != 200) {
