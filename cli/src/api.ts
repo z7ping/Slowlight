@@ -23,6 +23,7 @@ type TokenMetadata = {
   id: number;
   name: string;
   scopes: string[];
+  record_source_id?: number;
   created_at: string;
   expires_at: string;
   revoked_at: string | null;
@@ -175,11 +176,11 @@ export class SlowlightApi {
     return review;
   }
 
-  async createToken(name: string, inboxWrite: boolean, scopes: string[] = []): Promise<TokenMetadata & { token: string }> {
+  async createToken(name: string, inboxWrite: boolean, scopes: string[] = [], recordSourceId?: number): Promise<TokenMetadata & { token: string }> {
     const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
-      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}) },
+      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }) },
     });
-    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id)) {
+    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || (recordSourceId !== undefined && result.record_source_id !== recordSourceId)) {
       throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
     }
     return result;
