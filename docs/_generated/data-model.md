@@ -42,6 +42,7 @@
 | Reflection | `server/internal/model/reflection.go` | `ID:uint`<br>`UserID:uint`<br>`ClientRequestID:*string`<br>`EntryType:string`<br>`QuestionID:string`<br>`DimensionKey:DimensionKey`<br>`Content:string`<br>`Context:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | ReminderConfig | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`WorkMinutes:int`<br>`MicroRestSeconds:int`<br>`LongRestMinutes:int`<br>`MicroRestsBeforeLong:int`<br>`LockScreenMode:string`<br>`NotifyBeforeSec:int`<br>`AutoLoop:bool`<br>`AutoStartOnLaunch:bool`<br>`MicroRestStrict:bool`<br>`LongRestStrict:bool`<br>`AllowPostponeMicro:bool`<br>`AllowPostponeLong:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | ReminderSession | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`StartedAt:time.Time`<br>`WorkEndedAt:*time.Time`<br>`RestEndedAt:*time.Time`<br>`WorkSeconds:int`<br>`RestSeconds:int`<br>`SkippedRest:bool`<br>`Device:string`<br>`CreatedAt:time.Time` |
+| ReminderRestFact | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`ClientKey:string`<br>`DeviceID:string`<br>`StartedAt:time.Time`<br>`EndedAt:time.Time`<br>`DurationSeconds:int`<br>`CreatedAt:time.Time` |
 | WorkSession | `server/internal/model/session.go` | `ID:uint`<br>`UserID:uint`<br>`SessionType:string`<br>`TargetMinutes:int`<br>`NaturallyCompleted:bool`<br>`StartedAt:time.Time`<br>`EndedAt:*time.Time`<br>`DurationSec:int`<br>`PausedAt:*time.Time`<br>`PausedDurationSec:int`<br>`Revision:int`<br>`Device:string`<br>`TaskID:*uint`<br>`SystemTagID:*uint`<br>`CreatedAt:time.Time` |
 | Subtask | `server/internal/model/subtask.go` | `ID:uint`<br>`TaskID:uint`<br>`Title:string`<br>`IsCompleted:bool`<br>`SortOrder:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | Tag | `server/internal/model/tag.go` | `ID:uint`<br>`Name:string`<br>`Color:string`<br>`UserID:uint`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
@@ -94,6 +95,7 @@
 | SummaryRecordTag | `server/internal/config/database.go` |
 | RecordLink | `server/internal/config/database.go` |
 | RecordIntentReceipt | `server/internal/config/database.go` |
+| ReminderRestFact | `server/internal/config/database.go` |
 | CalDAVSyncState | `server/internal/config/database.go` |
 | MigrationReport | `server/internal/config/database.go` |
 | User | `server/internal/config/tag_migration_test.go` |
@@ -152,8 +154,9 @@
 | WorkSession | `server/internal/handler/test_helper.go` |
 | ReminderConfig | `server/internal/handler/test_helper.go` |
 | ReminderSession | `server/internal/handler/test_helper.go` |
+| ReminderRestFact | `server/internal/handler/test_helper.go` |
 | CalDAVSyncState | `server/internal/handler/test_helper.go` |
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 99 个 Model/位置组合。
+共扫描到 101 个 Model/位置组合。
