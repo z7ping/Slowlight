@@ -49,10 +49,12 @@ abstract final class RecordDialogs {
   }
 
   static Future<bool> detail(BuildContext context,RecordKind kind,int id) async {
-    Widget content()=>_RecordDetail(kind:kind,id:id);
+    final key=GlobalKey<_RecordDetailState>();
+    Widget content()=>_RecordDetail(key:key,kind:kind,id:id);
     if(_mobile(context)){
       return await FxSheet.show<bool>(context:context,showDragHandle:true,
         showCloseButton:false,draggable:false,isDismissible:false,
+        onDismissRequested:() async {key.currentState?._finish();},
         padding:EdgeInsets.zero,backgroundColor:fxSurface(context),
         shape:const RoundedRectangleBorder(borderRadius:BorderRadius.vertical(
           top:Radius.circular(SlowlightRadius.xl))),
@@ -112,7 +114,8 @@ class _RecordEditorState extends State<_RecordEditor>{
   late final _body=TextEditingController(text:_old(_summary?'content_markdown':'description'));
   late final _url=TextEditingController(text:_old('source_url'));
   late final _note=TextEditingController(text:_old('local_note'));
-  late String _start=widget.existing==null?(widget.day??recordDay(DateTime.now())):
+  late final _defaultDay=widget.day??recordDay(DateTime.now());
+  late String _start=widget.existing==null?_defaultDay:
       _old(_summary?'period_start':'occurred_date');
   late String _end=_summary?(widget.existing==null?_start:_old('period_end')):'';
   late DateTime? _instant=DateTime.tryParse(_old('occurred_at'));
@@ -133,7 +136,7 @@ class _RecordEditorState extends State<_RecordEditor>{
     _body.text!=_old(_summary?'content_markdown':'description')||
     _url.text!=_old('source_url')||_note.text!=_old('local_note')||
     _type!=widget.existing?['type_id']||
-    _start!=(widget.existing==null?(widget.day??recordDay(DateTime.now())):
+    _start!=(widget.existing==null?_defaultDay:
       _old(_summary?'period_start':'occurred_date'))||
     (_summary&&_end!=(widget.existing==null?(widget.day??recordDay(DateTime.now())):_old('period_end')))||
     _instant!=DateTime.tryParse(_old('occurred_at'))||!setEquals(_selected,_originalTags);
@@ -309,7 +312,7 @@ class _RecordEditorState extends State<_RecordEditor>{
 }
 
 class _RecordDetail extends StatefulWidget {
-  const _RecordDetail({required this.kind,required this.id});
+  const _RecordDetail({super.key,required this.kind,required this.id});
   final RecordKind kind;
   final int id;
   @override
@@ -342,7 +345,7 @@ class _RecordDetailState extends State<_RecordDetail>{
         _tags=tags;_pending=pending;_loading=false;});
     }on RecordException catch(e){
       if(!mounted)return;
-      if(_changed&&e.code==RecordFailure.notFound){_finish();return;}
+      if(_changed&&e.code==RecordFailure.notFound){setState(()=>_busy=false);_finish();return;}
       setState((){_loading=false;_error='记录已不可用，请返回轨迹重新读取。';});
     }catch(_){if(mounted)setState((){_loading=false;_error='记录读取未确认，请重试。';});}
   }
@@ -421,7 +424,7 @@ class _RecordDetailState extends State<_RecordDetail>{
             Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error)),
             if(!_unknown)FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_busy||_loading?null:_load),
           ],
-          if(row!=null)
+          if(row!=null&&_error==null)
             Flexible(child:SingleChildScrollView(child:Column(
               crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 Text(row['title'] as String,style:SlowlightTypography.cardTitle(context)),
