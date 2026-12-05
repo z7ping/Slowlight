@@ -12,9 +12,10 @@ class ReviewTimelineSelection {
   final String? kind;
   final int? tagId;
   final ReviewCoverage extendedCoverage;
+  final int modeGeneration;
 
   ReviewTimelineSelection(this.window,{this.kind,this.tagId,
-    required this.extendedCoverage}) {
+    required this.extendedCoverage,required this.modeGeneration}) {
     if((kind!=null&&!kinds.contains(kind))||(tagId!=null&&tagId!<=0)) {
       throw ArgumentError('Invalid review filter');
     }
@@ -27,6 +28,12 @@ class ReviewTimelineSelection {
       extendedCoverage==ReviewCoverage.protocolOnly;
   bool get includesNative=>kind==null||ReviewCoreFacts.kinds.contains(kind);
   bool get requestsExtended=>kind==null||!ReviewCoreFacts.kinds.contains(kind);
+  ReviewCoverage coverageFor(String kind) {
+    if(!kinds.contains(kind))throw ArgumentError.value(kind,'kind');
+    if(ReviewCoreFacts.kinds.contains(kind))return ReviewCoverage.confirmed;
+    if(!includesExtended)return extendedCoverage;
+    return kind=='rest'&&window.isCloud?ReviewCoverage.protocolOnly:ReviewCoverage.confirmed;
+  }
   String get scope=>window.isCloud?'cloud:${window.accountId}':'local';
 
   void validatePage(int limit,ReviewTimelineCursor? cursor) {
