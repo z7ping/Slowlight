@@ -13,6 +13,7 @@ import '../services/cloud_record_pull.dart';
 /// One outstanding mutation per record keeps its base revisions unambiguous.
 class CloudRecordIntentStore {
   static const intent = 'record_mutation';
+  static const _preview = bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW');
   static const entityTypes = ['output_records', 'summary_records'];
   final Database db;
   final int accountId;
@@ -21,7 +22,7 @@ class CloudRecordIntentStore {
   CloudRecordIntentStore(this.db, this.accountId, this.valid);
 
   static Future<CloudRecordIntentStore> open() async {
-    if (!const bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW')) {
+    if (!_preview) {
       throw StateError('成果与总结同步尚未开放');
     }
     final accountId = (await AuthService.getUser())?.id;
@@ -187,6 +188,41 @@ class CloudRecordIntentStore {
         if (targetKind!='session') await row(txn,'${targetKind}s',targetId);
         return {'target_kind':targetKind,'target_id':targetId,'attached':attached};
       });
+
+  /// Explicit remote-wins resolution for a known rejection only. Unknown
+  /// results and acknowledged operations cannot be discarded. Keep the
+  /// confirmed base and force a full reconciliation before another edit.
+  Future<void> discardRejected(RecordKind kind,int id,{required bool confirmed}) async {
+    if (!confirmed) throw StateError('须明确确认放弃本地修改');
+    await requireValid();
+    await db.transaction((txn) async {
+      final current=await row(txn,table(kind),id);
+      final rows=await txn.query('sync_intents',
+          where:'entity_type = ? AND entity_local_id = ? AND intent = ?',
+          whereArgs:[table(kind),id,intent],limit:1);
+      if(rows.length!=1 || current['sync_status']!='conflict') {
+        throw StateError('没有可放弃的已确认冲突');
+      }
+      final snapshot=rows.single;
+      final data=decode(snapshot);
+      if(data['account_id']!=accountId ||
+          !const ['conflict','rejected'].contains(data['state'])) {
+        throw StateError('未确认的写入不能放弃');
+      }
+      if(data['operation']=='create' && current['server_id']==null){
+        await txn.delete(tagTable(kind),where:'record_id = ?',whereArgs:[id]);
+        await txn.delete(table(kind),where:'id = ?',whereArgs:[id]);
+      }else{
+        await txn.update(table(kind),{'sync_status':'synced'},where:'id = ?',whereArgs:[id]);
+      }
+      final removed=await txn.delete('sync_intents',
+          where:'entity_type = ? AND entity_local_id = ? AND intent = ? AND value = ? AND updated_at = ?',
+          whereArgs:[table(kind),id,intent,snapshot['value'],snapshot['updated_at']]);
+      if(removed!=1)throw StateError('记录同步意图已变化');
+      await txn.delete('record_sync_state',where:'id = 1');
+      await requireValid();
+    });
+  }
 
   Future<List<Map<String,Object?>>> pending() async {
     await requireValid();
