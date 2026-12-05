@@ -23,6 +23,7 @@ class _X03ToggleTaskService implements DataService {
   bool completed = false;
   int completedRevision = 0;
   bool failReadAfterWrite = false;
+  bool loseCompletionReceipt = false;
   int completions = 0;
   int undoCalls = 0;
   int postpones = 0;
@@ -96,6 +97,7 @@ class _X03ToggleTaskService implements DataService {
       undoCalls++;
     }
     this.completed = completed;
+    if (loseCompletionReceipt) throw TimeoutException('receipt lost');
     return current;
   }
 
@@ -135,6 +137,34 @@ void main() {
     await DataModeManager().setLocal();
     await LocalDb().database;
   });
+  testWidgets('任务完成回执丢失后阻止旧行继续写入', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = _X03ToggleTaskService()..loseCompletionReceipt = true;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: TaskToolScreen(dataService: data)),
+    ));
+    await tester.pumpAndSettle();
+    Finder toggle() => find.descendant(
+      of: find.byKey(const ValueKey('tasks.row.903')),
+      matching: find.byType(FxInkWell),
+    ).last;
+    await tester.tap(toggle());
+    await tester.pumpAndSettle();
+    expect(data.completions, 1);
+    expect(data.completed, isTrue);
+    expect(find.textContaining('任务操作结果未确认'), findsWidgets);
+    await tester.tap(toggle());
+    await tester.pumpAndSettle();
+    expect(data.completions, 1);
+    expect(find.textContaining('请先重试刷新再操作'), findsWidgets);
+    expect(data.undoCalls, 0);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X03 左滑顺延后可撤销原始无日期任务', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
