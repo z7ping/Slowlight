@@ -1797,6 +1797,9 @@ class SyncService extends ChangeNotifier {
               "AND i.intent = 'completion')"
           : '';
       final status = local['sync_status'] as String? ?? 'synced';
+      if (status == 'pending_delete' && table == 'habit_logs') {
+        return local['id'] as int;
+      }
       if (status == 'pending' || status == 'conflict') {
         if (await _hasColumn(db, table, 'sync_status')) {
           await db.update(
