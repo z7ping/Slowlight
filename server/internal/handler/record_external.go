@@ -81,7 +81,8 @@ func readExternalRecord(db *gorm.DB, userID, sourceID uint, externalID string) (
 		result = externalRecordResult{Status: status, Kind: key.Kind, Record: row}
 		return nil
 	})
-	return result, err
+	if err != nil { return externalRecordResult{}, err }
+	return result, nil
 }
 
 func sameExternalRecordDraft(row recordRow, draft recordDraft) bool {
@@ -160,6 +161,13 @@ func upsertExternalRecord(db *gorm.DB, userID, sourceID uint, input externalReco
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
+		// An inconsistent legacy or partially restored graph must not silently
+		// create another record merely because its external key is absent.
+		for _, table := range []string{"output_records", "summary_records"} {
+			var count int64
+			if err := tx.Table(table).Where("user_id = ? AND source_id = ? AND external_id = ?", userID, sourceID, input.ExternalID).Count(&count).Error; err != nil { return err }
+			if count != 0 { return errRecordConflict }
+		}
 		if source.DisabledAt != nil { return errRecordSourceDisabled }
 		if input.ExpectedSourceRevision != nil && *input.ExpectedSourceRevision != 0 { return errRecordConflict }
 		if _, err := validateRecordDraft(input.Kind, d, now, loc); err != nil { return err }
