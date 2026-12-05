@@ -249,6 +249,11 @@ func main() {
 		})
 	}
 
+	// Record APIs use the same session/integration auth and sync transactions.
+	recordHandler := handler.NewRecordSourceHandler(db)
+	handler.RegisterRecordCRUDRoutes(r, integrationTokens, recordHandler)
+	handler.RegisterRecordSourceRoutes(r, integrationTokens, recordHandler)
+
 	caldav.StartCron(db, 5*time.Minute)
 	caldav.SyncOnStartup(db)
 	handler.StartInboxReceiptCleanup(db)
