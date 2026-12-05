@@ -44,6 +44,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   List<TodoList> _lists = const [];
   bool _hasLoaded = false;
   bool _loadFailed = false;
+  bool _refreshingTasks = false;
   bool _listsLoading = false;
   bool _listLoadFailed = false;
   int _loadVersion = 0;
@@ -105,7 +106,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     if (mounted) {
       setState(() {
         _loading = !_hasLoaded;
-        _loadFailed = false;
+        _refreshingTasks = true;
         if (!combinedLoader) {
           _listsLoading = true;
           _listLoadFailed = false;
@@ -163,6 +164,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
         }
         _revealedTaskId = null;
         _hasLoaded = true;
+        _refreshingTasks = false;
         _loadFailed = false;
         _loading = false;
       });
@@ -170,6 +172,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       if (!mounted || request != _loadVersion) return;
       setState(() {
         _loading = false;
+        _refreshingTasks = false;
         _loadFailed = true;
       });
     }
@@ -276,7 +279,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   Future<void> _toggle(Task task) async {
     // A previously failed refresh leaves stale completion flags on screen.
     // Do not call the toggle endpoint again until the list is confirmed.
-    if (_loadFailed) {
+    if (_loadFailed || _refreshingTasks) {
       _message('任务列表刷新未确认，请先重试刷新再操作');
       return;
     }
@@ -326,6 +329,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       await _load();
       if (mounted) _message('任务状态已变化，未重复切换，请核对后操作');
     } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
       _message('任务操作结果未确认，请核对任务状态');
     } finally {
       _pendingTaskIds.remove(task.id);
@@ -377,6 +381,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       await _load();
       if (mounted) _message('任务状态已变化，旧撤销未执行');
     } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
       _message('撤销状态未确认，请核对任务后再操作');
     } finally {
       _pendingTaskIds.remove(taskId);
@@ -417,6 +422,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     } on StateError {
       _message('任务日期已变化，未执行撤销，请核对后再操作');
     } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
       _message('顺延撤销结果未确认，请核对任务日期');
     } finally {
       _pendingTaskIds.remove(taskId);
@@ -424,7 +430,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   Future<void> _postpone(Task task) async {
-    if (_loadFailed) {
+    if (_loadFailed || _refreshingTasks) {
       _message('任务列表刷新未确认，请先重试刷新再操作');
       return;
     }
@@ -474,6 +480,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
             : null,
       );
     } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
       _message('顺延结果未确认，请查看任务日期');
     } finally {
       _pendingTaskIds.remove(task.id);
@@ -481,6 +488,10 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   bool _canEditTask() {
+    if (_loadFailed || _refreshingTasks) {
+      _message('任务列表刷新未确认，请先重试刷新再操作');
+      return false;
+    }
     if (_listsLoading) {
       _message('正在读取清单，请核对后再编辑任务');
       return false;
