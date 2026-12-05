@@ -64,9 +64,18 @@ void main() {
     await databaseFactory.deleteDatabase(cloudDbPath);
   });
 
+  void setCloudToken(int accountId) {
+    final payload = base64Url.encode(utf8.encode(jsonEncode({
+      'user_id': accountId,
+      'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+    }))).replaceAll('=', '');
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'e30.$payload.mock'});
+  }
+
   Future<void> signInCloudUser() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('user_data', cloudUserJson);
+    setCloudToken(cloudUserId);
   }
 
   test('Cloud Sync deviceId 会持久化到本地设置', () async {
@@ -140,6 +149,68 @@ void main() {
     ]));
     return jsonResponse([]);
   }
+
+  test('Pull 拒绝与缓存账号不一致的请求凭据', () async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    final db = await CloudCacheDb().database;
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(SyncService().pullFromServer(), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      return emptyCloudPull(request);
+    }));
+    expect(requests, 0);
+    expect(await db.query('lists'), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('slowlight_sync_pull_cursor_user_$cloudUserId'), isNull);
+  });
+
+  test('Pull 响应到达前切换账号，不应用旧响应或推进任一账号游标', () async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    final db = await CloudCacheDb().database;
+    final prefs = await SharedPreferences.getInstance();
+    final nextId = cloudUserId + 1;
+    final requests = <String>[];
+    await http.runWithClient(() async {
+      await expectLater(SyncService().pullFromServer(), throwsStateError);
+    }, () => MockClient((request) async {
+      requests.add(request.url.path);
+      await prefs.setString('user_data', jsonEncode({
+        'id': nextId, 'username': 'next', 'email': 'next@example.com',
+        'created_at': remoteTime,
+      }));
+      setCloudToken(nextId);
+      return jsonResponse([
+        {'id': 900, 'name': '旧账号清单', 'created_at': remoteTime},
+      ]);
+    }));
+    expect(requests, ['/api/lists']);
+    expect(await db.query('lists'), isEmpty);
+    expect(prefs.getString('slowlight_sync_pull_cursor_user_$cloudUserId'), isNull);
+    expect(prefs.getString('slowlight_sync_pull_cursor_user_$nextId'), isNull);
+  });
+
+  test('Pull 切换本地模式后不将本地实体混入云端缓存', () async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    final db = await CloudCacheDb().database;
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(SyncService().pullFromServer(), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      await DataModeManager().setLocal();
+      return jsonResponse([]);
+    }));
+    expect(requests, 1);
+    expect(await db.query('lists'), isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('slowlight_sync_pull_cursor_user_$cloudUserId'), isNull);
+  });
 
   test('P1-11 独立观察部分成功，恢复后只补交保留的同一请求', () async {
     await signInCloudUser();

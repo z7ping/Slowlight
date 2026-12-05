@@ -151,6 +151,35 @@ void main() {
     expect(prefs.getString(SyncIncrementalPull.cursorKey), isNull);
   });
 
+  test('增量删除期间账号失效，回滚本批且不推进游标', () async {
+    final db = await LocalDb().database;
+    final listId = await insertList(db);
+    final now = DateTime.now().toUtc().toIso8601String();
+    final taskId = await db.insert('tasks', {
+      'server_id': 603, 'list_id': listId, 'title': '保留原记录',
+      'created_at': now, 'updated_at': now, 'sync_status': 'synced',
+    });
+    const accountId = 12;
+    final prefs = await SharedPreferences.getInstance();
+    final cursor = '${SyncIncrementalPull.cursorKey}_user_$accountId';
+    const previous = '2026-08-21T00:00:00Z';
+    await prefs.setString(cursor, previous);
+    var checks = 0;
+    await expectLater(
+      const SyncIncrementalPull(accountId: accountId).applyChanges(db, {
+        ...completeCollections,
+        'server_time': '2026-08-21T02:00:00Z',
+        'deleted': {...emptyDeleted, 'tasks': [603]},
+      }, requireValid: () async {
+        if (++checks == 3) throw StateError('账号已变化');
+      }),
+      throwsStateError,
+    );
+    expect((await db.query('tasks', where: 'id = ?', whereArgs: [taskId]))
+        .single['deleted_at'], isNull);
+    expect(prefs.getString(cursor), previous);
+  });
+
   test('旧服务端时间不能回退账户游标', () async {
     final db = await LocalDb().database;
     final pull = const SyncIncrementalPull(accountId: 12);
