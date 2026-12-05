@@ -6,6 +6,7 @@ import '../services/lock_screen.dart';
 import '../services/reminder_local.dart';
 import '../services/data_mode_manager.dart';
 import 'rest_fact_sync.dart';
+import 'cloud_sync_coordinator.dart';
 
 /// 休息提醒服务（全局单例）
 ///
@@ -186,7 +187,7 @@ class ReminderService extends ChangeNotifier {
       notifyListeners();
 
       _syncConfigFromServer();
-      unawaited(RestFactSync().syncNow());
+      unawaited(_syncRestFacts());
       _startSyncTimer();
       _startStatsTimer();
       autoStartIfNeeded();
@@ -361,7 +362,7 @@ class ReminderService extends ChangeNotifier {
 
     // 无论当前完成哪种休息，都先进入下一轮工作，避免休息紧接休息。
     _local.endRest(requireStarted: true).then((_) async {
-      unawaited(RestFactSync().syncNow());
+      unawaited(_syncRestFacts());
       await _refreshLocalStats();
       if (_autoLoop && !_paused) {
         startWork();
@@ -628,11 +629,19 @@ class ReminderService extends ChangeNotifier {
     }
   }
 
+  Future<void> _syncRestFacts() async {
+    if (!const bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW') ||
+        !DataModeManager().isCloud) return;
+    await CloudSyncCoordinator().refreshStandalonePendingCount();
+    await RestFactSync().syncNow();
+    await CloudSyncCoordinator().refreshStandalonePendingCount();
+  }
+
   // Independent, immutable rest facts; no legacy start-work replay.
   void _startSyncTimer() {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(minutes: 5), (timer) {
-      unawaited(RestFactSync().syncNow());
+      unawaited(_syncRestFacts());
       _syncConfigFromServer();
     });
   }
