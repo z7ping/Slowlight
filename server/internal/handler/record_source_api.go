@@ -100,6 +100,7 @@ func sourceRecordReceipt(result externalRecordResult) gin.H {
 func recordSourceError(err error)(int,string,string){
 	switch{
 	case errors.Is(err,errRecordInput):return 400,"invalid_record","记录参数无效"
+	case errors.Is(err,errRecordOwnership):return 409,"source_owned","来源字段只读，仅可修改本地补充"
 	case errors.Is(err,errRecordSourceForbidden):return 403,"source_forbidden","来源权限不足"
 	case errors.Is(err,errRecordTokenInactive):return 401,"source_token_inactive","来源令牌已失效"
 	case errors.Is(err,errRecordSourceDisabled):return 409,"source_disabled","来源已停用"
