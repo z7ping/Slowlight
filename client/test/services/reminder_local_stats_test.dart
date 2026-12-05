@@ -4,6 +4,9 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/services/reminder_local.dart';
+import 'package:slowlight/services/rest_fact_sync.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import '../helpers/isolated_test_db.dart';
 
@@ -101,6 +104,56 @@ void main() {
     await reminderLocal.endRest();
     await reminderLocal.endRest();
     expect(reminderLocal.actualRestRevision.value, before + 1);
+  });
+
+  test('cloud rest upload only selects owned completed facts and verifies exact ACK', () async {
+    final db = await LocalDb().database;
+    final a = DateTime.utc(2026, 8, 21, 10);
+    final b = a.add(const Duration(seconds: 20));
+    Future<int> add(int? account, String suffix, {bool skipped = false,
+        bool active = false, int synced = 0}) => db.insert('reminder_sessions', {
+      'type': 'rest', 'started_at': a.toLocal().toIso8601String(),
+      'ended_at': active ? null : b.toLocal().toIso8601String(),
+      'duration_seconds': 20, 'skipped': skipped ? 1 : 0,
+      'created_at': a.toLocal().toIso8601String(), 'synced': synced,
+      'server_id': synced == 1 ? 0 : null,
+      'rest_account_id': account,
+      'rest_client_key': account == null ? null : 'rest-${suffix.padLeft(32,'0')}',
+      'rest_device_id': List.filled(64,'a').join(),
+      'rest_started_utc': a.toIso8601String(),
+      'rest_ended_utc': active ? null : b.toIso8601String(),
+    });
+    final id = await add(7,'1');
+    final other = await add(8,'2');
+    final legacy = await add(null,'3',synced:1);
+    await add(0,'4'); await add(-1,'5');
+    await add(7,'6',skipped:true); await add(7,'7',active:true);
+    Future<Map<String,Object?>> row(int id) async =>
+        (await db.query('reminder_sessions', where:'id = ?',whereArgs:[id])).single;
+    http.Response ack(Map<String,Object?> wire, {int account = 7}) =>
+        http.Response(jsonEncode({'version':1,'rest_fact':{
+          ...wire,'id':101,'account_id':account,
+        }}),200);
+    await expectLater(RestFactSync.uploadBatch(db,7,valid:() async => true,
+      post:(wire) async => throw StateError('lost ACK')),throwsStateError);
+    expect((await row(id))['synced'],0);
+    await expectLater(RestFactSync.uploadBatch(db,7,valid:() async => true,
+      post:(wire) async => ack(wire,account:8)),throwsFormatException);
+    expect((await row(id))['synced'],0);
+    var valid = true;
+    expect(await RestFactSync.uploadBatch(db,7,valid:() async => valid,
+      post:(wire) async { valid=false; return ack(wire); }),isFalse);
+    expect((await row(id))['synced'],0);
+    var sent=0;
+    expect(await RestFactSync.uploadBatch(db,7,valid:() async => true,
+      post:(wire) async { sent++; expect(wire['client_key'],'rest-${'1'.padLeft(32,'0')}'); return ack(wire); }),isTrue);
+    expect(sent,1);
+    expect((await row(id))['server_id'],101);
+    expect((await row(id))['synced'],1);
+    expect((await row(other))['synced'],0);
+    expect((await row(legacy))['server_id'],0);
+    expect(await RestFactSync.uploadBatch(db,7,valid:() async => true,
+      post:(wire) async { fail('must not resend acknowledged fact'); }),isTrue);
   });
 
   test('新安装的提醒模式默认全屏，已有窗口偏好仍可保留', () async {
