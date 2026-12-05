@@ -207,6 +207,9 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     try{
       final saved=await (widget.loadResponse??_responseRepository.findForReview)(window);
       if(!valid())return;
+      if(saved!=null&&(saved.id==0||saved.questionId!=window.responseQuestionId)){
+        throw StateError('回应记录身份未确认');
+      }
       setState((){
         state.saved=saved;state.checked=true;state.unknown=false;
         if(saved!=null&&state.draft.text.trim()==saved.content)state.draft.clear();
@@ -298,6 +301,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     try{
       final value=await widget.loadOverview(window);
       if(!_current(version))return;
+      if(!_sameWindow(value.window,window))throw StateError('回顾统计周期未确认');
       final stale=<String,ReviewMeasure>{};
       for(final kind in ReviewTimelineSelection.kinds){
         final next=value.measure(kind),previous=_measure(kind);
@@ -363,10 +367,15 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _pageLoading=false;_selection=null;_next=null;
     });
     try{
-      final selection=await widget.openTimeline(window,kind:_kind,tagId:_tagId);
+      final kind=_kind,tag=_tagId;
+      final selection=await widget.openTimeline(window,kind:kind,tagId:tag);
       if(!_currentPage(version,pageVersion))return;
+      if(!_sameWindow(selection.window,window)||selection.kind!=kind||selection.tagId!=tag){
+        throw StateError('回顾筛选身份未确认');
+      }
       final page=await widget.loadPage(selection,limit:_period==ReviewPeriod.today?40:8);
       if(!_currentPage(version,pageVersion))return;
+      if(!identical(page.selection,selection))throw StateError('回顾分页身份未确认');
       setState((){
         _selection=selection;_rows=page.items;_next=page.next;
         _partial=page.partial;_resolvedPage=true;
@@ -410,6 +419,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     try{
       final page=await widget.loadPage(selection,limit:40,before:before);
       if(!_currentPage(version,pageVersion))return;
+      if(!identical(page.selection,selection))throw StateError('回顾分页身份未确认');
       final ids=_rows.map((row)=>row.identity).toSet();
       final appended=page.items.where((row)=>ids.add(row.identity)).toList();
       setState((){
