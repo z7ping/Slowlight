@@ -247,7 +247,61 @@ String _cloudTestUser(int id) => jsonEncode({
       'created_at': '2026-01-01T00:00:00Z',
     });
 
+class _MalformedStatsRepository extends _VerifiedCycleRepository {
+  @override
+  Future<Map<String, dynamic>> getTodaySessionStats() async =>
+      {'total_work_seconds': -1};
+}
+
+class _WrongStartReceiptRepository extends _GuardedStartRepository {
+  final pending = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> startSession(String sessionType, {
+    int? taskId, int? targetMinutes, String device = 'desktop',
+    bool requireInactive = false,
+  }) => pending.future;
+}
+
 void main() {
+  testWidgets('缺失或非法统计字段不显示确认的零值', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await tester.pumpWidget(buildFxTestHost(
+      home: PomodoroScreen(sessionRepository: _MalformedStatsRepository()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsAtLeastNWidgets(2));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('切换云端账号后迟到的开始回执不恢复旧专注', (tester) async {
+    DataModeManager().resetForTesting();
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'user_data': _cloudTestUser(10),
+    });
+    final repo = _WrongStartReceiptRepository();
+    await tester.pumpWidget(buildFxTestHost(
+      home: PomodoroScreen(sessionRepository: repo),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始专注'));
+    await tester.pump();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('user_data', _cloudTestUser(11));
+    repo.pending.complete({'session': {
+      'id': 910, 'session_type': 'work', 'target_minutes': 25,
+      'started_at': DateTime.now().toUtc().toIso8601String(),
+      'revision': 0,
+    }});
+    await tester.pumpAndSettle();
+    expect(find.text('当前会话状态待核对'), findsOneWidget);
+    expect(find.text('重新核对当前会话'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+    DataModeManager().resetForTesting();
+  });
+
   testWidgets('X10 云端账号切换时丢弃迟到的旧会话读取', (tester) async {
     DataModeManager().resetForTesting();
     SharedPreferences.setMockInitialValues(<String, Object>{
