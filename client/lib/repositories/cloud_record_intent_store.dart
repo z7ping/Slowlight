@@ -7,6 +7,7 @@ import '../db/cloud_cache_db.dart';
 import '../models/record_draft.dart';
 import '../services/auth_service.dart';
 import '../services/cloud_record_pull.dart';
+import '../services/data_mode_manager.dart';
 
 /// The row is the last confirmed state (except a new offline draft). Desired
 /// edits live in the durable intent, never masquerade as a confirmed version.
@@ -25,13 +26,16 @@ class CloudRecordIntentStore {
     if (!_preview) {
       throw StateError('成果与总结同步尚未开放');
     }
+    final generation = DataModeManager().generation;
     final accountId = (await AuthService.getUser())?.id;
     if (accountId == null || accountId <= 0) {
       throw StateError('云端账号不可用');
     }
     final db = await CloudCacheDb().database;
     final store = CloudRecordIntentStore(db, accountId,
-        () => CloudRecordPull.accountValid(db, accountId));
+        () async => DataModeManager().generation == generation &&
+            await CloudRecordPull.accountValid(db, accountId) &&
+            DataModeManager().generation == generation);
     await store.requireValid();
     return store;
   }
