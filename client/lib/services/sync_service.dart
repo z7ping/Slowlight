@@ -513,8 +513,9 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<bool> manualSync() =>
-      DataModeManager().isCloud ? _doSync() : Future.value(false);
+  Future<bool> manualSync({int? expectedAccountId, int? expectedGeneration}) =>
+      _runQueue(limit: 50, pull: true, expectedAccountId: expectedAccountId,
+          expectedGeneration: expectedGeneration);
 
   Future<bool> _doSync() => _runQueue(limit: 50, pull: true);
 
@@ -1310,8 +1311,10 @@ class SyncService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> syncBatch({int batchSize = 10}) async {
-    await _runQueue(limit: batchSize, pull: false);
+  Future<void> syncBatch({int batchSize = 10, int? expectedAccountId,
+      int? expectedGeneration}) async {
+    await _runQueue(limit: batchSize, pull: false,
+        expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
   }
 
   /// Legacy retry entry: failed writes are evidence, not a disposable
