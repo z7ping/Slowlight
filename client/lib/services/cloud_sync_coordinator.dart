@@ -310,10 +310,12 @@ class CloudSyncCoordinator {
       await CloudRecordCapability.requirePreview(accountId, valid: valid);
       final report=await CloudRecordIntentSync(store).reconcileSent();
       await store.requireValid();
+      final rests=await RestFactSync().reconcile();
+      await store.requireValid();
       await refreshStandalonePendingCount();
       await store.requireValid();
-      return SyncReconciliationReport(verified:report.verified,
-          conflicts:report.conflicts,unknown:report.unknown);
+      return SyncReconciliationReport(verified:report.verified+rests.verified,
+          conflicts:report.conflicts+rests.conflicts,unknown:report.unknown+rests.unknown);
     }finally{
       isSyncing.value=false;
       if(_rerunRequested && DataModeManager().isCloud)unawaited(syncNow());
