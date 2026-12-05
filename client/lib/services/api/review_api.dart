@@ -9,6 +9,8 @@ import '../../models/today_timeline_item.dart';
 import '../../models/review_window.dart';
 import '../../models/review_core_facts.dart';
 import '../../models/review_overview.dart';
+import '../../models/review_timeline.dart';
+import '../local_review_timeline.dart';
 import '../../repositories/record_repository.dart';
 import '../reminder_local.dart';
 import '../cloud_record_capability.dart';
@@ -90,17 +92,17 @@ class ReviewApi {
   }
 
   static Future<Map<String,dynamic>> _readCloudWindow(ReviewWindow window,
-      String projection,int generation) async {
+      String projection,int generation,{Map<String,String>? query,int maxBytes=16*1024}) async {
     ApiService.validateCloudEndpoint();
     final headers=await ApiService.authHeaders();
     if(!await _windowValid(window,generation)||headers['Authorization']==null) {
       throw StateError('回顾账号或凭据已变化');
     }
     final uri=Uri.parse('${ApiService.baseUrl}/review/today/timeline')
-        .replace(queryParameters:window.queryFor(projection));
+        .replace(queryParameters:query??window.queryFor(projection));
     final response=await HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
     if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
-    if(response.statusCode!=200||response.bodyBytes.length>16*1024) {
+    if(response.statusCode!=200||response.bodyBytes.length>maxBytes) {
       throw StateError('周期事实读取未确认');
     }
     final json=jsonDecode(response.body);
@@ -181,6 +183,60 @@ class ReviewApi {
     if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
     return ReviewOverview(window,results[0] as ReviewCoreFacts?,
         results[1] as ReviewExtendedFacts);
+  }
+
+  /// Open once for a filter/period selection. Preview capability failure
+  /// preserves native facts and makes extended coverage explicitly unknown.
+  /// Subsequent pages stay in the same scope until the user refreshes.
+  static Future<ReviewTimelineSelection> openTimeline(ReviewWindow window,{
+    String? kind,int? tagId,
+  }) async {
+    final generation=DataModeManager().generation;
+    if((kind!=null&&!ReviewTimelineSelection.kinds.contains(kind))||
+        (tagId!=null&&tagId<=0))throw ArgumentError('Invalid review filter');
+    Future<bool> valid()=>_windowValid(window,generation);
+    if(!await valid())throw StateError('回顾账号或日历已变化');
+    var coverage=ReviewCoverage.confirmed;
+    if(window.isCloud) {
+      coverage=ReviewCoverage.notEnabled;
+      if(RecordRepository.available) {
+        coverage=ReviewCoverage.unavailable;
+        try {
+          final caps=await CloudRecordCapability.requirePreview(window.accountId!,valid:valid);
+          if(caps.restHistoryVersion==1)coverage=ReviewCoverage.protocolOnly;
+        } catch (_) {
+          // No implicit fallback to a stale cache or to another account.
+        }
+      }
+    }
+    if(!await valid())throw StateError('回顾账号或日历已变化');
+    return ReviewTimelineSelection(window,kind:kind,tagId:tagId,
+        extendedCoverage:coverage,modeGeneration:generation);
+  }
+
+  static Future<ReviewTimelinePage> getTimelinePage(ReviewTimelineSelection selection,{
+    int limit=40,ReviewTimelineCursor? before,
+  }) async {
+    selection.validatePage(limit,before);
+    final window=selection.window,generation=selection.modeGeneration;
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    if(window.isCloud&&selection.includesExtended&&!RecordRepository.available) {
+      throw StateError('云端记录尚未开放');
+    }
+    final ReviewTimelinePage page;
+    if(!selection.includesNative&&!selection.includesExtended) {
+      // This is not a confirmed empty source. The selection carries its
+      // unavailable/notEnabled coverage so UI must present that state.
+      page=ReviewTimelinePage.fromRows(selection,const [],limit:limit,hasMore:false,before:before);
+    } else if(window.isCloud) {
+      final data=await _readCloudWindow(window,'timeline',generation,
+          query:selection.query(limit,before),maxBytes:512*1024);
+      page=ReviewTimelinePage.fromJson(selection,data,limit:limit,before:before);
+    } else {
+      page=await LocalReviewTimeline.load(selection,limit:limit,before:before);
+    }
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    return page;
   }
 
   static Future<Map<String, dynamic>> getTasksReview({int days = 7}) async {
