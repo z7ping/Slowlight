@@ -10,6 +10,7 @@ import '../repositories/cloud_reflection_cache_repository.dart';
 import 'api/reflection_api.dart';
 import 'api/task_api.dart';
 import 'auth_service.dart';
+import 'cloud_record_pull.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
 import 'sync_service.dart';
@@ -43,6 +44,10 @@ class CloudSyncCoordinator {
   final isSyncing = ValueNotifier<bool>(false);
   final lastIntentRun = ValueNotifier<SyncQueueRunEvidence?>(null);
   bool _intentNetworkUnreachable = false;
+  bool _recordPullFailed = false;
+  // Only for isolated integration until record intents and reconciliation
+  // finish; existing released clients retain their current sync behavior.
+  static const _recordsPreview = bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW');
   SyncQueueRunEvidence? _preflightRun;
   bool get networkUnreachable =>
       _intentNetworkUnreachable || SyncService().lastNetworkUnreachable;
@@ -63,6 +68,7 @@ class CloudSyncCoordinator {
 
   SyncStatusEnum get status {
     if (isSyncing.value) return SyncStatusEnum.syncing;
+    if (_recordPullFailed) return SyncStatusEnum.error;
     final ordinaryStatus = SyncService().status;
     final intents = lastIntentRun.value;
     if (intents != null && (intents.failed > 0 || intents.unknown > 0)) {
@@ -89,6 +95,7 @@ class CloudSyncCoordinator {
     }
     if (_activeAccountId != accountId) {
       _activeAccountId = accountId;
+      _recordPullFailed = false;
       _pendingReadVersion++;
       _intentNetworkUnreachable = false;
       _preflightRun = null;
@@ -328,12 +335,27 @@ class CloudSyncCoordinator {
     if (!await _isRunValid(accountId: accountId, generation: generation)) {
       return false;
     }
+    _recordPullFailed = false;
+    if (_recordsPreview && ordinarySucceeded) {
+      try {
+        await CloudRecordPull.pull(db, accountId, valid: () async {
+          return await _isRunValid(accountId: accountId, generation: generation) &&
+              await CloudRecordPull.accountValid(db, accountId) &&
+              generation == _generation;
+        });
+      } catch (error) {
+        if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
+        _recordPullFailed = true;
+        networkUnreachable |= error is SocketException;
+      }
+    }
+    if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
     _preflightRun = identical(preflight, sync.lastQueueRun) ? null : preflight;
     _intentNetworkUnreachable = networkUnreachable;
     lastIntentRun.value = attempted == 0 && unknown == 0
         ? null
         : SyncQueueRunEvidence(attempted: attempted, failed: failed, unknown: unknown);
-    return ordinarySucceeded && failed == 0;
+    return ordinarySucceeded && failed == 0 && !_recordPullFailed;
   }
 
   Future<bool?> _applyTaskCompletionIntent({
@@ -624,6 +646,7 @@ class CloudSyncCoordinator {
     _pendingReadVersion++;
     _rerunRequested = false;
     _activeAccountId = null;
+    _recordPullFailed = false;
     _preflightRun = null;
     _intentNetworkUnreachable = false;
     lastIntentRun.value = null;
