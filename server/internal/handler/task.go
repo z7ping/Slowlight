@@ -27,9 +27,9 @@ func NewTaskHandler(db *gorm.DB) *TaskHandler {
 }
 
 // fillSubtaskProgress 为任务列表填充子任务进度
-func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
+func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) error {
 	if len(tasks) == 0 {
-		return
+		return nil
 	}
 	taskIDs := make([]uint, len(tasks))
 	for i, t := range tasks {
@@ -61,7 +61,7 @@ func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
 		`
 	}
 	if err := h.DB.Raw(query, taskIDs).Scan(&results).Error; err != nil {
-		return
+		return err
 	}
 
 	m := make(map[uint]progress)
@@ -74,6 +74,7 @@ func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
 			tasks[i].CompletedSubtask = p.Completed
 		}
 	}
+	return nil
 }
 
 // FillSubtaskProgress 公开方法，供其他 handler 使用
@@ -234,7 +235,10 @@ func (h *TaskHandler) GetTasks(c *gin.Context) {
 	}
 
 	query.Order("sort_order ASC, created_at DESC").Find(&tasks)
-	h.fillSubtaskProgress(tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 	h.writeTaskListJSON(c, tasks)
 }
 
@@ -474,7 +478,10 @@ func (h *TaskHandler) GetTasksByList(c *gin.Context) {
 		Where("list_id = ? AND user_id = ?", listID, userID).
 		Order("sort_order ASC, created_at DESC").
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 	h.writeTaskListJSON(c, tasks)
 }
 
@@ -501,7 +508,10 @@ func (h *TaskHandler) GetTodayTasks(c *gin.Context) {
 				"ELSE 2 END, priority DESC, created_at DESC",
 			today, today)).
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 	h.writeTaskListJSON(c, tasks)
 }
 
@@ -539,7 +549,10 @@ func (h *TaskHandler) GetCompletedTasks(c *gin.Context) {
 		Where("user_id = ? AND is_completed = ?", userID, true).
 		Order("completed_at DESC").
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 	h.writeTaskListJSON(c, tasks)
 }
 
@@ -553,17 +566,23 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 	var requested struct {
 		IsCompleted         *bool      `json:"is_completed"`
 		ExpectedCompleted   *bool      `json:"expected_completed"`
-		ExpectedCompletedAt *time.Time `json:"expected_completed_at"`
+		ExpectedCompletedAt json.RawMessage `json:"expected_completed_at"`
 	}
 	conditional := c.Request.ContentLength != 0
+	var expectedAt *time.Time
 	if conditional {
 		if err := c.ShouldBindJSON(&requested); err != nil ||
 			requested.IsCompleted == nil || requested.ExpectedCompleted == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "完成状态参数无效"})
 			return
 		}
-		if *requested.ExpectedCompleted &&
-			requested.ExpectedCompletedAt == nil {
+		if len(requested.ExpectedCompletedAt) > 0 &&
+			json.Unmarshal(requested.ExpectedCompletedAt, &expectedAt) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "原完成时间无效"})
+			return
+		}
+		if *requested.ExpectedCompleted && expectedAt == nil &&
+			(!h.hierarchyEnabled || string(requested.ExpectedCompletedAt) != "null") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "撤销缺少原完成时间"})
 			return
 		}
@@ -577,7 +596,7 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 	var desired bool
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	errConflict := errors.New("task completion changed")
-	err := h.DB.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).First(&task, id).Error; err != nil {
 			return err
 		}
@@ -589,15 +608,28 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 			if task.IsCompleted != expected {
 				return errConflict
 			}
-			if expected &&
-				(task.CompletedAt == nil ||
-					!task.CompletedAt.Equal(*requested.ExpectedCompletedAt)) {
-				return errConflict
+			if expected {
+				if expectedAt == nil {
+					// Only migrated legacy rows can explicitly acknowledge an
+					// unknown historical completion time. A later real completion
+					// has a timestamp and therefore fails this stale undo.
+					if !h.hierarchyEnabled || task.LegacySubtaskID == nil || task.CompletedAt != nil {
+						return errConflict
+					}
+				} else if task.CompletedAt == nil || !task.CompletedAt.Equal(*expectedAt) {
+					return errConflict
+				}
 			}
 		}
 
 		return h.applyTaskCompletion(tx, &task, userID, expected, desired, now, errConflict)
-	})
+	}
+	var err error
+	if h.hierarchyEnabled {
+		err = withTaskHierarchyTx(h.DB, userID, write)
+	} else {
+		err = h.DB.Transaction(write)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -768,7 +800,10 @@ func (h *TaskHandler) SearchTasks(c *gin.Context) {
 		Order("created_at DESC").
 		Find(&tasks)
 
-	h.fillSubtaskProgress(tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 	h.writeTaskListJSON(c, tasks)
 }
 
