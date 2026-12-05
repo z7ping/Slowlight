@@ -42,12 +42,13 @@ class ReviewCoreFacts {
     return ReviewCoreFacts._(window,counts,focusSeconds);
   }
 
-  factory ReviewCoreFacts.fromJson(ReviewWindow window,Map<String,dynamic> json) {
+  static void requireCloudEnvelope(ReviewWindow window,Map<String,dynamic> json,
+      String projection) {
     final range=window.utcRange;
     final from=DateTime.tryParse(json['from_utc']?.toString()??'');
     final until=DateTime.tryParse(json['until_utc']?.toString()??'');
     if(!window.isCloud||json['window_version']!=1||
-        json['projection']!='core_counts'||
+        json['projection']!=projection||
         json['account_id'] is! int||json['account_id']!=window.accountId||
         json['timezone']!=window.accountTimezone||
         json['from_day']!=window.firstDay||json['until_day']!=window.untilDay||
@@ -56,6 +57,10 @@ class ReviewCoreFacts {
         !until.isAtSameMomentAs(DateTime.parse(range.endUtc))) {
       throw const FormatException('周期事实范围或账号未确认');
     }
+  }
+
+  factory ReviewCoreFacts.fromJson(ReviewWindow window,Map<String,dynamic> json) {
+    requireCloudEnvelope(window,json,'core_counts');
     return ReviewCoreFacts.fromRows(window,json['core_counts']);
   }
 }

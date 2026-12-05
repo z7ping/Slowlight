@@ -354,9 +354,12 @@ class ReminderLocal {
       columns: ['id', 'started_at', 'ended_at', 'duration_seconds',
         'rest_started_utc', 'rest_ended_utc'],
       where: 'type = ? AND ended_at IS NOT NULL AND skipped = 0 '
-          'AND duration_seconds > 0 AND started_at >= ? AND started_at < ? '
+          'AND duration_seconds > 0 '
+          'AND ((rest_started_utc IS NOT NULL AND rest_started_utc >= ? AND rest_started_utc < ?) '
+          'OR (rest_started_utc IS NULL AND started_at >= ? AND started_at < ?)) '
           'AND (rest_account_id IS NULL OR rest_account_id = 0)',
-      whereArgs: ['rest', from, until],
+      whereArgs: ['rest', start.toUtc().toIso8601String(),
+        end.toUtc().toIso8601String(), from, until],
       orderBy: 'started_at DESC, id DESC',
     );
     final records = <ActualRest>[];
@@ -370,6 +373,10 @@ class ReminderLocal {
         records.add(fact);
       }
     }
+    records.sort((a,b) {
+      final byTime=b.startedAt.compareTo(a.startedAt);
+      return byTime!=0?byTime:b.id.compareTo(a.id);
+    });
     return (rows: records, complete: complete);
   }
 

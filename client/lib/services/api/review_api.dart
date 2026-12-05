@@ -8,6 +8,10 @@ import '../local_today_timeline_service.dart';
 import '../../models/today_timeline_item.dart';
 import '../../models/review_window.dart';
 import '../../models/review_core_facts.dart';
+import '../../models/review_overview.dart';
+import '../../repositories/record_repository.dart';
+import '../reminder_local.dart';
+import '../cloud_record_capability.dart';
 import '../auth_service.dart';
 import '../review_local_service.dart';
 import 'analytics_api.dart';
@@ -74,39 +78,109 @@ class ReviewApi {
         accountTimezone:user.timezone,customStart:customStart,customEnd:customEnd);
   }
 
-  static Future<ReviewCoreFacts> getCoreFacts(ReviewWindow window) async {
+  static Future<bool> _windowValid(ReviewWindow window,int generation) async {
     final mode=DataModeManager();
-    final generation=mode.generation;
-    Future<bool> valid() async {
-      if(mode.generation!=generation||mode.isCloud!=window.isCloud)return false;
-      if(!window.isCloud)return true;
-      final account=await AuthService.captureCloudAccountId();
-      final user=await AuthService.getUser();
-      return mode.generation==generation&&mode.isCloud&&
-          account==window.accountId&&user?.id==account&&
-          user?.timezone==window.accountTimezone;
-    }
-    if(!await valid())throw StateError('回顾账号或日历已变化');
-    if(!window.isCloud) {
-      final result=await LocalTodayTimelineService().getCoreFacts(window);
-      if(!await valid())throw StateError('回顾数据模式已变化');
-      return result;
-    }
+    if(mode.generation!=generation||mode.isCloud!=window.isCloud)return false;
+    if(!window.isCloud)return true;
+    final account=await AuthService.captureCloudAccountId();
+    final user=await AuthService.getUser();
+    return mode.generation==generation&&mode.isCloud&&
+        account==window.accountId&&user?.id==account&&
+        user?.timezone==window.accountTimezone;
+  }
+
+  static Future<Map<String,dynamic>> _readCloudWindow(ReviewWindow window,
+      String projection,int generation) async {
     ApiService.validateCloudEndpoint();
     final headers=await ApiService.authHeaders();
-    if(!await valid()||headers['Authorization']==null) {
+    if(!await _windowValid(window,generation)||headers['Authorization']==null) {
       throw StateError('回顾账号或凭据已变化');
     }
     final uri=Uri.parse('${ApiService.baseUrl}/review/today/timeline')
-        .replace(queryParameters:window.query);
+        .replace(queryParameters:window.queryFor(projection));
     final response=await HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
-    if(!await valid())throw StateError('回顾账号或日历已变化');
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
     if(response.statusCode!=200||response.bodyBytes.length>16*1024) {
       throw StateError('周期事实读取未确认');
     }
     final json=jsonDecode(response.body);
     if(json is! Map<String,dynamic>)throw const FormatException('周期事实响应无效');
-    return ReviewCoreFacts.fromJson(window,json);
+    return json;
+  }
+
+  static Future<ReviewCoreFacts> getCoreFacts(ReviewWindow window) async {
+    final generation=DataModeManager().generation;
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    final result=window.isCloud
+        ? ReviewCoreFacts.fromJson(window,await _readCloudWindow(window,'core_counts',generation))
+        : await LocalTodayTimelineService().getCoreFacts(window);
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    return result;
+  }
+
+  static Future<ReviewExtendedFacts> getExtendedFacts(ReviewWindow window) async {
+    final generation=DataModeManager().generation;
+    Future<bool> valid()=>_windowValid(window,generation);
+    if(!await valid())throw StateError('回顾账号或日历已变化');
+    if(window.isCloud) {
+      // Existing preview gate stays closed by default. Read authoritative
+      // server aggregates, not a locally cached/pending record projection.
+      if(!RecordRepository.available)return ReviewExtendedFacts.notEnabled;
+      ReviewExtendedFacts result;
+      try {
+        final caps=await CloudRecordCapability.requirePreview(window.accountId!,valid:valid);
+        if(caps.restHistoryVersion!=1)throw StateError('休息读取协议未确认');
+        result=ReviewExtendedFacts.fromJson(window,
+            await _readCloudWindow(window,'extended_counts',generation));
+      } catch (_) {
+        result=ReviewExtendedFacts.unavailable;
+      }
+      if(!await valid())throw StateError('回顾账号或日历已变化');
+      return result;
+    }
+
+    Future<({ReviewMeasure output,ReviewMeasure summary})> records() async {
+      try {
+        final repo=await RecordRepository.open();
+        final counts=await repo.reviewCounts(window.firstDay,window.lastDay);
+        return (output:ReviewMeasure(counts.outputs,ReviewCoverage.confirmed),
+            summary:ReviewMeasure(counts.summaries,ReviewCoverage.confirmed));
+      } catch (_) {
+        return (output:const ReviewMeasure.unavailable(),summary:const ReviewMeasure.unavailable());
+      }
+    }
+
+    Future<ReviewMeasure> rests() async {
+      try {
+        final range=window.utcRange;
+        final result=await ReminderLocal().actualRests(range.localStart,range.localEnd);
+        final seconds=result.rows.fold<int>(0,(total,row)=>total+row.seconds);
+        return ReviewMeasure(result.rows.length,
+            result.complete?ReviewCoverage.confirmed:ReviewCoverage.partial,seconds:seconds);
+      } catch (_) {
+        return const ReviewMeasure.unavailable();
+      }
+    }
+
+    final recordFuture=records(), restFuture=rests();
+    final counts=await recordFuture, rest=await restFuture;
+    if(!await valid())throw StateError('回顾数据模式已变化');
+    return ReviewExtendedFacts(output:counts.output,summary:counts.summary,rest:rest);
+  }
+
+  /// Preserve successfully read sources when another source fails; a mode
+  /// or account change invalidates the entire response instead.
+  static Future<ReviewOverview> getOverview(ReviewWindow window) async {
+    final generation=DataModeManager().generation;
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    Future<ReviewCoreFacts?> core() async {
+      try { return await getCoreFacts(window); }
+      catch (_) { return null; }
+    }
+    final results=await Future.wait<Object?>([core(),getExtendedFacts(window)]);
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    return ReviewOverview(window,results[0] as ReviewCoreFacts?,
+        results[1] as ReviewExtendedFacts);
   }
 
   static Future<Map<String, dynamic>> getTasksReview({int days = 7}) async {
