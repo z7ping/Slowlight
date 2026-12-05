@@ -103,6 +103,8 @@ class ReviewWindow {
   DateTime calendarInstant(DateTime instant) => _location==null
       ? instant.toLocal() : tz.TZDateTime.from(instant,_location!);
   String dayOf(DateTime instant) => LocalTimeBoundary.dateKey(calendarInstant(instant));
+  bool get calendarCurrent => isCloud||(_boundary(_first,null).toUtc()==utcRange.localStart.toUtc()&&
+      _boundary(_until,null).toUtc()==utcRange.localEnd.toUtc());
 
 
   static DateTime _boundary(DateTime day,tz.Location? location) {
