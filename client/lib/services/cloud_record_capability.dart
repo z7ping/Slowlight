@@ -64,7 +64,8 @@ class CloudRecordCapability {
         'since': DateTime.now().toUtc().toIso8601String(),
       });
     final response = await (get?.call(uri, auth) ??
-        HttpUtil.get(uri, headers: auth, timeout: ApiService.getTimeout));
+        HttpUtil.get(uri, headers: auth, expectedAccountId: accountId,
+            timeout: ApiService.getTimeout));
     if (!await valid()) throw StateError('云端账号已变化');
     return parse(response, accountId);
   }
