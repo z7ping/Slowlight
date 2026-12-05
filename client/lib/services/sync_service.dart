@@ -1285,12 +1285,6 @@ class SyncService extends ChangeNotifier {
     return created;
   }
 
-  Future<int> _getQueueCount() async {
-    final db = await _db.database;
-    final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM sync_queue');
-    return rows.first['cnt'] as int? ?? 0;
-  }
-
   Future<int> _currentVersion(DatabaseExecutor db, String table, int id) async {
     if (!await _hasColumn(db, table, 'version')) return 0;
     final rows = await db.query(
@@ -1413,94 +1407,85 @@ class SyncService extends ChangeNotifier {
     String entityType = 'tasks',
   }) async {
     _requireCloudMode();
-    if (isSyncing || _reconciling) return false;
-    await init(startPeriodic: false);
+    if (_queueRunning || _reconciling) return false;
+    if (!conflictEntityTypes.contains(entityType)) {
+      throw ArgumentError.value(entityType, 'entityType');
+    }
     final selected = SyncConflictPolicy.requestedStrategy(
-      keepLocal: keepLocal,
-      strategy: strategy,
-    );
+      keepLocal: keepLocal, strategy: strategy);
     if (selected == ConflictStrategy.askUser) {
       throw StateError('Conflict requires explicit user choice');
     }
-
+    _reconciling = true;
     final generation = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
-    if (accountId == null) throw StateError('云端账号未确认');
-    final db = await _db.database;
-    await _requireQueueScope(db, accountId, generation);
-    final rows = await db.query(
-      entityType,
-      where: 'id = ?',
-      whereArgs: [entityLocalId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return false;
-    final local = rows.first;
-    final sid = local['server_id'] as int?;
-    if (sid == null || sid <= 0) return false;
-
     try {
-      if (selected == ConflictStrategy.localWins) {
-        final queued = await db.query('sync_queue',
+      final accountId = (await AuthService.getUser())?.id;
+      if (accountId == null) return false;
+      final db = await _db.database;
+      await _initScope(db, accountId, generation);
+      final rows = await db.query(entityType,
+          where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
+      if (rows.isEmpty) return false;
+      final local = rows.single;
+      final sid = local['server_id'] as int?;
+      if (sid == null || sid <= 0) return false;
+      final queued = await db.query('sync_queue',
+          where: 'entity_type = ? AND entity_local_id = ?',
+          whereArgs: [entityType, entityLocalId], orderBy: 'id DESC');
+      final operation = local['deleted_at'] != null ||
+              (queued.isNotEmpty && queued.first['operation'] == 'delete')
+          ? 'delete' : 'update';
+      if (entityType == 'habit_logs' &&
+          selected != ConflictStrategy.remoteWins) return false;
+
+      Map<String, dynamic>? remote;
+      if (selected != ConflictStrategy.localWins) {
+        final raw = serverVersion ??
+            await _fetchRemote(db, entityType, sid, local, accountId);
+        await _requireQueueScope(db, accountId, generation);
+        if (raw == null || raw['id'] != sid) return false;
+        remote = await _normalizeRemote(db, entityType, raw);
+      }
+      final device = await ensureDeviceId();
+      await _requireQueueScope(db, accountId, generation);
+      final resolved = await db.transaction<bool>((txn) async {
+        await _requireQueueScope(db, accountId, generation);
+        final fresh = await txn.query(entityType,
+            where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
+        final currentQueue = await txn.query('sync_queue',
             where: 'entity_type = ? AND entity_local_id = ?',
-            whereArgs: [entityType, entityLocalId],
-            orderBy: 'id DESC', limit: 1);
-        final operation = local['deleted_at'] != null ||
-                (queued.isNotEmpty && queued.first['operation'] == 'delete')
-            ? 'delete'
-            : 'update';
-        // 原始 delete 不能被错误替换为 update。
-        // enqueue 会更新已有队列记录：不先删除，避免重建失败时丢失操作。
-        if (entityType == 'habit_logs' && operation != 'create') {
-          return false; // HabitLog 不支持普通 update，不能假报冲突已解决。
+            whereArgs: [entityType, entityLocalId], orderBy: 'id DESC');
+        if (fresh.isEmpty || !mapEquals(local, fresh.single) ||
+            currentQueue.length != queued.length ||
+            List.generate(queued.length, (i) =>
+                _sameQueueSnapshot(queued[i], currentQueue[i])).contains(false)) {
+          return false;
+        }
+        if (selected == ConflictStrategy.remoteWins) {
+          await _applyRemote(txn, entityType, entityLocalId, remote!);
+          await _removeQueue(txn, entityType, entityLocalId);
+        } else {
+          if (selected == ConflictStrategy.merge) {
+            await txn.update(entityType, _merge(entityType, local, remote!),
+                where: 'id = ?', whereArgs: [entityLocalId]);
+          }
+          await enqueueInTransaction(txn, deviceId: device,
+              entityType: entityType, entityLocalId: entityLocalId,
+              entityServerId: sid, operation: operation, replaceUnknown: true);
         }
         await _requireQueueScope(db, accountId, generation);
-        await enqueue(entityType: entityType,
-            entityLocalId: entityLocalId,
-            entityServerId: sid,
-            operation: operation, replaceUnknown: true);
         return true;
-      }
-
-      final rawRemote =
-          serverVersion ?? await _fetchRemote(db, entityType, sid, local, accountId);
+      });
+      if (!resolved) return false;
+      final count = await _countQueue(db);
       await _requireQueueScope(db, accountId, generation);
-      if (rawRemote == null) return false;
-      final remote = await _normalizeRemote(db, entityType, rawRemote);
-
-      await _requireQueueScope(db, accountId, generation);
-      if (selected == ConflictStrategy.remoteWins) {
-        await _applyRemote(db, entityType, entityLocalId, remote);
-        await _removeQueue(db, entityType, entityLocalId);
-        notifyListeners();
-        return true;
-      }
-
-      // HabitLog 不支持远端 update；拒绝前不可修改本地冲突记录。
-      if (entityType == 'habit_logs') return false;
-      final merged = _merge(entityType, local, remote);
-      await db.update(
-        entityType,
-        {
-          ...merged,
-          'sync_status': 'pending',
-          'version': (local['version'] as int? ?? 0) + 1,
-          'last_modified': DateTime.now().toUtc().toIso8601String(),
-          'device_id': _deviceId,
-        },
-        where: 'id = ?',
-        whereArgs: [entityLocalId],
-      );
-      await enqueue(
-        entityType: entityType,
-        entityLocalId: entityLocalId,
-        entityServerId: sid,
-        operation: 'update',
-        replaceUnknown: true,
-      );
+      _pendingCount = count;
+      notifyListeners();
       return true;
     } catch (_) {
       return false;
+    } finally {
+      _reconciling = false;
     }
   }
 
@@ -1959,7 +1944,7 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<void> _applyRemote(
-    Database db,
+    DatabaseExecutor db,
     String table,
     int localId,
     Map<String, dynamic> remote,
@@ -2054,7 +2039,7 @@ class SyncService extends ChangeNotifier {
     ],
   };
 
-  Future<void> _removeQueue(Database db, String table, int id) => db.delete(
+  Future<void> _removeQueue(DatabaseExecutor db, String table, int id) => db.delete(
         'sync_queue',
         where: 'entity_type = ? AND entity_local_id = ?',
         whereArgs: [table, id],
