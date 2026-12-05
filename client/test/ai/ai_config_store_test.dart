@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/ai/ai_config_store.dart';
@@ -39,6 +40,21 @@ class FakeProfileSecrets implements AiProfileSecretStore {
   @override
   Future<void> delete(String id) async {
     values.remove(id);
+  }
+}
+
+class DelayedProfileSecrets extends FakeProfileSecrets {
+  Completer<void>? entered;
+  Completer<void>? release;
+
+  @override
+  Future<void> write(String id, String key) async {
+    final gate = release;
+    if (gate != null) {
+      entered!.complete();
+      await gate.future;
+    }
+    await super.write(id, key);
   }
 }
 
@@ -199,6 +215,37 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('slowlight.ai.profiles.v1'), isNot(contains('secret-one')));
     expect(prefs.getString('slowlight.ai.profiles.v1'), isNot(contains('secret-two')));
+  });
+
+  test('active request cannot mix old endpoint with a pending credential change', () async {
+    final secrets = DelayedProfileSecrets();
+    final store = AiConfigStore(secrets: FakeSecretStore(), profileSecrets: secrets);
+    const original = AiProfile(id: 'one', name: 'One',
+      config: AiConfig(provider: AiProviderType.openai,
+        endpoint: 'https://one.test/v1', model: 'one'));
+    final next = original.copyWith(config: original.config.copyWith(
+      endpoint: 'https://two.test/v1', model: 'two'));
+    await store.saveCatalog(const AiProfileCatalog(
+      profiles: [original], activeId: 'one', enabled: true,
+    ), secretProfile: original, newApiKey: 'old-key');
+    secrets.entered = Completer<void>();
+    secrets.release = Completer<void>();
+    final saving = store.saveCatalog(AiProfileCatalog(
+      profiles: [next], activeId: 'one', enabled: true,
+    ), secretProfile: next, newApiKey: 'new-key');
+    await secrets.entered!.future;
+    var readFinished = false;
+    final reading = store.loadActiveRequest().then((value) {
+      readFinished = true;
+      return value;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(readFinished, isFalse);
+    secrets.release!.complete();
+    await saving;
+    final result = await reading;
+    expect(result.config.endpoint, 'https://two.test/v1');
+    expect(result.apiKey, 'new-key');
   });
 
   test('removing active profile disables AI instead of activating another', () async {
