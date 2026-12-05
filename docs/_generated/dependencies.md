@@ -49,6 +49,7 @@
 | `package_info_plus` | `^8.0.2` |
 | `url_launcher` | `^6.3.0` |
 | `flutter_markdown_plus` | `1.0.3` |
+| `file_selector` | `1.0.3` |
 
 ## Flutter 开发依赖
 
