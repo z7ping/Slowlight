@@ -177,6 +177,8 @@ class SyncIncrementalPull {
     final localId = row['id'] as int;
     final status = row['sync_status'] as String? ?? 'synced';
 
+    // Keep the exact log mapping until its queued delete is acknowledged.
+    if (table == 'habit_logs' && status == 'pending_delete') return;
     if (status == 'pending' || status == 'conflict') {
       if (await _hasColumn(db, table, 'sync_status')) {
         await db.update(
