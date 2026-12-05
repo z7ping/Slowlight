@@ -16,6 +16,7 @@ import '../utils/color_utils.dart';
 import '../utils/local_time_boundary.dart';
 import '../widgets/reminder_review_body.dart';
 import '../widgets/review/review_timeline_item.dart';
+import '../widgets/review/review_period_workspace.dart';
 import '../widgets/timeline_type_label.dart';
 import '../widgets/review/task_30day_tab.dart';
 import 'stats_screen.dart';
@@ -26,6 +27,10 @@ import 'weekly_review_screen.dart';
 /// 回顾页采用已确认的 Android / Windows 响应式信息结构；组件复用 Fx。
 class TodayReviewScreen extends StatefulWidget {
   final String initialReviewMode;
+  final bool periodWorkspace;
+  final bool active;
+  final int refreshTick;
+  final VoidCallback? onRecordsChanged;
   final ValueChanged<StatsDestination>? onStatsNavigate;
   final Future<void> Function(TimeDistributionDestination)?
       onTimeDistributionNavigate;
@@ -41,6 +46,10 @@ class TodayReviewScreen extends StatefulWidget {
   const TodayReviewScreen({
     super.key,
     this.initialReviewMode = 'tasks',
+    this.periodWorkspace = false,
+    this.active = true,
+    this.refreshTick = 0,
+    this.onRecordsChanged,
     this.onStatsNavigate,
     this.onTimeDistributionNavigate,
     this.focusObservation,
@@ -70,6 +79,10 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   bool _reflectionsChecked = false;
   List<_TodayHabitFact> _todayHabitFacts = const [];
   int _viewIndex = 0;
+  bool _legacyOpen = false;
+  bool _legacyLoaded = false;
+  bool _legacyVisited = false;
+  int _legacyRefreshTick = 0;
   int _periodIndex = 0;
   String _reviewFilter = 'all';
   List<TodayTimelineItem>? _nativeToday;
@@ -97,7 +110,9 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _legacyOpen = !widget.periodWorkspace || widget.focusObservation != null;
+    _legacyVisited = _legacyOpen;
+    if (_legacyOpen) { _legacyLoaded = true; _load(); }
     if (widget.initialReviewMode == 'rest') {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openRestReview());
     }
@@ -109,6 +124,9 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
     if (widget.focusRequestId != oldWidget.focusRequestId) {
       _lastQueuedFocusRequest = null;
       if (widget.focusObservation != null) {
+        _legacyOpen = true;
+        _legacyVisited = true;
+        if (!_legacyLoaded) { _legacyLoaded = true; unawaited(_load()); }
         _viewIndex = 0;
         _periodIndex = 0;
         _reviewFilter = 'all';
@@ -339,8 +357,46 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
     );
   }
 
+  void _openRelated(String tool) {
+    if (tool == 'rest') { unawaited(_openRestReview()); return; }
+    setState(() {
+      _legacyOpen = true;
+      _legacyVisited = true;
+      _reviewFilter = 'all';
+      _viewIndex = tool == 'stats' ? 1 : tool == 'distribution' ? 2 : 0;
+      _periodIndex = tool == 'weekly' ? 1 : tool == 'rolling' ? 2 : 0;
+    });
+    if (!_legacyLoaded && tool == 'today') {
+      _legacyLoaded = true;
+      unawaited(_load());
+    }
+  }
+
+  void _returnToPeriod() {
+    setState(() { _legacyOpen=false; _legacyRefreshTick++; });
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!widget.periodWorkspace) return _legacyView();
+    return IndexedStack(index: _legacyOpen ? 1 : 0,children:[
+      TickerMode(enabled:widget.active&&!_legacyOpen,
+        child:ReviewPeriodWorkspace(
+          active:widget.active&&!_legacyOpen,refreshTick:widget.refreshTick+_legacyRefreshTick,
+          onRecordsChanged:widget.onRecordsChanged,onOpenRelated:_openRelated)),
+      if(_legacyVisited)TickerMode(enabled:widget.active&&_legacyOpen,
+        child:Column(children:[
+          if(_viewIndex==0)Padding(padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
+            child:Align(alignment:Alignment.centerLeft,child:FxButton(
+              label:'返回周期回顾',variant:FxButtonVariant.ghost,size:FxButtonSize.sm,
+              onPressed:_returnToPeriod))),
+          Expanded(child:_legacyView()),
+        ]))
+      else const SizedBox.shrink(),
+    ]);
+  }
+
+  Widget _legacyView() {
     return Column(
       children: [
         Padding(
@@ -359,10 +415,12 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                     return Row(
                       children: [
                         FxButton(
-                          label: '返回回顾',
+                          label: widget.periodWorkspace?'返回周期回顾':'返回回顾',
                           variant: FxButtonVariant.ghost,
                           size: FxButtonSize.sm,
-                          onPressed: () => setState(() => _viewIndex = 0),
+                          onPressed: widget.periodWorkspace?_returnToPeriod:() {setState(() => _viewIndex = 0);
+                            if(_periodIndex==0&&!_legacyLoaded){_legacyLoaded=true;unawaited(_load());}
+                          },
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -397,6 +455,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                     onChanged: (index) => setState(() {
                       _periodIndex = index;
                       _reviewFilter = 'all';
+                      if(index==0&&!_legacyLoaded){_legacyLoaded=true;unawaited(_load());}
                     }),
                     expanded: compact,
                   );
