@@ -134,6 +134,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.SummaryRecordTag{},
 		&model.RecordLink{},
 		&model.RecordIntentReceipt{},
+		&model.ReminderRestFact{},
 		&model.CalDAVSyncState{},
 		&model.MigrationReport{},
 	); err != nil {
