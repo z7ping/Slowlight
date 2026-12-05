@@ -1,0 +1,91 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/db/cloud_cache_db.dart';
+import 'package:slowlight/db/record_schema.dart';
+import 'package:slowlight/services/cloud_record_pull.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+  late Database db;
+  const t1 = '2026-12-04T01:00:00.000Z';
+  const t2 = '2026-12-04T01:05:00.000Z';
+  const t3 = '2026-12-04T01:10:00.000Z';
+  final type = {'id': 200, 'kind':'summary','name':'type','icon':'','color':'',
+    'sort_order':0,'revision':1,'created_at':t1,'updated_at':t1,'disabled_at':null};
+  final source = {'id': 300,'name':'source','revision':1,'created_at':t1,
+    'updated_at':t1,'disabled_at':null};
+  final row = <String,dynamic>{
+    'id':400,'kind':'summary','type_id':200,'source_id':300,'external_id':'a',
+    'title':'title','content_markdown':'body','period_start':'2026-01-01',
+    'period_end':'2026-01-02','recorded_at':t1,'local_note':'note',
+    'source_url':'','client_request_id':null,'local_revision':1,'source_revision':1,
+    'created_at':t1,'updated_at':t1,'deleted_at':null,'tag_ids':[100],
+  };
+  final key = <String,dynamic>{'source_id':300,'external_id':'a',
+    'kind':'summary','record_id':400,'created_at':t1,'updated_at':t1,
+    'deleted_at':null};
+  final link = <String,dynamic>{'record_kind':'summary','record_id':400,
+    'target_kind':'session','target_id':500,'available':true,'created_at':t1};
+  Map<String,dynamic> domain(String stamp, {bool full = false,
+    Map<String,dynamic>? record, Map<String,dynamic>? identity,
+    bool includeLink = true}) => {
+      'version':1,'account_id':7,'server_time':stamp,'full':full,
+      'record_types':full?[type]:[], 'record_sources':full?[source]:[],
+      'output_records':[], 'summary_records':[record??row],
+      'record_external_keys':[identity??key],
+      'record_links':includeLink?[link]:[],
+    };
+  Future<void> apply(Map<String,dynamic> data,{bool valid = true}) =>
+    CloudRecordPull.apply(db,data,7,expectedFull:data['full'] as bool,
+      valid:() async => valid);
+  Future<String> cursor() async =>
+    (await db.query('record_sync_state')).single['cursor'] as String;
+
+  setUp(() async {
+    db=await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+    await db.execute('PRAGMA foreign_keys=ON');
+    await db.execute('CREATE TABLE tags (id INTEGER PRIMARY KEY, server_id INTEGER)');
+    await db.insert('tags',{'id':1,'server_id':100});
+    await RecordSchema.ensureTables(db);
+    await CloudCacheDb.ensureRecordSyncProjection(db);
+  });
+  tearDown(()=>db.close());
+
+  test('initial load maps IDs, retains remote-only target and commits cursor',() async {
+    await apply(domain(t1,full:true));
+    final cached=(await db.query('summary_records')).single;
+    expect(cached['id'],isNot(400));
+    expect(cached['type_id'],(await db.query('record_types')).single['id']);
+    expect(cached['source_id'],(await db.query('record_sources')).single['id']);
+    expect((await db.query('summary_record_tags')).single['tag_id'],1);
+    expect((await db.query('cloud_record_links')).single['target_server_id'],500);
+    expect(await db.query('record_links'),isEmpty);
+    expect(await cursor(),t1);
+    await apply(domain(t2));
+    expect((await db.query('summary_records')).single['id'],cached['id']);
+    expect(await cursor(),t2);
+    await apply(domain(t3,record:{...row,'deleted_at':t3,'updated_at':t3,'local_revision':2},
+      identity:{...key,'deleted_at':t3,'updated_at':t3},includeLink:false));
+    expect((await db.query('summary_records')).single['deleted_at'],t3);
+    expect((await db.query('record_external_keys')).single['deleted_at'],t3);
+    expect(await db.query('cloud_record_links'),isEmpty);
+    expect(await cursor(),t3);
+  });
+
+  test('invalid graph, old revision and pending local changes retain cursor',() async {
+    await apply(domain(t1,full:true));
+    await expectLater(apply({...domain(t2),'account_id':8}),throwsFormatException);
+    await expectLater(apply(domain(t2,record:{...row,'tag_ids':[999]})),throwsStateError);
+    expect(await cursor(),t1);
+    expect((await db.query('summary_records')).single['title'],'title');
+    await apply(domain(t2,record:{...row,'local_revision':2,'local_note':'new','updated_at':t2}));
+    await expectLater(apply(domain(t3)),throwsStateError);
+    expect(await cursor(),t2);
+    await db.update('summary_records',{'sync_status':'pending'});
+    await expectLater(apply(domain(t3,record:{...row,'local_revision':3})),throwsStateError);
+    expect(await cursor(),t2);
+    expect((await db.query('summary_records')).single['local_note'],'new');
+    await expectLater(apply(domain(t3,full:true),valid:false),throwsStateError);
+    expect(await cursor(),t2);
+  });
+}
