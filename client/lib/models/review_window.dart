@@ -155,6 +155,27 @@ class ReviewWindow {
         previous:slice(priorStart,_add(priorStart,matched),_first));
   }
 
+  /// At most twelve buckets, using civil dates rather than elapsed hours.
+  /// Fixed natural-period grouping does not shift earlier bins on refresh.
+  int get trendBucketDays => switch(period){
+    ReviewPeriod.today || ReviewPeriod.week => 1,
+    ReviewPeriod.month => 7,
+    ReviewPeriod.quarter => 14,
+    ReviewPeriod.year => 31,
+    ReviewPeriod.custom => (days+11)~/12,
+  };
+
+  List<ReviewWindow> get trendBuckets {
+    final result=<ReviewWindow>[];
+    final until=_earlier(_until,_add(_today,1));
+    for(var first=_first;first.isBefore(until);){
+      final end=_earlier(_add(first,trendBucketDays),until);
+      result.add(ReviewWindow._(period,first,end,end,_today,accountTimezone,accountId,_location));
+      first=end;
+    }
+    return List.unmodifiable(result);
+  }
+
   /// Project the same frozen civil/UTC window with another explicit read contract.
   Map<String,String> get query => queryFor('core_counts');
 
