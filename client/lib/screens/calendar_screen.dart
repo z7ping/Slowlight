@@ -1748,8 +1748,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
           record.type == CalendarRecordType.output ? RecordKind.output : RecordKind.summary,
           record.localRecordId!, expectedScope: record.recordScope);
       if (mounted && changed) {
+        widget.onRecordsChanged?.call();
         await _refresh(keepCurrent: true);
-        if (mounted) widget.onRecordsChanged?.call();
       }
       return;
     }
