@@ -185,11 +185,14 @@ class CloudRecordIntentStore {
   // Task/habit targets use local IDs until mapped. Sessions have no local
   // table in Cloud Cache and must use an explicitly supplied remote ID.
   Future<void> linkPending(RecordKind kind,int id,int expected,String targetKind,
-      int targetId,{required bool attached}) =>
+      int targetId,{required bool attached,bool targetIsServer=false}) =>
       _existing(kind,id,expected,'link',(txn,current) async {
         if (!const ['task','habit','session'].contains(targetKind) || targetId<=0) invalidRecord();
-        if (targetKind!='session') await row(txn,'${targetKind}s',targetId);
-        return {'target_kind':targetKind,'target_id':targetId,'attached':attached};
+        if (targetKind!='session' && !targetIsServer) {
+          await row(txn,'${targetKind}s',targetId);
+        }
+        return {'target_kind':targetKind,'target_id':targetId,'attached':attached,
+          if(targetIsServer || targetKind=='session') 'target_is_server':true};
       });
 
   /// Explicit remote-wins resolution for a known rejection only. Unknown
