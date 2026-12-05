@@ -104,6 +104,13 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     setState(() {
       _sessionStatusUnknown = true;
       _running = false;
+      _activeSession = false;
+      _sessionId = null;
+      _sessionStartedAt = null;
+      _sessionPausedAt = null;
+      _sessionType = 'work';
+      _sessionTargetMinutes = _workMinutes;
+      _remainingSeconds = _workMinutes * 60;
       _todayStatsKnown = false;
       _confirmedNaturalWorkRounds = null;
       _todayTasks = const [];
@@ -183,6 +190,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (!mounted) return;
       final currentScope = await _cycleStorageKey();
       if (!mounted || generation != DataModeManager().generation || requestedScope != currentScope) {
+        if (mounted) _onModeChanged();
         throw StateError('账号或数据模式已切换');
       }
       if (requestedScope != _cyclePrefsKey) {
@@ -279,6 +287,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     final scope = await _cycleStorageKey();
     if (!mounted || _sessionScopeGeneration != DataModeManager().generation ||
         scope != _cyclePrefsKey) {
+      if (mounted) _onModeChanged();
       throw StateError('专注账号或数据模式已变化');
     }
   }
