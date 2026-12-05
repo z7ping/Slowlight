@@ -508,20 +508,7 @@ class CloudSyncCoordinator {
       // changed the state afterwards. A differing GET cannot authorize replay.
       if (intentValue.endsWith(':sent')) return false;
       expectedIntentValue = '$intentValue:sent';
-      final reserved = await db.update(
-        'sync_intents',
-        {'value': expectedIntentValue},
-        where: _taskIntentSnapshotWhere(intentUpdatedAt),
-        whereArgs: _taskIntentSnapshotArgs(
-          entityLocalId,
-          intentValue,
-          intentUpdatedAt,
-        ),
-      );
-      if (reserved != 1 ||
-          !await _isRunValid(accountId: accountId, generation: generation)) {
-        return false;
-      }
+      var reserved = false;
       try {
         applied = await TaskApi.setTaskCompletion(
           serverId,
@@ -531,7 +518,22 @@ class CloudSyncCoordinator {
           expectedAccountId: accountId,
           beforeSend: () async {
             if (!await _isRunValid(accountId: accountId, generation: generation) ||
-                _cache.currentAccountId != accountId || !db.isOpen ||
+                _cache.currentAccountId != accountId || !db.isOpen) {
+              throw StateError('任务完成意图已变化，取消旧请求');
+            }
+            if (!reserved) {
+              final changed = await db.update(
+                'sync_intents', {'value': expectedIntentValue},
+                where: _taskIntentSnapshotWhere(intentUpdatedAt),
+                whereArgs: _taskIntentSnapshotArgs(entityLocalId,
+                    intentValue, intentUpdatedAt),
+              );
+              if (changed != 1) {
+                throw StateError('任务完成意图已变化，取消旧请求');
+              }
+              reserved = true;
+            }
+            if (!await _isRunValid(accountId: accountId, generation: generation) ||
                 !await _isTaskIntentCurrent(db, entityLocalId,
                     expectedIntentValue, intentUpdatedAt)) {
               throw StateError('任务完成意图已变化，取消旧请求');
@@ -539,7 +541,7 @@ class CloudSyncCoordinator {
           },
         );
       } catch (error) {
-        if (NetworkRetry.requestNotSent(error) &&
+        if (reserved && NetworkRetry.requestNotSent(error) &&
             await _isRunValid(accountId: accountId, generation: generation)) {
           await db.update(
             'sync_intents',
