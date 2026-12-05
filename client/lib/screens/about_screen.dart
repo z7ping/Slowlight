@@ -4,7 +4,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_info_service.dart';
-import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import '../ui/widgets/slowlight_logo.dart';
 
@@ -16,7 +15,15 @@ class AboutScreen extends StatefulWidget {
   /// Test seam for live remote version queries.
   final Future<ServerVersionInfo> Function()? serverInfoLoader;
 
-  const AboutScreen({super.key, this.infoLoader, this.serverInfoLoader});
+  /// Test seam; production reads the compile-time injected build metadata.
+  final ClientBuildInfo? buildInfo;
+
+  const AboutScreen({
+    super.key,
+    this.infoLoader,
+    this.serverInfoLoader,
+    this.buildInfo,
+  });
 
   @override
   State<AboutScreen> createState() => _AboutScreenState();
@@ -25,18 +32,22 @@ class AboutScreen extends StatefulWidget {
 class _AboutScreenState extends State<AboutScreen> {
   late Future<PackageInfo> _packageInfo;
   late Future<ServerVersionInfo> _serverInfo;
+  late final ClientBuildInfo _buildInfo;
 
   @override
   void initState() {
     super.initState();
-    _packageInfo = (widget.infoLoader?.call() ?? AppInfoService.instance.load());
+    _buildInfo = widget.buildInfo ?? ClientBuildInfo.fromEnvironment();
+    _packageInfo =
+        (widget.infoLoader?.call() ?? AppInfoService.instance.load());
     _serverInfo = (widget.serverInfoLoader?.call() ??
         AppInfoService.instance.loadServerVersion());
   }
 
   void _reloadInfo() {
     setState(() {
-      _packageInfo = (widget.infoLoader?.call() ?? AppInfoService.instance.load());
+      _packageInfo =
+          (widget.infoLoader?.call() ?? AppInfoService.instance.load());
     });
   }
 
@@ -47,13 +58,29 @@ class _AboutScreenState extends State<AboutScreen> {
     });
   }
 
-  String _serverTime(String? raw, {String missing = '未提供'}) {
+  String _formatTime(String? raw, {String missing = '未提供'}) {
     if (raw == null || raw.isEmpty) return missing;
     final date = DateTime.tryParse(raw)?.toLocal();
     if (date == null) return missing;
     String two(int number) => number.toString().padLeft(2, '0');
     return '${date.year}-${two(date.month)}-${two(date.day)} '
         '${two(date.hour)}:${two(date.minute)}';
+  }
+
+  /// Client provenance is either fully present in the binary or absent;
+  /// `未提供` is reserved for a server that answered without metadata.
+  String get _clientBuildMissing => '未注入';
+
+  Widget _clientDetails(BuildContext context) {
+    final hash = _buildInfo.commitHash;
+    return Column(
+      children: [
+        _info(context, '客户端代码 Hash', hash ?? _clientBuildMissing,
+            selectable: hash != null),
+        _info(context, '客户端提交时间',
+            _formatTime(_buildInfo.commitTime, missing: _clientBuildMissing)),
+      ],
+    );
   }
 
   Widget _serverDetails(BuildContext context) {
@@ -68,12 +95,12 @@ class _AboutScreenState extends State<AboutScreen> {
           children: [
             _info(context, '服务端版本',
                 loading ? '查询中…' : (failed ? '查询失败' : data?.version ?? '未提供')),
-            _info(context, '升级时间',
-                _serverTime(data?.deployedAt, missing: pending)),
-            _info(context, '代码提交时间',
-                _serverTime(data?.commitTime, missing: pending)),
-            _info(context, '代码 Hash', data?.commitHash ?? pending,
+            _info(context, '服务端代码 Hash', data?.commitHash ?? pending,
                 selectable: data?.commitHash != null),
+            _info(context, '服务端提交时间',
+                _formatTime(data?.commitTime, missing: pending)),
+            _info(context, '服务端部署时间',
+                _formatTime(data?.deployedAt, missing: pending)),
             Align(
               alignment: Alignment.centerRight,
               child: FxButton(
@@ -141,6 +168,7 @@ class _AboutScreenState extends State<AboutScreen> {
                                     ? (failed ? '读取失败' : '读取中…')
                                     : '${info.version}+${info.buildNumber}',
                               ),
+                              _clientDetails(context),
                               if (failed) ...[
                                 const SizedBox(height: 8),
                                 Align(
@@ -249,8 +277,8 @@ class _AboutScreenState extends State<AboutScreen> {
   Widget _link(BuildContext context, String title, String url) {
     final theme = Theme.of(context);
     return FxInkWell(
-      onTap:
-          () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      onTap: () =>
+          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
       child: Container(
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -276,7 +304,8 @@ class _AboutScreenState extends State<AboutScreen> {
               ).copyWith(color: theme.colorScheme.primary),
             ),
             const SizedBox(width: 4),
-            Icon(LucideIcons.externalLink, size: 15, color: theme.colorScheme.primary),
+            Icon(LucideIcons.externalLink,
+                size: 15, color: theme.colorScheme.primary),
           ],
         ),
       ),

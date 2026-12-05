@@ -119,9 +119,16 @@ jobs:
       - name: Resolve dependencies
         working-directory: client
         run: flutter pub get
+      - name: Record build provenance
+        run: |
+          echo "SLOWLIGHT_BUILD_COMMIT_HASH=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SLOWLIGHT_BUILD_COMMIT_TIME=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
       - name: Build web
         working-directory: client
-        run: flutter build web --release
+        run: |
+          flutter build web --release \
+            --dart-define=SLOWLIGHT_BUILD_COMMIT_HASH="$SLOWLIGHT_BUILD_COMMIT_HASH" \
+            --dart-define=SLOWLIGHT_BUILD_COMMIT_TIME="$SLOWLIGHT_BUILD_COMMIT_TIME"
       - name: Package web
         shell: bash
         run: |
