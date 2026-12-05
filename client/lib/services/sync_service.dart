@@ -1953,6 +1953,8 @@ class SyncService extends ChangeNotifier {
       table,
       {
         ...remote,
+        if (const ['tasks', 'lists', 'habits'].contains(table))
+          'deleted_at': null,
         'sync_status': 'synced',
         'last_modified': _now(),
       },
