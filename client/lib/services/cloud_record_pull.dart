@@ -66,14 +66,16 @@ class CloudRecordPull {
     final full = acknowledged || lastFull == null || cursor == null ||
         cursor.isBefore(lastFull) || cursor.difference(lastFull) >= fullInterval ||
         DateTime.now().toUtc().difference(lastFull) >= fullInterval;
-    final headers = await ApiService.authHeaders();
-    if (!await valid() || headers['Authorization'] == null) {
-      throw StateError('云端账号已变化');
-    }
     final combined=await fetchPages(accountId,
         since:full?null:previous!['cursor'] as String,
         valid:valid,
-        get:(uri)=>HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout));
+        get:(uri) async {
+          final headers=await ApiService.authHeaders();
+          if(!await valid()||headers['Authorization']==null){
+            throw StateError('云端账号已变化');
+          }
+          return HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
+        });
     await apply(db,combined,accountId,expectedFull:full,valid:valid);
   }
 
