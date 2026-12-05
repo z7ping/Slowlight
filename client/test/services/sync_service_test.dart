@@ -143,6 +143,10 @@ void main() {
 
   test('P1-11 独立观察部分成功，恢复后只补交保留的同一请求', () async {
     await signInCloudUser();
+    final payload=base64Url.encode(utf8.encode(jsonEncode({
+      'user_id':cloudUserId,'exp':DateTime.now().add(const Duration(hours:1)).millisecondsSinceEpoch~/1000,
+    }))).replaceAll('=','');
+    FlutterSecureStorage.setMockInitialValues({'auth_token':'e30.$payload.mock'});
     await DataModeManager().setCloud();
     final repo = CloudReflectionCacheRepository();
     for (final key in ['acknowledged', 'pending']) {

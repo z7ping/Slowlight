@@ -14,11 +14,13 @@ class ReflectionApi {
     Map<String, dynamic> context = const {},
     List<int> tagIds = const [],
     String? clientRequestId,
+    int? expectedAccountId,
   }) async {
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.post(
       Uri.parse('${ApiService.baseUrl}/reflections'),
       headers: headers,
+      expectedAccountId: expectedAccountId,
       body: jsonEncode({
         'entry_type': entryType,
         'question_id': questionId,
@@ -41,8 +43,8 @@ class ReflectionApi {
   /// deferred cloud sync, including when the server committed but ACK was lost.
   static String? periodClientRequestId(String? questionId) {
     if (questionId == null ||
-        !(questionId.startsWith('review-week:') ||
-            questionId.startsWith('review-30d:'))) {
+        !const ['today','week','month','quarter','year','custom','30d']
+            .any((period)=>questionId.startsWith('review-$period:'))) {
       return null;
     }
     return 'period:$questionId';
@@ -57,6 +59,7 @@ class ReflectionApi {
     String? questionId,
     String? legacyWeekStart,
     String? legacyWeekEnd,
+    int? expectedAccountId,
   }) async {
     final safeLimit = limit.clamp(1, 100).toInt();
     final headers = await ApiService.authHeaders();
@@ -74,13 +77,14 @@ class ReflectionApi {
         },
       ),
       headers: headers,
+      expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('获取反思记录失败: ${response.statusCode}');
     }
     final decoded = jsonDecode(response.body);
     final values = decoded is Map ? decoded['items'] : decoded;
-    if (startAt != null || endAt != null || search != null) {
+    if (startAt != null || endAt != null || search != null || questionId != null) {
       // A malformed paged month must not masquerade as a complete month.
       if (values is! List || values.any((item) => item is! Map)) {
         throw const FormatException('日历观察记录页格式错误');

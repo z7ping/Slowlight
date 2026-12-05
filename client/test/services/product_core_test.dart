@@ -5,6 +5,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:slowlight/db/local_behavior_event_schema.dart';
 import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/models/dimension.dart';
+import 'package:slowlight/models/review_window.dart';
 import 'package:slowlight/repositories/observation_tag_repository.dart';
 import 'package:slowlight/repositories/reflection_repository.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
@@ -120,4 +121,22 @@ void main() {
     expect(recent.last.dimensionKey, DimensionKey.body.name);
     expect(recent.last.entryType, 'observation');
   });
+
+  test('period response uses one Local row and exact lookup across elapsed week dates',()async{
+    final repo=ReflectionRepository();
+    final week=ReviewWindow.resolve(ReviewPeriod.week,now:DateTime(2026,12,1,12));
+    final later=ReviewWindow.resolve(ReviewPeriod.week,now:DateTime(2026,12,5,12));
+    expect(await repo.findForReview(week),isNull);
+    final first=await repo.createForReview(week,'一周的理解');
+    final replay=await repo.createForReview(later,'一周的理解');
+    expect(replay.id,first.id);
+    expect((await repo.findForReview(later))?.id,first.id);
+    await expectLater(repo.createForReview(later,'不同内容'),throwsStateError);
+    final month=ReviewWindow.resolve(ReviewPeriod.month,now:DateTime(2026,12,5,12));
+    expect(await repo.findForReview(month),isNull);
+    final entries=await repo.recent();
+    expect(entries,hasLength(1));
+    expect(entries.single.questionId,'review-week:2026-11-30:2026-12-06');
+  });
+
 }
