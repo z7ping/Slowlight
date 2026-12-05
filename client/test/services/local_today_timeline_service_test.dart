@@ -175,7 +175,9 @@ void main() {
       'list_id':list,'title':'task','is_completed':complete,'completed_at':stamp,
       'output_level':'S','created_at':from,'updated_at':from,'deleted_at':deleted,
     });
-    await task(from);await task(until);await task(from,complete:0);await task(from,deleted:from);
+    await task(day.add(const Duration(microseconds:1)).toUtc().toIso8601String());
+    await task(DateTime(2026,8,22).add(const Duration(microseconds:1)).toUtc().toIso8601String());
+    await task(from,complete:0);await task(from,deleted:from);
     final habit=await db.insert('habits',{'name':'read','created_at':from,'updated_at':from});
     for(final key in ['a','b']){
       await db.insert('habit_logs',{'habit_id':habit,'date':'2026-08-21',
