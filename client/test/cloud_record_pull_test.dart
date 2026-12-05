@@ -188,8 +188,9 @@ void main() {
     expect(first.unknown,1);
     expect(posts,1);
     expect(gets,0);
-    final second=await sync.run();
-    expect(second.failed,0);
+    final second=await sync.reconcileSent();
+    expect(second.verified,1);
+    expect(second.unknown,0);
     expect(posts,1);
     expect(gets,1);
     expect(CloudRecordIntentStore.decode((await store.pending()).single)['state'],'acknowledged');
