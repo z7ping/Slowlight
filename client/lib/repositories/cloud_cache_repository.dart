@@ -56,7 +56,7 @@ class CloudCacheRepository {
       'sync_status': 'pending',
       'last_modified': now,
     });
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'lists',
       entityLocalId: localId,
       operation: 'create',
@@ -91,7 +91,7 @@ class CloudCacheRepository {
     );
     // 尚未创建到服务端时，原 create queue 会在 push 时读取最新 row。
     if (serverId != null) {
-      await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+      await SyncService().enqueueInTransaction(db, deviceId: deviceId,
         entityType: 'lists',
         entityLocalId: localId,
         entityServerId: serverId,
@@ -113,44 +113,44 @@ class CloudCacheRepository {
     // Even after a local preview, an offline cascade could silently remove
     // records added on another device. Require an online confirmed deletion
     // for nonempty lists; server DELETE without opt-in keeps legacy safety.
-      final active = await db.query(
-        'tasks',
+    final active = await db.query(
+      'tasks',
+      columns: ['id'],
+      where: 'list_id = ? AND deleted_at IS NULL',
+      whereArgs: [localId],
+      limit: 1,
+    );
+    if (active.isNotEmpty) {
+      throw StateError(deleteTasks
+          ? '云端任务范围无法离线核对，请联网后删除清单与任务'
+          : '清单下有任务，删除任务须明确确认');
+    }
+    final related = await db.query(
+      'tasks',
+      columns: ['id'],
+      where: 'list_id = ?',
+      whereArgs: [localId],
+    );
+    for (final task in related) {
+      final queued = await db.query(
+        'sync_queue',
         columns: ['id'],
-        where: 'list_id = ? AND deleted_at IS NULL',
-        whereArgs: [localId],
+        where: 'entity_type = ? AND entity_local_id = ?',
+        whereArgs: ['tasks', task['id']],
         limit: 1,
       );
-      if (active.isNotEmpty) {
-        throw StateError(deleteTasks
-            ? '云端任务范围无法离线核对，请联网后删除清单与任务'
-            : '清单下有任务，删除任务须明确确认');
+      if (queued.isNotEmpty) {
+        throw StateError('该清单仍有未同步任务，请先同步后再删除');
       }
-      final related = await db.query(
-        'tasks',
-        columns: ['id'],
-        where: 'list_id = ?',
-        whereArgs: [localId],
-      );
-      for (final task in related) {
-        final queued = await db.query(
-          'sync_queue',
-          columns: ['id'],
-          where: 'entity_type = ? AND entity_local_id = ?',
-          whereArgs: ['tasks', task['id']],
-          limit: 1,
-        );
-        if (queued.isNotEmpty) {
-          throw StateError('该清单仍有未同步任务，请先同步后再删除');
-        }
-      }
-      final deleted = await db.update(
-        'lists',
-        {'deleted_at': _now()},
-        where: 'id = ? AND deleted_at IS NULL AND is_inbox = 0',
-        whereArgs: [localId],
-      );
-      if (deleted != 1) throw StateError('清单状态已变化，请刷新后重试');
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    }
+    final deleted = await db.update(
+      'lists',
+      {'deleted_at': _now()},
+      where: 'id = ? AND deleted_at IS NULL AND is_inbox = 0',
+      whereArgs: [localId],
+    );
+    if (deleted != 1) throw StateError('清单状态已变化，请刷新后重试');
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'lists',
       entityLocalId: localId,
       entityServerId: row['server_id'] as int?,
@@ -277,7 +277,7 @@ class CloudCacheRepository {
       'last_modified': now,
     });
     await _replaceTaskTags(db, localId, tagIds ?? const []);
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'tasks',
       entityLocalId: localId,
       operation: 'create',
@@ -350,7 +350,7 @@ class CloudCacheRepository {
     );
     if (tagIds != null) await _replaceTaskTags(db, localId, tagIds);
     if (serverId != null) {
-      await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+      await SyncService().enqueueInTransaction(db, deviceId: deviceId,
         entityType: 'tasks',
         entityLocalId: localId,
         entityServerId: serverId,
@@ -370,7 +370,7 @@ class CloudCacheRepository {
       where: 'id = ?',
       whereArgs: [localId],
     );
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'tasks',
       entityLocalId: localId,
       entityServerId: row['server_id'] as int?,
@@ -387,6 +387,7 @@ class CloudCacheRepository {
   }
 
   Future<List<Map<String, dynamic>>> _getHabits(DatabaseExecutor db, {
+    int? onlyLocalId,
     String? search,
     bool pendingOnly = false,
   }) async {
@@ -402,7 +403,9 @@ class CloudCacheRepository {
     final rows = pattern == null
         ? await db.query(
             'habits',
-            where: 'deleted_at IS NULL',
+            where: onlyLocalId == null ? 'deleted_at IS NULL' :
+                'deleted_at IS NULL AND id = ?',
+            whereArgs: onlyLocalId == null ? null : [onlyLocalId],
             orderBy: 'created_at ASC',
           )
         : await db.rawQuery('''
@@ -570,12 +573,12 @@ class CloudCacheRepository {
       'sync_status': 'pending',
       'last_modified': now,
     });
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'habits',
       entityLocalId: localId,
       operation: 'create',
     );
-    return (await _getHabits(db)).firstWhere((item) => item['id'] == -localId);
+    return (await _getHabits(db, onlyLocalId: localId)).single;
   });
 
   Future<void> updateHabit(int publicId, Map<String, dynamic> data) =>
@@ -618,7 +621,7 @@ class CloudCacheRepository {
     updates['last_modified'] = _now();
     await db.update('habits', updates, where: 'id = ?', whereArgs: [localId]);
     if (serverId != null) {
-      await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+      await SyncService().enqueueInTransaction(db, deviceId: deviceId,
         entityType: 'habits',
         entityLocalId: localId,
         entityServerId: serverId,
@@ -667,26 +670,26 @@ class CloudCacheRepository {
       rule, now, date: day, requestKey: occurrenceKey,
       confirmedOffScheduleDate: confirmedOffScheduleDate);
     final effectiveKey = clientKey ?? createHabitRecordKey();
-      final replay = await db.query('habit_logs', where: 'client_key = ?',
-          whereArgs: [effectiveKey], limit: 1);
-      if (replay.isNotEmpty) return <String,dynamic>{
-          'log': await _habitLogMap(db, replay.first), 'already_checked': true};
-      final byDay = event == null || event.singleRecordDay;
-      final existing=await db.query('habit_logs',
-        where: byDay ? 'habit_id = ? AND date = ? AND ? = 0' : 'habit_id = ? AND occurrence_key = ?',
-        whereArgs: byDay ? [hid, day, event == null ? habit['allow_multiple_per_day'] ?? 0 : 0] : [hid, event!.key], limit: 1);
-      if (existing.isNotEmpty) return <String,dynamic>{
-        'log':await _habitLogMap(db, existing.first),'already_checked':true};
-      final stamp=_now();
-      final at=date==null?now:DateTime(DateTime.parse(day).year,DateTime.parse(day).month,DateTime.parse(day).day,12);
-      final id=await db.insert('habit_logs',{
-        'habit_id':hid,'date':day,'occurrence_key':event?.key,
-        'client_key':effectiveKey,
-        'occurred_at':(occurredAt ?? at.toUtc().toIso8601String()),
-        'count_value':countValue,
-        'period':period ?? '', 'duration_min':durationMin ?? 0,
-        'note':note,'created_at':stamp,'sync_status':'pending','last_modified':stamp,
-      });
+    final replay = await db.query('habit_logs', where: 'client_key = ?',
+        whereArgs: [effectiveKey], limit: 1);
+    if (replay.isNotEmpty) return <String,dynamic>{
+        'log': await _habitLogMap(db, replay.first), 'already_checked': true};
+    final byDay = event == null || event.singleRecordDay;
+    final existing=await db.query('habit_logs',
+      where: byDay ? 'habit_id = ? AND date = ? AND ? = 0' : 'habit_id = ? AND occurrence_key = ?',
+      whereArgs: byDay ? [hid, day, event == null ? habit['allow_multiple_per_day'] ?? 0 : 0] : [hid, event!.key], limit: 1);
+    if (existing.isNotEmpty) return <String,dynamic>{
+      'log':await _habitLogMap(db, existing.first),'already_checked':true};
+    final stamp=_now();
+    final at=date==null?now:DateTime(DateTime.parse(day).year,DateTime.parse(day).month,DateTime.parse(day).day,12);
+    final id=await db.insert('habit_logs',{
+      'habit_id':hid,'date':day,'occurrence_key':event?.key,
+      'client_key':effectiveKey,
+      'occurred_at':(occurredAt ?? at.toUtc().toIso8601String()),
+      'count_value':countValue,
+      'period':period ?? '', 'duration_min':durationMin ?? 0,
+      'note':note,'created_at':stamp,'sync_status':'pending','last_modified':stamp,
+    });
     await SyncService().enqueueInTransaction(db, deviceId: deviceId, entityType:'habit_logs',
       entityLocalId:id,operation:'create');
     final row=(await db.query('habit_logs',where:'id = ?',whereArgs:[id])).single;
@@ -741,7 +744,7 @@ class CloudCacheRepository {
     final localId = row['id'] as int;
     await db.update('habits', {'deleted_at': _now()},
         where: 'id = ?', whereArgs: [localId]);
-    await SyncService().enqueueInTransaction(db, deviceId: deviceId, 
+    await SyncService().enqueueInTransaction(db, deviceId: deviceId,
       entityType: 'habits',
       entityLocalId: localId,
       entityServerId: row['server_id'] as int?,
@@ -776,7 +779,6 @@ class CloudCacheRepository {
     await _deleteHabitLog(db, deviceId, publicId, logPublicId);
     return {'checked': false};
   });
-
 
   Future<Task> _taskByLocalId(DatabaseExecutor db, int localId) async {
     final row = (await db.query(
