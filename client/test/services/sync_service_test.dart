@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:slowlight/repositories/cloud_reflection_cache_repository.dart';
+import 'package:slowlight/repositories/cloud_cache_repository.dart';
 import 'package:slowlight/services/cloud_task_completion_cache.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -659,6 +660,109 @@ void main() {
     expect(requests, 1);
     expect(await db.query('sync_queue'), hasLength(1));
     expect(SyncService().status, SyncStatusEnum.error);
+  });
+
+  test('在途打卡禁止撤销，原回执确认后可按精确远端 ID 撤销', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final habit = await db.insert('habits', {
+      'name': '阅读', 'server_id': 41, 'created_at': now, 'updated_at': now,
+    });
+    final log = await db.insert('habit_logs', {
+      'habit_id': habit, 'date': '2026-08-21',
+      'client_key': '0123456789abcdef0123456789abcdef',
+      'created_at': now, 'sync_status': 'pending',
+    });
+    await SyncService().enqueue(entityType: 'habit_logs',
+        entityLocalId: log, operation: 'create');
+    final requests = <String>[];
+    final repo = CloudCacheRepository();
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      expect(await db.query('sync_queue'), isEmpty);
+      expect((await db.query('habit_logs')).single['server_id'], 601);
+      await repo.deleteHabitLog(41, 601);
+      await SyncService().syncBatch();
+      expect(await db.query('sync_queue'), isEmpty);
+      expect(await db.query('habit_logs'), isEmpty);
+    }, () => MockClient((request) async {
+      requests.add(request.method);
+      if (request.method == 'POST') {
+        expect((await db.query('sync_queue')).single['last_error'],
+            contains('结果尚未确认'));
+        await expectLater(repo.deleteHabitLog(41, -log), throwsStateError);
+        expect(await db.query('habit_logs'), hasLength(1));
+        expect(await db.query('sync_queue'), hasLength(1));
+        return jsonResponse({'log': {'id': 601}});
+      }
+      expect(request.method, 'DELETE');
+      expect(request.url.path, endsWith('/habits/41/logs/601'));
+      return jsonResponse({});
+    }));
+    expect(requests, ['POST', 'DELETE']);
+  });
+
+  test('丢失打卡回执后重开缓存仍阻止撤销，保留稳定键用于原请求恢复', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final habit = await db.insert('habits', {
+      'name': '阅读', 'server_id': 41, 'created_at': now, 'updated_at': now,
+    });
+    const key = '0123456789abcdef0123456789abcdef';
+    final log = await db.insert('habit_logs', {
+      'habit_id': habit, 'date': '2026-08-21', 'client_key': key,
+      'created_at': now, 'sync_status': 'pending',
+    });
+    await SyncService().enqueue(entityType: 'habit_logs',
+        entityLocalId: log, operation: 'create');
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      await CloudCacheDb().close();
+      final reopened = await CloudCacheDb().database;
+      await expectLater(CloudCacheRepository().deleteHabitLog(41, -log),
+          throwsStateError);
+      expect((await reopened.query('habit_logs')).single['client_key'], key);
+      expect((await reopened.query('sync_queue')).single['last_error'],
+          contains('结果尚未确认'));
+      await SyncService().syncBatch();
+      expect(await reopened.query('sync_queue'), isEmpty);
+      expect((await reopened.query('habit_logs')).single['server_id'], 602);
+    }, () => MockClient((request) async {
+      requests++;
+      expect(jsonDecode(request.body)['client_key'], key);
+      if (requests == 1) throw TimeoutException('回执丢失');
+      return jsonResponse({'log': {'id': 602}});
+    }));
+    expect(requests, 2);
+  });
+
+  test('未发送的打卡可撤销；没有远端 ID 的历史删除队列不能假报成功', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final habit = await db.insert('habits', {
+      'name': '阅读', 'server_id': 41, 'created_at': now, 'updated_at': now,
+    });
+    Future<int> insertLog() => db.insert('habit_logs', {
+      'habit_id': habit, 'date': '2026-08-21',
+      'created_at': now, 'sync_status': 'pending',
+    });
+    final log = await insertLog();
+    await SyncService().enqueue(entityType: 'habit_logs',
+        entityLocalId: log, operation: 'create');
+    await CloudCacheRepository().deleteHabitLog(41, -log);
+    expect(await db.query('habit_logs'), isEmpty);
+    expect(await db.query('sync_queue'), isEmpty);
+    final oldLog = await insertLog();
+    await SyncService().enqueue(entityType: 'habit_logs',
+        entityLocalId: oldLog, operation: 'delete');
+    await SyncService().syncBatch();
+    expect(await db.query('sync_queue'), hasLength(1));
+    expect(await db.query('habit_logs'), hasLength(1));
+    expect(SyncService().lastQueueRun?.failed, 1);
   });
 
   test('无稳定请求标识的旧打卡不自动重放，缺失回执 ID 的打卡不清队列', () async {
