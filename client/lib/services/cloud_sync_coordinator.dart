@@ -328,6 +328,7 @@ class CloudSyncCoordinator {
   }
 
   Future<bool> _runOnce(int generation) async {
+    final modeGeneration = DataModeManager().generation;
     final accountId = (await AuthService.getUser())?.id;
     if (accountId == null ||
         accountId <= 0 ||
@@ -352,7 +353,8 @@ class CloudSyncCoordinator {
     );
 
     if (taskIntents.isNotEmpty) {
-      await sync.syncBatch(batchSize: 50);
+      await sync.syncBatch(batchSize: 50, expectedAccountId: accountId,
+          expectedGeneration: modeGeneration);
       for (final intent in taskIntents) {
         if (!await _isRunValid(accountId: accountId, generation: generation)) {
           return false;
@@ -403,7 +405,8 @@ class CloudSyncCoordinator {
       "SELECT COUNT(*) FROM sync_intents WHERE entity_type = 'tasks' "
       "AND intent = 'completion' AND value IN ('0:sent', '1:sent')",
     )) ?? 0;
-    final ordinarySucceeded = canPull && await sync.manualSync();
+    final ordinarySucceeded = canPull && await sync.manualSync(
+        expectedAccountId: accountId, expectedGeneration: modeGeneration);
     if (!await _isRunValid(accountId: accountId, generation: generation)) {
       return false;
     }
@@ -432,7 +435,8 @@ class CloudSyncCoordinator {
         networkUnreachable |= error is SocketException;
       }
     }
-    if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
+    if (DataModeManager().generation != modeGeneration ||
+        !await _isRunValid(accountId: accountId, generation: generation)) return false;
     _preflightRun = identical(preflight, sync.lastQueueRun) ? null : preflight;
     _intentNetworkUnreachable = networkUnreachable;
     lastIntentRun.value = attempted == 0 && unknown == 0
