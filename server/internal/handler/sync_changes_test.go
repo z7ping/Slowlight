@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -138,4 +139,55 @@ func TestRecordSyncChangesOptInFullDeltaAndTombstone(t *testing.T) {
 	data,_:=json.Marshal(delta.Summaries[0])
 	if err:=json.Unmarshal(data,&row);err!=nil||row.ID!=deleted.ID||row.DeletedAt==nil||row.LocalRevision!=2{t.Fatalf("record tombstone %+v %v",row,err)}
 	if w:=send("?record_domain=1&record_since=bad");w.Code!=400{t.Fatalf("invalid cursor %d",w.Code)}
+}
+
+func TestRecordSyncKeysetPagesPreserveOwnerGraph(t *testing.T){
+	tx:=beginTx(t,setupTestDB(t))
+	user,other:=createTestUser(t,tx),createTestUser(t,tx)
+	typ,err:=saveRecordType(tx,user.ID,"summary",0,0,recordTypeDraft{Name:"summary"})
+	if err!=nil{t.Fatal(err)}
+	source,err:=saveRecordSource(tx,user.ID,0,0,"source",false)
+	if err!=nil{t.Fatal(err)}
+	for i:=0;i<recordSyncPageSize+3;i++{
+		_,err:=upsertExternalRecord(tx,user.ID,source.ID,externalRecordDraft{
+			Kind:"summary",ExternalID:fmt.Sprintf("item-%d",i),Draft:recordDraft{
+				TypeID:typ.ID,Title:"summary",ContentMarkdown:"body",PeriodStart:"2026-01-01",PeriodEnd:"2026-01-02",
+			},
+		})
+		if err!=nil{t.Fatal(err)}
+	}
+	otherType,err:=saveRecordType(tx,other.ID,"summary",0,0,recordTypeDraft{Name:"foreign"})
+	if err!=nil{t.Fatal(err)}
+	if _,err:=createManualRecord(tx,other.ID,"summary","foreign",recordDraft{
+		TypeID:otherType.ID,Title:"foreign",ContentMarkdown:"body",PeriodStart:"2026-01-01",PeriodEnd:"2026-01-02",
+	});err!=nil{t.Fatal(err)}
+	r:=newSyncChangesRouter(NewSyncChangesHandler(tx),user.ID)
+	send:=func(query string)*httptest.ResponseRecorder{
+		w:=httptest.NewRecorder();r.ServeHTTP(w,httptest.NewRequest("GET","/sync/changes?record_domain=1&record_only=1&"+query,nil));return w
+	}
+	read:=func(query string)recordSyncDomain{
+		w:=send(query)
+		var result struct{Domain recordSyncDomain `json:"record_domain"`}
+		if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&result)!=nil{t.Fatalf("pull %d %s",w.Code,w.Body.String())}
+		return result.Domain
+	}
+	first:=read("record_page=record_types&record_after=0")
+	if first.Page==nil||first.Page.Table!="record_types"||len(first.Types)!=1||len(first.Summaries)!=0{t.Fatalf("first page %+v",first)}
+	until:=url.QueryEscape(first.ServerTime.Format(time.RFC3339Nano))
+	query:="record_page=summary_records&record_until="+until
+	page:=read(query)
+	if len(page.Summaries)!=recordSyncPageSize||len(page.Keys)!=recordSyncPageSize||page.Page==nil||page.Page.NextAfterID==nil||!page.ServerTime.Equal(first.ServerTime){t.Fatalf("first summary page %+v",page)}
+	second:=read(query+"&record_after="+fmt.Sprint(*page.Page.NextAfterID))
+	if len(second.Summaries)!=3||len(second.Keys)!=3||second.Page==nil||second.Page.NextAfterID!=nil||!second.ServerTime.Equal(first.ServerTime){t.Fatalf("second summary page %+v",second)}
+	seen:=map[uint]bool{}
+	for _,d:=range []recordSyncDomain{page,second}{
+		for _,key:=range d.Keys{
+			if key.UserID!=user.ID||seen[key.RecordID]{t.Fatalf("invalid owner graph %+v",key)}
+			seen[key.RecordID]=true
+		}
+	}
+	if len(seen)!=recordSyncPageSize+3{t.Fatal("incomplete page coverage")}
+	for _,q:=range []string{"record_page=bad","record_page=summary_records","record_page=record_types&record_after=-1","record_until="+until}{
+		if w:=send(q);w.Code!=400{t.Fatalf("invalid query %q status %d",q,w.Code)}
+	}
 }
