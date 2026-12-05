@@ -17,8 +17,7 @@ import 'package:slowlight/screens/home_screen.dart';
 import 'package:slowlight/screens/quadrant_screen.dart';
 import 'package:slowlight/screens/calendar_screen.dart';
 import 'package:slowlight/screens/today_review_screen.dart';
-import 'package:slowlight/screens/weekly_review_screen.dart';
-import 'package:slowlight/widgets/review/task_30day_tab.dart';
+import 'package:slowlight/widgets/review/review_period_workspace.dart';
 import 'package:slowlight/widgets/dashboard/dashboard_body.dart';
 
 import '../support/fx_test_host.dart';
@@ -467,31 +466,28 @@ void main() {
       await disposeFxTestHost(tester);
     });
 
-    testWidgets('Android 主导航进入回顾后能切换本周和近 30 天', (tester) async {
+    testWidgets('Android 主导航进入六周期回顾，切换后保留工作区', (tester) async {
       await pumpAt(tester, size: const Size(360, 800), textScale: 1.3);
       await tester.tap(find.byKey(const ValueKey('home.bottom-nav.review')));
       await tester.pumpAndSettle();
-
-      final review = find.byType(TodayReviewScreen);
-      final periods = find.descendant(
-        of: review,
-        matching: find.byType(FxSegmented),
-      );
-      Finder period(String label) =>
-          find.descendant(of: periods, matching: find.text(label));
-      final week = period('本周');
-      final month = period('近 30 天');
-      expect(tester.getCenter(week).dy, tester.getCenter(month).dy);
-      await tester.tap(week);
+      final workspace=find.byType(ReviewPeriodWorkspace);
+      expect(find.byType(TodayReviewScreen),findsOneWidget);
+      final state=tester.state(workspace);
+      for(final period in ['week','month','quarter','year']){
+        final key=find.byKey(ValueKey('review.period.$period'));
+        await tester.ensureVisible(key);
+        await tester.tap(key);
+        await tester.pumpAndSettle();
+        final periods=find.descendant(of:workspace,matching:find.byType(FxSegmented)).first;
+        expect(tester.widget<FxSegmented>(periods).selectedIndex,
+          ['today','week','month','quarter','year'].indexOf(period));
+      }
+      await tester.tap(find.byKey(const ValueKey('home.bottom-nav.today')));
       await tester.pumpAndSettle();
-      expect(find.byType(WeeklyReviewScreen), findsOneWidget);
-      expect(tester.widget<FxSegmented>(periods).selectedIndex, 1);
-
-      await tester.tap(month);
+      await tester.tap(find.byKey(const ValueKey('home.bottom-nav.review')));
       await tester.pumpAndSettle();
-      expect(find.byType(TaskMonthTab), findsOneWidget);
-      expect(tester.widget<FxSegmented>(periods).selectedIndex, 2);
-      expect(tester.takeException(), isNull);
+      expect(identical(tester.state(workspace),state),isTrue);
+      expect(tester.takeException(),isNull);
       await disposeFxTestHost(tester);
     });
 
