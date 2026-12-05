@@ -21,6 +21,7 @@ func NewSyncChangesHandler(db *gorm.DB) *SyncChangesHandler {
 
 type SyncChangesResponse struct {
 	ServerTime time.Time          `json:"server_time"`
+	RecordDomain *recordSyncDomain `json:"record_domain,omitempty"`
 	Lists      []model.List       `json:"lists"`
 	Tags       []model.Tag        `json:"tags"`
 	SystemTags []model.SystemTag  `json:"system_tags"`
@@ -129,6 +130,20 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 	}
 	response.Deleted["habit_logs"] = deletedHabitLogs
 
+	if c.Query("record_domain") == "1" {
+		var recordSince *time.Time
+		if raw:=c.Query("record_since");raw!=""{
+			parsed,err:=time.Parse(time.RFC3339Nano,raw)
+			if err!=nil||parsed.After(time.Now().UTC()){
+				c.JSON(http.StatusBadRequest,gin.H{"error":"invalid record_since, expected RFC3339"})
+				return
+			}
+			recordSince=&parsed
+		}
+		domain,err:=loadRecordSyncDomain(h.DB.WithContext(c.Request.Context()),userID,recordSince)
+		if err!=nil{h.fail(c,err);return}
+		response.RecordDomain=&domain
+	}
 	c.JSON(http.StatusOK, response)
 }
 
