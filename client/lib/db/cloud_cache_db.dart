@@ -18,25 +18,56 @@ class CloudCacheDb {
 
   Database? _db;
   int? _accountId;
+  Future<void> _lifecycle = Future<void>.value();
 
   /// 测试隔离用：非 null 时替代默认数据库目录（文件名仍按账号生成）。
   @visibleForTesting
   static String? debugDatabasesDirOverride;
 
+  /// 仅用于确定性测试账号切换发生在异步打开期间。
+  @visibleForTesting
+  static Future<void> Function(int accountId)? debugBeforeOpen;
+
   int? get currentAccountId => _accountId;
 
+  // Serialize opening and closing, including failed opens. A failed operation
+  // must not poison the queue or expose a half-published account/handle pair.
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = _lifecycle.then((_) => action());
+    _lifecycle = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
   Future<Database> get database async {
-    final user = await AuthService.getUser();
-    if (user == null || user.id <= 0) {
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null || accountId <= 0) {
       throw StateError('Cloud cache requires an authenticated cloud user');
     }
 
-    if (_db != null && _accountId == user.id) return _db!;
+    return _serialize(() async {
+      if ((await AuthService.getUser())?.id != accountId) {
+        throw StateError('Cloud account changed before opening cache');
+      }
+      if (_db != null && _accountId == accountId) return _db!;
 
-    await close();
-    _accountId = user.id;
-    _db = await _open(user.id);
-    return _db!;
+      await _closeUnlocked();
+      final beforeOpen = debugBeforeOpen;
+      if (beforeOpen != null) await beforeOpen(accountId);
+      final opened = await _open(accountId);
+      try {
+        if ((await AuthService.getUser())?.id != accountId) {
+          throw StateError('Cloud account changed while opening cache');
+        }
+      } catch (_) {
+        await opened.close();
+        rethrow;
+      }
+
+      // Publish both fields together only after the account is revalidated.
+      _db = opened;
+      _accountId = accountId;
+      return opened;
+    });
   }
 
   Future<Database> _open(int accountId) async {
@@ -430,11 +461,12 @@ class CloudCacheDb {
     });
   }
 
-  Future<void> close() async {
-    if (_db != null) {
-      await _db!.close();
-      _db = null;
-    }
+  Future<void> close() => _serialize(_closeUnlocked);
+
+  Future<void> _closeUnlocked() async {
+    final db = _db;
+    _db = null;
     _accountId = null;
+    if (db != null) await db.close();
   }
 }
