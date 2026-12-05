@@ -35,7 +35,10 @@ func NewWebhookHandler(db *gorm.DB) *WebhookHandler {
 func (h *WebhookHandler) List(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var webhooks []model.Webhook
-	h.DB.Where("user_id = ?", userID).Order("created_at DESC").Find(&webhooks)
+	if err := h.DB.WithContext(c.Request.Context()).Where("user_id = ?", userID).Order("created_at DESC").Find(&webhooks).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 Webhook 列表失败"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"webhooks": webhooks})
 }
 
@@ -77,7 +80,10 @@ func (h *WebhookHandler) Create(c *gin.Context) {
 		Secret:   secret,
 		IsActive: true,
 	}
-	h.DB.Create(&webhook)
+	if err := h.DB.WithContext(c.Request.Context()).Create(&webhook).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建 Webhook 结果未确认"})
+		return
+	}
 
 	// 返回时包含 secret（仅此一次）
 	resp := map[string]interface{}{
@@ -134,14 +140,27 @@ func (h *WebhookHandler) Update(c *gin.Context) {
 		webhook.IsActive = *req.IsActive
 	}
 
-	h.DB.Save(&webhook)
+	result := h.DB.WithContext(c.Request.Context()).Model(&model.Webhook{}).Where("id = ? AND user_id = ?", webhook.ID, userID).Updates(map[string]interface{}{
+		"url": webhook.URL, "event": webhook.Event, "name": webhook.Name, "is_active": webhook.IsActive,
+	})
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新 Webhook 结果未确认"})
+		return
+	}
+	if result.RowsAffected != 1 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Webhook 不存在"})
+		return
+	}
 	c.JSON(http.StatusOK, webhook)
 }
 
 func (h *WebhookHandler) Delete(c *gin.Context) {
 	userID := c.GetUint("userID")
 	id := c.Param("id")
-	h.DB.Where("id = ? AND user_id = ?", id, userID).Delete(&model.Webhook{})
+	if err := h.DB.WithContext(c.Request.Context()).Where("id = ? AND user_id = ?", id, userID).Delete(&model.Webhook{}).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除 Webhook 结果未确认"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "已删除"})
 }
 
