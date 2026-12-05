@@ -981,7 +981,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                                 task: _selectedTask!,
                                 lists: _lists,
                                 sidePanel: true,
-                                writeBlocked: _selectedTaskStale,
+                                writeBlocked: _selectedTaskStale || _loadFailed || _refreshingTasks,
                                 onClose: () => setState(() {
                                   _selectedTask = null;
                                   _selectedTaskStale = false;
