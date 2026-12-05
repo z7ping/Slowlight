@@ -90,6 +90,66 @@ void main() {
         RecordSchema.migrationSnapshot(txn, const {})), isNull);
   });
 
+  test('external identity replay, source CAS, local ownership and tombstone', () async {
+    await db.execute('ALTER TABLE tasks ADD COLUMN deleted_at TEXT');
+    final source = await repo.saveSource(name: 'source');
+    final sourceId = source['id'] as int;
+    RecordDraft data(String title) => RecordDraft(
+        typeId: outputType, title: title, occurredDate: today,
+        localNote: 'initial', tagIds: [1]);
+    await expectLater(repo.upsertExternal(sourceId, 'external', output,
+        data('result'), initialLinks: [(kind: 'task', id: 999)]),
+        failure(RecordFailure.notFound));
+    await expectLater(repo.readExternal(sourceId, 'external'),
+        failure(RecordFailure.notFound));
+    final created = await repo.upsertExternal(sourceId, 'external', output,
+        data('result'), initialLinks: [(kind: 'task', id: 1)]);
+    final id = created.record['id'] as int;
+    expect(created.status, 'created');
+    expect(created.record['source_revision'], 1);
+    expect(created.record['local_revision'], 1);
+    final again = await repo.upsertExternal(sourceId, 'external', output,
+        data(' result '));
+    expect(again.status, 'unchanged');
+    expect(again.record, created.record);
+    final local = await repo.editSupplement(output, id, 1,
+        note: 'local', tagIds: []);
+    expect(local['local_revision'], 2);
+    await expectLater(repo.upsertExternal(sourceId, 'external', output,
+        data('changed')), failure(RecordFailure.conflict));
+    final updated = await repo.upsertExternal(sourceId, 'external', output,
+        data('changed'), expectedSourceRevision: 1);
+    expect(updated.status, 'updated');
+    expect(updated.record['local_note'], 'local');
+    expect(updated.record['tag_ids'], isEmpty);
+    expect(updated.record['source_revision'], 2);
+    expect(updated.record['local_revision'], 2);
+    expect(await repo.listLinks(output, id),
+        [{'kind': 'task', 'id': 1, 'available': true}]);
+    await expectLater(repo.upsertExternal(sourceId, 'external', output,
+        data('stale'), expectedSourceRevision: 1), failure(RecordFailure.conflict));
+    await expectLater(repo.upsertExternal(sourceId, 'external', summary,
+        RecordDraft(typeId: summaryType, title: 'summary',
+            contentMarkdown: 'text', periodStart: today, periodEnd: today)),
+        failure(RecordFailure.conflict));
+    await repo.setDeleted(output, id, localRevision: 2,
+        sourceRevision: 2, deleted: true);
+    expect((await repo.readExternal(sourceId, 'external')).status, 'deleted');
+    await expectLater(repo.upsertExternal(sourceId, 'external', output,
+        data('result')), failure(RecordFailure.deleted));
+    await repo.setDeleted(output, id, localRevision: 3,
+        sourceRevision: 2, deleted: false);
+    expect((await repo.readExternal(sourceId, 'external')).record['source_revision'], 3);
+    await expectLater(repo.upsertExternal(sourceId, 'external', output,
+        data('stale'), expectedSourceRevision: 2), failure(RecordFailure.conflict));
+    await repo.saveSource(name: 'source', id: sourceId, expected: 1, disabled: true);
+    expect((await repo.upsertExternal(sourceId, 'external', output,
+        data('changed'))).status, 'unchanged');
+    await expectLater(repo.upsertExternal(sourceId, 'new', output,
+        data('result')), failure(RecordFailure.sourceDisabled));
+    expect(await db.query('record_external_keys'), hasLength(1));
+  });
+
   test('manual create, deduplicated tags, replay, bounded list, revision and restore', () async {
     final row = await repo.createManual(output, 'request-1', draft(tags: [1, 1]));
     final id = row['id'] as int;
