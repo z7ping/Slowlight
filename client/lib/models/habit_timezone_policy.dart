@@ -22,7 +22,7 @@ class HabitGoalVersionRequiresOnline extends HabitKnownWriteBlock {
 abstract final class HabitTimezonePolicy {
   static bool _initialized = false;
 
-  static tz.Location _accountLocation(String? accountZone) {
+  static tz.Location accountLocation(String? accountZone) {
     if (accountZone == null || accountZone.trim().isEmpty) {
       throw const HabitTimezoneMismatch(
         '账号时区尚未确认，请联网刷新账号资料后再离线记录',
@@ -47,7 +47,7 @@ abstract final class HabitTimezonePolicy {
   static void requireCompatibleDeviceCalendar(String? accountZone,
       {DateTime? now, String? recordDate,
       Duration Function(DateTime)? deviceOffsetAt}) {
-    final location = _accountLocation(accountZone);
+    final location = accountLocation(accountZone);
     final current = (now ?? DateTime.now()).toUtc();
     final probes = <DateTime>[
       current,
