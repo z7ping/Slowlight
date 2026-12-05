@@ -48,9 +48,10 @@ abstract final class RecordDialogs {
       width:360,child:Builder(builder:content));
   }
 
-  static Future<bool> detail(BuildContext context,RecordKind kind,int id) async {
+  static Future<bool> detail(BuildContext context,RecordKind kind,int id,
+      {String? expectedScope}) async {
     final key=GlobalKey<_RecordDetailState>();
-    Widget content()=>_RecordDetail(key:key,kind:kind,id:id);
+    Widget content()=>_RecordDetail(key:key,kind:kind,id:id,expectedScope:expectedScope);
     if(_mobile(context)){
       return await FxSheet.show<bool>(context:context,showDragHandle:true,
         showCloseButton:false,draggable:false,isDismissible:false,
@@ -313,9 +314,10 @@ class _RecordEditorState extends State<_RecordEditor>{
 }
 
 class _RecordDetail extends StatefulWidget {
-  const _RecordDetail({super.key,required this.kind,required this.id});
+  const _RecordDetail({super.key,required this.kind,required this.id,this.expectedScope});
   final RecordKind kind;
   final int id;
+  final String? expectedScope;
   @override
   State<_RecordDetail> createState()=>_RecordDetailState();
 }
@@ -336,6 +338,9 @@ class _RecordDetailState extends State<_RecordDetail>{
     setState((){_loading=true;_error=null;});
     try{
       final repo=_repo??await RecordRepository.open();
+      if(widget.expectedScope!=null&&repo.scope!=widget.expectedScope){
+        throw StateError('记录所属账号已变化');
+      }
       _repo=repo;
       final row=await repo.get(widget.kind,widget.id);
       final types=await repo.listTypes(widget.kind);
