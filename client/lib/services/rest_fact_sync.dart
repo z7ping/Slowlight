@@ -271,7 +271,7 @@ class RestFactSync {
             if (!await valid() || headers['Authorization']==null) throw StateError('云端账号已变化');
             return HttpUtil.get(Uri.parse('${ApiService.baseUrl}/reminder/rest-facts').replace(
               queryParameters:{'account_id':account.toString(),'client_key':key}),
-              headers:headers,timeout:ApiService.getTimeout);
+              headers:headers,expectedAccountId:account,timeout:ApiService.getTimeout);
           });
       } finally {
         if (changed && await valid()) confirmedRevision.value++;
@@ -310,7 +310,10 @@ class RestFactSync {
           throw StateError('云端账号或凭据已变化');
         }
         return HttpUtil.post(Uri.parse('${ApiService.baseUrl}/reminder/rest-facts'),
-          headers: headers, body: jsonEncode(wire), timeout: ApiService.postTimeout);
+          headers: headers, body: jsonEncode(wire), expectedAccountId: account,
+          beforeSend: () async {
+            if (!await valid()) throw StateError('云端账号已变化');
+          }, timeout: ApiService.postTimeout);
         });
       } finally {
         if (changed && await valid()) confirmedRevision.value++;

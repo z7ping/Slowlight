@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
 import '../db/record_schema.dart';
@@ -57,15 +58,13 @@ class MigrationService {
 
   /// Snapshot and preview must be obtained together, not rebuilt on submit.
   Future<MigrationPlan> prepare() async {
+    final identity = await _cloudIdentity();
     final snapshot = await _snapshot();
-    final token = await AuthService.getToken();
-    if (token == null || token.startsWith('local:')) {
-      throw StateError('请先登录云端账号，再预览迁移');
-    }
-    final preview = await ApiService.previewMigration(snapshot);
-    if (token != await AuthService.getToken()) {
-      throw StateError('预览期间云端账号已变化，请重新检查');
-    }
+    await _verifyCloudIdentity(identity);
+    final preview = await ApiService.previewMigration(snapshot,
+        expectedAccountId: identity.userId,
+        beforeSend: () => _verifyCloudIdentity(identity));
+    await _verifyCloudIdentity(identity);
     if (preview['preview_version'] is! String ||
         (preview['preview_version'] as String).isEmpty) {
       throw const FormatException('服务端迁移预览版本缺失，请升级服务端');
@@ -73,7 +72,7 @@ class MigrationService {
     final plan = MigrationPlan(
       snapshot: snapshot,
       preview: preview,
-      authToken: token,
+      authToken: identity.token,
     );
     for (final entry in RecordSchema.migrationCounts(snapshot).entries) {
       if (plan.counts[entry.key] != entry.value) {
@@ -153,7 +152,8 @@ class MigrationService {
     final token = await AuthService.getToken();
     final user = await AuthService.getUser();
     if (token == null || token.startsWith('local:') ||
-        user == null || user.id <= 0) {
+        user == null || user.id <= 0 ||
+        AuthService.cloudAccountIdForToken(token) != user.id) {
       throw StateError('云端账号未确认，请先登录原云端账号');
     }
     return (token: token, userId: user.id);
@@ -182,13 +182,18 @@ class MigrationService {
     );
     try {
       await _verifyCloudIdentity(identity);
-      final result = await ApiService.executeMigration(snapshot);
+      final result = await ApiService.executeMigration(snapshot,
+          expectedAccountId: identity.userId,
+          beforeSend: () => _verifyCloudIdentity(identity));
       // If another login was used mid-request, the remote commit may have
       // succeeded; retain the receipt as unknown but never apply its ID map.
       await _verifyCloudIdentity(identity);
+      _verifyReceiptOwner(result, identity.userId);
       _verifyIdMap(snapshot, result['id_map'], result['created']);
-      await _applyIdMap(result['id_map']);
-      await store.succeed(localID, result);
+      await _applyIdMap(snapshot, result['id_map'],
+          verifyIdentity: () => _verifyCloudIdentity(identity),
+          acknowledge: (txn) => store.succeedInTransaction(txn, localID, result,
+              expectedAccountId: identity.userId));
       return result;
     } on MigrationCommitRejected catch (error) {
       await store.fail(localID, error);
@@ -214,12 +219,41 @@ class MigrationService {
     final identity = await _cloudIdentity();
     requireRecoveryAccount(pending.cloudAccountId, identity.userId);
     final snapshot = pending.snapshot;
-    final result = await ApiService.recoverMigration(snapshot);
+    final result = await ApiService.recoverMigration(snapshot,
+        expectedAccountId: identity.userId,
+        beforeSend: () => _verifyCloudIdentity(identity));
     await _verifyCloudIdentity(identity);
+    _verifyReceiptOwner(result, identity.userId);
     _verifyIdMap(snapshot, result['id_map'], result['created']);
-    await _applyIdMap(result['id_map']);
-    await store.succeed(localReportId, result);
+    await _applyIdMap(snapshot, result['id_map'],
+        verifyIdentity: () => _verifyCloudIdentity(identity),
+        acknowledge: (txn) => store.succeedInTransaction(txn, localReportId, result,
+            expectedAccountId: identity.userId));
     return result;
+  }
+
+  static void _verifyReceiptOwner(Map<String, dynamic> result, int accountId) {
+    final report = result['report'];
+    if (report is! Map || report['user_id'] != accountId) {
+      throw StateError('迁移回执缺少原账号身份，禁止恢复映射');
+    }
+  }
+
+  /// Validate exact mapping keys. A remote receipt cannot authorize writes
+  /// to local IDs outside the confirmed snapshot.
+  static void requireExactMapping(List entries, Object? mapping) {
+    final ids = entries.map((item) {
+      if (item is! Map || item['id'] is! int || (item['id'] as int) <= 0) {
+        throw StateError('迁移快照记录身份无效');
+      }
+      return item['id'].toString();
+    }).toSet();
+    if (ids.length != entries.length ||
+        (mapping is! Map && ids.isNotEmpty) ||
+        (mapping is Map && (mapping.length != ids.length ||
+            mapping.keys.any((key) => !ids.contains(key.toString()))))) {
+      throw StateError('迁移回执映射范围与原快照不一致');
+    }
   }
 
   /// A 200 response with a partial mapping must not be reported as a successful import.
@@ -233,6 +267,7 @@ class MigrationService {
     ]) {
       final entries = snapshot[table] as List? ?? const [];
       final mapping = rawMap[table];
+      requireExactMapping(entries, mapping);
       if (entries.isNotEmpty && mapping is! Map) {
         throw StateError('云端缺少 $table 的迁移映射');
       }
@@ -294,8 +329,10 @@ class MigrationService {
     }
   }
 
-  Future<void> _applyIdMap(Object? rawMap) async {
-    if (rawMap is! Map) return;
+  Future<void> _applyIdMap(Map<String, dynamic> snapshot, Object? rawMap,
+      {required Future<void> Function() verifyIdentity,
+      required Future<void> Function(Transaction) acknowledge}) async {
+    if (rawMap is! Map) throw StateError('迁移映射缺失');
     final tables = {
       'lists': 'lists',
       'tags': 'tags',
@@ -308,6 +345,19 @@ class MigrationService {
     };
     final db = await LocalDb().database;
     await db.transaction((txn) async {
+      await verifyIdentity();
+      final prefs = await SharedPreferences.getInstance();
+      final source = prefs.getString('slowlight_migration_source_id');
+      if (source == null || source != snapshot['source_id']) {
+        throw StateError('本机迁移来源已变化，保留回执待人工核对');
+      }
+      final current = await _readSnapshot(txn, source);
+      // Never attach a receipt to different local data after the preview.
+      final original = Map<String, dynamic>.from(snapshot)
+        ..remove('preview_version')..remove('conflict_choices')..remove('conflict_policy');
+      if (jsonEncode(current) != jsonEncode(original)) {
+        throw StateError('本机数据已变化，保留原迁移回执待人工核对');
+      }
       for (final entry in tables.entries) {
         final rawEntries = rawMap[entry.key];
         if (rawEntries is! Map) continue;
@@ -317,17 +367,16 @@ class MigrationService {
               ? (mapping.value as num).toInt()
               : int.tryParse(mapping.value.toString());
           if (localID == null || serverID == null) continue;
-          final isRecord = RecordSchema.migrationPrimaryTables.contains(entry.key);
           final changed = await txn.update(entry.value, {'server_id': serverID},
-              where: isRecord
-                  ? 'id = ? AND (server_id IS NULL OR server_id = ?)'
-                  : 'id = ?',
-              whereArgs: [localID, if (isRecord) serverID]);
-          if (isRecord && changed != 1) {
+              where: 'id = ? AND (server_id IS NULL OR server_id = ?)',
+              whereArgs: [localID, serverID]);
+          if (changed != 1) {
             throw StateError('本机记录身份已变化，未应用迁移映射');
           }
         }
       }
+      await acknowledge(txn);
+      await verifyIdentity();
     });
   }
 
@@ -339,21 +388,26 @@ class MigrationService {
       sourceID = List.generate(
         16, (_) => secureRandom.nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
-      await prefs.setString('slowlight_migration_source_id', sourceID);
+      if (!await prefs.setString('slowlight_migration_source_id', sourceID)) {
+        throw StateError('迁移来源标识持久化失败');
+      }
     }
     final db = await LocalDb().database;
-    return db.transaction((txn) async {
-      final lists = await txn.query('lists', where: 'deleted_at IS NULL');
-      final tags = await txn.query('tags');
-      final systemTags = await txn.query('system_tags');
-      final habits = await txn.query('habits', where: 'deleted_at IS NULL');
-      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL');
-      final subtasks = await txn.query('subtasks');
-      final taskTags = await txn.query('task_tags');
-      final habitLogs = await txn.query('habit_logs');
+    return db.transaction((txn) => _readSnapshot(txn, sourceID!));
+  }
+
+  Future<Map<String, dynamic>> _readSnapshot(Transaction txn, String sourceID) async {
+      final lists = await txn.query('lists', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final tags = await txn.query('tags', orderBy: 'id ASC');
+      final systemTags = await txn.query('system_tags', orderBy: 'id ASC');
+      final habits = await txn.query('habits', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final subtasks = await txn.query('subtasks', orderBy: 'id ASC');
+      final taskTags = await txn.query('task_tags', orderBy: 'task_id ASC, tag_id ASC');
+      final habitLogs = await txn.query('habit_logs', orderBy: 'id ASC');
       final goalRevisions = await txn.query('habit_goal_revisions',
           orderBy: 'habit_id ASC, revision ASC');
-      final sessions = await txn.query('work_sessions');
+      final sessions = await txn.query('work_sessions', orderBy: 'id ASC');
       final recordDomain = await RecordSchema.migrationSnapshot(txn, {
         'task': tasks.map((row) => row['id'] as int).toSet(),
         'habit': habits.map((row) => row['id'] as int).toSet(),
@@ -384,7 +438,6 @@ class MigrationService {
         'sessions': sessions.map(_session).toList(),
         if (recordDomain != null) 'record_domain': recordDomain,
       };
-    });
   }
 
   Map<String, dynamic> _list(Map<String, Object?> row) => {

@@ -241,6 +241,37 @@ void main() {
     expect(data.unavailableTypes, isEmpty);
   });
 
+  test('日历计划与完成事实并行读取不受返回顺序影响', () async {
+    final plan = Task(id: 91, listId: 1, title: '计划版本',
+        priority: 'none', isCompleted: true,
+        dueDate: DateTime(2026, 8, 4), completedAt: DateTime(2026, 8, 4),
+        createdAt: DateTime(2026, 8, 1));
+    final completed = Task(id: 91, listId: 1, title: '完成版本',
+        priority: 'none', isCompleted: true,
+        dueDate: DateTime(2026, 8, 3), completedAt: DateTime(2026, 8, 7, 18),
+        createdAt: DateTime(2026, 8, 1));
+    for (final planFirst in [true, false]) {
+      final repo = CalendarRepository(
+        habitRepository: _NoHabits(), reflectionRepository: _NoReflections(),
+        sessionRepository: _NoSessions(),
+        taskLoader: (_, __) async {
+          if (!planFirst) await Future<void>.delayed(const Duration(milliseconds: 10));
+          return [plan];
+        },
+        completedTaskLoader: () async {
+          if (planFirst) await Future<void>.delayed(const Duration(milliseconds: 10));
+          return [completed];
+        },
+      );
+      final data = await repo.loadMonth(DateTime(2026, 8));
+      final tasks = data.records.where((r) => r.type == CalendarRecordType.task);
+      expect(tasks, hasLength(2));
+      expect(tasks.singleWhere((r) => r.kind == CalendarRecordKind.plan).date.day, 4);
+      expect(tasks.singleWhere((r) => r.kind == CalendarRecordKind.actual).date.day, 7);
+      expect(data.unavailableTypes, contains(CalendarRecordType.task));
+    }
+  });
+
   test('P08 习惯事实不借用计划时刻、目标时长或数量', () async {
     final repo = CalendarRepository(
       habitRepository: _SampleHabit(),

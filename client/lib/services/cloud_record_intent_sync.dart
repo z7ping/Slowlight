@@ -26,7 +26,12 @@ class CloudRecordIntentSync {
   final Future<Map<String,String>> Function()? _testHeaders;
 
   CloudRecordIntentSync(this.store)
-      : _get = _httpGet, _post = _httpPost, _testHeaders = null;
+      : _get = ((uri, headers) => HttpUtil.get(uri, headers: headers,
+            expectedAccountId: store.accountId, timeout: ApiService.getTimeout)),
+        _post = ((uri, headers, wire) => HttpUtil.post(uri, headers: headers,
+            body: wire, expectedAccountId: store.accountId,
+            beforeSend: store.requireValid, timeout: ApiService.postTimeout)),
+        _testHeaders = null;
 
   @visibleForTesting
   CloudRecordIntentSync.forTest(this.store,{
@@ -34,11 +39,6 @@ class CloudRecordIntentSync {
     required Future<http.Response> Function(Uri,Map<String,String>,String) post,
     required Future<Map<String,String>> Function() headers,
   }) : _get=get,_post=post,_testHeaders=headers;
-
-  static Future<http.Response> _httpGet(Uri uri,Map<String,String> headers) =>
-      HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
-  static Future<http.Response> _httpPost(Uri uri,Map<String,String> headers,String wire) =>
-      HttpUtil.post(uri,headers:headers,body:wire,timeout:ApiService.postTimeout);
 
   static const _path = '/sync/record-intents';
   static const _where = 'entity_type = ? AND entity_local_id = ? AND intent = ? AND value = ? AND updated_at = ?';
