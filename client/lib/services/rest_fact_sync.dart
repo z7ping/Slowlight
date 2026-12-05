@@ -24,6 +24,9 @@ class RestFactSync {
   static final _keyPattern = RegExp(r'^rest-[0-9a-f]{32}$');
   static final _devicePattern = RegExp(r'^[0-9a-f]{64}$');
   bool _running = false;
+  static const _pendingWhere = "rest_account_id = ? AND rest_client_key IS NOT NULL "
+      "AND synced = 0 AND type = 'rest' AND ended_at IS NOT NULL "
+      "AND skipped = 0 AND duration_seconds > 0";
 
   /// Snapshot mode/account at the start event, not the eventual upload.
   /// 0 = Local, -1 = Cloud with unconfirmed identity; null is legacy only.
@@ -111,9 +114,7 @@ class RestFactSync {
   }) async {
     if (accountId <= 0 || !await valid()) return false;
     final rows = await db.query('reminder_sessions',
-      where: "rest_account_id = ? AND rest_client_key IS NOT NULL "
-          "AND synced = 0 AND type = 'rest' AND ended_at IS NOT NULL "
-          "AND skipped = 0 AND duration_seconds > 0",
+      where: _pendingWhere,
       whereArgs: [accountId], orderBy: 'id ASC', limit: 50);
     for (final row in rows) {
       if (!await valid()) return false;
@@ -133,9 +134,7 @@ class RestFactSync {
     }
     if (!await valid()) return false;
     final remaining = await db.query('reminder_sessions', columns: ['id'],
-      where: "rest_account_id = ? AND rest_client_key IS NOT NULL "
-          "AND synced = 0 AND type = 'rest' AND ended_at IS NOT NULL "
-          "AND skipped = 0 AND duration_seconds > 0", whereArgs: [accountId], limit: 1);
+      where: _pendingWhere, whereArgs: [accountId], limit: 1);
     return remaining.isEmpty && await valid();
   }
 
@@ -155,9 +154,7 @@ class RestFactSync {
       final db = await LocalDb().database;
       if (!await valid()) return false;
       final pending = await db.query('reminder_sessions', columns: ['id'],
-        where: "rest_account_id = ? AND rest_client_key IS NOT NULL "
-            "AND synced = 0 AND type = 'rest' AND ended_at IS NOT NULL "
-            "AND skipped = 0 AND duration_seconds > 0", whereArgs: [account], limit: 1);
+        where: _pendingWhere, whereArgs: [account], limit: 1);
       if (pending.isEmpty) return true;
       final capability = await CloudRecordCapability.requirePreview(account, valid: valid);
       if (capability.restFactsVersion != 1) return false;
