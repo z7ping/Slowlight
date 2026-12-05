@@ -61,6 +61,11 @@ type Task struct {
 	ReminderAt            *FlexibleTime `json:"reminder_at"`
 	ReminderAdvanceMinutes int          `json:"reminder_advance_minutes" gorm:"default:0"`
 
+	// Hierarchy storage is reserved until compatibility and migration cutover.
+	// Never bind these fields from legacy Task JSON or publish partially migrated data.
+	ParentTaskID    *uint `json:"-" gorm:"index"`
+	LegacySubtaskID *uint `json:"-" gorm:"uniqueIndex"`
+
 	// 子任务进度（只读，非数据库字段）
 	SubtaskCount     int `json:"subtask_count" gorm:"-"`
 	CompletedSubtask int `json:"completed_subtask" gorm:"-"`

@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     mood_after BIGINT DEFAULT 0,
     is_milestone BOOLEAN DEFAULT FALSE,
     related_quest_id BIGINT,
+    parent_task_id BIGINT,
+    legacy_subtask_id BIGINT,
     obsidian_link VARCHAR(500) DEFAULT '',
     output_level VARCHAR(5) DEFAULT '',
     cal_dav_uid VARCHAR(255),
@@ -300,6 +302,8 @@ CREATE INDEX IF NOT EXISTS idx_tasks_repeat_type ON tasks(repeat_type);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_system_tag_id ON tasks(system_tag_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_related_quest_id ON tasks(related_quest_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_parent_task_id ON tasks(parent_task_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_legacy_subtask_id ON tasks(legacy_subtask_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_cal_dav_uid ON tasks(cal_dav_uid);
 
 -- habits

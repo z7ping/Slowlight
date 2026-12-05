@@ -4,6 +4,7 @@ import 'package:path/path.dart';
 
 import 'unified_tag_schema.dart';
 import 'record_schema.dart';
+import 'task_hierarchy_schema.dart';
 
 /// 本地 SQLite 数据库单例
 class LocalDb {
@@ -36,7 +37,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 26,
+        version: 27,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -46,7 +47,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 26,
+      version: 27,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -285,6 +286,7 @@ class LocalDb {
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
     await _ensureReminderRestIdentity(db);
+    await TaskHierarchySchema.ensure(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -557,6 +559,7 @@ class LocalDb {
       await RecordSchema.ensureTables(db);
     }
     if (oldVersion < 26) await _ensureReminderRestIdentity(db);
+    if (oldVersion < 27) await TaskHierarchySchema.ensure(db);
   }
 
   Future<void> _ensureReminderRestIdentity(Database db) async {
