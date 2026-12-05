@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/actual_rest.dart';
 import '../utils/local_time_boundary.dart';
 import '../db/local_db.dart';
+import 'rest_fact_sync.dart';
 
 /// 休息提醒设备本地数据访问；历史同步字段保留，不代表服务端回执。
 class ReminderLocal {
@@ -11,6 +13,13 @@ class ReminderLocal {
   ReminderLocal._();
 
   final actualRestRevision = ValueNotifier<int>(0);
+  Future<void> _restTail = Future<void>.value();
+
+  Future<T> _serializeRest<T>(Future<T> Function() action) {
+    final next = _restTail.then((_) => action());
+    _restTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
 
   // ── 配置 ──
 
@@ -61,19 +70,29 @@ class ReminderLocal {
   // ── 会话记录 ──
 
   /// 记录开始休息
-  Future<int> startRest() async {
-    try {
-      final db = await LocalDb().database;
-      final now = DateTime.now().toIso8601String();
-      return await db.insert('reminder_sessions', {
-        'type': 'rest',
-        'started_at': now,
-        'synced': 0,
-        'created_at': now,
-      });
-    } catch (e) {
-      return -1;
-    }
+  Future<int> startRest() {
+    // Capture time and scope before waiting for a prior local write.
+    final instant = DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
+    final scope = RestFactSync.captureStart();
+    return _serializeRest(() async {
+      try {
+        final db = await LocalDb().database;
+        final ownership = await scope;
+        final now = instant.toIso8601String();
+        return await db.transaction((txn) async {
+          // A new timer start supersedes an incomplete device rest; never
+          // complete an abandoned row as if it were the new interval.
+          await txn.delete('reminder_sessions', where: "type = 'rest' AND ended_at IS NULL");
+          return txn.insert('reminder_sessions', {
+            'type': 'rest', 'started_at': now, 'synced': 0, 'created_at': now,
+            'rest_started_utc': instant.toUtc().toIso8601String(),
+            ...ownership,
+          });
+        });
+      } catch (_) {
+        return -1;
+      }
+    });
   }
 
   /// 记录开始工作
@@ -93,10 +112,11 @@ class ReminderLocal {
   }
 
   /// 结束休息
-  Future<void> endRest({bool skipped = false}) async {
+  Future<void> endRest({bool skipped = false}) {
+    final now = DateTime.fromMillisecondsSinceEpoch(DateTime.now().millisecondsSinceEpoch);
+    return _serializeRest(() async {
     try {
       final db = await LocalDb().database;
-      final now = DateTime.now();
       // 找到最近一条未结束的 rest 记录
       final rows = await db.query(
         'reminder_sessions',
@@ -108,13 +128,14 @@ class ReminderLocal {
       if (rows.isEmpty) return;
 
       final row = rows.first;
-      final startedAt = DateTime.parse(row['started_at'] as String);
+      final startedAt = DateTime.parse((row['rest_started_utc'] ?? row['started_at']) as String);
       final duration = skipped ? 0 : now.difference(startedAt).inSeconds;
 
       final updated = await db.update(
         'reminder_sessions',
         {
           'ended_at': now.toIso8601String(),
+          'rest_ended_utc': now.toUtc().toIso8601String(),
           'duration_seconds': duration,
           'skipped': skipped ? 1 : 0,
         },
@@ -127,10 +148,11 @@ class ReminderLocal {
     } catch (e) {
       // 表不存在时忽略
     }
+    });
   }
 
   /// 取消当前休息，不计入休息时长、完成轮次或跳过次数。
-  Future<void> cancelActiveRest() async {
+  Future<void> cancelActiveRest() => _serializeRest(() async {
     try {
       final db = await LocalDb().database;
       await db.delete(
@@ -141,7 +163,7 @@ class ReminderLocal {
     } catch (e) {
       // 表不存在时忽略
     }
-  }
+  });
 
   /// 结束工作。系统长时间挂起时，由服务提供最后确认的活跃时刻，
   /// 避免将未运行计时器的睡眠时间算成真实工作。
@@ -321,7 +343,8 @@ class ReminderLocal {
     final rows = await db.query('reminder_sessions',
       columns: ['id', 'started_at', 'ended_at', 'duration_seconds'],
       where: 'type = ? AND ended_at IS NOT NULL AND skipped = 0 '
-          'AND duration_seconds > 0 AND started_at >= ? AND started_at < ?',
+          'AND duration_seconds > 0 AND started_at >= ? AND started_at < ? '
+          'AND (rest_account_id IS NULL OR rest_account_id = 0)',
       whereArgs: ['rest', from, until],
       orderBy: 'started_at DESC, id DESC',
     );
@@ -543,5 +566,5 @@ class ReminderLocal {
     }
   }
   // Legacy synced/server_id fields are retained for recovery and diagnostics.
-  // No new writes may mark an unowned history row as synced.
+  // Only RestFactSync may acknowledge a positively owned fact against its exact receipt.
 }
