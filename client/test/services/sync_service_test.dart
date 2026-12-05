@@ -17,6 +17,8 @@ import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/services/cloud_sync_coordinator.dart';
 import 'package:slowlight/services/sync_service.dart';
+import 'package:slowlight/services/migration_service.dart';
+import 'package:slowlight/services/cloud_record_capability.dart';
 
 import '../helpers/isolated_test_db.dart';
 
@@ -150,6 +152,75 @@ void main() {
     ]));
     return jsonResponse([]);
   }
+
+  test('迁移预览拒绝与当前用户不一致的凭据', () async {
+    await signInCloudUser();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(MigrationService().prepare(), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({});
+    }));
+    expect(requests, 0);
+  });
+
+  test('迁移报告确认失败时回滚已应用的本机 ID 映射', () async {
+    await signInCloudUser();
+    final db = await LocalDb().database;
+    final id = await db.insert('lists', {
+      'name': '迁移事务测试', 'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final service = MigrationService();
+    await http.runWithClient(() async {
+      final plan = await service.prepare();
+      await expectLater(service.executePlan(plan, const {}),
+          throwsA(isA<MigrationExecutionException>()));
+      expect((await db.query('lists', where: 'id = ?', whereArgs: [id]))
+          .single['server_id'], isNull);
+      final reports = await db.query('migration_reports');
+      expect(reports.single['status'], 'failed');
+      expect(reports.single['snapshot'], isNot('{}'));
+    }, () => MockClient((request) async {
+      final snapshot = jsonDecode(request.body) as Map<String, dynamic>;
+      const tables = ['lists', 'tags', 'system_tags', 'habits', 'tasks',
+        'subtasks', 'habit_logs', 'sessions'];
+      final counts = {for (final table in tables) table: (snapshot[table] as List).length};
+      if (request.url.path.endsWith('/preview')) {
+        return jsonResponse({'summary': counts, 'conflicts': [],
+            'preview_version': 'version-1'});
+      }
+      expect(request.url.path, endsWith('/migration/execute'));
+      await db.execute("""
+        CREATE TRIGGER reject_migration_ack BEFORE UPDATE ON migration_reports
+        WHEN NEW.status = 'succeeded'
+        BEGIN SELECT RAISE(ABORT, 'test acknowledgement failure'); END
+      """);
+      return jsonResponse({
+        'report': {'id': 700, 'user_id': cloudUserId},
+        'created': counts,
+        'id_map': {for (final table in tables) table: {
+          for (final row in snapshot[table] as List)
+            row['id'].toString(): (row['id'] as int) + 1000,
+        }},
+      });
+    }));
+  });
+
+  test('记录能力探测拒绝与原账号不一致的 bearer', () async {
+    await prepareCloud();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(CloudRecordCapability.requirePreview(cloudUserId,
+          valid: () async => true), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({});
+    }));
+    expect(requests, 0);
+  });
 
   test('Pull 拒绝与缓存账号不一致的请求凭据', () async {
     await signInCloudUser();

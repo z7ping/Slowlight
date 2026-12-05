@@ -60,7 +60,12 @@ class LocalMigrationReportStore {
 
   Future<void> succeed(int id, Map<String, dynamic> result) async {
     final db = await _database();
-    await db.update(
+    await succeedInTransaction(db, id, result);
+  }
+
+  Future<void> succeedInTransaction(DatabaseExecutor db, int id,
+      Map<String, dynamic> result, {int? expectedAccountId}) async {
+    final changed = await db.update(
         'migration_reports',
         {
           'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -71,8 +76,10 @@ class LocalMigrationReportStore {
           'error_summary': '',
           'server_report_id': result['report']?['id'],
         },
-        where: 'id = ?',
-        whereArgs: [id]);
+        where: "id = ? AND status IN ('running', 'failed')"
+            "${expectedAccountId == null ? '' : ' AND cloud_account_id = ?'}",
+        whereArgs: [id, if (expectedAccountId != null) expectedAccountId]);
+    if (changed != 1) throw StateError('迁移报告状态或账号已变化');
   }
 
   Future<void> fail(int id, Object error) async {
@@ -84,7 +91,7 @@ class LocalMigrationReportStore {
           'status': 'failed',
           'error_summary': _summary(error),
         },
-        where: 'id = ?',
+        where: "id = ? AND status IN ('running', 'failed')",
         whereArgs: [id]);
   }
 

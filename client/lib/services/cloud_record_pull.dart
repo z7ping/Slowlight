@@ -74,7 +74,8 @@ class CloudRecordPull {
           if(!await valid()||headers['Authorization']==null){
             throw StateError('云端账号已变化');
           }
-          return HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
+          return HttpUtil.get(uri,headers:headers,expectedAccountId:accountId,
+              timeout:ApiService.getTimeout);
         });
     await apply(db,combined,accountId,expectedFull:full,valid:valid);
   }

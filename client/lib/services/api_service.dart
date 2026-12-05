@@ -199,11 +199,15 @@ class ApiService {
 
   /// 迁移预览只进行云端比对，不会写入任何记录。
   static Future<Map<String, dynamic>> previewMigration(
-    Map<String, dynamic> snapshot,
-  ) async {
+    Map<String, dynamic> snapshot, {
+    int? expectedAccountId,
+    Future<void> Function()? beforeSend,
+  }) async {
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/migration/preview'),
       headers: await _authHeaders(),
+      expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
       body: json.encode(snapshot),
     ).timeout(_postTimeout);
     final data = json.decode(response.body) as Map<String, dynamic>;
@@ -212,11 +216,15 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> executeMigration(
-    Map<String, dynamic> snapshot,
-  ) async {
+    Map<String, dynamic> snapshot, {
+    int? expectedAccountId,
+    Future<void> Function()? beforeSend,
+  }) async {
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/migration/execute'),
       headers: await _authHeaders(),
+      expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
       body: json.encode(snapshot),
     ).timeout(_postTimeout);
     final data = json.decode(response.body) as Map<String, dynamic>;
@@ -231,11 +239,15 @@ class ApiService {
 
   /// Read-only recovery lookup by the exact submitted snapshot fingerprint.
   static Future<Map<String, dynamic>> recoverMigration(
-    Map<String, dynamic> snapshot,
-  ) async {
+    Map<String, dynamic> snapshot, {
+    int? expectedAccountId,
+    Future<void> Function()? beforeSend,
+  }) async {
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/migration/recover'),
       headers: await _authHeaders(),
+      expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
       body: json.encode(snapshot),
     ).timeout(_postTimeout);
     final data = json.decode(response.body) as Map<String, dynamic>;
