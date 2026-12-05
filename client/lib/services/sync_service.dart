@@ -233,18 +233,20 @@ class SyncService extends ChangeNotifier {
   /// Reconcile only failed/uncertain queue entries against authoritative
   /// remote GETs. Never replay an ambiguous request. A verified record is
   /// removed only if its queue row is still the same as when we read it.
-  Future<SyncReconciliationReport> reconcileFailedWrites() async {
+  Future<SyncReconciliationReport> reconcileFailedWrites({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     _requireCloudMode();
     if (_queueRunning || _reconciling) {
       throw StateError('同步或远端核对正在执行，请完成后重试');
     }
     _reconciling = true;
     try {
-    final generation = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
     if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
-    await _requireQueueScope(db, accountId, generation);
+    await _initScope(db, accountId, generation);
     final queued = await db.query('sync_queue',
       where: "retry_count > 0 OR (last_error IS NOT NULL AND last_error != '')",
       orderBy: 'created_at ASC');
@@ -389,6 +391,8 @@ class SyncService extends ChangeNotifier {
     final device = await ensureDeviceId();
     final count = await _countQueue(db);
     await _requireQueueScope(db, accountId, generation);
+    if (_initialized && _initializedAccountId == accountId &&
+        _initializedGeneration == generation) return;
     _lastQueueRun = null;
     _lastNetworkUnreachable = false;
     _lastError = null;
@@ -1328,7 +1332,8 @@ class SyncService extends ChangeNotifier {
     try {
       final db = await _db.database;
       await _initScope(db, accountId, generation);
-      await reconcileFailedWrites();
+      await reconcileFailedWrites(expectedAccountId: accountId,
+          expectedGeneration: generation);
       await _requireQueueScope(db, accountId, generation);
       final failures = Sqflite.firstIntValue(await db.rawQuery(
           "SELECT COUNT(*) FROM sync_queue WHERE retry_count > 0 OR "
