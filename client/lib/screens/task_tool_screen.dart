@@ -895,14 +895,14 @@ class TaskToolScreenState extends State<TaskToolScreen> {
           const Icon(LucideIcons.triangleAlert, size: 18),
           const SizedBox(width: 8),
           Expanded(child: Text(
-            '刷新失败，仍显示上次加载的任务',
+            '任务状态尚未确认，仍显示上次加载的任务',
             style: SlowlightTypography.secondary(context),
           )),
           FxButton(
-            label: _loading ? '重试中…' : '重试',
+            label: _refreshingTasks ? '重试中…' : '重试',
             size: FxButtonSize.sm,
             variant: FxButtonVariant.ghost,
-            onPressed: _loading ? null : _load,
+            onPressed: _refreshingTasks ? null : _load,
           ),
         ],
       ),
