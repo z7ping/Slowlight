@@ -189,7 +189,7 @@ export class SlowlightApi {
     const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
       method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }) },
     });
-    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || (recordSourceId !== undefined && result.record_source_id !== recordSourceId)) {
+    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || result.id <= 0 || (recordSourceId !== undefined && result.record_source_id !== recordSourceId)) {
       throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
     }
     return result;
@@ -247,7 +247,7 @@ export class SlowlightApi {
       });
     } catch {
       if (inboxWrite) throw this.unknownInboxWrite(requestId);
-      if (raw && mutates) throw unknownWrite();
+      if (mutates) throw unknownWrite();
       throw new SlowlightError('无法连接 Slowlight 或请求超时。', 'network_error');
     }
     const status = response.status;
@@ -281,10 +281,10 @@ export class SlowlightApi {
       if (status >= 300 && status < 400) {
         throw new SlowlightError('服务器返回重定向，请检查 SLOWLIGHT_URL。', 'redirect', status);
       }
-      if (raw && mutates && status >= 500) throw unknownWrite(status);
       if (inboxWrite && (response.ok || status >= 500)) {
         throw this.unknownInboxWrite(requestId, status);
       }
+      if (mutates && (status >= 500 || response.ok)) throw unknownWrite(status);
       const code = raw && status === 409 ? 'conflict' : raw && status === 400 ? 'invalid_request' : raw && status === 404 ? 'not_found' : 'http_error';
       throw new SlowlightError(detail ? `${detail.message}（HTTP ${status}）。` : `Slowlight 请求失败（HTTP ${status}）。`, detail?.code ?? code, status, detail?.date);
     }
@@ -293,6 +293,7 @@ export class SlowlightApi {
       return await response.json() as T;
     } catch {
       if (inboxWrite) throw this.unknownInboxWrite(requestId, status);
+      if (mutates) throw unknownWrite(status);
       throw new SlowlightError('无法读取 Slowlight 的 JSON 响应。', 'invalid_response');
     }
   }
