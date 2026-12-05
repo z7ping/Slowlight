@@ -58,6 +58,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   int? _tagId;
   ReviewWindow? _window;
   ReviewOverview? _overview;
+  Map<String,ReviewMeasure> _staleMeasures=const {};
   ReviewTimelineSelection? _selection;
   ReviewTimelineCursor? _next;
   List<ReviewFact> _rows=const [];
@@ -94,7 +95,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _epoch++;
     _timelineEpoch++;
     setState((){
-      _window=null;_overview=null;_selection=null;_next=null;_rows=const [];
+      _window=null;_overview=null;_staleMeasures=const {};_selection=null;_next=null;_rows=const [];
       _tags=const [];_kind=null;_tagId=null;_resolvedPage=false;_dirty=true;
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
     });
@@ -124,7 +125,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;_tagMessage=null;
       _selection=null;_next=null;_pageLoading=false;
       if(reset){
-        _window=null;_overview=null;_rows=const [];_resolvedPage=false;_partial=false;
+        _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_resolvedPage=false;_partial=false;
         _kind=null;_tagId=null;_tags=const [];
       }
     });
@@ -137,14 +138,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         _overviewFailed=true;_timelineFailed=true;_tagsFailed=true;
         // Failed identity/window resolution is not permission to show a
         // potentially different account's prior facts.
-        _window=null;_overview=null;_rows=const [];_tags=const [];_tagId=null;_resolvedPage=false;
+        _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_tags=const [];_tagId=null;_resolvedPage=false;
       });
       return;
     }
     if(!_current(version))return;
     setState((){
       if(_window==null||!_sameWindow(_window!,window)){
-        _overview=null;_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
+        _overview=null;_staleMeasures=const {};_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
       }
       _window=window;_resolving=false;
     });
@@ -161,7 +162,16 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     try{
       final value=await widget.loadOverview(window);
       if(!_current(version))return;
-      setState(()=>_overview=value);
+      final stale=<String,ReviewMeasure>{};
+      for(final kind in ReviewTimelineSelection.kinds){
+        final next=value.measure(kind),previous=_measure(kind);
+        if(next.count==null&&next.coverage==ReviewCoverage.unavailable&&previous.count!=null){
+          stale[kind]=previous;
+        }
+      }
+      setState((){
+        _overview=value;_staleMeasures=stale;
+      });
     }catch(_){
       if(_current(version))setState(()=>_overviewFailed=true);
     }finally{
@@ -247,7 +257,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       final day=_window?.lastDay??LocalTimeBoundary.dateKey(DateTime.now());
       _customStart??=_window?.firstDay??day;
       _customEnd??=day;
-      _draftStart=_customStart;_draftEnd=_customEnd;
+      _draftStart??=_customStart;_draftEnd??=_customEnd;
     }
     setState(()=>_period=period);
     if(_scroll.hasClients)_scroll.jumpTo(0);
@@ -333,7 +343,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ReviewCoverage.protocolOnly=>'新协议记录',
   };
 
-  ReviewMeasure _measure(String kind)=>_overview?.measure(kind)??const ReviewMeasure.unavailable();
+  ReviewMeasure _measure(String kind)=>_staleMeasures[kind]??_overview?.measure(kind)??const ReviewMeasure.unavailable();
   String _value(String kind){
     final m=_measure(kind);
     if(m.count==null)return '—';
@@ -383,7 +393,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
           if(_overviewLoading)_quiet('正在刷新，以上为上次数据。'),
           if(_overviewFailed)_quiet(_overview==null?'概况读取未确认。':'概况读取未确认，以上为上次数据。'),
-          if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_measure(k).comparable))
+          if(_staleMeasures.isNotEmpty)_quiet('标为上次数据的来源本次未确认。'),
+          if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_overview!.measure(k).comparable))
             _quiet('部分来源未确认；— 不代表 0。'),
         ])),
     ]);
@@ -391,8 +402,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
 
   Widget _metric(String kind,String label){
     final selected=_kind==kind;
-    final coverage=_coverageLabel(_measure(kind).coverage);
-    final displayLabel=coverage.isEmpty?label:'$label · $coverage';
+    final m=_measure(kind);
+    final coverage=_coverageLabel(m.coverage);
+    final stale=m.count!=null&&(_overviewLoading||_overviewFailed||_staleMeasures.containsKey(kind));
+    final displayLabel=[label,if(coverage.isNotEmpty)coverage,if(stale)'上次数据'].join(' · ');
     return Semantics(button:true,selected:selected,label:'$displayLabel ${_value(kind)}',
       child:FxInkWell(
         key:ValueKey('review.period.metric.$kind'),
@@ -411,6 +424,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':'已载入 ${_rows.length} 条',
         trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null),
       FxSegmented(labels:['全部',for(final kind in ReviewTimelineSelection.kinds)TimelineTypeLabel.labelFor(kind)],
+        itemKeys:[const ValueKey('review.period.filter.all'),for(final kind in ReviewTimelineSelection.kinds)ValueKey('review.period.filter.$kind')],
         selectedIndex:_kind==null?0:ReviewTimelineSelection.kinds.indexOf(_kind!)+1,
         onChanged:(i)=>unawaited(_filter(kind:i==0?null:ReviewTimelineSelection.kinds[i-1],tag:_tagId))),
       const SizedBox(height:SlowlightSpacing.md),
@@ -444,7 +458,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     return Padding(key:ValueKey(fact.identity),
       padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        ReviewTimelineItem(color:TimelineTypeLabel.resolvedColor(context,fact.kind),
+        ReviewTimelineItem(color:fact.kind=='rest'?Theme.of(context).colorScheme.onSurfaceVariant:
+          TimelineTypeLabel.baseColorFor(fact.kind),
           time:'${fact.day} $clock',title:title,note:detail.isEmpty?null:detail,
           kind:fact.kind,compact:true),
         if(record)Align(alignment:Alignment.centerRight,child:_action('查看详情',
@@ -493,7 +508,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       const FxSectionHeader(title:'复盘与改进'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'),
+          _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'
+            '${_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null?' · 上次数据':''}'),
           if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_quiet(_coverageLabel(_measure('summary').coverage)),
           _quiet('总结作为复盘材料，不计作成果。'),
           _action('查看本期总结',()=>_filter(kind:'summary',tag:null)),
@@ -527,7 +543,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           final scale=MediaQuery.textScalerOf(context).scale(1);
           final wide=!SlowlightPlatformDensity.usesMobileTouchTargets&&
             box.maxWidth>=760+(scale-1).clamp(0.0,1.0)*180&&
-            box.maxHeight>=480+scale*100&&_period!=ReviewPeriod.custom;
+            box.maxHeight>=480+scale*100+(_period==ReviewPeriod.custom?112:0);
           if(wide){
             return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               const SizedBox(height:SlowlightSpacing.xl),_header(),
