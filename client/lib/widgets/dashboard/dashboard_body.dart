@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/habit.dart';
+import '../../models/actual_rest.dart';
+import '../../services/reminder_local.dart';
+import '../../utils/local_time_boundary.dart';
 import '../../models/task.dart';
 import '../../models/today_timeline_item.dart';
 import '../../models/record_draft.dart';
@@ -37,6 +40,8 @@ class DashboardBody extends StatefulWidget {
   final VoidCallback? onQuickAdd;
   final VoidCallback? onWriteObservation;
   final bool recordsEnabled;
+  final bool restFactsEnabled;
+  final Future<ActualRestResult> Function(DateTime start, DateTime end)? restLoader;
   final void Function(RecordKind,int)? onRecordTap;
   final VoidCallback? onStartFocus;
   final FutureOr<void> Function()? onRefresh;
@@ -68,6 +73,8 @@ class DashboardBody extends StatefulWidget {
     this.onQuickAdd,
     this.onWriteObservation,
     this.recordsEnabled=false,
+    this.restFactsEnabled=false,
+    this.restLoader,
     this.onRecordTap,
     this.onStartFocus,
     this.onRefresh,
@@ -99,7 +106,10 @@ class _DashboardBodyState extends State<DashboardBody> {
   int? _outputCount,_recordTotal;
   bool _recordLoading=false,_recordFailed=false;
   String? _recordDay;
-  List<TodayTimelineItem> get _combinedTimeline=>TodayTimelineItem.sorted([..._timeline,..._recordTimeline]);
+  List<TodayTimelineItem> _restTimeline = const [];
+  bool _restLoading = false, _restFailed = false;
+  String? _restDay;
+  List<TodayTimelineItem> get _combinedTimeline=>TodayTimelineItem.sorted([..._timeline,..._recordTimeline,..._restTimeline]);
   List<Map<String, dynamic>> _dimensions = const [];
   List<Insight> _insights = const [];
   Map<String, dynamic> _facts = const {};
@@ -244,7 +254,35 @@ class _DashboardBodyState extends State<DashboardBody> {
       }
     }
 
-    await Future.wait([loadDimensions(), loadReview(), loadTimeline(),loadRecords()]);
+    Future<void> loadRests() async {
+      if (!widget.restFactsEnabled && widget.restLoader == null) return;
+      final start = LocalTimeBoundary.dayStart(DateTime.now());
+      final end = LocalTimeBoundary.dayEnd(start);
+      final day = LocalTimeBoundary.dateKey(start);
+      if (mounted) setState(() {
+        if (_restDay != day) { _restTimeline = const []; _restDay = day; }
+        _restLoading = true;
+        _restFailed = false;
+      });
+      try {
+        final result = await (widget.restLoader?.call(start, end) ??
+            ReminderLocal().actualRests(start, end));
+        if (!mounted || version != _loadVersion) return;
+        setState(() {
+          _restTimeline = result.rows.map((row) => TodayTimelineItem(
+            id: 'rest:${row.id}', kind: 'rest', title: '休息 ${row.durationLabel}',
+            durationMinutes: row.seconds ~/ 60, occurredAt: row.startedAt,
+          )).toList(growable: false);
+          _restFailed = !result.complete;
+          _restLoading = false;
+        });
+      } catch (_) {
+        if (!mounted || version != _loadVersion) return;
+        setState(() { _restFailed = true; _restLoading = false; });
+      }
+    }
+
+    await Future.wait([loadDimensions(), loadReview(), loadTimeline(),loadRecords(),loadRests()]);
   }
 
   Widget _card(Widget child, {EdgeInsetsGeometry? padding}) {
@@ -466,8 +504,8 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   Widget _timelineCard({bool mobile = false}) {
     final combined=_combinedTimeline;
-    final failed=_timelineLoadFailed||_recordFailed;
-    final loading=_timelineLoading||_recordLoading;
+    final failed=_timelineLoadFailed||_recordFailed||_restFailed;
+    final loading=_timelineLoading||_recordLoading||_restLoading;
     final previewLimit = mobile ? 3 : 5;
     final items = _timelineExpanded
         ? combined
@@ -476,7 +514,7 @@ class _DashboardBodyState extends State<DashboardBody> {
         ? (combined.isEmpty ? '读取失败' : '上次数据')
         : loading
             ? '读取中'
-            : '${_timeline.length+(_recordTotal??0)} 条记录';
+            : '${_timeline.length+(_recordTotal??0)+_restTimeline.length} 条记录';
     final header = FxSectionHeader(
       title: '今天的轨迹',
       titleStyle: mobile
@@ -577,6 +615,8 @@ class _DashboardBodyState extends State<DashboardBody> {
               ],
             ),
           ),
+        if(widget.recordsEnabled && !widget.restFactsEnabled && widget.restLoader == null)
+          Text('云端休息记录尚未确认。',style:SlowlightTypography.caption(context)),
         if((_recordTotal??0)>_recordTimeline.length)
           Text('成果与总结仅展示最多 100 条，数量为当日总数。',style:SlowlightTypography.caption(context)),
         if (combined.isNotEmpty) ...[
@@ -684,6 +724,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       'task_completed' => LucideIcons.checkCheck,
       'habit_checked' => LucideIcons.repeat,
       'session_ended' => LucideIcons.timer,
+      'rest' => LucideIcons.coffee,
       'observation' => LucideIcons.penLine,
       _ => LucideIcons.bookOpen,
     };
