@@ -37,6 +37,12 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   String? _saveError;
   String? _testResult;
   int _revision = 0;
+  bool _displayedDirty = false;
+
+  // Feature geometry: actual available width, not an app-shell breakpoint.
+  static const double _workspaceMaxWidth = 1180;
+  static const double _profileMinWidth = 300;
+  static const double _editorMinWidth = 360;
 
   bool get _busy => _loading || _mutating || _testing;
 
@@ -61,7 +67,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
   void _edited() {
     _revision++;
-    if (mounted && (_testResult != null || _saveError != null)) {
+    if (mounted && (_dirty != _displayedDirty || _testResult != null || _saveError != null)) {
       setState(() {
         _testResult = null;
         _saveError = null;
@@ -502,11 +508,12 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final profiles = [..._catalog.profiles];
     if (_savedSelected == null && _selected != null) profiles.add(_selected!);
     return FxCard(
+      key: const ValueKey('ai.profile.card'),
       expanded: true,
       padding: EdgeInsets.zero,
       child: profiles.isEmpty
           ? Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
               child: Text('暂无配置', style: SlowlightTypography.secondary(context)),
             )
           : Column(
@@ -515,8 +522,6 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   FxListTile(
                     key: ValueKey('ai.profile.${profiles[i].id}'),
                     density: FxListTileDensity.detailed,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    minTileHeight: 58,
                     title: profiles[i].name,
                     subtitle: '${profiles[i].config.provider.label} · ${profiles[i].config.effectiveModel.isEmpty ? "待填写模型" : profiles[i].config.effectiveModel}${_savedSelected == null && _selected?.id == profiles[i].id ? " · 未保存" : ""}',
                     trailing: _catalog.activeId == profiles[i].id
@@ -533,8 +538,9 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                           ),
                     onTap: _busy ? null : () => _select(profiles[i]),
                     selected: _selected?.id == profiles[i].id,
+                    selectedColor: Theme.of(context).colorScheme.primary,
                     selectedTileColor: Theme.of(context)
-                        .colorScheme.primary.withValues(alpha: .06),
+                        .colorScheme.primary.withValues(alpha: .07),
                     showDivider: i != profiles.length - 1,
                   ),
               ],
@@ -550,51 +556,48 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('编辑配置${_dirty ? " · 未保存" : ""}',
-                  style: SlowlightTypography.secondary(context)
-                      .copyWith(fontWeight: FontWeight.w600)),
-            ),
-            FxButton(
-              label: '删除',
-              size: FxButtonSize.sm,
-              variant: FxButtonVariant.ghost,
-              onPressed: _busy ? null : _delete,
-            ),
-          ],
+        FxSectionHeader(
+          title: '编辑配置',
+          trailing: _dirty ? '未保存' : null,
+          trailingWidget: FxButton(
+            label: '删除',
+            size: FxButtonSize.sm,
+            variant: FxButtonVariant.ghost,
+            onPressed: _busy ? null : _delete,
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: SlowlightSpacing.md),
         IgnorePointer(
           ignoring: _busy,
           child: FxCard(
+            key: const ValueKey('ai.editor.card'),
             expanded: true,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(SlowlightSpacing.xl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FxInput(controller: _nameController, label: '配置名称'),
-                const SizedBox(height: 12),
-                Text('服务商', style: SlowlightTypography.secondary(context)),
-                const SizedBox(height: 6),
-                FxSelect<AiProviderType>(
-                  value: provider,
-                  options: AiProviderType.values
-                      .map((p) => FxSelectOption(value: p, label: p.label))
-                      .toList(growable: false),
-                  onChanged: (value) {
-                    if (value != null) _changeProvider(value);
-                  },
+                const SizedBox(height: SlowlightSpacing.xl),
+                FxFormField(
+                  label: '服务商',
+                  child: FxSelect<AiProviderType>(
+                    value: provider,
+                    options: AiProviderType.values
+                        .map((p) => FxSelectOption(value: p, label: p.label))
+                        .toList(growable: false),
+                    onChanged: (value) {
+                      if (value != null) _changeProvider(value);
+                    },
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: SlowlightSpacing.xl),
                 FxInput(controller: _endpointController, label: '接口地址',
                     placeholder: '例如 http://localhost:11434/v1'),
-                const SizedBox(height: 12),
+                const SizedBox(height: SlowlightSpacing.xl),
                 FxInput(controller: _modelController, label: '模型名称',
                     placeholder: '例如 qwen3:8b'),
                 if (provider.apiKeyRequired || _showOptionalKey || _hasStoredKey) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: SlowlightSpacing.xl),
                   FxInput(
                     controller: _keyController,
                     label: provider.apiKeyRequired
@@ -623,7 +626,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                     onPressed: () => setState(() => _showOptionalKey = true),
                   ),
                 ],
-                const SizedBox(height: 8),
+                const SizedBox(height: SlowlightSpacing.md),
                 ValueListenableBuilder<TextEditingValue>(
                   valueListenable: _endpointController,
                   builder: (context, _, __) => Text(
@@ -642,12 +645,12 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: SlowlightSpacing.xl),
         if (_saveError != null) ...[
           Text(_saveError!,
             style: SlowlightTypography.secondary(context).copyWith(
                 color: theme.colorScheme.error)),
-          const SizedBox(height: 8),
+          const SizedBox(height: SlowlightSpacing.md),
         ],
         if (_testResult != null) ...[
           SelectableText(_testResult!, style: SlowlightTypography.secondary(context)),
@@ -667,9 +670,97 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     );
   }
 
+  Widget _buildProfileSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FxSectionHeader(
+            title: '服务配置',
+            trailingWidget: FxButton(
+              label: '添加配置',
+              variant: FxButtonVariant.outline,
+              size: FxButtonSize.sm,
+              onPressed: _busy ? null : _add,
+            ),
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          _profileList(),
+        ],
+      );
+
+  Widget _buildWorkspace() {
+    final active = _catalog.active;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        final scaleFactor = 1 + (scale - 1).clamp(0.0, 1.0) * .35;
+        final leftMin = _profileMinWidth * scaleFactor;
+        final rightMin = _editorMinWidth * scaleFactor;
+        const gap = SlowlightSpacing.xxxl;
+        final split = !SlowlightPlatformDensity.usesMobileTouchTargets &&
+            constraints.maxWidth >= leftMin + rightMin + gap;
+        final profiles = _buildProfileSection();
+        final editor = _editor();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FxCard(
+              expanded: true,
+              padding: const EdgeInsets.all(SlowlightSpacing.xl),
+              child: FxSwitch(
+                label: '启用 AI',
+                description: active == null
+                    ? '尚未选择当前使用配置'
+                    : '当前使用：${active.name}',
+                value: _catalog.enabled,
+                onChanged: _busy ? null : _toggleEnabled,
+              ),
+            ),
+            const SizedBox(height: gap),
+            if (split)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: (constraints.maxWidth * .36)
+                        .clamp(leftMin, constraints.maxWidth - rightMin - gap)
+                        .toDouble(),
+                    child: profiles,
+                  ),
+                  const SizedBox(width: gap),
+                  Expanded(child: editor),
+                ],
+              )
+            else ...[
+              profiles,
+              if (_selected != null) ...[
+                const SizedBox(height: gap),
+                editor,
+              ],
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildActions() => FxActionBar(
+        actions: [
+          FxButton(
+            label: _testing ? '测试中…' : '测试连接',
+            variant: FxButtonVariant.outline,
+            onPressed: _busy ? null : _test,
+          ),
+          FxButton(
+            label: _mutating ? '保存中…' : '保存配置',
+            onPressed: _busy ? null : _save,
+          ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    final active = _catalog.active;
+    _displayedDirty = _dirty;
+    final side = SlowlightPageInsets.horizontal(context);
     return WillPopScope(
       onWillPop: _confirmDiscard,
       child: Scaffold(
@@ -678,74 +769,61 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             children: [
               const FxPageHeader(title: 'AI 服务'),
               Expanded(
-                child: _loading
-                    ? const Center(child: FxCircularProgress())
-                    : _loadError != null
-                        ? Center(
-                            child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              Text(_loadError!),
-                              const SizedBox(height: 12),
-                              FxButton(label: '重新加载', onPressed: _load),
-                            ]),
-                          )
-                        : ListView(
-                            padding: const EdgeInsets.all(16),
-                            children: [
-                              FxCard(
-                                expanded: true,
-                                padding: const EdgeInsets.all(12),
-                                child: FxSwitch(
-                                  label: '启用 AI',
-                                  description: active == null
-                                      ? '尚未选择当前使用配置'
-                                      : '当前使用：${active.name}',
-                                  value: _catalog.enabled,
-                                  onChanged: _busy ? null : _toggleEnabled,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Row(children: [
-                                Expanded(
-                                  child: Text('服务配置',
-                                    style: SlowlightTypography.secondary(context)
-                                        .copyWith(fontWeight: FontWeight.w600)),
-                                ),
-                                FxButton(
-                                  label: '添加配置',
-                                  variant: FxButtonVariant.outline,
-                                  size: FxButtonSize.sm,
-                                  onPressed: _busy ? null : _add,
-                                ),
-                              ]),
-                              const SizedBox(height: 8),
-                              _profileList(),
-                              const SizedBox(height: 16),
-                              _editor(),
-                            ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: _workspaceMaxWidth,
+                    ),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: _loading
+                              ? const Center(child: FxCircularProgress())
+                              : _loadError != null
+                                  ? Center(
+                                      child: SingleChildScrollView(
+                                        padding: EdgeInsets.all(side),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(_loadError!),
+                                            const SizedBox(
+                                              height: SlowlightSpacing.xl,
+                                            ),
+                                            FxButton(
+                                              label: '重新加载',
+                                              onPressed: _load,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : ListView(
+                                      padding: EdgeInsets.fromLTRB(
+                                        side,
+                                        SlowlightSpacing.xxxl,
+                                        side,
+                                        SlowlightSpacing.xl,
+                                      ),
+                                      children: [_buildWorkspace()],
+                                    ),
+                        ),
+                        if (!_loading && _loadError == null &&
+                            _selected != null)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              side,
+                              SlowlightSpacing.md,
+                              side,
+                              SlowlightSpacing.xl,
+                            ),
+                            child: _buildActions(),
                           ),
-              ),
-              if (!_loading && _loadError == null && _selected != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Row(children: [
-                    Expanded(
-                      flex: 2,
-                      child: FxButton(
-                        label: _testing ? '测试中…' : '测试连接',
-                        variant: FxButtonVariant.secondary,
-                        onPressed: _busy ? null : _test,
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: FxButton(
-                        label: _mutating ? '保存中…' : '保存配置',
-                        onPressed: _busy ? null : _save,
-                      ),
-                    ),
-                  ]),
+                  ),
                 ),
+              ),
             ],
           ),
         ),
