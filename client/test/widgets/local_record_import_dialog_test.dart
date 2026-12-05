@@ -77,14 +77,14 @@ void main() {
       // drain their asynchronous work in the real zone, then render the state.
       await tester.runAsync(() async {
         final button = tester.widget<FxButton>(find.byKey(const ValueKey('record-import.pick')));
-        await (button.onPressed as Future<void> Function())();
+        await button.onPressed!();
       });
       await tester.pumpAndSettle();
       expect(find.text('导入预览'), findsOneWidget);
       expect(await tester.runAsync(() => db.query('output_records')), isEmpty);
       await tester.runAsync(() async {
         final button = tester.widget<FxButton>(find.byKey(const ValueKey('record-import.confirm')));
-        await (button.onPressed as Future<void> Function())();
+        await button.onPressed!();
       });
       await tester.pumpAndSettle();
       expect(find.text('逐项结果'), findsOneWidget);
