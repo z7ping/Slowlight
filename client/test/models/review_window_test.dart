@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/review_window.dart';
 import 'package:slowlight/models/review_core_facts.dart';
+import 'package:slowlight/models/review_trend.dart';
 
 void main() {
   ReviewWindow window(ReviewPeriod period,{DateTime? now,String? start,String? end}) =>
@@ -72,4 +73,44 @@ void main() {
     expect(()=>ReviewCoreFacts.fromRows(w,rows.take(4).toList()),throwsFormatException);
     expect(()=>ReviewCoreFacts.fromRows(w,[...rows.take(4),rows.first]),throwsFormatException);
   });
+
+  test('trend buckets are bounded, contiguous, civil and exclude future dates',(){
+    final week=window(ReviewPeriod.week);
+    expect(week.trendBuckets.length,6);
+    expect(week.trendBuckets.first.firstDay,'2026-11-30');
+    expect(week.trendBuckets.last.lastDay,'2026-12-05');
+    for(final p in [ReviewPeriod.month,ReviewPeriod.quarter,ReviewPeriod.year]){
+      final w=window(p),b=window(p).trendBuckets;
+      expect(b.length,lessThanOrEqualTo(12));
+      expect(b.first.firstDay,w.firstDay);
+      expect(b.last.untilDay,w.untilDay);
+      for(var i=1;i<b.length;i++){expect(b[i-1].untilDay,b[i].firstDay);}
+    }
+    final leap=window(ReviewPeriod.custom,start:'2024-01-01',end:'2024-12-31');
+    expect(leap.trendBuckets.length,12);
+    final future=window(ReviewPeriod.custom,start:'2026-12-01',end:'2026-12-31');
+    expect(future.trendBuckets.last.lastDay,'2026-12-05');
+    expect(window(ReviewPeriod.custom,start:'2026-12-06',end:'2026-12-31').trendBuckets,isEmpty);
+    final spring=window(ReviewPeriod.custom,start:'2026-03-08',end:'2026-03-09');
+    expect(spring.trendBuckets.first.utcRange.startUtc,'2026-03-08T08:00:00.000Z');
+    expect(spring.trendBuckets.first.utcRange.endUtc,'2026-03-09T07:00:00.000Z');
+  });
+
+  test('trend rows reject missing, duplicate, out of order and malformed data',(){
+    final w=window(ReviewPeriod.week);
+    final rows=[for(final b in w.trendBuckets)
+      {'from_day':b.firstDay,'until_day':b.untilDay,'task_count':2,'habit_count':3,'observation_count':4}];
+    expect(ReviewTrend.fromRows(w,rows).buckets.first.total,9);
+    expect(()=>ReviewTrend.fromRows(w,rows.skip(1).toList()),throwsFormatException);
+    expect(()=>ReviewTrend.fromRows(w,rows.reversed.toList()),throwsFormatException);
+    expect(()=>ReviewTrend.fromRows(w,[{...rows.first,'task_count':-1},...rows.skip(1)]),throwsFormatException);
+    expect(()=>ReviewTrend.fromRows(w,[{...rows.first,'habit_count':null},...rows.skip(1)]),throwsFormatException);
+    final data={'window_version':1,'projection':'core_trend','account_id':7,
+      'timezone':w.accountTimezone,'from_day':w.firstDay,'until_day':w.untilDay,
+      'from_utc':w.utcRange.startUtc,'until_utc':w.utcRange.endUtc,
+      'bucket_days':1,'buckets':rows};
+    expect(ReviewTrend.fromJson(w,data).buckets.length,6);
+    expect(()=>ReviewTrend.fromJson(w,{...data,'account_id':8}),throwsFormatException);
+  });
+
 }

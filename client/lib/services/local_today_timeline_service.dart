@@ -4,6 +4,7 @@ import '../db/local_product_core_schema.dart';
 import '../models/today_timeline_item.dart';
 import '../models/review_window.dart';
 import '../models/review_core_facts.dart';
+import '../models/review_trend.dart';
 import '../utils/local_time_boundary.dart';
 
 /// Local Data 直接读取行为事实和第一方观察；不读取全量任务后推测事件。
@@ -45,6 +46,37 @@ class LocalTodayTimelineService {
         AND created_at>=? AND created_at<?
     ''',[start,end,window.firstDay,window.untilDay,start,end,start,end,start,end]);
     return ReviewCoreFacts.fromRows(window,rows);
+  }
+
+  /// One bounded statement, using exactly the same fact predicates as core counts.
+  Future<ReviewTrend> getTrend(ReviewWindow window) async {
+    if(window.isCloud)throw StateError('本地回顾不能使用云端范围');
+    final buckets=window.trendBuckets;
+    if(buckets.isEmpty)return ReviewTrend.fromRows(window,const []);
+    await LocalProductCoreSchema.ensureReady();
+    final db=await LocalDb().database;
+    final args=<Object?>[
+      for(final w in buckets)...[
+        w.firstDay,w.untilDay,
+        LocalTimeBoundary.sqliteSecondBoundary(w.utcRange.localStart),
+        LocalTimeBoundary.sqliteSecondBoundary(w.utcRange.localEnd),
+      ],
+    ];
+    final values=List.filled(buckets.length,'(?,?,?,?)').join(',');
+    final rows=await db.rawQuery('''
+      WITH buckets(from_day,until_day,start_at,end_at) AS (VALUES $values)
+      SELECT b.from_day,b.until_day,
+        (SELECT COUNT(*) FROM tasks
+          WHERE deleted_at IS NULL AND is_completed=1
+          AND completed_at>=b.start_at AND completed_at<b.end_at) AS task_count,
+        (SELECT COUNT(*) FROM habit_logs hl JOIN habits h ON h.id=hl.habit_id
+          WHERE h.deleted_at IS NULL AND hl.date>=b.from_day AND hl.date<b.until_day) AS habit_count,
+        (SELECT COUNT(*) FROM reflections
+          WHERE deleted_at IS NULL AND entry_type='observation'
+          AND created_at>=b.start_at AND created_at<b.end_at) AS observation_count
+      FROM buckets b ORDER BY b.from_day
+    ''',args);
+    return ReviewTrend.fromRows(window,rows);
   }
 
   Future<List<TodayTimelineItem>> getTodayTimeline() async =>
