@@ -24,6 +24,7 @@ class TimelineTypeLabel extends StatelessWidget {
     'reflection' => '反思',
     'output' => '成果',
     'summary' => '总结',
+    'rest' => '休息',
     _ => '记录',
   };
 
@@ -42,7 +43,9 @@ class TimelineTypeLabel extends StatelessWidget {
     Color? baseColor,
   }) =>
       Color.lerp(
-        baseColor ?? baseColorFor(kind),
+        baseColor ?? (kind == 'rest'
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : baseColorFor(kind)),
         Theme.of(context).colorScheme.onSurface,
         .35,
       )!;
