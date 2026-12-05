@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/review_core_facts.dart';
+import 'package:slowlight/models/reflection_entry.dart';
+import 'package:slowlight/services/api/reflection_api.dart';
 import 'package:slowlight/models/review_overview.dart';
 import 'package:slowlight/models/review_timeline.dart';
 import 'package:slowlight/models/review_window.dart';
@@ -67,7 +69,7 @@ void main(){
     ReviewWindow? oldWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w){
         if(w.period==ReviewPeriod.today){oldWindow=w;return pending.future;}
         return Future.value(_overview(w,7));
@@ -101,7 +103,7 @@ void main(){
     var calls=0;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w)async=>_overview(w,0),
       loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async{
         calls++;
@@ -131,7 +133,7 @@ void main(){
     String? opened;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(tool)=>opened=tool,resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w)async=>ReviewOverview(w,null,ReviewExtendedFacts.unavailable),
       loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
         ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
@@ -154,7 +156,7 @@ void main(){
     final calls=<ReviewWindow>[];
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w)async{
         calls.add(w);
         final prior=w.firstDay=='2026-11-23';
@@ -191,7 +193,7 @@ void main(){
     ReviewWindow? priorWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w){
         if(w.firstDay=='2026-12-04'){priorWindow=w;return prior.future;}
         return Future.value(_overview(w,w.firstDay=='2026-11-23'?1:4));
@@ -209,6 +211,75 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.descendant(of:task,matching:find.text('+3')),findsOneWidget);
     expect(find.text('−95'),findsNothing);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+
+  test('period response key uses natural period identity and existing weekly idempotency',(){
+    ReviewWindow resolve(ReviewPeriod p,int day)=>ReviewWindow.resolve(p,now:DateTime(2026,12,day,12));
+    final week=resolve(ReviewPeriod.week,1);
+    expect(week.responseQuestionId,'review-week:2026-11-30:2026-12-06');
+    expect(resolve(ReviewPeriod.week,5).responseQuestionId,week.responseQuestionId);
+    for(final p in [ReviewPeriod.month,ReviewPeriod.quarter,ReviewPeriod.year]){
+      final early=resolve(p,1),late=resolve(p,5);
+      expect(early.responseQuestionId,late.responseQuestionId);
+      expect(ReflectionApi.periodClientRequestId(early.responseQuestionId),'period:${early.responseQuestionId}');
+    }
+    expect(resolve(ReviewPeriod.today,1).responseQuestionId,
+      isNot(resolve(ReviewPeriod.today,5).responseQuestionId));
+    final custom=ReviewWindow.resolve(ReviewPeriod.custom,now:DateTime(2026,12,5),
+      customStart:'2026-12-01',customEnd:'2026-12-03');
+    expect(custom.responseQuestionId,'review-custom:2026-12-01:2026-12-03');
+  });
+
+  testWidgets('period draft survives switching and unknown save requires exact lookup',
+    (tester) async{
+    var writes=0;
+    ReflectionEntry? persisted;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w)async=>_overview(w,0),
+      loadResponse:(w)async=>w.period==ReviewPeriod.today?persisted:null,
+      saveResponse:(w,content)async{
+        writes++;
+        persisted=ReflectionEntry(id:7,entryType:'reflection',questionId:w.responseQuestionId,
+          content:content,createdAt:DateTime(2026,12,5));
+        throw StateError('lost receipt');
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    final input=find.byWidgetPredicate((w)=>w is FxInput&&w.label=='本期最值得记住的一件事是什么？');
+    final editor=find.descendant(of:input,matching:find.byType(EditableText));
+    await tester.ensureVisible(editor);
+    await tester.enterText(editor,'今天的草稿');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review.period.week')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).controller.text,isEmpty);
+    await tester.enterText(editor,'本周的草稿');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review.period.today')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).controller.text,'今天的草稿');
+    final save=find.byKey(const ValueKey('review.response.save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(writes,1);
+    expect(save,findsNothing);
+    expect(find.text('保存结果未确认，草稿已保留，请先核对。'),findsOneWidget);
+    expect(tester.widget<EditableText>(editor).controller.text,'今天的草稿');
+    final check=find.byKey(const ValueKey('review.response.check'));
+    await tester.ensureVisible(check);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    expect(find.text('已保存'),findsOneWidget);
+    expect(find.text('今天的草稿'),findsOneWidget);
+    expect(writes,1);
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });
