@@ -213,6 +213,15 @@ void main() {
     expect(facts.observationCount,45);
     expect(facts.reflectionCount,1);
     expect(facts.counts.containsKey('output'),isFalse);
+    final trend=await LocalTodayTimelineService().getTrend(window);
+    expect(trend.buckets.single.taskCount,facts.taskCount);
+    expect(trend.buckets.single.habitCount,facts.habitCount);
+    expect(trend.buckets.single.observationCount,facts.observationCount);
+    expect(trend.buckets.single.total,48);
+    final twoDays=ReviewWindow.resolve(ReviewPeriod.custom,now:day,
+      customStart:'2026-08-20',customEnd:'2026-08-21');
+    final two=await LocalTodayTimelineService().getTrend(twoDays);
+    expect(two.buckets.map((b)=>b.total),[0,48]);
     final selection=ReviewTimelineSelection(window,extendedCoverage:ReviewCoverage.confirmed,modeGeneration:0);
     final all=<ReviewFact>[];
     ReviewTimelineCursor? before;
