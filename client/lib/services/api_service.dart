@@ -357,11 +357,14 @@ class ApiService {
   // ==================== 项目管理 ====================
 
   // 获取所有清单
-  static Future<List<TodoList>> getLists() async {
-    if (DataModeManager().isOffline) return _localApi.getLists();
+  static Future<List<TodoList>> getLists({int? expectedAccountId}) async {
+    if (DataModeManager().isOffline) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.getLists();
+    }
     final headers = await _authHeaders();
     final response =
-        await HttpUtil.get(Uri.parse('$baseUrl/lists'), headers: headers)
+        await HttpUtil.get(Uri.parse('$baseUrl/lists'), headers: headers, expectedAccountId: expectedAccountId)
             .timeout(_getTimeout);
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
@@ -551,11 +554,14 @@ class ApiService {
   // ===== 习惯打卡 API =====
 
   // 获取习惯列表
-  static Future<List<Map<String, dynamic>>> getHabits() async {
-    if (DataModeManager().isOffline) return _localApi.getHabits();
+  static Future<List<Map<String, dynamic>>> getHabits({int? expectedAccountId}) async {
+    if (DataModeManager().isOffline) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.getHabits();
+    }
     final headers = await _authHeaders();
     final response =
-        await HttpUtil.get(Uri.parse('$baseUrl/habits'), headers: headers)
+        await HttpUtil.get(Uri.parse('$baseUrl/habits'), headers: headers, expectedAccountId: expectedAccountId)
             .timeout(_getTimeout);
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
@@ -668,12 +674,15 @@ class ApiService {
   }
 
   // 获取系统标签
-  static Future<List<Map<String, dynamic>>> getSystemTags() async {
-    if (DataModeManager().isOffline) return _localApi.getSystemTags();
+  static Future<List<Map<String, dynamic>>> getSystemTags({int? expectedAccountId}) async {
+    if (DataModeManager().isOffline) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.getSystemTags();
+    }
     final headers = await _authHeaders();
     final response = await HttpUtil.get(
       Uri.parse('$baseUrl/system-tags'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(const Duration(seconds: 10));
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
@@ -810,14 +819,16 @@ class ApiService {
 
   // 获取打卡记录
   static Future<Map<String, dynamic>> getHabitLogs(int habitId,
-      {String? month}) async {
-    if (DataModeManager().isOffline)
+      {String? month, int? expectedAccountId}) async {
+    if (DataModeManager().isOffline) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
       return _localApi.getHabitLogs(habitId, month: month);
+    }
     final headers = await _authHeaders();
     final url = month != null
         ? '$baseUrl/habits/$habitId/logs?month=$month'
         : '$baseUrl/habits/$habitId/logs';
-    final response = await HttpUtil.get(Uri.parse(url), headers: headers)
+    final response = await HttpUtil.get(Uri.parse(url), headers: headers, expectedAccountId: expectedAccountId)
         .timeout(_getTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
@@ -1419,11 +1430,14 @@ class ApiService {
   // ===== 标签 API =====
 
   // 获取所有标签
-  static Future<List<Tag>> getTags() async {
-    if (DataModeManager().isOffline) return _localApi.getTags();
+  static Future<List<Tag>> getTags({int? expectedAccountId}) async {
+    if (DataModeManager().isOffline) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.getTags();
+    }
     final headers = await _authHeaders();
     final response =
-        await HttpUtil.get(Uri.parse('$baseUrl/tags'), headers: headers)
+        await HttpUtil.get(Uri.parse('$baseUrl/tags'), headers: headers, expectedAccountId: expectedAccountId)
             .timeout(_getTimeout);
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
