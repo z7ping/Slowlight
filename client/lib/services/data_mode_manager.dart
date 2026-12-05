@@ -25,6 +25,8 @@ class DataModeManager extends ChangeNotifier {
   static const String _key = 'data_mode';
   DataMode _mode = DataMode.cloud;
   bool _loaded = false;
+  int _generation = 0;
+  int get generation => _generation;
 
   DataMode get mode => _mode;
   bool get isLocal => _mode == DataMode.local;
@@ -55,12 +57,14 @@ class DataModeManager extends ChangeNotifier {
       await _ensureLocalCore();
     }
     _loaded = true;
+    _generation++;
     notifyListeners();
   }
 
   @visibleForTesting
   void resetForTesting() {
     _loaded = false;
+    _generation++;
     _mode = DataMode.cloud;
   }
 
@@ -77,6 +81,7 @@ class DataModeManager extends ChangeNotifier {
       throw StateError('数据模式持久化失败');
     }
     _mode = mode;
+    _generation++;
     notifyListeners();
   }
 

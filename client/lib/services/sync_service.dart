@@ -382,7 +382,7 @@ class SyncService extends ChangeNotifier {
       _lastNetworkUnreachable = false;
       _lastError = null;
       _status = SyncStatusEnum.idle;
-      _deviceId = await _getOrCreateDeviceId();
+      _deviceId = await ensureDeviceId();
       _pendingCount = await _getQueueCount();
       _initialized = true;
       _initializedAccountId = accountId;
@@ -1015,7 +1015,14 @@ class SyncService extends ChangeNotifier {
     });
   }
 
-  Future<String> _getOrCreateDeviceId() async {
+  Future<String>? _deviceIdRead;
+
+  /// Reuse the persisted sync device identity without opening Cloud Cache.
+  Future<String> ensureDeviceId() => _deviceIdRead ??= _readDeviceId().whenComplete(() {
+    _deviceIdRead = null;
+  });
+
+  Future<String> _readDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
     final existing = prefs.getString(_deviceIdKey);
     if (existing != null && existing.isNotEmpty) return existing;
@@ -1027,7 +1034,9 @@ class SyncService extends ChangeNotifier {
         .toRadixString(16)
         .padLeft(8, '0');
     final created = '${host}_$random';
-    await prefs.setString(_deviceIdKey, created);
+    if (!await prefs.setString(_deviceIdKey, created)) {
+      throw StateError('设备标识持久化失败');
+    }
     return created;
   }
 
