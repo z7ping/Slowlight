@@ -121,8 +121,7 @@ func (h *RecordSourceHandler) saveSource(edit bool)gin.HandlerFunc{
 }
 
 // Opt-in integration scopes only permit ordinary reads. Every configuration
-// and manual/local mutation remains a user session operation. Production
-// mounting stays behind the P2 synchronization release gate.
+// and manual/local mutation remains a user session operation.
 func RegisterRecordCRUDRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *RecordSourceHandler){
 	auth:=AuthMiddleware()
 	RegisterRecordIntentRoutes(r,h)
@@ -132,17 +131,20 @@ func RegisterRecordCRUDRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *R
 	r.GET("/api/record-sources",auth,recordConfigAccount,h.sources)
 	r.POST("/api/record-sources",auth,recordConfigAccount,h.saveSource(false))
 	r.PUT("/api/record-sources/:id",auth,recordConfigAccount,h.saveSource(true))
-	for _,domain:=range []struct{kind,path,scope string}{
-		{model.RecordKindOutput,"/api/outputs","mcp:outputs:read"},
-		{model.RecordKindSummary,"/api/summaries","mcp:summaries:read"},
-	}{
-		r.GET(domain.path,tokens.Authorize(domain.scope),h.listRecords(domain.kind))
-		r.GET(domain.path+"/:id",tokens.Authorize(domain.scope),h.recordDetail(domain.kind))
-		r.GET(domain.path+"/by-request",auth,h.recordByRequest(domain.kind))
-		r.POST(domain.path,auth,h.createRecord(domain.kind))
-		r.PUT(domain.path+"/:id",auth,h.patchRecord(domain.kind))
-		r.DELETE(domain.path+"/:id",auth,h.deleteOrRestoreRecord(domain.kind,true))
-		r.POST(domain.path+"/:id/restore",auth,h.deleteOrRestoreRecord(domain.kind,false))
-		r.PUT(domain.path+"/:id/links",auth,h.patchRecordLink(domain.kind))
-	}
+	r.GET("/api/outputs",tokens.Authorize("mcp:outputs:read"),h.listRecords(model.RecordKindOutput))
+	r.GET("/api/outputs/:id",tokens.Authorize("mcp:outputs:read"),h.recordDetail(model.RecordKindOutput))
+	r.GET("/api/outputs/by-request",auth,h.recordByRequest(model.RecordKindOutput))
+	r.POST("/api/outputs",auth,h.createRecord(model.RecordKindOutput))
+	r.PUT("/api/outputs/:id",auth,h.patchRecord(model.RecordKindOutput))
+	r.DELETE("/api/outputs/:id",auth,h.deleteOrRestoreRecord(model.RecordKindOutput,true))
+	r.POST("/api/outputs/:id/restore",auth,h.deleteOrRestoreRecord(model.RecordKindOutput,false))
+	r.PUT("/api/outputs/:id/links",auth,h.patchRecordLink(model.RecordKindOutput))
+	r.GET("/api/summaries",tokens.Authorize("mcp:summaries:read"),h.listRecords(model.RecordKindSummary))
+	r.GET("/api/summaries/:id",tokens.Authorize("mcp:summaries:read"),h.recordDetail(model.RecordKindSummary))
+	r.GET("/api/summaries/by-request",auth,h.recordByRequest(model.RecordKindSummary))
+	r.POST("/api/summaries",auth,h.createRecord(model.RecordKindSummary))
+	r.PUT("/api/summaries/:id",auth,h.patchRecord(model.RecordKindSummary))
+	r.DELETE("/api/summaries/:id",auth,h.deleteOrRestoreRecord(model.RecordKindSummary,true))
+	r.POST("/api/summaries/:id/restore",auth,h.deleteOrRestoreRecord(model.RecordKindSummary,false))
+	r.PUT("/api/summaries/:id/links",auth,h.patchRecordLink(model.RecordKindSummary))
 }
