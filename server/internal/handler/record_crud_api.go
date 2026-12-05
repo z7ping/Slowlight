@@ -203,6 +203,23 @@ func (h *RecordSourceHandler) createRecord(kind string)gin.HandlerFunc{
 	}
 }
 
+// Shared local-field patch primitive. Caller must hold the account lock.
+func patchRecordFields(tx *gorm.DB,userID uint,kind string,id uint,expected int,f recordFields)(recordRow,error){
+	row,err:=getRecord(tx,userID,kind,id)
+	if err!=nil{return recordRow{},err}
+	if row.LocalRevision!=expected{return recordRow{},errRecordConflict}
+	d:=draftFromRecord(row)
+	if err:=applyRecordFields(f,kind,&d,row.SourceID!=nil);err!=nil{return recordRow{},err}
+	if row.SourceID!=nil{
+		ids,err:=recordTags(d.TagIDs)
+		if err!=nil{return recordRow{},err}
+		d.TagIDs=ids
+		if sameRecordDraft(row,d){return row,nil}
+		return editRecordSupplement(tx,userID,kind,id,expected,d.LocalNote,ids)
+	}
+	return editManualRecord(tx,userID,kind,id,expected,d)
+}
+
 func (h *RecordSourceHandler) patchRecord(kind string)gin.HandlerFunc{
 	return func(c *gin.Context){
 		c.Header("Cache-Control","no-store")
@@ -217,17 +234,9 @@ func (h *RecordSourceHandler) patchRecord(kind string)gin.HandlerFunc{
 		// Merge within the same account lock as the existing writer, not a
 		// separate GET followed by a potentially stale full replacement.
 		err=recordTransaction(h.DB.WithContext(c.Request.Context()),userID,func(tx *gorm.DB,_ *time.Location)error{
-			row,err:=getRecord(tx,userID,kind,id);if err!=nil{return err}
-			if row.LocalRevision!=expected{return errRecordConflict}
-			d:=draftFromRecord(row)
-			if err:=applyRecordFields(f,kind,&d,row.SourceID!=nil);err!=nil{return err}
-			if row.SourceID!=nil{
-				ids,err:=recordTags(d.TagIDs);if err!=nil{return err}
-				d.TagIDs=ids
-				if sameRecordDraft(row,d){result=row;return nil}
-				result,err=editRecordSupplement(tx,userID,kind,id,expected,d.LocalNote,ids);return err
-			}
-			result,err=editManualRecord(tx,userID,kind,id,expected,d);return err
+			var e error
+			result,e=patchRecordFields(tx,userID,kind,id,expected,f)
+			return e
 		})
 		if err!=nil{respondRecordSourceError(c,err);return}
 		c.JSON(200,recordReceipt(kind,result))
