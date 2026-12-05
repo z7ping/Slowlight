@@ -61,16 +61,14 @@ class LocalFeishuIntegrationService {
     final expected = _definitions.map((item) => item.name).toSet();
     final tables = <String, String>{
       for (final table in remoteTables)
-        if (expected.contains(table['name']))
+        if (expected.contains(table['name']) && table['table_id'] is String &&
+            (table['table_id'] as String).isNotEmpty)
           table['name'].toString(): table['table_id'].toString(),
     };
-    final selected = Uri.tryParse(tableUrl)?.queryParameters['table'];
-    if (!tables.containsKey('任务表') && selected != null &&
-        remoteTables.any((table) => table['table_id'] == selected && table['name'] == '任务表')) {
-      tables['任务表'] = selected;
-    }
     if (tables['任务表'] == null) throw StateError('未找到任务表；请先创建本机飞书模板或选择包含任务表的链接');
-    await LocalFeishuConfigStore().saveTables(tables, tableUrl: tableUrl);
+    await scope.verify();
+    await LocalFeishuConfigStore().saveTables(tables, tableUrl: tableUrl,
+        expectedRevision: scope.revision);
     return {
       'message': '已绑定本机飞书表格',
       'tables': tables,
@@ -169,7 +167,7 @@ class LocalFeishuIntegrationService {
     await scope.verify();
     final data = _body(response);
     final token = data['app_access_token']?.toString() ?? '';
-    if (response.statusCode != 200 || token.isEmpty)
+    if (response.statusCode != 200 || data['code'] != 0 || token.isEmpty)
       throw StateError('获取飞书访问令牌失败：${data['msg'] ?? '未知错误'}');
     return token;
   }
@@ -275,9 +273,8 @@ class _Scope {
   final int revision, generation;
 
   Future<void> verify() async {
-    final snapshot = await LocalFeishuConfigStore().snapshot();
     if (!DataModeManager().isLocal || DataModeManager().generation != generation ||
-        snapshot.revision != revision) {
+        LocalFeishuConfigStore().revision != revision) {
       throw StateError('本机飞书配置或数据模式已变化，请核对已提交的操作');
     }
   }
