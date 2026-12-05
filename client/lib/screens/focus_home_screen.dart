@@ -630,6 +630,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       context,
       MaterialPageRoute(
         builder: (searchContext) => SearchScreen(
+          onRecordsChanged: _refreshRecordSurfaces,
           onOpenHabit: (habit) {
             Navigator.of(searchContext).pop();
             if (!mounted) return;
@@ -1143,7 +1144,15 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     onRefresh: _reload,
   );
 
+  void _refreshRecordSurfaces() {
+    if (mounted) setState(() {
+      _dashboardRefreshTick++;
+      _calendarActivation++;
+    });
+  }
+
   Widget _calendarContent() => CalendarScreen(
+        onRecordsChanged: _refreshRecordSurfaces,
         headerController: _calendarHeaderController,
         headerInAppBar: !ResponsiveLayout.isDesktopOrWider(context),
         refreshTick: _calendarActivation,
