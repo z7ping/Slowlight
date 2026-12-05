@@ -21,17 +21,24 @@ class SyncIncrementalPull {
   String get _cursorKey =>
       accountId == null ? cursorKey : '${cursorKey}_user_$accountId';
 
-  Future<void> applyDeleted(Database db) async {
+  Future<void> applyDeleted(Database db, {
+    Future<void> Function()? requireValid,
+  }) async {
+    await requireValid?.call();
     final prefs = await SharedPreferences.getInstance();
     final since = prefs.getString(_cursorKey);
-    final changes = await SyncRemoteApi.getChanges(since: since);
-    await applyChanges(db, changes);
+    final changes = await SyncRemoteApi.getChanges(
+      since: since, expectedAccountId: accountId,
+    );
+    await applyChanges(db, changes, requireValid: requireValid);
   }
 
   Future<void> applyChanges(
     Database db,
-    Map<String, dynamic> changes,
-  ) async {
+    Map<String, dynamic> changes, {
+    Future<void> Function()? requireValid,
+  }) async {
+    await requireValid?.call();
     // The server guarantees a complete window. Missing collections and
     // malformed tombstones are NOT empty changes: advancing the cursor would
     // skip those remote deletes forever.
@@ -82,18 +89,23 @@ class SyncIncrementalPull {
     // Apply tags and tombstones atomically: partial SQLite changes without a
     // cursor update must not leak into an otherwise successful Cloud Pull.
     await db.transaction((txn) async {
+      await requireValid?.call();
       await _applyObservationTagDimensions(txn, rawTags);
       for (final name in _collections) {
         for (final id in deleted[name] as List) {
           await _applyDelete(txn, name, id as int);
         }
       }
+      await requireValid?.call();
     });
 
     // Only after a complete, validated and committed batch may we move the
     // account-scoped cursor. A failed preferences write leaves the old cursor
     // and safely replays idempotent local changes on the next pull.
-    await prefs.setString(_cursorKey, rawTime);
+    await requireValid?.call();
+    if (!await prefs.setString(_cursorKey, rawTime)) {
+      throw StateError('同步游标持久化失败');
+    }
   }
 
   Future<void> _applyObservationTagDimensions(
