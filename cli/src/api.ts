@@ -71,6 +71,15 @@ async function businessError(response: Response): Promise<{ message: string; cod
         /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
       return { message: body.date + ' 没有安排打卡，确认后可以记录。', code: 'habit_off_schedule', date: body.date };
     }
+    const recordErrors: Record<string, string> = {
+      invalid_record: '记录参数无效', record_conflict: '记录版本或身份冲突，请先核对',
+      record_deleted: '记录已删除，请由用户显式恢复', source_owned: '来源字段只读',
+      source_disabled: '来源已停用', source_forbidden: '来源权限不足',
+      source_token_inactive: '来源令牌已失效', record_not_found: '来源、记录或关联目标不可用',
+    };
+    if (typeof body.code === 'string' && Object.hasOwn(recordErrors, body.code)) {
+      return {message: recordErrors[body.code], code:body.code};
+    }
     if (typeof body.error === 'string' && safeBusinessErrors.has(body.error)) return { message: body.error };
     return undefined;
   } catch {
