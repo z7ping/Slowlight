@@ -113,6 +113,8 @@ class _WebhookScreenState extends State<WebhookScreen> {
   bool _hasLoaded = false;
   bool _loadFailed = false;
   bool _creating = false;
+  int _readVersion = 0;
+  final Set<int> _deletingIds = <int>{};
   final Set<int> _testingIds = <int>{};
   final Map<int, String> _testResults = <int, String>{};
 
@@ -123,6 +125,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
   }
 
   Future<void> _loadWebhooks() async {
+    final version = ++_readVersion;
     if (mounted && !_hasLoaded) {
       setState(() {
         _isLoading = true;
@@ -131,7 +134,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
     }
     try {
       final webhooks = await ApiService.getWebhooks();
-      if (!mounted) return;
+      if (!mounted || version != _readVersion) return;
       setState(() {
         _webhooks = webhooks;
         _isLoading = false;
@@ -139,7 +142,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
         _loadFailed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || version != _readVersion) return;
       setState(() {
         _isLoading = false;
         _loadFailed = true;
@@ -231,7 +234,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
   }
 
   Future<void> _testWebhook(int id) async {
-    if (_testingIds.contains(id)) return;
+    if (_testingIds.contains(id) || _deletingIds.contains(id)) return;
     setState(() {
       _testingIds.add(id);
       _testResults.remove(id);
@@ -255,20 +258,29 @@ class _WebhookScreenState extends State<WebhookScreen> {
   }
 
   Future<void> _deleteWebhook(int id) async {
-    final ok = await FxDialog.confirm(
-      context: context,
-      title: '确认删除',
-      content: '删除后该事件回调将不再触发',
-      confirmText: '删除',
-      destructive: true,
-    );
-    if (ok != true) return;
+    if (_deletingIds.contains(id) || _testingIds.contains(id)) return;
+    setState(() => _deletingIds.add(id));
     try {
-      await ApiService.deleteWebhook(id);
-      _testResults.remove(id);
-      await _loadWebhooks();
-    } catch (e) {
-      _showMsg('删除失败：$e');
+      final ok = await FxDialog.confirm(
+        context: context,
+        title: '确认删除',
+        content: '删除后该事件回调将不再触发',
+        confirmText: '删除',
+        destructive: true,
+      );
+      if (ok != true || !mounted) return;
+      try {
+        await ApiService.deleteWebhook(id);
+        if (!mounted) return;
+        _testResults.remove(id);
+        await _loadWebhooks();
+      } catch (_) {
+        if (!mounted) return;
+        _showMsg('删除结果未确认，请核对最新列表');
+        await _loadWebhooks();
+      }
+    } finally {
+      if (mounted) setState(() => _deletingIds.remove(id));
     }
   }
 
@@ -418,7 +430,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
       ),
       trailing: FxMenu<int>(
         tooltip: '管理事件回调',
-        enabled: !_creating && !_testingIds.contains(id),
+        enabled: !_creating && !_testingIds.contains(id) && !_deletingIds.contains(id),
         onSelected: (action) {
           if (action == 0) {
             _testWebhook(id);
