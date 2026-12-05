@@ -17,6 +17,8 @@ import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/services/cloud_sync_coordinator.dart';
 import 'package:slowlight/services/sync_service.dart';
+import 'package:slowlight/services/migration_service.dart';
+import 'package:slowlight/services/cloud_record_capability.dart';
 
 import '../helpers/isolated_test_db.dart';
 
@@ -150,6 +152,33 @@ void main() {
     ]));
     return jsonResponse([]);
   }
+
+  test('迁移预览拒绝与当前用户不一致的凭据', () async {
+    await signInCloudUser();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(MigrationService().prepare(), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({});
+    }));
+    expect(requests, 0);
+  });
+
+  test('记录能力探测拒绝与原账号不一致的 bearer', () async {
+    await prepareCloud();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(CloudRecordCapability.requirePreview(cloudUserId,
+          valid: () async => true), throwsStateError);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({});
+    }));
+    expect(requests, 0);
+  });
 
   test('Pull 拒绝与缓存账号不一致的请求凭据', () async {
     await signInCloudUser();
