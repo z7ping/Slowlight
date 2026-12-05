@@ -370,6 +370,7 @@ Color calendarRecordColor(CalendarRecord record, BuildContext context) {
     CalendarRecordType.reflection => AppTheme.warning,
     CalendarRecordType.output => activePalette.accent,
     CalendarRecordType.summary => SlowlightSemanticColor.focus,
+    CalendarRecordType.rest => Theme.of(context).colorScheme.onSurfaceVariant,
   };
 }
 
