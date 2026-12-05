@@ -51,7 +51,7 @@ void main() {
   setUp(() async {
     db=await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     await db.execute('PRAGMA foreign_keys=ON');
-    await db.execute('CREATE TABLE tags (id INTEGER PRIMARY KEY, server_id INTEGER, sync_status TEXT DEFAULT 'synced')');
+    await db.execute("CREATE TABLE tags (id INTEGER PRIMARY KEY, server_id INTEGER, sync_status TEXT DEFAULT 'synced')");
     await db.insert('tags',{'id':1,'server_id':100});
     await RecordSchema.ensureTables(db);
     await CloudCacheDb.ensureRecordSyncProjection(db);
@@ -195,6 +195,22 @@ void main() {
     expect(CloudRecordIntentStore.decode((await store.pending()).single)['state'],'acknowledged');
     expect((await db.query('summary_records',where:'id = ?',whereArgs:[id])).single['server_id'],401);
     expect((await db.query('summary_records',where:'id = ?',whereArgs:[id])).single['sync_status'],'pending');
+  });
+
+  test('online configuration receipt cannot regress newer cached revision or cursor',() async {
+    await apply(domain(t1,full:true));
+    final old=(await db.query('record_sources')).single;
+    final id=await CloudRecordPull.applyConfiguration(db,'record_sources',
+      {...source,'name':'renamed','revision':2,'updated_at':t2},
+      valid:() async=>true);
+    expect(id,old['id']);
+    expect(await cursor(),t1);
+    await CloudRecordPull.applyConfiguration(db,'record_sources',source,valid:() async=>true);
+    expect((await db.query('record_sources')).single['name'],'renamed');
+    expect(await cursor(),t1);
+    await expectLater(CloudRecordPull.applyConfiguration(db,'record_sources',
+      {...source,'revision':3},valid:() async=>false),throwsStateError);
+    expect((await db.query('record_sources')).single['revision'],2);
   });
 
 }
