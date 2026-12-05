@@ -171,21 +171,7 @@ class CloudRecordPull {
           }
         }
         for (final remote in rows[table]!) {
-          final values = <String,Object?>{
-            'server_id': _id(remote['id']),
-            'name': validateRecordName(_text(remote['name'])),
-            'revision': _revision(remote['revision']),
-            'disabled_at': remote['disabled_at'] == null ? null : _time(remote['disabled_at']),
-            'created_at': _time(remote['created_at']),
-            'updated_at': _time(remote['updated_at']),
-            'sync_status': 'synced',
-          };
-          if (table == 'record_types') {
-            final kind = _text(remote['kind']);
-            if (kind != 'output' && kind != 'summary') _invalid();
-            values.addAll({'kind': kind, 'icon': _text(remote['icon']),
-              'color': _text(remote['color']), 'sort_order': _revision(remote['sort_order'],zero:true)});
-          }
+          final values = _configurationValues(table, remote);
           await _upsert(txn,table,values);
         }
       }
@@ -327,6 +313,50 @@ class CloudRecordPull {
       return true;
     });
     if (!complete) throw StateError('仍有记录同步意图待核对，游标未推进');
+  }
+
+  static Map<String,Object?> _configurationValues(String table,Map<String,dynamic> remote) {
+    if (table != 'record_types' && table != 'record_sources') _invalid();
+    if (!remote.containsKey('disabled_at')) _invalid();
+  final values = <String,Object?>{
+    'server_id': _id(remote['id']),
+    'name': validateRecordName(_text(remote['name'])),
+    'revision': _revision(remote['revision']),
+    'disabled_at': remote['disabled_at'] == null ? null : _time(remote['disabled_at']),
+    'created_at': _time(remote['created_at']),
+    'updated_at': _time(remote['updated_at']),
+    'sync_status': 'synced',
+  };
+  if (table == 'record_types') {
+    final kind = _text(remote['kind']);
+    if (kind != 'output' && kind != 'summary') _invalid();
+    values.addAll({'kind': kind, 'icon': _text(remote['icon']),
+      'color': _text(remote['color']), 'sort_order': _revision(remote['sort_order'],zero:true)});
+  }
+    return values;
+  }
+
+  /// An online configuration receipt is authoritative for its own row only.
+  /// It cannot advance a pull cursor or replace a newer cached revision.
+  static Future<int> applyConfiguration(Database db,String table,
+      Map<String,dynamic> remote,{required Future<bool> Function() valid}) async {
+    final values = _configurationValues(table,remote);
+    if (!await valid()) throw StateError('云端账号已变化');
+    return db.transaction((txn) async {
+      final prior = await _find(txn,table,_id(remote['id']));
+      final revision = _revision(remote['revision']);
+      if (prior != null && prior['sync_status'] == 'synced' &&
+          (prior['revision'] as int) > revision) {
+        if (!await valid()) throw StateError('云端账号已变化');
+        return _id(prior['id']);
+      }
+      _checkWritable(prior,revision,null);
+      if (prior != null && prior['revision'] == revision &&
+          values.entries.any((entry) => prior[entry.key] != entry.value)) _invalid();
+      final id = await _upsert(txn,table,values);
+      if (!await valid()) throw StateError('云端账号已变化');
+      return id;
+    });
   }
 
   static Future<Map<String,Object?>?> _find(DatabaseExecutor db,String table,int serverId) async {
