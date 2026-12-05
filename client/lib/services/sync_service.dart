@@ -238,19 +238,25 @@ class SyncService extends ChangeNotifier {
     }
     _reconciling = true;
     try {
-    final db = await _db.database;
-    final accountId = _db.currentAccountId;
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
     if (accountId == null) throw StateError('云端账号未确认');
+    final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
     final queued = await db.query('sync_queue',
       where: "retry_count > 0 OR (last_error IS NOT NULL AND last_error != '')",
       orderBy: 'created_at ASC');
     var verified = 0;
     var conflicts = 0;
     var unknown = 0;
-    Future<bool> accountUnchanged() async =>
-        DataModeManager().isCloud &&
-        _db.currentAccountId == accountId &&
-        (await AuthService.getUser())?.id == accountId;
+    Future<bool> accountUnchanged() async {
+      try {
+        await _requireQueueScope(db, accountId, generation);
+        return true;
+      } on StateError {
+        return false;
+      }
+    }
     for (final item in queued) {
       if (!await accountUnchanged()) {
         throw StateError('同步期间账号已变化，停止核对旧账号队列');
@@ -280,7 +286,7 @@ class SyncService extends ChangeNotifier {
         }
         final local = rows.single;
         final remote = debugRemoteRead == null
-            ? await _fetchRemote(db, table, serverId, local)
+            ? await _fetchRemote(db, table, serverId, local, accountId)
             : await debugRemoteRead!(db, table, serverId, local);
         if (!await accountUnchanged()) {
           throw StateError('同步期间账号已变化，停止核对旧账号队列');
@@ -303,57 +309,43 @@ class SyncService extends ChangeNotifier {
               normalized[key] == local[key]);
         }
 
-        if (applied) {
-          final hasStatus = await _hasColumn(db, table, 'sync_status');
-          final confirmed = await db.transaction<bool>((txn) async {
-            final fresh = await txn.query(table,
+        final hasStatus = await _hasColumn(db, table, 'sync_status');
+        final currentResult = await db.transaction<bool>((txn) async {
+          await _requireQueueScope(db, accountId, generation);
+          final current = await txn.query('sync_queue',
+              where: 'id = ?', whereArgs: [item['id']], limit: 1);
+          final fresh = await txn.query(table,
               columns: ['last_modified'],
               where: 'id = ?', whereArgs: [id], limit: 1);
-            if (fresh.isEmpty ||
-                fresh.single['last_modified'] != local['last_modified']) {
-              return false;
-            }
+          if (current.isEmpty || fresh.isEmpty ||
+              !_sameQueueSnapshot(item, current.single) ||
+              fresh.single['last_modified'] != local['last_modified']) {
+            return false;
+          }
+          if (applied) {
             final changed = await txn.delete('sync_queue',
-              where: 'id = ? AND updated_at = ? AND operation = ?',
-              whereArgs: [item['id'], item['updated_at'], operation]);
+                where: 'id = ?', whereArgs: [item['id']]);
             if (changed != 1) return false;
             final stillPending = await txn.query('sync_queue',
-              columns: ['id'],
-              where: 'entity_type = ? AND entity_local_id = ?',
-              whereArgs: [table, id], limit: 1);
+                columns: ['id'],
+                where: 'entity_type = ? AND entity_local_id = ?',
+                whereArgs: [table, id], limit: 1);
             if (hasStatus && stillPending.isEmpty) {
               await txn.update(table, {'sync_status': 'synced'},
-                where: 'id = ? AND last_modified = ?',
-                whereArgs: [id, local['last_modified']]);
+                  where: 'id = ?', whereArgs: [id]);
             }
-            return true;
-          });
-          if (confirmed) {
-            verified++;
-          } else {
-            unknown++;
+          } else if (hasStatus) {
+            await txn.update(table, {'sync_status': 'conflict'},
+                where: 'id = ?', whereArgs: [id]);
           }
+          await _requireQueueScope(db, accountId, generation);
+          return true;
+        });
+        if (!currentResult) {
+          unknown++;
+        } else if (applied) {
+          verified++;
         } else {
-          // If the queue or local record changed during the remote read,
-          // do not assign an old conflict result to a newer user decision.
-          final current = await db.query('sync_queue',
-            columns: ['updated_at', 'operation'],
-            where: 'id = ?', whereArgs: [item['id']], limit: 1);
-          final fresh = await db.query(table,
-            columns: ['last_modified'],
-            where: 'id = ?', whereArgs: [id], limit: 1);
-          if (current.isEmpty || fresh.isEmpty ||
-              current.single['updated_at'] != item['updated_at'] ||
-              current.single['operation'] != operation ||
-              fresh.single['last_modified'] != local['last_modified']) {
-            unknown++;
-            continue;
-          }
-          if (await _hasColumn(db, table, 'sync_status')) {
-            await db.update(table, {'sync_status': 'conflict'},
-              where: 'id = ? AND last_modified = ?',
-              whereArgs: [id, local['last_modified']]);
-          }
           conflicts++;
         }
       } catch (error) {
@@ -365,7 +357,10 @@ class SyncService extends ChangeNotifier {
         unknown++;
       }
     }
-    _pendingCount = await _getQueueCount();
+    final count = Sqflite.firstIntValue(await db.rawQuery(
+        'SELECT COUNT(*) FROM sync_queue')) ?? 0;
+    await _requireQueueScope(db, accountId, generation);
+    _pendingCount = count;
     if (verified > 0 || conflicts > 0) notifyListeners();
     return SyncReconciliationReport(
       verified: verified, conflicts: conflicts, unknown: unknown);
@@ -592,6 +587,18 @@ class SyncService extends ChangeNotifier {
         return '$table #$localId 存在待处理的冲突';
       }
     }
+    // An offline create can be edited without replacing its create queue.
+    // Capture the local revision before constructing the request.
+    final trackCreateRevision = operation == 'create' &&
+        table != 'habit_logs' &&
+        await _hasColumn(db, table, 'last_modified');
+    final initialRows = trackCreateRevision
+        ? await db.query(table, columns: ['last_modified'],
+            where: 'id = ?', whereArgs: [localId], limit: 1)
+        : const <Map<String, Object?>>[];
+    final initialRevision = initialRows.isEmpty
+        ? null : initialRows.single['last_modified'];
+
     // Persist the uncertain outcome immediately before the first actual HTTP
     // dispatch. A process death or closed DB after dispatch cannot erase it.
     var snapshot = item;
@@ -644,6 +651,28 @@ class SyncService extends ChangeNotifier {
         );
         if (current.isEmpty ||
             !_sameQueueSnapshot(snapshot, current.single)) return false;
+        if (trackCreateRevision && marked) {
+          final fresh = await txn.query(table,
+              where: 'id = ?', whereArgs: [localId], limit: 1);
+          if (fresh.isEmpty) return false;
+          final row = fresh.single;
+          if (row['last_modified'] != initialRevision) {
+            // The create succeeded, but the submitted fields are obsolete.
+            // Keep the known remote identity and send only the newer edit.
+            final sid = row['server_id'] as int?;
+            if (sid == null || sid <= 0) return false;
+            await txn.update('sync_queue', {
+              'entity_server_id': sid,
+              'operation': row['deleted_at'] != null ? 'delete' : 'update',
+              'retry_count': 0,
+              'last_error': '',
+              'updated_at': _now(),
+            }, where: 'id = ?', whereArgs: [item['id']]);
+            await txn.update(table, {'sync_status': 'pending'},
+                where: 'id = ?', whereArgs: [localId]);
+            return false;
+          }
+        }
         final removed = await txn.delete(
           'sync_queue', where: 'id = ?', whereArgs: [item['id']],
         );
@@ -1257,7 +1286,11 @@ class SyncService extends ChangeNotifier {
 
   Future<ConflictInfo> detectConflict(int recordId, String table) async {
     _requireCloudMode();
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
     final rows = await db.query(table, where: 'id = ?', whereArgs: [recordId]);
     if (rows.isEmpty) {
       throw StateError('Local record not found in $table with id=$recordId');
@@ -1268,7 +1301,8 @@ class SyncService extends ChangeNotifier {
         (local['sync_status'] as String? ?? 'synced') == 'synced') {
       return ConflictInfo.noConflict(local, table, recordId);
     }
-    final remote = await _fetchRemote(db, table, sid, local);
+    final remote = await _fetchRemote(db, table, sid, local, accountId);
+    await _requireQueueScope(db, accountId, generation);
     return remote == null
         ? ConflictInfo.noConflict(local, table, recordId)
         : ConflictInfo(
@@ -1297,7 +1331,11 @@ class SyncService extends ChangeNotifier {
       throw StateError('Conflict requires explicit user choice');
     }
 
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
     final rows = await db.query(
       entityType,
       where: 'id = ?',
@@ -1324,6 +1362,7 @@ class SyncService extends ChangeNotifier {
         if (entityType == 'habit_logs' && operation != 'create') {
           return false; // HabitLog 不支持普通 update，不能假报冲突已解决。
         }
+        await _requireQueueScope(db, accountId, generation);
         await enqueue(entityType: entityType,
             entityLocalId: entityLocalId,
             entityServerId: sid,
@@ -1332,10 +1371,12 @@ class SyncService extends ChangeNotifier {
       }
 
       final rawRemote =
-          serverVersion ?? await _fetchRemote(db, entityType, sid, local);
+          serverVersion ?? await _fetchRemote(db, entityType, sid, local, accountId);
+      await _requireQueueScope(db, accountId, generation);
       if (rawRemote == null) return false;
       final remote = await _normalizeRemote(db, entityType, rawRemote);
 
+      await _requireQueueScope(db, accountId, generation);
       if (selected == ConflictStrategy.remoteWins) {
         await _applyRemote(db, entityType, entityLocalId, remote);
         await _removeQueue(db, entityType, entityLocalId);
@@ -1406,8 +1447,14 @@ class SyncService extends ChangeNotifier {
     }
     final sid = local['server_id'] as int?;
     if (sid == null || sid <= 0) return null;
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
-    return _fetchRemote(db, type, sid, local);
+    await _requireQueueScope(db, accountId, generation);
+    final remote = await _fetchRemote(db, type, sid, local, accountId);
+    await _requireQueueScope(db, accountId, generation);
+    return remote;
   }
 
   Future<int> getServerId(String entityType, int localId) async {
@@ -1747,28 +1794,29 @@ class SyncService extends ChangeNotifier {
     String table,
     int serverId,
     Map<String, Object?> local,
+    int accountId,
   ) async {
     switch (table) {
       case 'tasks':
-        return _taskMap(await TaskApi.getTask(serverId));
+        return _taskMap(await TaskApi.getTask(serverId, expectedAccountId: accountId));
       case 'lists':
         final item =
-            _first<TodoList>(await ApiService.getLists(), (e) => e.id == serverId);
+            _first<TodoList>(await ApiService.getLists(expectedAccountId: accountId), (e) => e.id == serverId);
         return item == null ? null : _listMap(item);
       case 'tags':
         final item =
-            _first<Tag>(await ApiService.getTags(), (e) => e.id == serverId);
+            _first<Tag>(await ApiService.getTags(expectedAccountId: accountId), (e) => e.id == serverId);
         return item == null ? null : _tagMap(item);
       case 'system_tags':
-        return _mapById(await ApiService.getSystemTags(), serverId);
+        return _mapById(await ApiService.getSystemTags(expectedAccountId: accountId), serverId);
       case 'habits':
-        return _mapById(await ApiService.getHabits(), serverId);
+        return _mapById(await ApiService.getHabits(expectedAccountId: accountId), serverId);
       case 'habit_logs':
         final localHabit = local['habit_id'] as int?;
         if (localHabit == null) return null;
         final remoteHabit = await _serverId(db, 'habits', localHabit);
         if (remoteHabit <= 0) return null;
-        final logs = (await ApiService.getHabitLogs(remoteHabit))['logs'];
+        final logs = (await ApiService.getHabitLogs(remoteHabit, expectedAccountId: accountId))['logs'];
         if (logs is List) {
           for (final raw in logs) {
             if (raw is Map && raw['id'] == serverId) {

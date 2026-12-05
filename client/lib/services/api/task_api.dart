@@ -90,14 +90,16 @@ class TaskApi {
   static final _localTaskRepo = LocalTaskRepository();
 
   /// 获取单个任务
-  static Future<Task> getTask(int taskId) async {
+  static Future<Task> getTask(int taskId, {int? expectedAccountId}) async {
     if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
       return _localApi.getTask(taskId);
     }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.get(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
       headers: headers,
+      expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
