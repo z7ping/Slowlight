@@ -1,5 +1,7 @@
 import * as z from 'zod/v4';
-import { apiRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+import { apiRoutes, stagedRecordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+
+import { sourceRecordInput, sourceRecordLookup, sourceRecordReceipt, recordListQuery, recordPageReceipt, recordDetailReceipt } from './record_contracts.js';
 
 const id = z.int().positive();
 const count = z.int().nonnegative();
@@ -37,6 +39,7 @@ const subtaskFields = { title: nonempty, is_completed: flag, sort_order: z.int()
 const revision = { session_id: id, expected_revision: count };
 const undo = z.strictObject({ token: nonempty });
 const bodySchemas: Record<string, z.ZodType> = {
+  record_sources_put_records: sourceRecordInput,
   lists_create: z.strictObject({ ...optional(listFields), name: nonempty, is_inbox: flag.optional() }),
   lists_update: partial(listFields),
   lists_post_undo: undo,
@@ -73,6 +76,8 @@ const bodySchemas: Record<string, z.ZodType> = {
   inbox_post_move: z.strictObject({ list_id: id }),
 };
 const querySchemas: Record<string, z.ZodType> = {
+  outputs_list: recordListQuery, summaries_list: recordListQuery,
+  record_sources_get_records: sourceRecordLookup,
   tasks_list: partial({ list_id: id, is_completed: flag }),
   tasks_get_search: z.strictObject({ q: nonempty }),
   lists_delete: partial({ delete_tasks: flag, undoable: flag, undo_token: nonempty, expected_tasks: count }),
@@ -106,6 +111,9 @@ const reminderStats = z.looseObject({ total_work_seconds: count, total_rest_seco
 const usage = z.looseObject({ tasks: count, habits: count, sessions: count, reflections: count });
 
 const responseSchemas: Record<string, z.ZodType> = {
+  outputs_list: recordPageReceipt, summaries_list: recordPageReceipt,
+  outputs_get: recordDetailReceipt, summaries_get: recordDetailReceipt,
+  record_sources_get_records: sourceRecordReceipt, record_sources_put_records: sourceRecordReceipt,
   lists_list: listOf(namedResult), lists_get_stats: listOf(z.looseObject({ list_id: id, total: count, completed: count })),
   lists_get_tasks: listOf(taskResult), lists_create: namedResult, lists_update: namedResult, lists_delete: messageUndo, lists_post_undo: message,
   tags_list: listOf(namedResult), tags_get_stats: listOf(z.looseObject({ tag_id: id, task_num: count })),
@@ -148,6 +156,12 @@ const groups: Record<string, string> = {
   reflections: '观察和反思', analytics: '统计分析', inbox: '收集箱',
 };
 const descriptions: Record<string, string> = {
+  outputs_list: '查询成果分页，正文需按 ID 读取；仅限明确授权。',
+  summaries_list: '查询总结分页，正文需按 ID 读取；仅限明确授权。',
+  outputs_get: '按成果 ID 读取完整记录及关联。',
+  summaries_get: '按总结 ID 读取完整记录及关联。',
+  record_sources_get_records: '按来源和稳定 external_id 核对原始记录或墓碑；不返回本地补充。',
+  record_sources_put_records: '按用户明确授权向绑定来源提交一条记录；内容变更须先读取来源版本，未知结果先按 external_id 核对，不自动重试；本地补充只在首次创建时有效。',
   tasks_patch_complete: '设置或撤销任务完成状态；先读取任务状态和完成时间，避免盲目切换。',
   tasks_patch_postpone: '将指定未完成任务按服务端规则顺延。',
   tasks_patch_subtasks_toggle: '切换指定子任务完成状态；非幂等，结果未知先读取子任务。',
@@ -179,6 +193,9 @@ export function mcpToolName(route: ApiRoute): string {
 export const mcpRoutes = apiRoutes.filter(route => route.mcpScope !== undefined);
 export const additionalMcpRoutes = mcpRoutes.filter(route => route.mcpScope?.startsWith('mcp:'));
 
+// Batch import and all user-session mutations deliberately stay CLI-only.
+export const stagedRecordMcpRoutes = stagedRecordRoutes.filter(route => route.mcpScope && !route.path.endsWith('/import'));
+
 export function mcpRouteDefinition(route: ApiRoute) {
   const { group, action, params } = routeCommand(route);
   const name = mcpToolName(route);
@@ -192,7 +209,7 @@ export function mcpRouteDefinition(route: ApiRoute) {
   const response = responseSchemas[name];
   if (!response) throw new Error('缺少 MCP 响应契约：' + name);
   if (body) shape.body = body;
-  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete'].includes(name) ? query : query.optional();
+  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete', 'record_sources_get_records'].includes(name) ? query : query.optional();
   if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
   return {
     name,
