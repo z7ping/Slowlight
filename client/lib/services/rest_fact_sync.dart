@@ -72,7 +72,8 @@ class RestFactSync {
         key is! String || !_keyPattern.hasMatch(key) ||
         device is! String || !_devicePattern.hasMatch(device) ||
         a == null || b == null || !a.isUtc || !b.isUtc ||
-        seconds is! int || seconds <= 0 ||
+        seconds is! int || seconds <= 0 || seconds > 86400 ||
+        b.difference(a) > const Duration(hours:24) ||
         a.microsecondsSinceEpoch % 1000 != 0 ||
         b.microsecondsSinceEpoch % 1000 != 0 ||
         b.difference(a).inSeconds != seconds) {
@@ -153,7 +154,8 @@ class RestFactSync {
       }
       final response = await post(wire);
       if (!await valid()) return false;
-      if (response.statusCode == 400 || response.statusCode == 409) {
+      if ((response.statusCode == 400 || response.statusCode == 409) &&
+          response.bodyBytes.length <= 16*1024) {
         final body = jsonDecode(response.body);
         final code = body is Map ? body['code'] : null;
         if ((response.statusCode == 400 && code == 'invalid_rest_fact') ||
