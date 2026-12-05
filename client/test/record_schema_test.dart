@@ -14,8 +14,34 @@ void main() {
     await db.insert('tags', {'id': 1, 'name': 'existing'});
     await db.insert('tasks', {'id': 1, 'title': 'legacy task'});
 
+    // Build the preceding schema directly, then upgrade populated records.
+    // Avoid depending on SQLite's newer DROP COLUMN support.
+    for (final statement in RecordSchema.statements) {
+      await db.execute(statement.replaceAll('        request_fingerprint TEXT,\n', ''));
+    }
+    const legacyStamp = '2026-12-01T00:00:00Z';
+    final legacyType = await db.insert('record_types', {
+      'kind': 'output', 'name': 'legacy', 'created_at': legacyStamp,
+      'updated_at': legacyStamp,
+    });
+    final legacyRecord = await db.insert('output_records', {
+      'type_id': legacyType, 'title': 'legacy output', 'occurred_date': '2026-12-01',
+      'client_request_id': 'legacy-request', 'local_revision': 2,
+      'created_at': legacyStamp, 'updated_at': legacyStamp,
+    });
     await RecordSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
+    for (final table in ['output_records', 'summary_records']) {
+      final columns = await db.rawQuery('PRAGMA table_info(' + table + ')');
+      expect(columns.where((column) => column['name'] == 'request_fingerprint'), hasLength(1));
+    }
+    final legacy = (await db.query('output_records',
+        where: 'id = ?', whereArgs: [legacyRecord])).single;
+    expect(legacy['request_fingerprint'], isNull);
+    expect(legacy['title'], 'legacy output');
+    expect(legacy['local_revision'], 2);
+    expect(legacy['client_request_id'], 'legacy-request');
+    await RecordSchema.clear(db);
     expect(await db.query('record_types'), isEmpty);
     expect(await db.query('record_sources'), isEmpty);
     expect(await db.query('tasks'), [{'id': 1, 'title': 'legacy task'}]);

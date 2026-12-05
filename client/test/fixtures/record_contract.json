@@ -1,0 +1,303 @@
+{
+  "icons": [
+    "🏃",
+    "💪",
+    "🧘",
+    "🧠",
+    "📚",
+    "✍️",
+    "💡",
+    "🎯",
+    "💼",
+    "🏠",
+    "👨‍👩‍👧",
+    "🎨",
+    "🎵",
+    "🌱",
+    "🔧",
+    "📊"
+  ],
+  "colors": [
+    "#52C41A",
+    "#1890FF",
+    "#FAAD14",
+    "#FF6B6B",
+    "#722ED1",
+    "#13C2C2",
+    "#EB2F96",
+    "#FA8C16"
+  ],
+  "trim_cases": [
+    {
+      "raw": "  成果  ",
+      "want": "成果"
+    },
+    {
+      "raw": "  A 　",
+      "want": "A"
+    },
+    {
+      "raw": "﻿标题﻿",
+      "want": "﻿标题﻿"
+    },
+    {
+      "raw": "​标题​",
+      "want": "​标题​"
+    },
+    {
+      "raw": "\t\r\n",
+      "want": ""
+    }
+  ],
+  "url_cases": [
+    {
+      "raw": "",
+      "valid": true
+    },
+    {
+      "raw": "https://example.com/a%20b?key=%E4%B8%AD",
+      "valid": true
+    },
+    {
+      "raw": "http://example.com",
+      "valid": true
+    },
+    {
+      "raw": "HTTPS://example.com",
+      "valid": false
+    },
+    {
+      "raw": "https://user:secret@example.com",
+      "valid": false
+    },
+    {
+      "raw": "https://@example.com",
+      "valid": false
+    },
+    {
+      "raw": "https://example.com/a b",
+      "valid": false
+    },
+    {
+      "raw": "https://example.com/a\\b",
+      "valid": false
+    },
+    {
+      "raw": "https://example.com/?x=%zz",
+      "valid": false
+    },
+    {
+      "raw": "https://example.com/%",
+      "valid": false
+    },
+    {
+      "raw": "https://",
+      "valid": false
+    },
+    {
+      "raw": "javascript:alert(1)",
+      "valid": false
+    },
+    {
+      "raw": "https://example.com/",
+      "valid": false
+    }
+  ],
+  "date_cases": [
+    {
+      "raw": "2024-02-29",
+      "valid": true
+    },
+    {
+      "raw": "2026-02-29",
+      "valid": false
+    },
+    {
+      "raw": "0000-01-01",
+      "valid": false
+    },
+    {
+      "raw": "2026-12-01",
+      "valid": true
+    },
+    {
+      "raw": "2026-2-01",
+      "valid": false
+    }
+  ],
+  "visual_cases": [
+    {
+      "icon": "",
+      "color": "",
+      "valid": true,
+      "want": ""
+    },
+    {
+      "icon": "🏃",
+      "color": "#52c41a",
+      "valid": true,
+      "want": "#52C41A"
+    },
+    {
+      "icon": "👨‍👩‍👧",
+      "color": "#FA8C16",
+      "valid": true,
+      "want": "#FA8C16"
+    },
+    {
+      "icon": "unknown",
+      "color": "#52C41A",
+      "valid": false,
+      "want": ""
+    },
+    {
+      "icon": "🏃",
+      "color": "#000000",
+      "valid": false,
+      "want": ""
+    },
+    {
+      "icon": "🏃",
+      "color": " #52C41A",
+      "valid": false,
+      "want": ""
+    }
+  ],
+  "name_cases": [
+    {
+      "raw": "  成果  ",
+      "want": "成果",
+      "valid": true
+    },
+    {
+      "raw": " é ",
+      "want": "é",
+      "valid": true
+    },
+    {
+      "raw": "é",
+      "want": "é",
+      "valid": true
+    },
+    {
+      "raw": "É",
+      "want": "É",
+      "valid": true
+    },
+    {
+      "raw": "Å",
+      "want": "Å",
+      "valid": true
+    },
+    {
+      "raw": "Å",
+      "want": "Å",
+      "valid": true
+    },
+    {
+      "raw": "각",
+      "want": "각",
+      "valid": true
+    },
+    {
+      "raw": "à̕",
+      "want": "à̕",
+      "valid": true
+    },
+    {
+      "raw": "Ａ",
+      "want": "Ａ",
+      "valid": true
+    },
+    {
+      "raw": "A",
+      "want": "A",
+      "valid": true
+    },
+    {
+      "raw": "﻿A﻿",
+      "want": "﻿A﻿",
+      "valid": true
+    },
+    {
+      "raw": "🏃",
+      "want": "🏃",
+      "valid": true
+    },
+    {
+      "raw": "　",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "a\u0000b",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "éééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "want": "éééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "valid": true
+    },
+    {
+      "raw": "ééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "want": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "valid": true
+    },
+    {
+      "raw": "🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃🏃",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "🫨",
+      "want": "🫨",
+      "valid": true
+    },
+    {
+      "raw": "🫩",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "͸",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "want": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "valid": true
+    },
+    {
+      "raw": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "ᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡᅡ",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "want": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "valid": true
+    },
+    {
+      "raw": "é́́́́́́́́́́́́́́́́́́́́́́́́́́́́́́",
+      "want": "",
+      "valid": false
+    },
+    {
+      "raw": "á́́́́́́́́́́́́́́́́́́́́́́́́́́́́́͏́́́",
+      "want": "á́́́́́́́́́́́́́́́́́́́́́́́́́́́́́͏́́́",
+      "valid": true
+    }
+  ]
+}

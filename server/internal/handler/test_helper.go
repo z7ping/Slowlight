@@ -87,6 +87,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.OutputRecordTag{},
 		&model.SummaryRecordTag{},
 		&model.RecordLink{},
+		&model.RecordIntentReceipt{},
 		&model.WorkSession{},
 		&model.ReminderConfig{},
 		&model.ReminderSession{},

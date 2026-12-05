@@ -3,7 +3,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type RouteAuth = 'public' | 'session' | 'business';
 export type ApiRoute = { method: HttpMethod; path: string; auth: RouteAuth; mcpScope?: string };
 
-export const apiRoutes: readonly ApiRoute[] = [
+const baseApiRoutes: readonly ApiRoute[] = [
   { method: 'GET', path: '/health', auth: 'public' },
   { method: 'GET', path: '/api/version', auth: 'public' },
   { method: 'POST', path: '/api/auth/github/start', auth: 'public' },
@@ -46,6 +46,8 @@ export const apiRoutes: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/tags', auth: 'business', mcpScope: 'mcp:tags:write' },
   { method: 'PUT', path: '/api/tags/:id', auth: 'business', mcpScope: 'mcp:tags:write' },
   { method: 'DELETE', path: '/api/tags/:id', auth: 'business', mcpScope: 'mcp:tags:delete' },
+  { method: 'GET', path: '/api/tags/:id/usage', auth: 'session' },
+  { method: 'POST', path: '/api/tags/undo', auth: 'session' },
   { method: 'GET', path: '/api/tag-links/:entity/:id', auth: 'business', mcpScope: 'mcp:tag-links:read' },
   { method: 'PUT', path: '/api/tag-links/:entity/:id', auth: 'business', mcpScope: 'mcp:tag-links:write' },
   { method: 'GET', path: '/api/tasks', auth: 'business', mcpScope: 'mcp:tasks:read' },
@@ -149,6 +151,39 @@ export const apiRoutes: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/caldav/test', auth: 'session' },
   { method: 'GET', path: '/api/feishu/config', auth: 'session' },
 ];
+
+// Record routes are mounted by the server's shared registration functions.
+export const recordRoutes: readonly ApiRoute[] = [
+  { method: 'POST', path: '/api/sync/record-intents', auth: 'session' },
+  { method: 'GET', path: '/api/sync/record-intents', auth: 'session' },
+  { method: 'GET', path: '/api/record-types', auth: 'session' },
+  { method: 'POST', path: '/api/record-types', auth: 'session' },
+  { method: 'PUT', path: '/api/record-types/:id', auth: 'session' },
+  { method: 'GET', path: '/api/record-sources', auth: 'session' },
+  { method: 'POST', path: '/api/record-sources', auth: 'session' },
+  { method: 'PUT', path: '/api/record-sources/:id', auth: 'session' },
+  { method: 'GET', path: '/api/outputs', auth: 'business', mcpScope: 'mcp:outputs:read' },
+  { method: 'GET', path: '/api/outputs/:id', auth: 'business', mcpScope: 'mcp:outputs:read' },
+  { method: 'GET', path: '/api/outputs/by-request', auth: 'session' },
+  { method: 'POST', path: '/api/outputs', auth: 'session' },
+  { method: 'PUT', path: '/api/outputs/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/outputs/:id', auth: 'session' },
+  { method: 'POST', path: '/api/outputs/:id/restore', auth: 'session' },
+  { method: 'PUT', path: '/api/outputs/:id/links', auth: 'session' },
+  { method: 'GET', path: '/api/summaries', auth: 'business', mcpScope: 'mcp:summaries:read' },
+  { method: 'GET', path: '/api/summaries/:id', auth: 'business', mcpScope: 'mcp:summaries:read' },
+  { method: 'GET', path: '/api/summaries/by-request', auth: 'session' },
+  { method: 'POST', path: '/api/summaries', auth: 'session' },
+  { method: 'PUT', path: '/api/summaries/:id', auth: 'session' },
+  { method: 'DELETE', path: '/api/summaries/:id', auth: 'session' },
+  { method: 'POST', path: '/api/summaries/:id/restore', auth: 'session' },
+  { method: 'PUT', path: '/api/summaries/:id/links', auth: 'session' },
+  { method: 'GET', path: '/api/record-sources/:id/records', auth: 'business', mcpScope: 'mcp:records:ingest' },
+  { method: 'PUT', path: '/api/record-sources/:id/records', auth: 'business', mcpScope: 'mcp:records:ingest' },
+  { method: 'POST', path: '/api/record-sources/:id/records/import', auth: 'business', mcpScope: 'mcp:records:ingest' },
+];
+export const apiRoutes: readonly ApiRoute[] = [...baseApiRoutes, ...recordRoutes];
+
 
 export function routeCommand(route: ApiRoute): { group: string; action: string; params: string[] } {
   const [group, ...tail] = route.path.replace(/^\/api\//, '/').slice(1).split('/');

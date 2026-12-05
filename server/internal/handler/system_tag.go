@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
     "strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -191,15 +192,15 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
 		return
 	}
 
-	// Old callers without conditions remain compatible. The new X08 dialog
-	// sends all four confirmed counts, never an unverified partial subset.
-	fields := []string{"expected_tasks", "expected_habits", "expected_sessions", "expected_reflections"}
+	// Keep old four-count requests valid only when the two new kinds
+	// have no associations. Six-count clients confirm both new kinds together.
+	fields := []string{"expected_tasks", "expected_habits", "expected_sessions", "expected_reflections", "expected_outputs", "expected_summaries"}
 	var expected systemTagUsage
-	provided := 0
+	provided, newProvided := 0, 0
 	for i, key := range fields {
 		raw, ok := c.GetQuery(key)
 		if !ok { continue }
-		provided++
+		if i < 4 { provided++ } else { newProvided++ }
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value < 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "标签关联核对参数无效"})
@@ -210,9 +211,11 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
 		case 1: expected.Habits = value
 		case 2: expected.Sessions = value
 		case 3: expected.Reflections = value
+		case 4: expected.Outputs = value
+		case 5: expected.Summaries = value
 		}
 	}
-	if provided != 0 && provided != len(fields) {
+	if (provided != 0 && provided != 4) || (newProvided != 0 && (newProvided != 2 || provided != 4)) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "标签关联核对参数不完整"})
 		return
 	}
@@ -223,17 +226,20 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效撤销凭据"})
 		return
 	}
-	if undoable && provided != len(fields) {
+	if undoable && provided != 4 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "可撤销删除需要完整的四类关联核对"})
 		return
 	}
 	var undoToken string
-	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-        if provided == len(fields) {
-            current, err := h.usageForTagDB(tx, userID, tag.ID)
-            if err != nil { return err }
-            if current != expected { return errImpactChanged }
+	if err := recordTransaction(h.DB, userID, func(tx *gorm.DB, _ *time.Location) error {
+        current, err := h.usageForTagDB(tx, userID, tag.ID)
+        if err != nil { return err }
+        if current.Outputs > 0 || current.Summaries > 0 {
+            // Integration tokens do not yet have the new-domain write scopes.
+            if c.GetBool(integrationContextKey) { return errRecordTagScope }
+            if newProvided != 2 || !undoable { return errRecordTagInUse }
         }
+        if provided == 4 && current != expected { return errImpactChanged }
         var undoSnap *systemTagDeletionSnapshot
         if undoable {
             var err error
@@ -246,15 +252,29 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
             Update("system_tag_id", nil).Error; err != nil { return err }
         if err := tx.Model(&model.WorkSession{}).Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).
             Update("system_tag_id", nil).Error; err != nil { return err }
+        detachedRecords := false
         var alias model.LegacySystemTagAlias
-        err := tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error
+        err = tx.Where("user_id = ? AND system_tag_id = ?", userID, tag.ID).Take(&alias).Error
         if err == nil {
             if err := tx.Delete(&alias).Error; err != nil { return err }
             var other int64
             if err := tx.Model(&model.LegacySystemTagAlias{}).
                 Where("user_id = ? AND tag_id = ?", userID, alias.TagID).Count(&other).Error; err != nil { return err }
             if other == 0 {
-                if err := guardRecordTagDeletion(tx, userID, alias.TagID); err != nil { return err }
+                if undoable && newProvided == 2 {
+                    if !undoSnap.CanonicalDeleted || undoSnap.CanonicalID != alias.TagID { return errImpactChanged }
+                    var outputs, summaries int64
+                    for _, link := range undoSnap.RecordLinks {
+                        switch link.Kind {
+                        case model.RecordKindOutput: outputs++
+                        case model.RecordKindSummary: summaries++
+                        default: return errRecordConflict
+                        }
+                    }
+                    if outputs != expected.Outputs || summaries != expected.Summaries { return errImpactChanged }
+                    if err := applyRecordTagUndo(tx, userID, alias.TagID, undoSnap.RecordLinks, false); err != nil { return err }
+                    detachedRecords = true
+                } else if err := guardRecordTagDeletion(tx, userID, alias.TagID); err != nil { return err }
                 // Removing a managed label also removes its canonical associations.
                 for _, link := range []interface{}{&model.TaskTag{}, &model.HabitTag{}, &model.WorkSessionTag{}, &model.ReflectionTag{}} {
                     if err := tx.Where("tag_id = ?", alias.TagID).Delete(link).Error; err != nil { return err }
@@ -269,6 +289,11 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
                     Delete(&model.Tag{}).Error; err != nil { return err }
             }
         } else if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
+        // An alias can change independently of the new-domain account lock.
+        // A previously confirmed new-domain detach must actually have run.
+        if undoable && newProvided == 2 && (expected.Outputs > 0 || expected.Summaries > 0) && !detachedRecords {
+            return errImpactChanged
+        }
         if !undoable { return tx.Delete(&tag).Error }
         deleted := tx.Model(&model.SystemTag{}).
             Where("id = ? AND user_id = ?", tag.ID, userID).
@@ -280,11 +305,15 @@ func (h *SystemTagHandler) DeleteSystemTag(c *gin.Context) {
         undoToken = token
         return nil
     }); err != nil {
-        if errors.Is(err, errRecordTagInUse) {
-            c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，暂不可删除"})
+        if errors.Is(err, errRecordTagScope) {
+            c.JSON(http.StatusForbidden, gin.H{"error": "集成令牌缺少成果或总结关联操作权限"})
             return
         }
-        if errors.Is(err, errImpactChanged) {
+        if errors.Is(err, errRecordTagInUse) {
+            c.JSON(http.StatusConflict, gin.H{"error": "标签已关联成果或总结，请使用支持六类关联核对及撤销的客户端"})
+            return
+        }
+        if errors.Is(err, errImpactChanged) || errors.Is(err, errRecordConflict) {
             c.JSON(http.StatusConflict, gin.H{"error": "标签关联已变化，请重新核对删除范围"})
             return
         }

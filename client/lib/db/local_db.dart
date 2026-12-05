@@ -36,7 +36,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 23,
+        version: 24,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -46,7 +46,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 23,
+      version: 24,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -552,7 +552,7 @@ class LocalDb {
         );
       }
     }
-    if (oldVersion < 23) {
+    if (oldVersion < 24) {
       await RecordSchema.ensureTables(db);
     }
   }

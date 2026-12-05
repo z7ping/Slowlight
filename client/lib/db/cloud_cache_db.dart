@@ -44,7 +44,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 9,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -224,10 +224,11 @@ class CloudCacheDb {
       )
     ''');
 
-    await _createSyncIntents(db);
+    await ensureSyncIntents(db);
     await _createReflections(db);
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
+    await ensureRecordSyncProjection(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -310,7 +311,7 @@ class CloudCacheDb {
       }
     }
     if (oldVersion < 2) {
-      await _createSyncIntents(db);
+      await ensureSyncIntents(db);
     }
     if (oldVersion < 3) {
       await _createReflections(db);
@@ -318,12 +319,38 @@ class CloudCacheDb {
     if (oldVersion < 4) {
       await UnifiedTagSchema.ensureTables(db);
     }
-    if (oldVersion < 9) {
+    if (oldVersion < 10) {
       await RecordSchema.ensureTables(db);
+    }
+    if (oldVersion < 11) {
+      await ensureRecordSyncProjection(db);
     }
   }
 
-  Future<void> _createSyncIntents(Database db) async {
+  // Account-scoped cursor commits with the new-domain graph. Remote targets
+  // are not fake local IDs: Cloud Cache has no work_sessions table.
+  static Future<void> ensureRecordSyncProjection(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS record_sync_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        cursor TEXT NOT NULL,
+        last_full_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cloud_record_links (
+        record_kind TEXT NOT NULL CHECK (record_kind IN ('output','summary')),
+        record_id INTEGER NOT NULL,
+        target_kind TEXT NOT NULL CHECK (target_kind IN ('task','habit','session')),
+        target_server_id INTEGER NOT NULL,
+        available INTEGER NOT NULL CHECK (available IN (0,1)),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (record_kind, record_id, target_kind, target_server_id)
+      )
+    ''');
+  }
+
+  static Future<void> ensureSyncIntents(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_intents (
         entity_type TEXT NOT NULL,
@@ -364,6 +391,28 @@ class CloudCacheDb {
       'CREATE INDEX IF NOT EXISTS idx_cloud_reflections_created_at '
       'ON reflections(created_at DESC)',
     );
+  }
+
+  /// Reset only the confirmed record projection, not legacy data or the
+  /// durable outbox. Refuse any pending/unknown/conflicting operation.
+  /// Must be called through the single-flight cloud coordinator.
+  static Future<void> resetRecordProjection(Database db,
+      {required Future<bool> Function() valid}) async {
+    if(!await valid())throw StateError('云端账号已变化');
+    await db.transaction((txn) async {
+      final pending=await txn.query('sync_intents',columns:['entity_local_id'],
+        where:"entity_type IN ('output_records','summary_records')",limit:1);
+      if(pending.isNotEmpty)throw StateError('存在待处理记录操作，不能重置缓存');
+      for(final table in RecordSchema.migrationPrimaryTables){
+        final dirty=await txn.query(table,columns:['id'],
+          where:"sync_status IS NULL OR sync_status <> 'synced' OR server_id IS NULL",limit:1);
+        if(dirty.isNotEmpty)throw StateError('存在未确认记录数据，不能重置缓存');
+      }
+      await txn.delete('cloud_record_links');
+      await RecordSchema.clear(txn);
+      await txn.delete('record_sync_state');
+      if(!await valid())throw StateError('云端账号已变化');
+    });
   }
 
   Future<void> close() async {

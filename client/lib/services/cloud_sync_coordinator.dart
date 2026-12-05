@@ -7,9 +7,12 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
 import '../repositories/cloud_reflection_cache_repository.dart';
+import '../repositories/cloud_record_intent_store.dart';
 import 'api/reflection_api.dart';
 import 'api/task_api.dart';
 import 'auth_service.dart';
+import 'cloud_record_pull.dart';
+import 'cloud_record_intent_sync.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
 import 'sync_service.dart';
@@ -43,6 +46,10 @@ class CloudSyncCoordinator {
   final isSyncing = ValueNotifier<bool>(false);
   final lastIntentRun = ValueNotifier<SyncQueueRunEvidence?>(null);
   bool _intentNetworkUnreachable = false;
+  bool _recordPullFailed = false;
+  // Only for isolated integration until record intents and reconciliation
+  // finish; existing released clients retain their current sync behavior.
+  static const _recordsPreview = bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW');
   SyncQueueRunEvidence? _preflightRun;
   bool get networkUnreachable =>
       _intentNetworkUnreachable || SyncService().lastNetworkUnreachable;
@@ -63,6 +70,7 @@ class CloudSyncCoordinator {
 
   SyncStatusEnum get status {
     if (isSyncing.value) return SyncStatusEnum.syncing;
+    if (_recordPullFailed) return SyncStatusEnum.error;
     final ordinaryStatus = SyncService().status;
     final intents = lastIntentRun.value;
     if (intents != null && (intents.failed > 0 || intents.unknown > 0)) {
@@ -89,6 +97,7 @@ class CloudSyncCoordinator {
     }
     if (_activeAccountId != accountId) {
       _activeAccountId = accountId;
+      _recordPullFailed = false;
       _pendingReadVersion++;
       _intentNetworkUnreachable = false;
       _preflightRun = null;
@@ -249,6 +258,58 @@ class CloudSyncCoordinator {
     }
   }
 
+  Future<void> resetRecordCache({required bool confirmed}) async {
+    if(!confirmed||!_recordsPreview||!DataModeManager().isCloud||isSyncing.value){
+      throw StateError('记录缓存重置未确认或同步正在执行');
+    }
+    isSyncing.value=true;
+    final generation=_generation;
+    try{
+      final accountId=(await AuthService.getUser())?.id;
+      if(accountId==null||!await _isRunValid(accountId:accountId,generation:generation)){
+        throw StateError('云端账号不可用');
+      }
+      final db=await _cache.database;
+      Future<bool> valid() async =>
+        await _isRunValid(accountId:accountId,generation:generation) &&
+        await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
+      await CloudCacheDb.resetRecordProjection(db,valid:valid);
+      if(!await valid())throw StateError('云端账号已变化');
+      _recordPullFailed=true;
+    }finally{
+      isSyncing.value=false;
+      if(_rerunRequested&&DataModeManager().isCloud)unawaited(syncNow());
+    }
+  }
+
+  Future<SyncReconciliationReport> reconcileSentRecords() async {
+    if (!_recordsPreview || !DataModeManager().isCloud || isSyncing.value) {
+      throw StateError('记录核对不可用或同步正在执行');
+    }
+    isSyncing.value=true;
+    final generation=_generation;
+    try{
+      final accountId=(await AuthService.getUser())?.id;
+      if(accountId==null || !await _isRunValid(accountId:accountId,generation:generation)){
+        throw StateError('云端账号不可用');
+      }
+      final db=await _cache.database;
+      Future<bool> valid() async =>
+          await _isRunValid(accountId:accountId,generation:generation) &&
+          await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
+      final store=CloudRecordIntentStore(db,accountId,valid);
+      final report=await CloudRecordIntentSync(store).reconcileSent();
+      await store.requireValid();
+      await refreshStandalonePendingCount();
+      await store.requireValid();
+      return SyncReconciliationReport(verified:report.verified,
+          conflicts:report.conflicts,unknown:report.unknown);
+    }finally{
+      isSyncing.value=false;
+      if(_rerunRequested && DataModeManager().isCloud)unawaited(syncNow());
+    }
+  }
+
   Future<bool> _runOnce(int generation) async {
     final accountId = (await AuthService.getUser())?.id;
     if (accountId == null ||
@@ -320,7 +381,7 @@ class CloudSyncCoordinator {
         .isNotEmpty;
     final preflight = taskIntents.isEmpty ? null : sync.lastQueueRun;
     final canPull = !taskPending && (preflight?.failed ?? 0) == 0;
-    final unknown = Sqflite.firstIntValue(await db.rawQuery(
+    var unknown = Sqflite.firstIntValue(await db.rawQuery(
       "SELECT COUNT(*) FROM sync_intents WHERE entity_type = 'tasks' "
       "AND intent = 'completion' AND value IN ('0:sent', '1:sent')",
     )) ?? 0;
@@ -328,12 +389,34 @@ class CloudSyncCoordinator {
     if (!await _isRunValid(accountId: accountId, generation: generation)) {
       return false;
     }
+    _recordPullFailed = false;
+    if (_recordsPreview && ordinarySucceeded) {
+      try {
+        Future<bool> valid() async =>
+            await _isRunValid(accountId: accountId, generation: generation) &&
+            await CloudRecordPull.accountValid(db, accountId) &&
+            generation == _generation;
+        final store = CloudRecordIntentStore(db, accountId, valid);
+        final records = await CloudRecordIntentSync(store).run();
+        attempted += records.attempted;
+        failed += records.failed;
+        unknown += records.unknown;
+        networkUnreachable |= records.networkUnreachable;
+        await CloudRecordPull.pull(db, accountId, valid: valid);
+        if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
+      } catch (error) {
+        if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
+        _recordPullFailed = true;
+        networkUnreachable |= error is SocketException;
+      }
+    }
+    if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
     _preflightRun = identical(preflight, sync.lastQueueRun) ? null : preflight;
     _intentNetworkUnreachable = networkUnreachable;
     lastIntentRun.value = attempted == 0 && unknown == 0
         ? null
         : SyncQueueRunEvidence(attempted: attempted, failed: failed, unknown: unknown);
-    return ordinarySucceeded && failed == 0;
+    return ordinarySucceeded && failed == 0 && !_recordPullFailed;
   }
 
   Future<bool?> _applyTaskCompletionIntent({
@@ -624,6 +707,7 @@ class CloudSyncCoordinator {
     _pendingReadVersion++;
     _rerunRequested = false;
     _activeAccountId = null;
+    _recordPullFailed = false;
     _preflightRun = null;
     _intentNetworkUnreachable = false;
     lastIntentRun.value = null;

@@ -74,12 +74,15 @@ func TestRecordCoreManualLifecycle(t *testing.T) {
 		if err!=nil || count!=want {t.Fatalf("fact count %d want %d: %v",count,want,err)}
 	}
 	countFacts(1)
+	original:=d
 	d.OccurredAt=nil
 	edited,err:=editManualRecord(db,user.ID,kind,row.ID,1,d)
 	if err!=nil || edited.LocalRevision!=2 || edited.OccurredAt!=nil {t.Fatalf("edit: %+v %v",edited,err)}
 	countFacts(0)
 	if _,err:=editManualRecord(db,user.ID,kind,row.ID,1,d);!errors.Is(err,errRecordConflict){t.Fatalf("stale edit: %v",err)}
 	if _,err:=createManualRecord(db,user.ID,kind,"create-output",d);!errors.Is(err,errRecordConflict){t.Fatalf("replay after edit: %v",err)}
+	replayed,err:=createManualRecord(db,user.ID,kind,"create-output",original)
+	if err!=nil || replayed.ID!=row.ID || replayed.LocalRevision!=2 || replayed.OccurredAt!=nil {t.Fatalf("original replay after edit: %+v %v",replayed,err)}
 	readback,err:=readRecordByRequest(db,user.ID,kind,"create-output")
 	if err!=nil || readback.ID!=row.ID || readback.LocalRevision!=2 {t.Fatalf("readback: %+v %v",readback,err)}
 	deleted,err:=setRecordDeleted(db,user.ID,kind,row.ID,2,0,true)
@@ -117,4 +120,24 @@ func TestRecordCoreExternalOwnership(t *testing.T) {
 	restored,err:=setRecordDeleted(db,user.ID,kind,s.ID,3,1,false)
 	if err!=nil || restored.ID!=s.ID || restored.SourceRevision!=2 || restored.LocalRevision!=4 || restored.DeletedAt!=nil {t.Fatalf("restore: %+v %v",restored,err)}
 	if err:=db.Where("user_id = ? AND source_id = ? AND external_id = ?",user.ID,source.ID,ext).Take(&tombstone).Error;err!=nil {t.Fatal(err)}
+}
+
+
+func TestRecordRequestFingerprintContract(t *testing.T) {
+	d:=recordDraft{TypeID:1,Title:"结果",OccurredDate:"2026-12-01",TagIDs:[]uint{1,2}}
+	want:="v1:32b0189c583fb8b967c71e13463a2a6b12eb289755568b2963261c09a7a8e65a"
+	if got:=recordRequestFingerprint("output",d);got!=want { t.Fatalf("fingerprint %s want %s",got,want) }
+}
+
+func TestRecordTypeVisualPresets(t *testing.T) {
+	db:=beginTx(t,setupTestDB(t))
+	user:=createTestUser(t,db)
+	kind:=model.RecordKindOutput
+	row,err:=saveRecordType(db,user.ID,kind,0,0,recordTypeDraft{Name:"visual",Icon:"📚",Color:"#1890ff"})
+	if err!=nil || row.Color!="#1890FF" || row.Icon!="📚" { t.Fatalf("preset: %+v %v",row,err) }
+	same,err:=saveRecordType(db,user.ID,kind,row.ID,row.Revision,recordTypeDraft{Name:row.Name,Icon:row.Icon,Color:"#1890ff"})
+	if err!=nil || same.Revision!=row.Revision { t.Fatalf("equivalent visual edit: %+v %v",same,err) }
+	for _,d:=range []recordTypeDraft{{Name:"invalid",Icon:"custom"},{Name:"invalid",Color:"#000000"}} {
+		if _,err:=saveRecordType(db,user.ID,kind,0,0,d);!errors.Is(err,errRecordInput){t.Fatalf("invalid preset accepted: %v",err)}
+	}
 }

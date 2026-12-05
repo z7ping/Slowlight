@@ -33,8 +33,9 @@ func main() {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Access-Control-Allow-Credentials", "true")
 		}
+		c.Header("Access-Control-Expose-Headers", "X-Slowlight-Account-ID")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Slowlight-Account-ID")
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(204)
 			return
@@ -110,6 +111,8 @@ func main() {
 		r.POST("/api/tags", integrationTokens.Authorize("mcp:tags:write"), tagHandler.CreateTag)
 		r.PUT("/api/tags/:id", integrationTokens.Authorize("mcp:tags:write"), tagHandler.UpdateTag)
 		r.DELETE("/api/tags/:id", integrationTokens.Authorize("mcp:tags:delete"), tagHandler.DeleteTag)
+		api.GET("/tags/:id/usage", tagHandler.GetDeletionImpact)
+		api.POST("/tags/undo", tagHandler.UndoTagDelete)
 		r.GET("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:read"), tagLinksHandler.Get)
 		r.PUT("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:write"), tagLinksHandler.Put)
 
@@ -245,6 +248,11 @@ func main() {
 			r.HandleContext(c)
 		})
 	}
+
+	// Record APIs use the same session/integration auth and sync transactions.
+	recordHandler := handler.NewRecordSourceHandler(db)
+	handler.RegisterRecordCRUDRoutes(r, integrationTokens, recordHandler)
+	handler.RegisterRecordSourceRoutes(r, integrationTokens, recordHandler)
 
 	caldav.StartCron(db, 5*time.Minute)
 	caldav.SyncOnStartup(db)
