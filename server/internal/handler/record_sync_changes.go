@@ -77,17 +77,19 @@ func loadRecordSyncPage(db *gorm.DB,userID uint,since *time.Time,page *recordSyn
 		}
 		pageQuery:=func(q *gorm.DB)*gorm.DB{
 			q=window(q).Order("id")
-			if page!=nil {q=q.Where("id > ?",page.AfterID).Limit(recordSyncPageSize+1)}
+			if page!=nil {q=q.Where("id > ?",page.AfterID).Limit(recordSyncPageSize+1)}else{q=q.Limit(65)}
 			return q
 		}
 		if page==nil||page.Table=="record_types"{
 			if err:=pageQuery(tx.Model(&model.RecordType{})).Find(&d.Types).Error;err!=nil{return err}
+			if page==nil&&len(d.Types)>64{return errRecordSyncCapacity}
 			if page!=nil&&len(d.Types)>recordSyncPageSize{
 				d.Types=d.Types[:recordSyncPageSize];id:=d.Types[len(d.Types)-1].ID;d.Page.NextAfterID=&id
 			}
 		}
 		if page==nil||page.Table=="record_sources"{
 			if err:=pageQuery(tx.Model(&model.RecordSource{})).Find(&d.Sources).Error;err!=nil{return err}
+			if page==nil&&len(d.Sources)>64{return errRecordSyncCapacity}
 			if page!=nil&&len(d.Sources)>recordSyncPageSize{
 				d.Sources=d.Sources[:recordSyncPageSize];id:=d.Sources[len(d.Sources)-1].ID;d.Page.NextAfterID=&id
 			}
@@ -97,6 +99,7 @@ func loadRecordSyncPage(db *gorm.DB,userID uint,since *time.Time,page *recordSyn
 			if page!=nil&&page.Table!=spec.table{continue}
 			var rows []recordRow
 			if err:=pageQuery(tx.Table(spec.table)).Find(&rows).Error;err!=nil{return err}
+			if page==nil&&len(rows)>64{return errRecordSyncCapacity}
 			if page!=nil&&len(rows)>recordSyncPageSize{
 				rows=rows[:recordSyncPageSize];id:=rows[len(rows)-1].ID;d.Page.NextAfterID=&id
 			}
@@ -149,6 +152,10 @@ func loadRecordSyncPage(db *gorm.DB,userID uint,since *time.Time,page *recordSyn
 		return nil
 	})
 	if err!=nil{return recordSyncDomain{},err}
+	if page==nil {
+		encoded,e:=json.Marshal(d);if e!=nil{return recordSyncDomain{},e}
+		if len(encoded)>recordSyncPageBytes{return recordSyncDomain{},errRecordSyncCapacity}
+	}
 	if page!=nil {
 		// A small number of very large Markdown/notes can exceed the page
 		// budget. Trim complete owner graphs only, never cut an individual row.
