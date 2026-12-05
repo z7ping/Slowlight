@@ -118,7 +118,7 @@ class ReminderLocal {
           'duration_seconds': duration,
           'skipped': skipped ? 1 : 0,
         },
-        where: 'id = ?',
+        where: 'id = ? AND ended_at IS NULL',
         whereArgs: [row['id']],
       );
       if (updated == 1 && !skipped && duration > 0) {
