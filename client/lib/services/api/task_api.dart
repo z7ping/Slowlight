@@ -361,8 +361,11 @@ class TaskApi {
     required bool completed,
     required bool expectedCompleted,
     DateTime? expectedCompletedAt,
+    int? expectedAccountId,
+    Future<void> Function()? beforeSend,
   }) async {
     if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
       return _localApi.setTaskCompletion(
         taskId,
         completed: completed,
@@ -374,6 +377,8 @@ class TaskApi {
     final response = await HttpUtil.patch(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId/complete'),
       headers: headers,
+      expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
       body: json.encode({
         'is_completed': completed,
         'expected_completed': expectedCompleted,

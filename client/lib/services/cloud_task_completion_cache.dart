@@ -1,23 +1,24 @@
 import 'package:sqflite/sqflite.dart';
 
-import '../db/cloud_cache_db.dart';
 import '../models/task.dart';
 import '../repositories/cloud_cache_repository.dart';
 import 'cloud_sync_coordinator.dart';
+import 'sync_service.dart';
 
 /// 将 Cloud 模式下离线的 Task complete/uncomplete 保存为“目标状态”。
 ///
 /// 普通 Task 字段仍通过 sync_queue push；completion 意图由
 /// CloudSyncCoordinator 在普通 push 成功后调用服务端 /complete 对齐。
 class CloudTaskCompletionCache {
-  final CloudCacheDb _cache = CloudCacheDb();
-
   Future<Task> toggle(int publicTaskId) async {
-    final db = await _cache.database;
-    final row = await _findTask(db, publicTaskId);
-    final current = (row['is_completed'] as int? ?? 0) == 1;
-    return _writeTarget(db, row, publicTaskId,
-        completed: !current, expectedCompleted: current);
+    final task = await SyncService().writeCache<Task>((txn, _) async {
+      final row = await _findTask(txn, publicTaskId);
+      final current = (row['is_completed'] as int? ?? 0) == 1;
+      return _writeTarget(txn, row,
+          completed: !current, expectedCompleted: current);
+    });
+    await CloudSyncCoordinator().refreshStandalonePendingCount();
+    return task;
   }
 
   Future<Task> setTarget(
@@ -30,7 +31,7 @@ class CloudTaskCompletionCache {
         (expectedCompleted && expectedCompletedAt == null)) {
       throw ArgumentError('完成状态条件不完整');
     }
-    final db = await _cache.database;
+    final task = await SyncService().writeCache<Task>((db, _) async {
     final row = await _findTask(db, publicTaskId);
     if (((row['is_completed'] as int? ?? 0) == 1) != expectedCompleted) {
       throw StateError('本地缓存中的任务状态已变化');
@@ -41,16 +42,18 @@ class CloudTaskCompletionCache {
         throw StateError('本地缓存中的任务完成记录已变化');
       }
     }
-    return _writeTarget(db, row, publicTaskId,
+    return _writeTarget(db, row,
         completed: completed,
         expectedCompleted: expectedCompleted,
         expectedCompletedAt: expectedCompletedAt);
+    });
+    await CloudSyncCoordinator().refreshStandalonePendingCount();
+    return task;
   }
 
   Future<Task> _writeTarget(
-    Database db,
-    Map<String, Object?> row,
-    int publicTaskId, {
+    Transaction txn,
+    Map<String, Object?> row, {
     required bool completed,
     required bool expectedCompleted,
     DateTime? expectedCompletedAt,
@@ -58,8 +61,14 @@ class CloudTaskCompletionCache {
     final localId = row['id'] as int;
     final now = DateTime.now().toUtc().toIso8601String();
 
-    await db.transaction((txn) async {
-      final changed = await txn.update(
+    final sent = await txn.query('sync_intents',
+        where: "entity_type = 'tasks' AND entity_local_id = ? AND "
+            "intent = 'completion' AND value IN ('0:sent', '1:sent')",
+        whereArgs: [localId], limit: 1);
+    if (sent.isNotEmpty) {
+      throw StateError('上一次任务完成结果尚未确认，请先核对后再修改');
+    }
+    final changed = await txn.update(
         'tasks',
         {
           'is_completed': completed ? 1 : 0,
@@ -68,7 +77,7 @@ class CloudTaskCompletionCache {
           'last_modified': now,
           'sync_status': 'pending',
         },
-        where: 'id = ? AND is_completed = ?'
+        where: 'id = ? AND deleted_at IS NULL AND is_completed = ?'
             '${expectedCompletedAt == null ? '' : ' AND completed_at = ?'}',
         whereArgs: [
           localId,
@@ -92,17 +101,11 @@ class CloudTaskCompletionCache {
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    });
-
-    // The completion intent is sufficient for an already mapped task.
-    // A genuine queued field update/create still runs first. Adding a dummy
-    // PUT would send unrelated cached fields and could overwrite remote edits.
-    await CloudSyncCoordinator().refreshStandalonePendingCount();
-    final tasks = await CloudCacheRepository().getAllTasks();
-    return tasks.firstWhere((task) => task.id == publicTaskId);
+    // Read the exact row while still inside the original account transaction.
+    return CloudCacheRepository().taskByLocalId(txn, localId);
   }
 
-  Future<Map<String, Object?>> _findTask(Database db, int publicTaskId) async {
+  Future<Map<String, Object?>> _findTask(DatabaseExecutor db, int publicTaskId) async {
     final rows = publicTaskId < 0
         ? await db.query(
             'tasks',
