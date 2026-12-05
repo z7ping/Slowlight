@@ -542,6 +542,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Future<void> _ensureRange({bool refreshCached = false}) async {
     if (!mounted || !_hasCurrentMonth ||
         _viewMode == CalendarViewMode.month) return;
+    // Every new visible range invalidates the previous request, even when
+    // the new range is already entirely cached.
+    final version = ++_rangeVersion;
     final months = <int, DateTime>{};
     for (final day in _visibleDays()) {
       final key = _monthKey(day);
@@ -559,13 +562,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
       }
       return;
     }
-    final version = ++_rangeVersion;
     setState(() {
       _rangeLoading = true;
       _rangeFailed = false;
     });
     try {
-      final results = await Future.wait(months.values.map(_monthLoader));
+      final results = await Future.wait(months.values.map((month) async {
+        final data = await _monthLoader(month);
+        if (_monthKey(data.month) != _monthKey(month)) {
+          throw StateError('日历返回月份与请求不一致');
+        }
+        return data;
+      }));
       if (!mounted || version != _rangeVersion) return;
       setState(() {
         for (final data in results) {
@@ -640,7 +648,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }) async {
     final requested = DateTime(_focused.year, _focused.month, 1);
     final version = ++_loadVersion;
+    ++_rangeVersion;
     if (mounted) setState(() {
+      _rangeLoading = false;
+      _rangeFailed = false;
       // Revisiting a tab retains confirmed cells until the next read settles.
       _loading = !(keepCurrent && _hasCurrentMonth);
       _loadFailed = false;
@@ -649,6 +660,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     try {
       final data = await _monthLoader(requested);
       if (!mounted || version != _loadVersion) return;
+      if (_monthKey(data.month) != _monthKey(requested)) {
+        throw StateError('日历返回月份与请求不一致');
+      }
       setState(() {
         _data = data;
         _rangeCache[_monthKey(requested)] = data;
@@ -700,6 +714,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final changeMonth =
         date.year != _focused.year || date.month != _focused.month;
     final cached = changeMonth ? _rangeCache[_monthKey(date)] : null;
+    if (changeMonth) {
+      ++_loadVersion;
+      ++_rangeVersion;
+    }
     setState(() {
       _selected = DateTime(date.year, date.month, date.day);
       if (changeMonth) {
@@ -714,6 +732,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
           _data = cached;
           _loading = false;
           _loadFailed = false;
+          _rangeLoading = false;
+          _rangeFailed = false;
         }
       }
     });

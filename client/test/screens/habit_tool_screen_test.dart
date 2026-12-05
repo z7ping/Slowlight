@@ -240,6 +240,30 @@ class _UnverifiedDeleteRepo extends _P05SingleLogRepo {
 }
 
 void main() {
+  testWidgets('旧式习惯列表跨日触发刷新，不保留昨日打卡状态', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _PlanOrderHabitRepo();
+    var reads = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: HabitToolScreen(
+        repository: repo, todayLogCountLoader: () async => ++reads,
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final before = reads;
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    await tester.pump(midnight.difference(now) + const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(reads, greaterThan(before));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('#450 $platform 计划时间排序、筛选与重新加载', (tester) async {
       debugDefaultTargetPlatformOverride = platform;

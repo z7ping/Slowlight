@@ -236,22 +236,23 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   void _refreshAtNextSlot() {
     _nextSlotRefresh?.cancel();
     final now=DateTime.now();
-    // Refresh the day-scoped ordering at midnight even when the next slot
-    // is later than midnight. Legacy-only lists have no day-scoped order.
-    DateTime? next = _controller.habits.any((h) => h.scheduleRule.isNotEmpty)
-        ? DateTime(now.year, now.month, now.day + 1)
-        : null;
+    // checkedToday is civil-day scoped, including legacy schedules.
+    DateTime next = DateTime(now.year, now.month, now.day + 1);
     for (final habit in _controller.habits) {
       if (habit.scheduleRule.isEmpty) continue;
-      final rule=HabitScheduleRule.fromJson(habit.scheduleRule,
-          legacyFrequency:habit.frequency);
-      final times=rule.nextAfter(now,count:1);
-      final candidate=times.isNotEmpty ? times.first :
-          rule.kind=='goal' ? DateTime(now.year,now.month,now.day+1) : null;
-      if(candidate!=null && (next==null || candidate.isBefore(next)))next=candidate;
+      try {
+        final rule = HabitScheduleRule.fromJson(habit.scheduleRule,
+            legacyFrequency: habit.frequency);
+        if (rule.validationError != null) continue;
+        final times = rule.nextAfter(now, count: 1);
+        if (times.isNotEmpty && times.first.isBefore(next)) next = times.first;
+      } on FormatException {
+        // Invalid imported plans cannot prevent the day refresh.
+      } on TypeError {
+        // Do not invent a plan.
+      }
     }
-    if(next==null)return;
-    final delay=next.difference(now)+const Duration(seconds:2);
+    final delay = next.difference(now) + const Duration(seconds: 2);
     _nextSlotRefresh=Timer(delay, () { if(mounted) unawaited(_reloadHabitsAndSummary()); });
   }
 
@@ -426,15 +427,15 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         content: '确定取消今天「${habit.name}」的打卡？连续天数将重新计算。',
         confirmText: '取消打卡',
       );
-      if (confirmed != true) return;
+      if (confirmed != true || !mounted) return;
       try {
         await _controller.uncheckIn(habit);
         unawaited(_refreshTodayLogCount());
         _message('已取消今天的打卡');
       } catch (_) {
         // The write may have committed before the response was lost.
-        unawaited(_refreshTodayLogCount());
-        _message('取消打卡失败');
+        await _reloadHabitsAndSummary();
+        _message('取消打卡结果未确认，请核对最新记录');
       }
       return;
     }
@@ -478,7 +479,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     if (attempted) {
       // Even a failed ACK may have committed remotely. Re-read the source
       // instead of retaining an old count as though no write happened.
-      unawaited(_refreshTodayLogCount());
+      if (saved) {
+        unawaited(_refreshTodayLogCount());
+      } else {
+        await _reloadHabitsAndSummary();
+      }
     }
     if (saved) {
       _message(date == null ? '已记录「${habit.name}」' : '补卡已记录');
@@ -522,7 +527,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       lastDate: yesterday,
       title: '选择补卡日期',
     );
-    if (date == null) return;
+    if (date == null || !mounted) return;
     await _record(habit, detailed: true, date: date);
   }
 
@@ -537,13 +542,18 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       confirmText: '删除',
       destructive: true,
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     try {
       await _controller.delete(habit);
-      if (_expandedHabitId == habit.id) _expandedHabitId = null;
+      if (!mounted) return;
+      if (_expandedHabitId == habit.id) {
+        setState(() => _expandedHabitId = null);
+      }
+      unawaited(_refreshTodayLogCount());
       _message('习惯已删除');
     } catch (_) {
-      _message('删除习惯失败');
+      await _reloadHabitsAndSummary();
+      _message('删除习惯结果未确认，请核对列表');
     }
   }
 
@@ -1485,7 +1495,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           confirmText: '撤销记录',
           destructive: true,
         );
-        if (confirmed != true) return;
+        if (confirmed != true || !mounted) return;
         var writeAcknowledged = false;
         try {
           await _controller.deleteLog(habit, log.id);
