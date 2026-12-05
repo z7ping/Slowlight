@@ -70,6 +70,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool _resolvedPage=false;
   String? _tagMessage;
   final _scroll=ScrollController();
+  final _filtersKey=GlobalKey();
 
   bool _current(int version)=>mounted&&version==_epoch;
   bool _currentPage(int version,int pageVersion)=>_current(version)&&pageVersion==_timelineEpoch;
@@ -226,6 +227,20 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _partial=false;_next=null;_selection=null;_pageFailed=false;
     });
     await _readFirstPage(_epoch,window);
+  }
+
+  Future<void> _filterAndReveal(String kind) async {
+    final version=_epoch;
+    final pending=_filter(kind:kind,tag:null);
+    final filterVersion=_timelineEpoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target=_filtersKey.currentContext;
+      if(target!=null&&_currentPage(version,filterVersion)&&widget.active){
+        unawaited(Scrollable.ensureVisible(target,alignment:0,
+          duration:MediaQuery.disableAnimationsOf(target)?Duration.zero:const Duration(milliseconds:180)));
+      }
+    });
+    await pending;
   }
 
   Future<void> _more() async {
@@ -420,7 +435,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
 
   Widget _filters(){
     final tagIds=_tags.map((t)=>t.id).toSet();
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    return Column(key:_filtersKey,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':'已载入 ${_rows.length} 条',
         trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null),
       FxSegmented(labels:['全部',for(final kind in ReviewTimelineSelection.kinds)TimelineTypeLabel.labelFor(kind)],
@@ -512,7 +527,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             '${_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null?' · 上次数据':''}'),
           if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_quiet(_coverageLabel(_measure('summary').coverage)),
           _quiet('总结作为复盘材料，不计作成果。'),
-          _action('查看本期总结',()=>_filter(kind:'summary',tag:null)),
+          _action('查看本期总结',_window==null||_resolving?null:()=>_filterAndReveal('summary')),
           const SizedBox(height:SlowlightSpacing.md),
           _quiet('周期回应暂沿用原有入口；不将其他周期的回应冒充本期。'),
           if(_period!=ReviewPeriod.week)_action(responseLabel,()=>widget.onOpenRelated(responseTool)),
