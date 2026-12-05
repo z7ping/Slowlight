@@ -100,6 +100,11 @@ class ReviewWindow {
   bool get periodOpen => _naturalUntil.isAfter(_today);
   bool get isCloud => accountId!=null;
 
+  DateTime calendarInstant(DateTime instant) => _location==null
+      ? instant.toLocal() : tz.TZDateTime.from(instant,_location!);
+  String dayOf(DateTime instant) => LocalTimeBoundary.dateKey(calendarInstant(instant));
+
+
   static DateTime _boundary(DateTime day,tz.Location? location) {
     final value=location==null?
         LocalTimeBoundary.dayStart(day):
