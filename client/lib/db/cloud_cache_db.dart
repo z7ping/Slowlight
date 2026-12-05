@@ -224,7 +224,7 @@ class CloudCacheDb {
       )
     ''');
 
-    await _createSyncIntents(db);
+    await ensureSyncIntents(db);
     await _createReflections(db);
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
@@ -311,7 +311,7 @@ class CloudCacheDb {
       }
     }
     if (oldVersion < 2) {
-      await _createSyncIntents(db);
+      await ensureSyncIntents(db);
     }
     if (oldVersion < 3) {
       await _createReflections(db);
@@ -350,7 +350,7 @@ class CloudCacheDb {
     ''');
   }
 
-  Future<void> _createSyncIntents(Database db) async {
+  static Future<void> ensureSyncIntents(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_intents (
         entity_type TEXT NOT NULL,
