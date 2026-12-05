@@ -16,6 +16,8 @@ class LocalTodayTimelineService {
     await LocalProductCoreSchema.ensureReady();
     final db=await LocalDb().database;
     final range=window.utcRange;
+    final start=LocalTimeBoundary.sqliteSecondBoundary(range.localStart);
+    final end=LocalTimeBoundary.sqliteSecondBoundary(range.localEnd);
     final rows=await db.rawQuery('''
       SELECT 'task_completed' AS kind, COUNT(*) AS count, 0 AS duration_seconds
       FROM tasks
@@ -41,8 +43,7 @@ class LocalTodayTimelineService {
       FROM reflections
       WHERE deleted_at IS NULL AND entry_type='reflection'
         AND created_at>=? AND created_at<?
-    ''',[range.startUtc,range.endUtc,window.firstDay,window.untilDay,
-      range.startUtc,range.endUtc,range.startUtc,range.endUtc,range.startUtc,range.endUtc]);
+    ''',[start,end,window.firstDay,window.untilDay,start,end,start,end,start,end]);
     return ReviewCoreFacts.fromRows(window,rows);
   }
 

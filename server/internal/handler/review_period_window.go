@@ -45,7 +45,7 @@ func validateReviewWindow(fromDay, untilDay, fromUTC, untilUTC string, loc *time
 func (h *ReviewHandler) getReviewCoreWindow(c *gin.Context) {
 	c.Header("Cache-Control","no-store")
 	projection:=c.Query("projection")
-	if c.Query("window_version")!="1" || (projection!="core_counts" && projection!="extended_counts") {
+	if c.Query("window_version")!="1" || (projection!="core_counts" && projection!="extended_counts" && projection!="timeline") {
 		c.JSON(http.StatusBadRequest,gin.H{"code":"review_window_unsupported"})
 		return
 	}
@@ -75,6 +75,10 @@ func (h *ReviewHandler) getReviewCoreWindow(c *gin.Context) {
 	start,end,ok:=validateReviewWindow(fromDay,untilDay,c.Query("from_utc"),c.Query("until_utc"),loc)
 	if !ok {
 		c.JSON(http.StatusBadRequest,gin.H{"code":"review_window_invalid"})
+		return
+	}
+	if projection=="timeline" {
+		h.getReviewFactTimeline(c,account,user.Timezone,fromDay,untilDay,start,end,loc)
 		return
 	}
 	if projection=="extended_counts" {
@@ -130,10 +134,7 @@ func (h *ReviewHandler) getReviewExtendedCounts(c *gin.Context, account uint, ti
 	err:=h.DB.WithContext(c.Request.Context()).Raw(`
 		WITH rest_candidates AS (
 			SELECT duration_seconds,
-				(ended_at>started_at AND duration_seconds>0
-				 AND duration_seconds<=86400
-				 AND ended_at-started_at<=interval '24 hours'
-				 AND floor(extract(epoch FROM ended_at-started_at))=duration_seconds) AS valid
+				(`+reviewRestValidSQL+`) AS valid
 			FROM reminder_rest_facts
 			WHERE user_id=? AND started_at>=? AND started_at<?
 		)
