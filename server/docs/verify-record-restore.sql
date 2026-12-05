@@ -10,16 +10,17 @@ UNION ALL SELECT 'summary_records', count(*) FROM summary_records
 UNION ALL SELECT 'record_external_keys', count(*) FROM record_external_keys
 UNION ALL SELECT 'output_record_tags', count(*) FROM output_record_tags
 UNION ALL SELECT 'summary_record_tags', count(*) FROM summary_record_tags
-UNION ALL SELECT 'record_links', count(*) FROM record_links;
+UNION ALL SELECT 'record_links', count(*) FROM record_links
+UNION ALL SELECT 'record_intent_receipts', count(*) FROM record_intent_receipts;
 
 DO $$
 DECLARE bad bigint;
 BEGIN
   WITH records AS (
-    SELECT user_id,id,type_id,source_id,external_id,deleted_at,'output' AS kind
+    SELECT user_id,id,type_id,source_id,external_id,deleted_at,local_revision,source_revision,'output' AS kind
     FROM output_records
     UNION ALL
-    SELECT user_id,id,type_id,source_id,external_id,deleted_at,'summary'
+    SELECT user_id,id,type_id,source_id,external_id,deleted_at,local_revision,source_revision,'summary'
     FROM summary_records
   ), issues AS (
     SELECT 1 FROM records r LEFT JOIN record_types t
@@ -53,6 +54,9 @@ BEGIN
       ON l.target_kind='habit' AND h.id=l.target_id WHERE h.user_id<>l.user_id
     UNION ALL SELECT 1 FROM record_links l JOIN work_sessions s
       ON l.target_kind='session' AND s.id=l.target_id WHERE s.user_id<>l.user_id
+    UNION ALL SELECT 1 FROM record_intent_receipts i LEFT JOIN records r
+      ON r.user_id=i.user_id AND r.kind=i.kind AND r.id=i.record_id
+      WHERE r.id IS NULL OR r.local_revision<i.local_revision OR r.source_revision<i.source_revision
   ) SELECT count(*) INTO bad FROM issues;
   IF bad <> 0 THEN
     RAISE EXCEPTION 'record restore integrity failed: % violations', bad;
