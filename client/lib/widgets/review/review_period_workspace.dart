@@ -59,6 +59,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   ReviewWindow? _window;
   ReviewOverview? _overview;
   Map<String,ReviewMeasure> _staleMeasures=const {};
+  ReviewOverview? _comparisonCurrent,_comparisonPrevious;
+  bool _comparisonLoading=false,_comparisonFailed=false;
   ReviewTimelineSelection? _selection;
   ReviewTimelineCursor? _next;
   List<ReviewFact> _rows=const [];
@@ -97,6 +99,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _timelineEpoch++;
     setState((){
       _window=null;_overview=null;_staleMeasures=const {};_selection=null;_next=null;_rows=const [];
+      _comparisonCurrent=null;_comparisonPrevious=null;_comparisonLoading=false;_comparisonFailed=false;
       _tags=const [];_kind=null;_tagId=null;_resolvedPage=false;_dirty=true;
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
     });
@@ -125,6 +128,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
       _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;_tagMessage=null;
       _selection=null;_next=null;_pageLoading=false;
+      _comparisonCurrent=null;_comparisonPrevious=null;_comparisonLoading=false;_comparisonFailed=false;
       if(reset){
         _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_resolvedPage=false;_partial=false;
         _kind=null;_tagId=null;_tags=const [];
@@ -149,6 +153,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         _overview=null;_staleMeasures=const {};_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
       }
       _window=window;_resolving=false;
+      _comparisonLoading=window.comparison!=null;
     });
     // Independent sources: a failed tag read or timeline never blocks the
     // confirmed overview. On refresh the previous same-window data stays.
@@ -177,6 +182,30 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       if(_current(version))setState(()=>_overviewFailed=true);
     }finally{
       if(_current(version))setState(()=>_overviewLoading=false);
+    }
+    if(_current(version))await _readComparison(version,window,
+        _overviewFailed?null:_overview);
+  }
+
+  Future<void> _readComparison(int version,ReviewWindow window,ReviewOverview? current) async {
+    final pair=window.comparison;
+    if(pair==null||!_current(version))return;
+    setState((){_comparisonLoading=true;_comparisonFailed=false;});
+    try{
+      final results=await Future.wait<ReviewOverview>([
+        if(current!=null&&_sameWindow(current.window,pair.current))Future.value(current)
+        else widget.loadOverview(pair.current),
+        widget.loadOverview(pair.previous),
+      ]);
+      if(!_current(version))return;
+      if(!_sameWindow(results[0].window,pair.current)||!_sameWindow(results[1].window,pair.previous)){
+        throw StateError('对照周期未确认');
+      }
+      setState((){_comparisonCurrent=results[0];_comparisonPrevious=results[1];});
+    }catch(_){
+      if(_current(version))setState(()=>_comparisonFailed=true);
+    }finally{
+      if(_current(version))setState(()=>_comparisonLoading=false);
     }
   }
 
@@ -542,7 +571,67 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ]);
   }
 
+  int? _comparisonValue(ReviewOverview? overview,String kind){
+    final measure=overview?.measure(kind);
+    if(measure==null||!measure.comparable)return null;
+    return kind=='rest'||kind=='session_ended'?measure.seconds:measure.count;
+  }
+
+  String _comparisonAmount(String kind,int value)=>
+      kind=='rest'||kind=='session_ended'?ActualRest.formatDuration(value):'$value';
+
+  Widget _comparisonPanel(){
+    final window=_window,pair=_window?.comparison;
+    if(window==null||pair==null)return const SizedBox.shrink();
+    final ready=_comparisonCurrent!=null&&_comparisonPrevious!=null;
+    if(window.period==ReviewPeriod.today&&ready&&!_comparisonFailed&&
+        !_metrics.any((m){
+          final a=_comparisonValue(_comparisonCurrent,m.$1);
+          final b=_comparisonValue(_comparisonPrevious,m.$1);
+          return a!=null&&b!=null&&a!=b;
+        }))return const SizedBox.shrink();
+    String range(ReviewWindow w)=>w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}';
+    return Padding(
+      key:const ValueKey('review.period.comparison'),
+      padding:const EdgeInsets.only(bottom:SlowlightSpacing.xl),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const FxSectionHeader(title:'同期对照'),
+        FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            _quiet('本期 ${range(pair.current)} · 上期 ${range(pair.previous)}（各 ${pair.current.days} 天）'),
+            if(pair.current.days!=window.days)_quiet('对照范围按等天数截齐；本期概况保持完整。'),
+            if(_comparisonLoading)_quiet('正在读取对照…')
+            else if(_comparisonFailed)
+              _action('对照读取未确认，重试',()=>_readComparison(_epoch,window,_overviewFailed?null:_overview))
+            else if(ready)...[
+              const SizedBox(height:SlowlightSpacing.md),
+              FxResponsiveFormGrid(minColumnWidth:132,maxColumns:3,children:[
+                for(final metric in _metrics)_comparisonCell(metric.$1,metric.$2),
+              ]),
+              if(_metrics.any((m)=>_comparisonValue(_comparisonCurrent,m.$1)==null||
+                  _comparisonValue(_comparisonPrevious,m.$1)==null))
+                _quiet('未确认或部分来源不参与比较；— 不代表 0。'),
+            ],
+          ])),
+      ]));
+  }
+
+  Widget _comparisonCell(String kind,String label){
+    final current=_comparisonValue(_comparisonCurrent,kind);
+    final previous=_comparisonValue(_comparisonPrevious,kind);
+    final delta=current==null||previous==null?null:current-previous;
+    final value=delta==null?'—':delta==0?'无变化':
+      '${delta>0?'+':'−'}${_comparisonAmount(kind,delta.abs())}';
+    return Column(
+      key:ValueKey('review.period.comparison.$kind'),
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        FxStatCell(value:value,label:label,padding:const EdgeInsets.all(SlowlightSpacing.xs)),
+        _quiet('上期 ${previous==null?'—':_comparisonAmount(kind,previous)} · 本期 ${current==null?'—':_comparisonAmount(kind,current)}'),
+      ]);
+  }
+
   List<Widget> _timelineSlivers()=>[
+    SliverToBoxAdapter(child:_comparisonPanel()),
     SliverToBoxAdapter(child:_filters()),
     SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(_rows[index]),
       childCount:_rows.length)),

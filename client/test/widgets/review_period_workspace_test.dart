@@ -148,4 +148,69 @@ void main(){
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('equal-day comparison uses authoritative counts and does not compare unknown coverage',
+    (tester) async{
+    final calls=<ReviewWindow>[];
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w)async{
+        calls.add(w);
+        final prior=w.firstDay=='2026-11-23';
+        final value=_overview(w,prior?2:5);
+        return ReviewOverview(w,value.core,const ReviewExtendedFacts(
+          output:ReviewMeasure.unavailable(),
+          summary:ReviewMeasure(0,ReviewCoverage.confirmed),
+          rest:ReviewMeasure(0,ReviewCoverage.protocolOnly,seconds:0),
+        ));
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review.period.week')));
+    await tester.pumpAndSettle();
+    final task=find.byKey(const ValueKey('review.period.comparison.task_completed'));
+    await tester.ensureVisible(task);
+    expect(find.descendant(of:task,matching:find.text('+3')),findsOneWidget);
+    final output=find.byKey(const ValueKey('review.period.comparison.output'));
+    final rest=find.byKey(const ValueKey('review.period.comparison.rest'));
+    expect(find.descendant(of:output,matching:find.text('—')),findsOneWidget);
+    expect(find.descendant(of:rest,matching:find.text('—')),findsOneWidget);
+    expect(calls.where((w)=>w.period==ReviewPeriod.week).map((w)=>w.firstDay).toList(),
+      ['2026-11-30','2026-11-23']);
+    expect(calls.where((w)=>w.period==ReviewPeriod.week).map((w)=>w.days).toList(),[6,6]);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('a late comparison cannot replace the newly selected period',
+    (tester) async{
+    final prior=Completer<ReviewOverview>();
+    ReviewWindow? priorWindow;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w){
+        if(w.firstDay=='2026-12-04'){priorWindow=w;return prior.future;}
+        return Future.value(_overview(w,w.firstDay=='2026-11-23'?1:4));
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pump();
+    expect(priorWindow,isNotNull);
+    await tester.tap(find.byKey(const ValueKey('review.period.week')));
+    await tester.pumpAndSettle();
+    final task=find.byKey(const ValueKey('review.period.comparison.task_completed'));
+    expect(find.descendant(of:task,matching:find.text('+3')),findsOneWidget);
+    prior.complete(_overview(priorWindow!,99));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:task,matching:find.text('+3')),findsOneWidget);
+    expect(find.text('−95'),findsNothing);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }
