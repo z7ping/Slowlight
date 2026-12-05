@@ -3,7 +3,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type RouteAuth = 'public' | 'session' | 'business';
 export type ApiRoute = { method: HttpMethod; path: string; auth: RouteAuth; mcpScope?: string };
 
-export const apiRoutes: readonly ApiRoute[] = [
+const baseApiRoutes: readonly ApiRoute[] = [
   { method: 'GET', path: '/health', auth: 'public' },
   { method: 'GET', path: '/api/version', auth: 'public' },
   { method: 'POST', path: '/api/auth/github/start', auth: 'public' },
@@ -152,9 +152,10 @@ export const apiRoutes: readonly ApiRoute[] = [
   { method: 'GET', path: '/api/feishu/config', auth: 'session' },
 ];
 
-// Implemented handlers, not mounted by the production router yet. Move into
-// apiRoutes when P2 sync is released. Preview clients require explicit opt-in.
-export const stagedRecordRoutes: readonly ApiRoute[] = [
+// Record routes are mounted by the server's shared registration functions.
+export const recordRoutes: readonly ApiRoute[] = [
+  { method: 'POST', path: '/api/sync/record-intents', auth: 'session' },
+  { method: 'GET', path: '/api/sync/record-intents', auth: 'session' },
   { method: 'GET', path: '/api/record-types', auth: 'session' },
   { method: 'POST', path: '/api/record-types', auth: 'session' },
   { method: 'PUT', path: '/api/record-types/:id', auth: 'session' },
@@ -181,9 +182,7 @@ export const stagedRecordRoutes: readonly ApiRoute[] = [
   { method: 'PUT', path: '/api/record-sources/:id/records', auth: 'business', mcpScope: 'mcp:records:ingest' },
   { method: 'POST', path: '/api/record-sources/:id/records/import', auth: 'business', mcpScope: 'mcp:records:ingest' },
 ];
-export function availableApiRoutes(env: NodeJS.ProcessEnv): readonly ApiRoute[] {
-  return env.SLOWLIGHT_RECORDS_PREVIEW === '1' ? [...apiRoutes, ...stagedRecordRoutes] : apiRoutes;
-}
+export const apiRoutes: readonly ApiRoute[] = [...baseApiRoutes, ...recordRoutes];
 
 
 export function routeCommand(route: ApiRoute): { group: string; action: string; params: string[] } {

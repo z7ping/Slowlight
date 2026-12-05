@@ -214,4 +214,65 @@ void main() {
     expect((await db.query('record_sources')).single['revision'],2);
   });
 
+  test('projection reset rejects pending operations and retains legacy mappings',() async {
+    await apply(domain(t1,full:true));
+    final store=CloudRecordIntentStore(db,7,() async=>true);
+    final id=(await db.query('summary_records')).single['id'] as int;
+    await store.supplementPending(RecordKind.summary,id,1,note:'pending',tagIds:[1]);
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>true),throwsStateError);
+    expect(await cursor(),t1);
+    expect(await store.pending(),hasLength(1));
+    await db.delete('sync_intents');
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>true),throwsStateError);
+    await db.update('summary_records',{'sync_status':'synced'});
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>false),throwsStateError);
+    expect(await cursor(),t1);
+    await CloudCacheDb.resetRecordProjection(db,valid:() async=>true);
+    expect(await db.query('record_sync_state'),isEmpty);
+    expect(await db.query('summary_records'),isEmpty);
+    expect(await db.query('record_external_keys'),isEmpty);
+    expect(await db.query('cloud_record_links'),isEmpty);
+    expect(await db.query('tags'),hasLength(1));
+    await apply(domain(t2,full:true));
+    expect(await cursor(),t2);
+    expect(await db.query('summary_records'),hasLength(1));
+  });
+
+  test('paged pass freezes first watermark and rejects malformed continuation before cache apply',() async {
+    final calls=<Uri>[];
+    Future<http.Response> get(Uri uri) async {
+      calls.add(uri);
+      final q=uri.queryParameters;
+      final table=q['record_page']!;
+      expect(q['record_since'],t1);
+      expect(q['record_until'],calls.length==1?null:t2);
+      final after=q['record_after'];
+      final d=<String,dynamic>{
+        'version':1,'account_id':7,'server_time':t2,'full':false,
+        'record_types':[],'record_sources':[],'output_records':[],
+        'summary_records':[],'record_external_keys':[],'record_links':[],
+        'page':{'table':table,'next_after_id':null},
+      };
+      if(table=='summary_records'){
+        final id=after=='0'?400:401;
+        d['summary_records']=[{...row,'id':id}];
+        d['record_external_keys']=[{...key,'record_id':id}];
+        if(after=='0')d['page']['next_after_id']=400;
+      }
+      return http.Response(jsonEncode({'record_domain':d}),200);
+    }
+    final result=await CloudRecordPull.fetchPages(7,since:t1,valid:() async=>true,get:get);
+    expect(calls,hasLength(5));
+    expect(result['server_time'],t2);
+    expect(result['summary_records'],hasLength(2));
+    calls.clear();
+    await expectLater(CloudRecordPull.fetchPages(7,since:t1,valid:() async=>true,
+      get:(uri) async {
+        final data=jsonDecode((await get(uri)).body) as Map;
+        data['record_domain']['account_id']=8;
+        return http.Response(jsonEncode(data),200);
+      }),throwsFormatException);
+    expect(await db.query('record_sync_state'),isEmpty);
+  });
+
 }

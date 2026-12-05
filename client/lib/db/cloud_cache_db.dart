@@ -393,6 +393,28 @@ class CloudCacheDb {
     );
   }
 
+  /// Reset only the confirmed record projection, not legacy data or the
+  /// durable outbox. Refuse any pending/unknown/conflicting operation.
+  /// Must be called through the single-flight cloud coordinator.
+  static Future<void> resetRecordProjection(Database db,
+      {required Future<bool> Function() valid}) async {
+    if(!await valid())throw StateError('云端账号已变化');
+    await db.transaction((txn) async {
+      final pending=await txn.query('sync_intents',columns:['entity_local_id'],
+        where:"entity_type IN ('output_records','summary_records')",limit:1);
+      if(pending.isNotEmpty)throw StateError('存在待处理记录操作，不能重置缓存');
+      for(final table in RecordSchema.migrationPrimaryTables){
+        final dirty=await txn.query(table,columns:['id'],
+          where:"sync_status IS NULL OR sync_status <> 'synced' OR server_id IS NULL",limit:1);
+        if(dirty.isNotEmpty)throw StateError('存在未确认记录数据，不能重置缓存');
+      }
+      await txn.delete('cloud_record_links');
+      await RecordSchema.clear(txn);
+      await txn.delete('record_sync_state');
+      if(!await valid())throw StateError('云端账号已变化');
+    });
+  }
+
   Future<void> close() async {
     if (_db != null) {
       await _db!.close();

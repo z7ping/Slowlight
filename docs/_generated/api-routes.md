@@ -2,7 +2,7 @@
 
 <!-- AUTO-GENERATED: scripts/docs/generate.py；禁止手工修改 -->
 
-权威源：`server/cmd/main.go`。本文件只描述实际注册的 HTTP 方法与路径。
+权威源：`server/cmd/main.go` 及其记录路由注册函数。本文件只描述实际注册的 HTTP 方法与路径。
 
 | 方法 | 路径 |
 |---|---|
@@ -152,5 +152,32 @@
 | GET | `/api/caldav/status` |
 | POST | `/api/caldav/test` |
 | GET | `/api/feishu/config` |
+| POST | `/api/sync/record-intents` |
+| GET | `/api/sync/record-intents` |
+| GET | `/api/record-types` |
+| POST | `/api/record-types` |
+| PUT | `/api/record-types/:id` |
+| GET | `/api/record-sources` |
+| POST | `/api/record-sources` |
+| PUT | `/api/record-sources/:id` |
+| GET | `/api/outputs` |
+| GET | `/api/outputs/:id` |
+| GET | `/api/outputs/by-request` |
+| POST | `/api/outputs` |
+| PUT | `/api/outputs/:id` |
+| DELETE | `/api/outputs/:id` |
+| POST | `/api/outputs/:id/restore` |
+| PUT | `/api/outputs/:id/links` |
+| GET | `/api/summaries` |
+| GET | `/api/summaries/:id` |
+| GET | `/api/summaries/by-request` |
+| POST | `/api/summaries` |
+| PUT | `/api/summaries/:id` |
+| DELETE | `/api/summaries/:id` |
+| POST | `/api/summaries/:id/restore` |
+| PUT | `/api/summaries/:id/links` |
+| GET | `/api/record-sources/:id/records` |
+| PUT | `/api/record-sources/:id/records` |
+| POST | `/api/record-sources/:id/records/import` |
 
-共 146 条路由。
+共 173 条路由。

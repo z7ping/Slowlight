@@ -21,7 +21,7 @@ export function readRecordImport(file:string) {
 }
 
 export function registerRecordImportCommand(program:Command):void{
-  const records=program.command('records').description('成果与总结来源导入（预览）');
+  const records=program.command('records').description('成果与总结来源导入');
   records.command('import')
     .description('导入最多 100 条记录；不自动重试；返回逐项回执')
     .argument('<source-id>','绑定来源 ID')

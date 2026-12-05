@@ -258,6 +258,30 @@ class CloudSyncCoordinator {
     }
   }
 
+  Future<void> resetRecordCache({required bool confirmed}) async {
+    if(!confirmed||!_recordsPreview||!DataModeManager().isCloud||isSyncing.value){
+      throw StateError('记录缓存重置未确认或同步正在执行');
+    }
+    isSyncing.value=true;
+    final generation=_generation;
+    try{
+      final accountId=(await AuthService.getUser())?.id;
+      if(accountId==null||!await _isRunValid(accountId:accountId,generation:generation)){
+        throw StateError('云端账号不可用');
+      }
+      final db=await _cache.database;
+      Future<bool> valid() async =>
+        await _isRunValid(accountId:accountId,generation:generation) &&
+        await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
+      await CloudCacheDb.resetRecordProjection(db,valid:valid);
+      if(!await valid())throw StateError('云端账号已变化');
+      _recordPullFailed=true;
+    }finally{
+      isSyncing.value=false;
+      if(_rerunRequested&&DataModeManager().isCloud)unawaited(syncNow());
+    }
+  }
+
   Future<SyncReconciliationReport> reconcileSentRecords() async {
     if (!_recordsPreview || !DataModeManager().isCloud || isSyncing.value) {
       throw StateError('记录核对不可用或同步正在执行');
