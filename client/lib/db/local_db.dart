@@ -36,7 +36,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 24,
+        version: 25,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -46,7 +46,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 24,
+      version: 25,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -284,6 +284,7 @@ class LocalDb {
     await _createWorkSessionsTable(db);
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
+    await _ensureReminderRestIdentity(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -555,6 +556,28 @@ class LocalDb {
     if (oldVersion < 24) {
       await RecordSchema.ensureTables(db);
     }
+    if (oldVersion < 25) await _ensureReminderRestIdentity(db);
+  }
+
+  Future<void> _ensureReminderRestIdentity(Database db) async {
+    final columns = (await db.rawQuery('PRAGMA table_info(reminder_sessions)'))
+        .map((row) => row['name']).toSet();
+    // No backfill: old synced/server_id values do not prove account ownership.
+    for (final entry in <String,String>{
+      'rest_account_id': 'INTEGER',
+      'rest_client_key': 'TEXT',
+      'rest_device_id': 'TEXT',
+      'rest_started_utc': 'TEXT',
+      'rest_ended_utc': 'TEXT',
+    }.entries) {
+      if (!columns.contains(entry.key)) {
+        await db.execute('ALTER TABLE reminder_sessions ADD COLUMN ${entry.key} ${entry.value}');
+      }
+    }
+    await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_reminder_rest_client_key '
+        'ON reminder_sessions(rest_client_key) WHERE rest_client_key IS NOT NULL');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_reminder_rest_account_pending '
+        'ON reminder_sessions(rest_account_id, synced, id)');
   }
 
   Future<void> _createHabitGoalRevisions(Database db) async {
