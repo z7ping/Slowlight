@@ -22,6 +22,8 @@ class TimelineTypeLabel extends StatelessWidget {
     'observation' => '观察',
     'session_ended' => '专注',
     'reflection' => '反思',
+    'output' => '成果',
+    'summary' => '总结',
     _ => '记录',
   };
 
