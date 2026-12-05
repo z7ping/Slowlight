@@ -1446,7 +1446,7 @@ void main() {
     var patchCount = 0;
     await http.runWithClient(() async {
       expect(await CloudSyncCoordinator().syncNow(), isFalse);
-      expect((await db.query('sync_intents')).single['value'], '1:sent');
+      expect((await db.query('sync_intents')).single['value'], '1');
     }, () => MockClient((request) async {
       if (request.method == 'PATCH') {
         patchCount++;
