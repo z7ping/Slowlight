@@ -5,6 +5,7 @@ import 'package:slowlight/db/local_behavior_event_schema.dart';
 import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/db/local_product_core_schema.dart';
 import 'package:slowlight/services/local_today_timeline_service.dart';
+import 'package:slowlight/models/review_window.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../helpers/isolated_test_db.dart';
@@ -158,6 +159,55 @@ void main() {
     await expectLater(
       service.getPeriodTimeline(period: 'month', limit: 41), throwsRangeError,
     );
+  });
+
+  test('versioned core counts use actual records, civil habit date and full totals', () async {
+    final db=await LocalDb().database;
+    final day=DateTime(2026,8,21);
+    final from=day.toUtc().toIso8601String();
+    final until=DateTime(2026,8,22).toUtc().toIso8601String();
+    final later=DateTime(2026,8,24,12).toUtc().toIso8601String();
+    final list=await db.insert('lists',{'name':'review','created_at':from,'updated_at':from});
+    Future<int> task(String stamp,{int complete=1,String? deleted})=>db.insert('tasks',{
+      'list_id':list,'title':'task','is_completed':complete,'completed_at':stamp,
+      'output_level':'S','created_at':from,'updated_at':from,'deleted_at':deleted,
+    });
+    await task(from);await task(until);await task(from,complete:0);await task(from,deleted:from);
+    final habit=await db.insert('habits',{'name':'read','created_at':from,'updated_at':from});
+    for(final key in ['a','b']){
+      await db.insert('habit_logs',{'habit_id':habit,'date':'2026-08-21',
+        'occurrence_key':key,'created_at':later});
+    }
+    await db.insert('habit_logs',{'habit_id':habit,'date':'2026-08-22',
+      'occurrence_key':'c','created_at':from});
+    Future<void> session(String type,int seconds,String? ended) async {
+      await db.insert('work_sessions',{'session_type':type,'started_at':from,
+        'ended_at':ended,'duration_sec':seconds,'created_at':from});
+    }
+    final finish=day.add(const Duration(minutes:2)).toUtc().toIso8601String();
+    await session('work',81,finish);
+    await session('work',0,finish);
+    await session('work',30,null);
+    await session('work',30,until);
+    await session('break',60,finish);
+    for(var i=0;i<45;i++){
+      await db.insert('reflections',{'entry_type':'observation','content':'o',
+        'created_at':from,'updated_at':from});
+    }
+    await db.insert('reflections',{'entry_type':'observation','content':'deleted',
+      'created_at':from,'updated_at':from,'deleted_at':from});
+    await db.insert('reflections',{'entry_type':'reflection','content':'r',
+      'created_at':from,'updated_at':from});
+    final window=ReviewWindow.resolve(ReviewPeriod.custom,now:day,
+      customStart:'2026-08-21',customEnd:'2026-08-21');
+    final facts=await LocalTodayTimelineService().getCoreFacts(window);
+    expect(facts.taskCount,1);
+    expect(facts.habitCount,2);
+    expect(facts.focusCount,1);
+    expect(facts.focusSeconds,81);
+    expect(facts.observationCount,45);
+    expect(facts.reflectionCount,1);
+    expect(facts.counts.containsKey('output'),isFalse);
   });
 
 }
