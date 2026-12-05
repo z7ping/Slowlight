@@ -1,0 +1,151 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/models/review_core_facts.dart';
+import 'package:slowlight/models/review_overview.dart';
+import 'package:slowlight/models/review_timeline.dart';
+import 'package:slowlight/models/review_window.dart';
+import 'package:slowlight/models/tag.dart';
+import 'package:slowlight/ui/fx.dart';
+import 'package:slowlight/widgets/review/review_period_workspace.dart';
+
+import '../support/fx_test_host.dart';
+
+Future<ReviewWindow> _window(ReviewPeriod period,{
+  DateTime? now,String? customStart,String? customEnd,
+}) async=>ReviewWindow.resolve(period,now:DateTime(2026,12,5,12),
+    customStart:customStart,customEnd:customEnd);
+
+ReviewOverview _overview(ReviewWindow window,int tasks)=>ReviewOverview(
+  window,
+  ReviewCoreFacts.fromRows(window,[
+    for(final kind in ReviewCoreFacts.kinds)
+      {'kind':kind,'count':kind=='task_completed'?tasks:0,'duration_seconds':0},
+  ]),
+  const ReviewExtendedFacts(
+    output:ReviewMeasure(0,ReviewCoverage.confirmed),
+    summary:ReviewMeasure(0,ReviewCoverage.confirmed),
+    rest:ReviewMeasure(0,ReviewCoverage.confirmed,seconds:0),
+  ),
+);
+
+Future<ReviewTimelineSelection> _selection(ReviewWindow w,{String? kind,int? tagId}) async=>
+  ReviewTimelineSelection(w,kind:kind,tagId:tagId,
+    extendedCoverage:ReviewCoverage.confirmed,modeGeneration:0);
+
+Map<String,Object?> _row(ReviewTimelineSelection s,int id,String kind,{
+  String title='事实',bool invalid=false,
+})=>{'kind':kind,'fact_id':id,'entity_id':id,'day':s.window.lastDay,
+  'source_day':s.window.lastDay,'period_end':'','occurred_at':null,'sort_at':'',
+  'title':title,'duration_seconds':kind=='rest'?1:0,
+  'type_name':'','source_name':'','invalid_rest':invalid};
+
+Future<void> _pumpHost(WidgetTester tester,Widget workspace,{
+  Size size=const Size(360,800),double scale=1.3,
+  TargetPlatform platform=TargetPlatform.android,
+}) async{
+  debugDefaultTargetPlatformOverride=platform;
+  tester.view.devicePixelRatio=1;
+  tester.view.physicalSize=size;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(buildFxTestHost(
+    home:Scaffold(body:workspace),
+    builder:(context,child)=>MediaQuery(
+      data:MediaQuery.of(context).copyWith(textScaler:TextScaler.linear(scale),
+        disableAnimations:true),child:child!),
+  ));
+  await tester.pump();
+}
+
+void main(){
+  testWidgets('period switch rejects late overview; custom date controls and confirmed zero stay distinct',
+    (tester) async {
+    final pending=Completer<ReviewOverview>();
+    ReviewWindow? oldWindow;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w){
+        if(w.period==ReviewPeriod.today){oldWindow=w;return pending.future;}
+        return Future.value(_overview(w,7));
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ));
+    await tester.pump(const Duration(milliseconds:200));
+    expect(oldWindow,isNotNull);
+    final week=find.byKey(const ValueKey('review.period.week'));
+    await tester.tap(week);
+    await tester.pumpAndSettle();
+    final taskMetric=find.byKey(const ValueKey('review.period.metric.task_completed'));
+    expect(find.descendant(of:taskMetric,matching:find.text('7')),findsOneWidget);
+    pending.complete(_overview(oldWindow!,99));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:taskMetric,matching:find.text('7')),findsOneWidget);
+    expect(find.text('99'),findsNothing);
+    final custom=find.byKey(const ValueKey('review.period.custom'));
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    await tester.pumpAndSettle();
+    expect(find.text('开始'),findsOneWidget);
+    expect(find.text('结束'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('invalid empty first page remains partial and can load its next raw cursor',
+    (tester) async{
+    var calls=0;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w)async=>_overview(w,0),
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async{
+        calls++;
+        if(before==null)return ReviewTimelinePage.fromRows(s,[
+          for(var i=limit;i>0;i--)_row(s,i,'rest',invalid:true),
+        ],limit:limit,hasMore:true,allowInvalidLocalRest:true);
+        expect(before.kind,'rest');
+        return ReviewTimelinePage.fromRows(s,[_row(s,1,'output',title:'下一页成果')],
+          limit:limit,hasMore:false,before:before);
+      },
+    ));
+    await tester.pumpAndSettle();
+    final more=find.byKey(const ValueKey('review.period.more'));
+    await tester.scrollUntilVisible(more,250,scrollable:find.byType(Scrollable).first);
+    expect(find.text('没有符合条件的记录'),findsNothing);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(calls,2);
+    expect(find.text('下一页成果'),findsOneWidget);
+    expect(more,findsNothing);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('wide workspace keeps unknown measures as dashes and preserves native tools',
+    (tester) async{
+    String? opened;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(tool)=>opened=tool,resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],
+      loadOverview:(w)async=>ReviewOverview(w,null,ReviewExtendedFacts.unavailable),
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,720),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    final metric=find.byKey(const ValueKey('review.period.metric.task_completed'));
+    expect(find.descendant(of:metric,matching:find.text('—')),findsOneWidget);
+    expect(find.descendant(of:metric,matching:find.text('0')),findsNothing);
+    final legacy=find.widgetWithText(FxButton,'近 30 天');
+    await tester.ensureVisible(legacy);
+    await tester.tap(legacy);
+    await tester.pumpAndSettle();
+    expect(opened,'rolling');
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+}
