@@ -659,7 +659,9 @@ void main() {
     }));
     expect(requests, 1);
     expect(await db.query('sync_queue'), hasLength(1));
-    expect(SyncService().status, SyncStatusEnum.error);
+    expect(SyncService().status, SyncStatusEnum.idle);
+    expect(SyncService().lastQueueRun, isNull);
+    expect(SyncService().lastError, isNull);
   });
 
   test('在途打卡禁止撤销，原回执确认后可按精确远端 ID 撤销', () async {
@@ -1363,6 +1365,180 @@ void main() {
         where: 'id = ?', whereArgs: [logId])).single;
     expect(row['sync_status'], 'conflict');
     expect(row['note'], '本地记录');
+  });
+
+  test('普通批量同步与手动同步共用一把执行锁', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': 123,
+      'operation': 'update', 'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var writes = 0;
+    SyncService().debugQueuePush = (_, __) async {
+      writes++;
+      entered.complete();
+      await release.future;
+    };
+    final pending = SyncService().syncBatch();
+    await entered.future;
+    try {
+      expect(await SyncService().manualSync(), isFalse);
+      await SyncService().syncBatch();
+      expect(writes, 1);
+    } finally {
+      release.complete();
+      await pending;
+    }
+    expect(await db.query('sync_queue'), isEmpty);
+  });
+
+  test('普通待同步队列未清空时不能 Pull 或报告全部完成', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    for (var i = 0; i < 51; i++) {
+      await db.insert('sync_queue', {
+        'entity_type': 'lists', 'entity_local_id': i + 100,
+        'operation': 'update', 'created_at': remoteTime, 'updated_at': remoteTime,
+      });
+    }
+    var pushes = 0;
+    var reads = 0;
+    SyncService().debugQueuePush = (_, __) async { pushes++; };
+    await http.runWithClient(() async {
+      expect(await SyncService().manualSync(), isFalse);
+      expect(SyncService().pendingCount, 1);
+      expect(await db.query('sync_queue'), hasLength(1));
+      expect(pushes, 50);
+      expect(reads, 0);
+      expect(await SyncService().manualSync(), isTrue);
+      expect(SyncService().pendingCount, 0);
+    }, () => MockClient((request) async {
+      reads++;
+      return emptyCloudPull(request);
+    }));
+    expect(pushes, 51);
+    expect(reads, greaterThan(0));
+  });
+
+  test('远端冲突选择与队列清理同事务，清理失败时保留原记录', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final id = await db.insert('lists', {
+      'server_id': 501, 'name': '本地内容', 'sync_status': 'conflict',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        entityServerId: 501, operation: 'update');
+    await db.update('lists', {'sync_status': 'conflict'},
+        where: 'id = ?', whereArgs: [id]);
+    await db.execute("""
+      CREATE TRIGGER reject_conflict_ack BEFORE DELETE ON sync_queue
+      BEGIN SELECT RAISE(ABORT, 'test rollback'); END
+    """);
+    expect(await SyncService().resolveConflict(id, entityType: 'lists',
+        keepLocal: false, serverVersion: {
+          'id': 501, 'name': '远端内容', 'icon': '📋',
+          'color': '#1890ff', 'is_inbox': false,
+        }), isFalse);
+    expect((await db.query('lists')).single['name'], '本地内容');
+    expect((await db.query('lists')).single['sync_status'], 'conflict');
+    expect(await db.query('sync_queue'), hasLength(1));
+  });
+
+  test('选择远端存在的清单清除本地删除墓碑并原子清队列', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final id = await db.insert('lists', {
+      'server_id': 501, 'name': '待删除', 'sync_status': 'conflict',
+      'deleted_at': remoteTime, 'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        entityServerId: 501, operation: 'delete');
+    expect(await SyncService().resolveConflict(id, entityType: 'lists',
+        keepLocal: false, serverVersion: {
+          'id': 501, 'name': '远端清单', 'icon': '📋',
+          'color': '#1890ff', 'is_inbox': false,
+        }), isTrue);
+    final row = (await db.query('lists')).single;
+    expect(row['deleted_at'], isNull);
+    expect(row['name'], '远端清单');
+    expect(await db.query('sync_queue'), isEmpty);
+    expect(SyncService().pendingCount, 0);
+  });
+
+  test('完成请求已发送但未确认时，不允许新切换覆盖原意图', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final list = await db.insert('lists', {
+      'server_id': 501, 'name': '清单',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await db.insert('tasks', {
+      'server_id': 901, 'list_id': list, 'title': '任务',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await CloudTaskCompletionCache().toggle(901);
+    await db.update('sync_intents', {'value': '1:sent'});
+    await expectLater(CloudTaskCompletionCache().toggle(901), throwsStateError);
+    expect((await db.query('sync_intents')).single['value'], '1:sent');
+    expect((await db.query('tasks')).single['is_completed'], 1);
+  });
+
+  test('任务完成 PATCH 发送前凭据变化时不使用其他账号写入', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final list = await db.insert('lists', {
+      'server_id': 501, 'name': '清单',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await db.insert('tasks', {
+      'server_id': 901, 'list_id': list, 'title': '任务',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await CloudTaskCompletionCache().toggle(901);
+    var patchCount = 0;
+    await http.runWithClient(() async {
+      expect(await CloudSyncCoordinator().syncNow(), isFalse);
+      expect((await db.query('sync_intents')).single['value'], '1');
+    }, () => MockClient((request) async {
+      if (request.method == 'PATCH') {
+        patchCount++;
+        return jsonResponse({});
+      }
+      expect(request.url.path, endsWith('/tasks/901'));
+      setCloudToken(cloudUserId + 1);
+      return jsonResponse({
+        'id': 901, 'list_id': 501, 'title': '任务',
+        'is_completed': false, 'created_at': remoteTime,
+      });
+    }));
+    expect(patchCount, 0);
+  });
+
+  test('观察补交期间意图变化时旧 ACK 不清除新意图', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await CloudReflectionCacheRepository().createPending(
+        content: '观察', entryType: 'observation', context: const {},
+        clientRequestId: 'old-request');
+    await http.runWithClient(() async {
+      expect(await CloudSyncCoordinator().syncNow(), isFalse);
+      expect((await db.query('sync_intents')).single['value'],
+          contains('new-request'));
+      expect((await db.query('reflections')).single['sync_status'], 'pending');
+    }, () => MockClient((request) async {
+      if (!request.url.path.endsWith('/reflections')) return emptyCloudPull(request);
+      await db.update('sync_intents', {
+        'value': '{"client_request_id":"new-request","tag_ids":[]}',
+      });
+      return jsonResponse({
+        'id': 701, 'content': '观察', 'entry_type': 'observation',
+        'created_at': remoteTime,
+      }, 201);
+    }));
   });
 
   test('保留既有 SyncService 公开能力', () {

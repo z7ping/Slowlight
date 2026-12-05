@@ -182,10 +182,22 @@ class CloudReflectionCacheRepository {
   Future<void> markCreateSynced(
     Database db,
     int localId,
-    ReflectionEntry remote,
-  ) async {
+    ReflectionEntry remote, {
+    Map<String, Object?>? expectedIntent,
+    Future<bool> Function()? valid,
+  }) async {
     final values = _remoteValues(remote);
     await db.transaction((txn) async {
+      if (valid != null && !await valid()) throw StateError('回应回执已过期');
+      if (expectedIntent != null) {
+        final intents = await txn.query('sync_intents',
+            where: 'entity_type = ? AND entity_local_id = ? AND intent = ?',
+            whereArgs: ['reflections', localId, 'create'], limit: 1);
+        if (intents.isEmpty || !const ['value', 'updated_at', 'created_at']
+            .every((key) => intents.single[key] == expectedIntent[key])) {
+          throw StateError('待补交回应意图已变化');
+        }
+      }
       final current=await txn.query('reflections',columns:['server_id','content','question_id','entry_type'],
         where:'id = ?',whereArgs:[localId],limit:1);
       if(current.isEmpty||
@@ -211,6 +223,7 @@ class CloudReflectionCacheRepository {
         where: 'entity_type = ? AND entity_local_id = ? AND intent = ?',
         whereArgs: ['reflections', localId, 'create'],
       );
+      if (valid != null && !await valid()) throw StateError('回应回执已过期');
     });
   }
 

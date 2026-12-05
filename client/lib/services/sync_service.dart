@@ -185,6 +185,8 @@ class SyncService extends ChangeNotifier {
   bool _initialized = false;
   int? _initializedAccountId;
   bool _reconciling = false;
+  bool _queueRunning = false;
+  int? _initializedGeneration;
 
   @visibleForTesting
   Future<Map<String, dynamic>?> Function(
@@ -231,18 +233,20 @@ class SyncService extends ChangeNotifier {
   /// Reconcile only failed/uncertain queue entries against authoritative
   /// remote GETs. Never replay an ambiguous request. A verified record is
   /// removed only if its queue row is still the same as when we read it.
-  Future<SyncReconciliationReport> reconcileFailedWrites() async {
+  Future<SyncReconciliationReport> reconcileFailedWrites({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     _requireCloudMode();
-    if (isSyncing || _reconciling) {
+    if (_queueRunning || _reconciling) {
       throw StateError('同步或远端核对正在执行，请完成后重试');
     }
     _reconciling = true;
     try {
-    final generation = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
     if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
-    await _requireQueueScope(db, accountId, generation);
+    await _initScope(db, accountId, generation);
     final queued = await db.query('sync_queue',
       where: "retry_count > 0 OR (last_error IS NOT NULL AND last_error != '')",
       orderBy: 'created_at ASC');
@@ -370,23 +374,35 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<void> init({bool startPeriodic = true}) async {
-    await _db.database;
-    final accountId = _db.currentAccountId;
-    if (!_initialized || _initializedAccountId != accountId) {
-      _lastQueueRun = null;
-      _lastNetworkUnreachable = false;
-      _lastError = null;
-      _status = SyncStatusEnum.idle;
-      _deviceId = await ensureDeviceId();
-      _pendingCount = await _getQueueCount();
-      _initialized = true;
-      _initializedAccountId = accountId;
-      // A new account must not inherit the previous account's error or
-      // partial-result badge while its own queue is being initialized.
-      notifyListeners();
-    }
+    _requireCloudMode();
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
+    final db = await _db.database;
+    await _initScope(db, accountId, generation);
     _periodicTimer?.cancel();
     if (startPeriodic && DataModeManager().isCloud) _startPeriodicSync();
+  }
+
+  Future<void> _initScope(Database db, int accountId, int generation) async {
+    await _requireQueueScope(db, accountId, generation);
+    if (_initialized && _initializedAccountId == accountId &&
+        _initializedGeneration == generation) return;
+    final device = await ensureDeviceId();
+    final count = await _countQueue(db);
+    await _requireQueueScope(db, accountId, generation);
+    if (_initialized && _initializedAccountId == accountId &&
+        _initializedGeneration == generation) return;
+    _lastQueueRun = null;
+    _lastNetworkUnreachable = false;
+    _lastError = null;
+    _status = SyncStatusEnum.idle;
+    _deviceId = device;
+    _pendingCount = count;
+    _initialized = true;
+    _initializedAccountId = accountId;
+    _initializedGeneration = generation;
+    notifyListeners();
   }
 
   /// Mutate the original account's cache and queue in one SQLite transaction.
@@ -411,13 +427,15 @@ class SyncService extends ChangeNotifier {
       return value;
     });
     await _requireQueueScope(db, accountId, generation);
-    if (!_initialized || _initializedAccountId != accountId) {
+    if (!_initialized || _initializedAccountId != accountId ||
+        _initializedGeneration != generation) {
       _lastQueueRun = null;
       _lastNetworkUnreachable = false;
       _lastError = null;
       _status = SyncStatusEnum.idle;
       _initialized = true;
       _initializedAccountId = accountId;
+      _initializedGeneration = generation;
     }
     _deviceId = deviceId;
     _pendingCount = count;
@@ -499,43 +517,52 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<bool> manualSync() =>
-      DataModeManager().isCloud ? _doSync() : Future.value(false);
+  Future<bool> manualSync({int? expectedAccountId, int? expectedGeneration}) =>
+      _runQueue(limit: 50, pull: true, expectedAccountId: expectedAccountId,
+          expectedGeneration: expectedGeneration);
 
-  Future<bool> _doSync() async {
-    if (!DataModeManager().isCloud ||
-        _status == SyncStatusEnum.syncing || _reconciling) {
+  Future<bool> _doSync() => _runQueue(limit: 50, pull: true);
+
+  /// One execution lock, independent of the account's display state.
+  /// A new account can initialize its own display while an old run unwinds,
+  /// but cannot start another queue processor until the old one has exited.
+  Future<bool> _runQueue({required int limit, required bool pull,
+      int? expectedAccountId, int? expectedGeneration}) async {
+    if (!DataModeManager().isCloud || _queueRunning || _reconciling) {
       return false;
     }
-    await init(startPeriodic: false);
-    if (_reconciling || _status == SyncStatusEnum.syncing) return false;
-    _status = SyncStatusEnum.syncing;
-    _lastError = null;
-    _lastQueueRun = null;
-    _lastNetworkUnreachable = false;
-    notifyListeners();
+    _queueRunning = true;
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    int? accountId = expectedAccountId;
     try {
-      final generation = DataModeManager().generation;
-      final accountId = (await AuthService.getUser())?.id;
-      if (accountId == null) throw StateError('云端账号未确认');
+      accountId ??= (await AuthService.getUser())?.id;
+      if (accountId == null || !await _scopeMatches(accountId, generation)) {
+        return false;
+      }
       final db = await _db.database;
+      await _initScope(db, accountId, generation);
       await _requireQueueScope(db, accountId, generation);
+      _periodicTimer?.cancel();
+      _status = SyncStatusEnum.syncing;
+      _lastError = null;
+      _lastQueueRun = null;
+      _lastNetworkUnreachable = false;
+      notifyListeners();
+
       String? firstFailure;
       var attempted = 0;
       var failed = 0;
-      for (final item in await _orderedQueue(db, 50)) {
+      for (final item in await _orderedQueue(db, limit)) {
         attempted++;
         final failure = await _processQueueItem(db, item, accountId, generation);
         await _requireQueueScope(db, accountId, generation);
         if (failure != null) failed++;
         firstFailure ??= failure;
       }
-      final count = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM sync_queue')) ?? 0;
+      final count = await _countQueue(db);
       await _requireQueueScope(db, accountId, generation);
       _pendingCount = count;
-      _lastQueueRun = SyncQueueRunEvidence(
-        attempted: attempted, failed: failed,
-      );
+      _lastQueueRun = SyncQueueRunEvidence(attempted: attempted, failed: failed);
       if (firstFailure != null) {
         _status = SyncStatusEnum.error;
         _lastError = '本轮处理 $attempted 项，其中 $failed 项未完成；'
@@ -543,26 +570,67 @@ class SyncService extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      await pullFromServer(expectedAccountId: accountId);
-      final unresolved = await getAllConflicts();
-      if (unresolved.isNotEmpty) {
-        _status = SyncStatusEnum.error;
-        _lastError = '仍有 ${unresolved.length} 项同步冲突待处理';
-        notifyListeners();
-        return false;
+      if (pull) {
+        // Bounded push must finish all ordinary writes before pulling over them.
+        if (count > 0) {
+          _status = SyncStatusEnum.idle;
+          notifyListeners();
+          return false;
+        }
+        await pullFromServer(expectedAccountId: accountId,
+            expectedGeneration: generation);
+        await _requireQueueScope(db, accountId, generation);
+        var conflicts = 0;
+        for (final table in conflictEntityTypes) {
+          conflicts += Sqflite.firstIntValue(await db.rawQuery(
+              "SELECT COUNT(*) FROM $table WHERE sync_status = 'conflict'")) ?? 0;
+        }
+        final remaining = await _countQueue(db);
+        await _requireQueueScope(db, accountId, generation);
+        _pendingCount = remaining;
+        if (conflicts > 0) {
+          _status = SyncStatusEnum.error;
+          _lastError = '仍有 $conflicts 项同步冲突待处理';
+          notifyListeners();
+          return false;
+        }
       }
       _status = SyncStatusEnum.idle;
       notifyListeners();
-      return true;
+      return !pull || _pendingCount == 0;
     } catch (e) {
-      if (e is SocketException) _lastNetworkUnreachable = true;
-      _status = SyncStatusEnum.error;
-      _lastError = e.toString();
-      // The original account may no longer be available; do not read a new queue here.
-      notifyListeners();
+      if (accountId != null && await _scopeMatches(accountId, generation) &&
+          _initializedAccountId == accountId &&
+          _initializedGeneration == generation) {
+        if (e is SocketException) _lastNetworkUnreachable = true;
+        _status = SyncStatusEnum.error;
+        _lastError = e.toString();
+        notifyListeners();
+      } else if (_initializedAccountId == accountId &&
+          _initializedGeneration == generation) {
+        // Clear only the old display; never overwrite a newer scope's state.
+        _initialized = false;
+        _lastQueueRun = null;
+        _lastError = null;
+        _lastNetworkUnreachable = false;
+        _pendingCount = 0;
+        _status = SyncStatusEnum.idle;
+        notifyListeners();
+      }
       return false;
+    } finally {
+      _queueRunning = false;
     }
   }
+
+  Future<bool> _scopeMatches(int accountId, int generation) async {
+    final user = await AuthService.getUser();
+    return DataModeManager().isCloud &&
+        DataModeManager().generation == generation && user?.id == accountId;
+  }
+
+  Future<int> _countQueue(DatabaseExecutor db) async =>
+      Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM sync_queue')) ?? 0;
 
   Future<void> _requireQueueScope(Database db, int accountId, int generation) async {
     final user = await AuthService.getUser();
@@ -755,7 +823,9 @@ class SyncService extends ChangeNotifier {
           : '$table #$localId 同步期间发生新修改，旧回执未清除新队列';
     } catch (e) {
       active = false;
-      if (e is SocketException) _lastNetworkUnreachable = true;
+      if (e is SocketException && await _scopeMatches(accountId, generation)) {
+        _lastNetworkUnreachable = true;
+      }
       final retries = (item['retry_count'] as int? ?? 0) + 1;
       final errorText = e.toString();
       final confirmedRejection =
@@ -1220,12 +1290,6 @@ class SyncService extends ChangeNotifier {
     return created;
   }
 
-  Future<int> _getQueueCount() async {
-    final db = await _db.database;
-    final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM sync_queue');
-    return rows.first['cnt'] as int? ?? 0;
-  }
-
   Future<int> _currentVersion(DatabaseExecutor db, String table, int id) async {
     if (!await _hasColumn(db, table, 'version')) return 0;
     final rows = await db.query(
@@ -1241,82 +1305,57 @@ class SyncService extends ChangeNotifier {
   /// 兼容旧入口。失败记录不能被清除；仅刷新数量。
   Future<void> cleanupFailedItems() async {
     _requireCloudMode();
-    _pendingCount = await _getQueueCount();
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) return;
+    final db = await _db.database;
+    final count = await _countQueue(db);
+    await _requireQueueScope(db, accountId, generation);
+    _pendingCount = count;
     notifyListeners();
   }
 
-  Future<void> syncBatch({int batchSize = 10}) async {
-    if (!DataModeManager().isCloud ||
-        _status == SyncStatusEnum.syncing || _reconciling) return;
-    await init(startPeriodic: false);
-    if (_reconciling || _status == SyncStatusEnum.syncing) return;
-    _status = SyncStatusEnum.syncing;
-    _lastError = null;
-    _lastQueueRun = null;
-    _lastNetworkUnreachable = false;
-    notifyListeners();
-    try {
-      final generation = DataModeManager().generation;
-      final accountId = (await AuthService.getUser())?.id;
-      if (accountId == null) throw StateError('云端账号未确认');
-      final db = await _db.database;
-      await _requireQueueScope(db, accountId, generation);
-      String? firstFailure;
-      var attempted = 0;
-      var failed = 0;
-      for (final item in await _orderedQueue(db, batchSize)) {
-        attempted++;
-        final failure = await _processQueueItem(db, item, accountId, generation);
-        await _requireQueueScope(db, accountId, generation);
-        if (failure != null) failed++;
-        firstFailure ??= failure;
-      }
-      final count = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM sync_queue')) ?? 0;
-      await _requireQueueScope(db, accountId, generation);
-      _pendingCount = count;
-      _lastQueueRun = SyncQueueRunEvidence(
-        attempted: attempted, failed: failed,
-      );
-      _status = firstFailure == null ? SyncStatusEnum.idle : SyncStatusEnum.error;
-      if (firstFailure != null) {
-        _lastError = '本轮处理 $attempted 项，其中 $failed 项未完成；'
-            '剩余 $_pendingCount 项待处理。首项：$firstFailure';
-      }
-    } catch (e) {
-      if (e is SocketException) _lastNetworkUnreachable = true;
-      _status = SyncStatusEnum.error;
-      _lastError = e.toString();
-    }
-    notifyListeners();
+  Future<void> syncBatch({int batchSize = 10, int? expectedAccountId,
+      int? expectedGeneration}) async {
+    await _runQueue(limit: batchSize, pull: false,
+        expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
   }
 
   /// Legacy retry entry: failed writes are evidence, not a disposable
   /// backoff counter. Clearing retry_count/last_error before verification
   /// would bypass _processQueueItem's ambiguous-outcome replay guard.
   Future<void> retryFailed({int maxRetries = 3}) async {
-    if (!DataModeManager().isCloud ||
-        _status == SyncStatusEnum.syncing || _reconciling) return;
-    _lastQueueRun = null;
-    _lastNetworkUnreachable = false;
+    if (!DataModeManager().isCloud || _queueRunning || _reconciling) return;
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) return;
     try {
-      // A read-only remote comparison can remove only confirmed applied
-      // writes; ambiguous or conflicting rows remain intact in sync_queue.
-      await reconcileFailedWrites();
-      final unresolved = await getPendingFailures();
-      if (unresolved.isNotEmpty) {
-        _pendingCount = await _getQueueCount();
+      final db = await _db.database;
+      await _initScope(db, accountId, generation);
+      await reconcileFailedWrites(expectedAccountId: accountId,
+          expectedGeneration: generation);
+      await _requireQueueScope(db, accountId, generation);
+      final failures = Sqflite.firstIntValue(await db.rawQuery(
+          "SELECT COUNT(*) FROM sync_queue WHERE retry_count > 0 OR "
+          "(last_error IS NOT NULL AND last_error != '')")) ?? 0;
+      final count = await _countQueue(db);
+      await _requireQueueScope(db, accountId, generation);
+      if (failures > 0) {
+        _pendingCount = count;
         _status = SyncStatusEnum.error;
-        _lastError = '仍有 ${unresolved.length} 条失败或结果未知的同步记录，'
+        _lastError = '仍有 $failures 条失败或结果未知的同步记录，'
             '已保留原始回执；请核对冲突，不自动重发。';
         notifyListeners();
         return;
       }
-      // Only fresh, never-failed queue rows may follow the normal path.
-      await syncBatch(batchSize: 50);
+      await _runQueue(limit: 50, pull: false, expectedAccountId: accountId,
+          expectedGeneration: generation);
     } catch (error) {
+      if (!await _scopeMatches(accountId, generation) ||
+          _initializedAccountId != accountId ||
+          _initializedGeneration != generation) return;
       _status = SyncStatusEnum.error;
       _lastError = '远端核对未完成，原始失败记录保持不变：$error';
-      _pendingCount = await _getQueueCount();
       notifyListeners();
     }
   }
@@ -1376,94 +1415,85 @@ class SyncService extends ChangeNotifier {
     String entityType = 'tasks',
   }) async {
     _requireCloudMode();
-    if (isSyncing || _reconciling) return false;
-    await init(startPeriodic: false);
+    if (_queueRunning || _reconciling) return false;
+    if (!conflictEntityTypes.contains(entityType)) {
+      throw ArgumentError.value(entityType, 'entityType');
+    }
     final selected = SyncConflictPolicy.requestedStrategy(
-      keepLocal: keepLocal,
-      strategy: strategy,
-    );
+      keepLocal: keepLocal, strategy: strategy);
     if (selected == ConflictStrategy.askUser) {
       throw StateError('Conflict requires explicit user choice');
     }
-
+    _reconciling = true;
     final generation = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
-    if (accountId == null) throw StateError('云端账号未确认');
-    final db = await _db.database;
-    await _requireQueueScope(db, accountId, generation);
-    final rows = await db.query(
-      entityType,
-      where: 'id = ?',
-      whereArgs: [entityLocalId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return false;
-    final local = rows.first;
-    final sid = local['server_id'] as int?;
-    if (sid == null || sid <= 0) return false;
-
     try {
-      if (selected == ConflictStrategy.localWins) {
-        final queued = await db.query('sync_queue',
+      final accountId = (await AuthService.getUser())?.id;
+      if (accountId == null) return false;
+      final db = await _db.database;
+      await _initScope(db, accountId, generation);
+      final rows = await db.query(entityType,
+          where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
+      if (rows.isEmpty) return false;
+      final local = rows.single;
+      final sid = local['server_id'] as int?;
+      if (sid == null || sid <= 0) return false;
+      final queued = await db.query('sync_queue',
+          where: 'entity_type = ? AND entity_local_id = ?',
+          whereArgs: [entityType, entityLocalId], orderBy: 'id DESC');
+      final operation = local['deleted_at'] != null ||
+              (queued.isNotEmpty && queued.first['operation'] == 'delete')
+          ? 'delete' : 'update';
+      if (entityType == 'habit_logs' &&
+          selected != ConflictStrategy.remoteWins) return false;
+
+      Map<String, dynamic>? remote;
+      if (selected != ConflictStrategy.localWins) {
+        final raw = serverVersion ??
+            await _fetchRemote(db, entityType, sid, local, accountId);
+        await _requireQueueScope(db, accountId, generation);
+        if (raw == null || raw['id'] != sid) return false;
+        remote = await _normalizeRemote(db, entityType, raw);
+      }
+      final device = await ensureDeviceId();
+      await _requireQueueScope(db, accountId, generation);
+      final resolved = await db.transaction<bool>((txn) async {
+        await _requireQueueScope(db, accountId, generation);
+        final fresh = await txn.query(entityType,
+            where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
+        final currentQueue = await txn.query('sync_queue',
             where: 'entity_type = ? AND entity_local_id = ?',
-            whereArgs: [entityType, entityLocalId],
-            orderBy: 'id DESC', limit: 1);
-        final operation = local['deleted_at'] != null ||
-                (queued.isNotEmpty && queued.first['operation'] == 'delete')
-            ? 'delete'
-            : 'update';
-        // 原始 delete 不能被错误替换为 update。
-        // enqueue 会更新已有队列记录：不先删除，避免重建失败时丢失操作。
-        if (entityType == 'habit_logs' && operation != 'create') {
-          return false; // HabitLog 不支持普通 update，不能假报冲突已解决。
+            whereArgs: [entityType, entityLocalId], orderBy: 'id DESC');
+        if (fresh.isEmpty || !mapEquals(local, fresh.single) ||
+            currentQueue.length != queued.length ||
+            List.generate(queued.length, (i) =>
+                _sameQueueSnapshot(queued[i], currentQueue[i])).contains(false)) {
+          return false;
+        }
+        if (selected == ConflictStrategy.remoteWins) {
+          await _applyRemote(txn, entityType, entityLocalId, remote!);
+          await _removeQueue(txn, entityType, entityLocalId);
+        } else {
+          if (selected == ConflictStrategy.merge) {
+            await txn.update(entityType, _merge(entityType, local, remote!),
+                where: 'id = ?', whereArgs: [entityLocalId]);
+          }
+          await enqueueInTransaction(txn, deviceId: device,
+              entityType: entityType, entityLocalId: entityLocalId,
+              entityServerId: sid, operation: operation, replaceUnknown: true);
         }
         await _requireQueueScope(db, accountId, generation);
-        await enqueue(entityType: entityType,
-            entityLocalId: entityLocalId,
-            entityServerId: sid,
-            operation: operation, replaceUnknown: true);
         return true;
-      }
-
-      final rawRemote =
-          serverVersion ?? await _fetchRemote(db, entityType, sid, local, accountId);
+      });
+      if (!resolved) return false;
+      final count = await _countQueue(db);
       await _requireQueueScope(db, accountId, generation);
-      if (rawRemote == null) return false;
-      final remote = await _normalizeRemote(db, entityType, rawRemote);
-
-      await _requireQueueScope(db, accountId, generation);
-      if (selected == ConflictStrategy.remoteWins) {
-        await _applyRemote(db, entityType, entityLocalId, remote);
-        await _removeQueue(db, entityType, entityLocalId);
-        notifyListeners();
-        return true;
-      }
-
-      // HabitLog 不支持远端 update；拒绝前不可修改本地冲突记录。
-      if (entityType == 'habit_logs') return false;
-      final merged = _merge(entityType, local, remote);
-      await db.update(
-        entityType,
-        {
-          ...merged,
-          'sync_status': 'pending',
-          'version': (local['version'] as int? ?? 0) + 1,
-          'last_modified': DateTime.now().toUtc().toIso8601String(),
-          'device_id': _deviceId,
-        },
-        where: 'id = ?',
-        whereArgs: [entityLocalId],
-      );
-      await enqueue(
-        entityType: entityType,
-        entityLocalId: entityLocalId,
-        entityServerId: sid,
-        operation: 'update',
-        replaceUnknown: true,
-      );
+      _pendingCount = count;
+      notifyListeners();
       return true;
     } catch (_) {
       return false;
+    } finally {
+      _reconciling = false;
     }
   }
 
@@ -1517,10 +1547,10 @@ class SyncService extends ChangeNotifier {
     return _serverId(db, entityType, localId);
   }
 
-  Future<void> pullFromServer({int? expectedAccountId}) async {
+  Future<void> pullFromServer({int? expectedAccountId, int? expectedGeneration}) async {
     _requireCloudMode();
     final mode = DataModeManager();
-    final generation = mode.generation;
+    final generation = expectedGeneration ?? mode.generation;
     final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
     if (accountId == null || accountId <= 0) {
       throw StateError('云端账号未确认');
@@ -1922,7 +1952,7 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<void> _applyRemote(
-    Database db,
+    DatabaseExecutor db,
     String table,
     int localId,
     Map<String, dynamic> remote,
@@ -1931,6 +1961,8 @@ class SyncService extends ChangeNotifier {
       table,
       {
         ...remote,
+        if (const ['tasks', 'lists', 'habits'].contains(table))
+          'deleted_at': null,
         'sync_status': 'synced',
         'last_modified': _now(),
       },
@@ -2017,7 +2049,7 @@ class SyncService extends ChangeNotifier {
     ],
   };
 
-  Future<void> _removeQueue(Database db, String table, int id) => db.delete(
+  Future<void> _removeQueue(DatabaseExecutor db, String table, int id) => db.delete(
         'sync_queue',
         where: 'entity_type = ? AND entity_local_id = ?',
         whereArgs: [table, id],

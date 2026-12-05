@@ -43,7 +43,10 @@ class HttpUtil {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
-  }) => _perform('PATCH', url, headers: headers, body: body, timeout: timeout);
+    int? expectedAccountId,
+    Future<void> Function()? beforeSend,
+  }) => _perform('PATCH', url, headers: headers, body: body, timeout: timeout,
+      expectedAccountId: expectedAccountId, beforeSend: beforeSend);
 
   static Future<http.Response> _perform(
     String method,
