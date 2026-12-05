@@ -829,7 +829,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                   const SizedBox(height:SlowlightSpacing.xs),
                   _quiet(bucket.window.firstDay.substring(5)),
                 ]))))),
-        ]))));
+        ])));
     });
   }
 
