@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/calendar_record.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/record_repository.dart';
 import 'package:slowlight/models/habit.dart';
 import 'package:slowlight/models/habit_log.dart';
 import 'package:slowlight/models/reflection_entry.dart';
@@ -103,6 +105,37 @@ class _NoSessions extends SessionRepository {
 }
 
 void main() {
+  test('P3.3 records appear on occurrence day or summary period start only', () async {
+    final repository = CalendarRepository(
+      habitRepository: _NoHabits(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      taskLoader: (_, _) async => <Task>[],
+      recordLookup: (start, end) async {
+        expect(start, '2026-08-01');
+        expect(end, '2026-08-31');
+        return (rows: <RecordListItem>[
+          (kind: RecordKind.output, id: 7, scope: 'local', title: '成果',
+            day: '2026-08-21', instant: '', typeName: '文章',
+            sourceName: '', syncStatus: 'synced'),
+          (kind: RecordKind.summary, id: 7, scope: 'local', title: '总结',
+            day: '2026-08-21', instant: '2026-09-02T12:00:00Z',
+            typeName: '月总结', sourceName: '', syncStatus: 'synced'),
+        ], incomplete: <RecordKind>{});
+      },
+    );
+    final month = await repository.loadMonth(DateTime(2026, 8));
+    final records = month.records.where((r) => r.localRecordId == 7).toList();
+    expect(records.length, 2);
+    expect(records.map((r) => r.type).toSet(),
+        {CalendarRecordType.output, CalendarRecordType.summary});
+    expect(records.map((r) => r.id).toSet().length, 2);
+    expect(records.every((r) => r.recordScope == 'local'), isTrue);
+    expect(records.every((r) => r.date.day == 21), isTrue);
+    expect(records.every((r) => r.kind == CalendarRecordKind.actual), isTrue);
+    expect(records.every((r) => r.timeLabel.isEmpty), isTrue);
+  });
+
   test('F-001 云端纯日期在月初跨 UTC 日界仍归属选中日及正确月份', () async {
     final task = Task.fromJson({
       'id': 275, 'list_id': 1, 'title': '月初计划',
