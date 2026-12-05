@@ -587,6 +587,18 @@ class SyncService extends ChangeNotifier {
         return '$table #$localId 存在待处理的冲突';
       }
     }
+    // An offline create can be edited without replacing its create queue.
+    // Capture the local revision before constructing the request.
+    final trackCreateRevision = operation == 'create' &&
+        table != 'habit_logs' &&
+        await _hasColumn(db, table, 'last_modified');
+    final initialRows = trackCreateRevision
+        ? await db.query(table, columns: ['last_modified'],
+            where: 'id = ?', whereArgs: [localId], limit: 1)
+        : const <Map<String, Object?>>[];
+    final initialRevision = initialRows.isEmpty
+        ? null : initialRows.single['last_modified'];
+
     // Persist the uncertain outcome immediately before the first actual HTTP
     // dispatch. A process death or closed DB after dispatch cannot erase it.
     var snapshot = item;
@@ -639,6 +651,28 @@ class SyncService extends ChangeNotifier {
         );
         if (current.isEmpty ||
             !_sameQueueSnapshot(snapshot, current.single)) return false;
+        if (trackCreateRevision && marked) {
+          final fresh = await txn.query(table,
+              where: 'id = ?', whereArgs: [localId], limit: 1);
+          if (fresh.isEmpty) return false;
+          final row = fresh.single;
+          if (row['last_modified'] != initialRevision) {
+            // The create succeeded, but the submitted fields are obsolete.
+            // Keep the known remote identity and send only the newer edit.
+            final sid = row['server_id'] as int?;
+            if (sid == null || sid <= 0) return false;
+            await txn.update('sync_queue', {
+              'entity_server_id': sid,
+              'operation': row['deleted_at'] != null ? 'delete' : 'update',
+              'retry_count': 0,
+              'last_error': '',
+              'updated_at': _now(),
+            }, where: 'id = ?', whereArgs: [item['id']]);
+            await txn.update(table, {'sync_status': 'pending'},
+                where: 'id = ?', whereArgs: [localId]);
+            return false;
+          }
+        }
         final removed = await txn.delete(
           'sync_queue', where: 'id = ?', whereArgs: [item['id']],
         );
