@@ -105,6 +105,7 @@ class CloudRecordIntentStore {
             existing['deleted_at'] != null) {
           throw const RecordException(RecordFailure.conflict);
         }
+        await requireValid();
         return existing['id'] as int;
       }
       await _validateRefs(txn,kind,draft.typeId,tags);
@@ -130,6 +131,8 @@ class CloudRecordIntentStore {
           Transaction txn, Map<String,Object?> current) build) async {
     await requireValid();
     await db.transaction((txn) async {
+      final state = await txn.query('record_sync_state',where:'id = 1',limit:1);
+      if(state.isEmpty)throw StateError('请先完成记录全量核对');
       final current = await row(txn,table(kind),id);
       if (current['sync_status'] != 'synced' ||
           current['local_revision'] != expected ||
