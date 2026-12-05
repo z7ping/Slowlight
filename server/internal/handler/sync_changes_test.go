@@ -218,7 +218,7 @@ func TestRecordCapabilitiesAccountBindingAndLegacyResponse(t *testing.T) {
 	if err := json.Unmarshal(ok.Body.Bytes(), &response); err != nil { t.Fatal(err) }
 	c := response.Capabilities
 	if c.Version != 1 || c.AccountID != 7 || c.RecordDomainVersion != 1 ||
-		c.RecordIntentsVersion != 1 || c.RestFactsVersion != 0 || c.ReleaseReady {
+		c.RecordIntentsVersion != 1 || c.RestFactsVersion != 1 || c.ReleaseReady {
 		t.Fatalf("wrong capabilities: %+v", c)
 	}
 	for _, tc := range []struct{ query string; code int }{
