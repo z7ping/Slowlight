@@ -349,6 +349,10 @@ class CalendarRepository {
       final end = DateTime(month.year, month.month + 1);
       final result = await (_restLookup?.call(month, end) ??
           ReminderLocal().actualRests(month, end));
+      if (_restLookup == null && !DataModeManager().isLocal) {
+        unavailable.add(CalendarRecordType.rest);
+        return;
+      }
       if (!result.complete) unavailable.add(CalendarRecordType.rest);
       for (final row in result.rows) {
         if (!_inMonth(row.startedAt, month)) {
