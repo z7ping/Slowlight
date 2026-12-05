@@ -12,6 +12,7 @@ import 'api/reflection_api.dart';
 import 'api/task_api.dart';
 import 'auth_service.dart';
 import 'cloud_record_pull.dart';
+import 'cloud_record_capability.dart';
 import 'cloud_record_intent_sync.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
@@ -273,6 +274,7 @@ class CloudSyncCoordinator {
       Future<bool> valid() async =>
         await _isRunValid(accountId:accountId,generation:generation) &&
         await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
+      await CloudRecordCapability.requirePreview(accountId, valid: valid);
       await CloudCacheDb.resetRecordProjection(db,valid:valid);
       if(!await valid())throw StateError('云端账号已变化');
       _recordPullFailed=true;
@@ -298,6 +300,7 @@ class CloudSyncCoordinator {
           await _isRunValid(accountId:accountId,generation:generation) &&
           await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
       final store=CloudRecordIntentStore(db,accountId,valid);
+      await CloudRecordCapability.requirePreview(accountId, valid: valid);
       final report=await CloudRecordIntentSync(store).reconcileSent();
       await store.requireValid();
       await refreshStandalonePendingCount();
@@ -396,6 +399,9 @@ class CloudSyncCoordinator {
             await _isRunValid(accountId: accountId, generation: generation) &&
             await CloudRecordPull.accountValid(db, accountId) &&
             generation == _generation;
+        // Capability must be confirmed BEFORE freezing/sending any intent.
+        // Old/unknown servers keep pending intents and the projection intact.
+        await CloudRecordCapability.requirePreview(accountId, valid: valid);
         final store = CloudRecordIntentStore(db, accountId, valid);
         final records = await CloudRecordIntentSync(store).run();
         attempted += records.attempted;

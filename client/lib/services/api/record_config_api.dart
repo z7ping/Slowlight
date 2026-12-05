@@ -5,6 +5,7 @@ import '../../models/record_draft.dart';
 import '../../repositories/cloud_record_intent_store.dart';
 import '../api_service.dart';
 import '../cloud_record_pull.dart';
+import '../cloud_record_capability.dart';
 import '../http_util.dart';
 
 /// An accepted configuration write can precede cache reconciliation.
@@ -81,6 +82,8 @@ class CloudRecordConfigApi {
       if (mapped is! int || mapped <= 0) throw StateError('配置映射未完成');
       serverId = mapped;
     }
+    // Preflight precedes the write/unknown-receipt boundary.
+    await CloudRecordCapability.requirePreview(store.accountId, valid: store.valid);
     final headers = await _headers();
     final uri = Uri.parse(ApiService.baseUrl + _path(table) +
         (serverId == null ? '' : '/$serverId'));
