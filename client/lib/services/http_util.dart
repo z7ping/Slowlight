@@ -9,13 +9,15 @@ class HttpUtil {
   static Future<http.Response> get(Uri url, {
     Map<String, String>? headers,
     Duration? timeout,
-  }) => _perform('GET', url, headers: headers, timeout: timeout);
+    int? expectedAccountId,
+  }) => _perform('GET', url, headers: headers, timeout: timeout, expectedAccountId: expectedAccountId);
 
   static Future<http.Response> post(Uri url, {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
-  }) => _perform('POST', url, headers: headers, body: body, timeout: timeout);
+    int? expectedAccountId,
+  }) => _perform('POST', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
 
   static Future<http.Response> put(Uri url, {
     Map<String, String>? headers,
@@ -41,6 +43,7 @@ class HttpUtil {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
+    int? expectedAccountId,
   }) async {
     _logRequest(method, url);
     final sw = Stopwatch()..start();
@@ -48,6 +51,13 @@ class HttpUtil {
         Duration(seconds: method == 'GET' ? 8 : 15);
 
     Future<http.Response> send(Map<String, String>? authHeaders) {
+      if(expectedAccountId!=null){
+        final bearer=authHeaders?['Authorization']??authHeaders?['authorization'];
+        if(bearer==null||!bearer.startsWith('Bearer ')||
+            AuthService.cloudAccountIdForToken(bearer.substring(7))!=expectedAccountId){
+          throw StateError('请求账号已变化');
+        }
+      }
       final request = switch (method) {
         'GET' => http.get(url, headers: authHeaders),
         'POST' => http.post(url, headers: authHeaders, body: body),
