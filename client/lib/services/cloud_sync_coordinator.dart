@@ -7,10 +7,12 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
 import '../repositories/cloud_reflection_cache_repository.dart';
+import '../repositories/cloud_record_intent_store.dart';
 import 'api/reflection_api.dart';
 import 'api/task_api.dart';
 import 'auth_service.dart';
 import 'cloud_record_pull.dart';
+import 'cloud_record_intent_sync.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
 import 'sync_service.dart';
@@ -327,7 +329,7 @@ class CloudSyncCoordinator {
         .isNotEmpty;
     final preflight = taskIntents.isEmpty ? null : sync.lastQueueRun;
     final canPull = !taskPending && (preflight?.failed ?? 0) == 0;
-    final unknown = Sqflite.firstIntValue(await db.rawQuery(
+    var unknown = Sqflite.firstIntValue(await db.rawQuery(
       "SELECT COUNT(*) FROM sync_intents WHERE entity_type = 'tasks' "
       "AND intent = 'completion' AND value IN ('0:sent', '1:sent')",
     )) ?? 0;
@@ -338,11 +340,18 @@ class CloudSyncCoordinator {
     _recordPullFailed = false;
     if (_recordsPreview && ordinarySucceeded) {
       try {
-        await CloudRecordPull.pull(db, accountId, valid: () async {
-          return await _isRunValid(accountId: accountId, generation: generation) &&
-              await CloudRecordPull.accountValid(db, accountId) &&
-              generation == _generation;
-        });
+        Future<bool> valid() async =>
+            await _isRunValid(accountId: accountId, generation: generation) &&
+            await CloudRecordPull.accountValid(db, accountId) &&
+            generation == _generation;
+        final store = CloudRecordIntentStore(db, accountId, valid);
+        final records = await CloudRecordIntentSync(store).run();
+        attempted += records.attempted;
+        failed += records.failed;
+        unknown += records.unknown;
+        networkUnreachable |= records.networkUnreachable;
+        await CloudRecordPull.pull(db, accountId, valid: valid);
+        if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
       } catch (error) {
         if (!await _isRunValid(accountId: accountId, generation: generation)) return false;
         _recordPullFailed = true;
