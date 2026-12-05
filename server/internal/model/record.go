@@ -115,3 +115,19 @@ type RecordLink struct {
 	TargetID   uint      `json:"target_id" gorm:"primaryKey;autoIncrement:false"`
 	CreatedAt  time.Time `json:"created_at" gorm:"not null"`
 }
+
+// RecordIntentReceipt is durable evidence of one account-session mutation.
+// Unlike transient inbox receipts, offline record operations may reconnect
+// after weeks. Never expire this identity automatically or store user content.
+type RecordIntentReceipt struct {
+	UserID uint `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	RequestID string `json:"request_id" gorm:"primaryKey;size:100"`
+	RequestHash string `json:"request_hash" gorm:"size:64;not null"`
+	Kind string `json:"kind" gorm:"size:12;not null"`
+	Operation string `json:"operation" gorm:"size:12;not null"`
+	RecordID uint `json:"record_id" gorm:"not null"`
+	LocalRevision int `json:"local_revision" gorm:"not null"`
+	SourceRevision int `json:"source_revision" gorm:"not null"`
+	Deleted bool `json:"deleted" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at" gorm:"not null"`
+}
