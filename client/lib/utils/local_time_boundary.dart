@@ -10,6 +10,17 @@ class LocalTimeBoundary {
 
   static String instant(DateTime value) => value.toUtc().toIso8601String();
 
+  /// A whole-second UTC boundary is a prefix of every canonical ISO instant
+  /// in that second. Using ".000Z" as a TEXT bound would misorder the first
+  /// 999 microseconds (".000001Z" sorts before ".000Z").
+  static String sqliteSecondBoundary(DateTime value) {
+    final utc=value.toUtc();
+    if(utc.millisecond!=0||utc.microsecond!=0) {
+      throw ArgumentError('SQLite calendar boundary must be a whole second');
+    }
+    return utc.toIso8601String().substring(0,19);
+  }
+
   static DateTime dayStart(DateTime local) =>
       DateTime(local.year, local.month, local.day);
 
