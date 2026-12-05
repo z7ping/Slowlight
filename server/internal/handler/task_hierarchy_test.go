@@ -1,7 +1,11 @@
 package handler
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"gorm.io/gorm"
@@ -78,5 +82,62 @@ func TestHierarchyWriteContract(t *testing.T) {
 	if err := db.First(&current, child.ID).Error; err != nil || current.ParentTaskID != nil ||
 		current.LegacySubtaskID == nil || *current.LegacySubtaskID != alias {
 		t.Fatalf("parent deletion damaged child: %+v %v", current, err)
+	}
+}
+
+func TestHierarchyTaskHTTPContract(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	handler.hierarchyEnabled = true
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	router := newTaskRouter(handler, user.ID)
+	request := func(method, path string, payload interface{}) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	w := request(http.MethodPost, "/tasks", map[string]interface{}{
+		"title": "child", "list_id": list.ID, "parent_task_id": parent.ID,
+		"due_date": "2026-12-10",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create child: %d %s", w.Code, w.Body.String())
+	}
+	var child taskHierarchyResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &child); err != nil ||
+		child.ParentTaskID == nil || *child.ParentTaskID != parent.ID || child.DueDate == nil {
+		t.Fatalf("child response missing relation or schedule: %s %v", w.Body.String(), err)
+	}
+	path := "/tasks/" + itoa(child.ID)
+	w = request(http.MethodPut, path, map[string]interface{}{"parent_task_id": nil, "expected_parent_task_id": nil})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("stale relation accepted: %d %s", w.Code, w.Body.String())
+	}
+	w = request(http.MethodPut, path, map[string]interface{}{"parent_task_id": nil, "expected_parent_task_id": parent.ID})
+	if w.Code != http.StatusOK {
+		t.Fatalf("detach: %d %s", w.Code, w.Body.String())
+	}
+	w = request(http.MethodPut, path, map[string]interface{}{"parent_task_id": parent.ID, "expected_parent_task_id": nil})
+	if w.Code != http.StatusOK {
+		t.Fatalf("reattach: %d %s", w.Code, w.Body.String())
+	}
+	w = request(http.MethodGet, "/tasks/"+itoa(parent.ID), nil)
+	var detail model.Task
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); w.Code != http.StatusOK || err != nil || detail.SubtaskCount != 1 || len(detail.Subtasks) != 1 {
+		t.Fatalf("parent detail: %d %s %v", w.Code, w.Body.String(), err)
+	}
+	w = request(http.MethodDelete, "/tasks/"+itoa(parent.ID), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete parent: %d %s", w.Code, w.Body.String())
+	}
+	var current model.Task
+	if err := db.First(&current, child.ID).Error; err != nil || current.ParentTaskID != nil || current.DueDate == nil {
+		t.Fatalf("child not preserved: %+v %v", current, err)
 	}
 }
