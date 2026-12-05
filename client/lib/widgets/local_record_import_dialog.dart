@@ -307,15 +307,31 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
     final date = item.kind == RecordKind.output ? draft.occurredDate
         : '${draft.periodStart} 至 ${draft.periodEnd}';
     final reason = recordImportFailure(outcome?.code);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${index + 1}. ${draft.title}', style: SlowlightTypography.body(context)),
+    final body = item.kind == RecordKind.output ? draft.description : draft.contentMarkdown;
+    return FxExpansionTile(
+      key: ValueKey('record-import.item.$index.${item.externalId}'),
+      title: Text('${index + 1}. ${draft.title}'),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _caption('${recordKindLabel(item.kind)} · ${_typeName(item)} · $date'),
         _caption('外部 ID：${item.externalId}'),
         if (outcome != null)
           _caption('${recordImportStatus(outcome.status)}${reason.isEmpty ? '' : ' · $reason'}'),
       ]),
+      tilePadding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
+      childrenPadding: const EdgeInsets.only(bottom: SlowlightSpacing.md),
+      children: [
+        if (item.expectedSourceRevision != null)
+          _caption('预期来源版本：${item.expectedSourceRevision}'),
+        if (draft.occurredAt != null) _caption('发生时间：${draft.occurredAt!.toLocal()}'),
+        if (draft.sourceUrl.isNotEmpty) _caption('原始链接：${draft.sourceUrl}'),
+        if (draft.tagIds.isNotEmpty) _caption('标签 ID：${draft.tagIds.join('、')}'),
+        if (item.initialLinks.isNotEmpty)
+          _caption('初始关联：${item.initialLinks.map((l) => '${l.kind}:${l.id}').join('、')}'),
+        if (body.isNotEmpty) SelectableText(body, style: SlowlightTypography.body(context)),
+        if (draft.localNote.isNotEmpty) _caption('本地备注：${draft.localNote}'),
+        if (outcome?.recordId != null)
+          _caption('本机记录 ID：${outcome!.recordId} · 来源版本：${outcome.sourceRevision}'),
+      ],
     );
   }
 }
