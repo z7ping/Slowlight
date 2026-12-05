@@ -136,7 +136,9 @@ class ReviewFact {
         (key.kind!='habit_checked'&&entity!=key.id)||
         (raw!=null&&(instant==null||!instant.isUtc||
           w.dayOf(instant)!=key.day||ReviewTimelineCursor.secondKey(instant)!=key.sortAt))||
-        (raw==null&&key.sortAt.isNotEmpty)||
+        (raw==null&&(key.sortAt.isNotEmpty||
+          const ['task_completed','session_ended','observation','reflection'].contains(key.kind)||
+          (w.isCloud&&key.kind=='rest')))||
         (key.kind=='summary'?
           (!validRecordDay(end)||end.compareTo(sourceDay)<0||
             end.compareTo(w.firstDay)<0||sourceDay.compareTo(w.untilDay)>=0||
