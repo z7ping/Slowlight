@@ -23,13 +23,15 @@ class HttpUtil {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
-  }) => _perform('PUT', url, headers: headers, body: body, timeout: timeout);
+    int? expectedAccountId,
+  }) => _perform('PUT', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
 
   static Future<http.Response> delete(Uri url, {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
-  }) => _perform('DELETE', url, headers: headers, body: body, timeout: timeout);
+    int? expectedAccountId,
+  }) => _perform('DELETE', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
 
   static Future<http.Response> patch(Uri url, {
     Map<String, String>? headers,
