@@ -2,12 +2,30 @@ package handler
 
 import (
 	"time"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"slowlight/internal/model"
 )
+
+// Optional account assertion from the desktop/mobile config client. The
+// authenticated account is always authoritative; the header cannot select it.
+// Other existing session callers remain compatible.
+func recordConfigAccount(c *gin.Context) {
+	values:=c.Request.Header.Values("X-Slowlight-Account-ID")
+	userID:=c.GetUint("userID")
+	if len(values)>0 {
+		if len(values)!=1 { respondRecordSourceError(c,errRecordSourceForbidden);c.Abort();return }
+		account,err:=strconv.ParseUint(values[0],10,64)
+		if err!=nil || account==0 || account!=uint64(userID) {
+			respondRecordSourceError(c,errRecordSourceForbidden);c.Abort();return
+		}
+	}
+	c.Header("X-Slowlight-Account-ID",strconv.FormatUint(uint64(userID),10))
+	c.Next()
+}
 
 func (h *RecordSourceHandler) types(c *gin.Context){
 	c.Header("Cache-Control","no-store")
@@ -108,12 +126,12 @@ func (h *RecordSourceHandler) saveSource(edit bool)gin.HandlerFunc{
 func RegisterRecordCRUDRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *RecordSourceHandler){
 	auth:=AuthMiddleware()
 	RegisterRecordIntentRoutes(r,h)
-	r.GET("/api/record-types",auth,h.types)
-	r.POST("/api/record-types",auth,h.saveType(false))
-	r.PUT("/api/record-types/:id",auth,h.saveType(true))
-	r.GET("/api/record-sources",auth,h.sources)
-	r.POST("/api/record-sources",auth,h.saveSource(false))
-	r.PUT("/api/record-sources/:id",auth,h.saveSource(true))
+	r.GET("/api/record-types",auth,recordConfigAccount,h.types)
+	r.POST("/api/record-types",auth,recordConfigAccount,h.saveType(false))
+	r.PUT("/api/record-types/:id",auth,recordConfigAccount,h.saveType(true))
+	r.GET("/api/record-sources",auth,recordConfigAccount,h.sources)
+	r.POST("/api/record-sources",auth,recordConfigAccount,h.saveSource(false))
+	r.PUT("/api/record-sources/:id",auth,recordConfigAccount,h.saveSource(true))
 	for _,domain:=range []struct{kind,path,scope string}{
 		{model.RecordKindOutput,"/api/outputs","mcp:outputs:read"},
 		{model.RecordKindSummary,"/api/summaries","mcp:summaries:read"},
