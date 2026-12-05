@@ -54,17 +54,16 @@ func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDo
 			spec,_:=recordSpecFor(kind)
 			var rows []recordRow
 			if err:=window(tx.Table(spec.table)).Order("id").Find(&rows).Error;err!=nil{return err}
-			ids:=make([]uint,0,len(rows))
-			for _,row:=range rows{ids=append(ids,row.ID)}
-			if len(ids)==0{continue}
+			if len(rows)==0{continue}
+			ids:=window(tx.Table(spec.table)).Select("id")
 			var tags []struct{RecordID,TagID uint}
 			if err:=tx.Table(spec.tags+" AS l").Select("l.record_id,l.tag_id").Joins("JOIN tags t ON t.id=l.tag_id").
-				Where("l.record_id IN ? AND t.user_id = ? AND t.deleted_at IS NULL",ids,userID).
+				Where("l.record_id IN (?) AND t.user_id = ? AND t.deleted_at IS NULL",ids,userID).
 				Order("l.record_id,l.tag_id").Scan(&tags).Error;err!=nil{return err}
 			tagMap:=map[uint][]uint{}
 			for _,tag:=range tags{tagMap[tag.RecordID]=append(tagMap[tag.RecordID],tag.TagID)}
 			var keys []model.RecordExternalKey
-			if err:=tx.Unscoped().Where("user_id = ? AND kind = ? AND record_id IN ?",userID,kind,ids).
+			if err:=tx.Unscoped().Where("user_id = ? AND kind = ? AND record_id IN (?)",userID,kind,ids).
 				Order("source_id,external_id").Find(&keys).Error;err!=nil{return err}
 			keyMap:=map[uint]model.RecordExternalKey{}
 			for _,key:=range keys{
@@ -82,17 +81,15 @@ func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDo
 			}
 			d.Keys=append(d.Keys,keys...)
 			var links []model.RecordLink
-			if err:=tx.Where("user_id = ? AND record_kind = ? AND record_id IN ?",userID,kind,ids).
+			if err:=tx.Where("user_id = ? AND record_kind = ? AND record_id IN (?)",userID,kind,ids).
 				Order("record_id,target_kind,target_id").Find(&links).Error;err!=nil{return err}
 			// Target availability can change independently of record revisions.
 			// Resolve by existing target catalog in three batched queries.
 			available:=map[externalRecordLink]bool{}
 			for _,targetKind:=range []string{"task","habit","session"}{
-				targetIDs:=[]uint{}
-				for _,link:=range links{if link.TargetKind==targetKind{targetIDs=append(targetIDs,link.TargetID)}}
-				if len(targetIDs)==0{continue}
+				targetIDs:=tx.Model(&model.RecordLink{}).Select("target_id").Where("user_id = ? AND record_kind = ? AND target_kind = ? AND record_id IN (?)",userID,kind,targetKind,ids)
 				targetSpec,err:=recordTargetSpec(targetKind);if err!=nil{return err}
-				q:=tx.Table(targetSpec.table).Where("user_id = ? AND id IN ?",userID,targetIDs)
+				q:=tx.Table(targetSpec.table).Where("user_id = ? AND id IN (?)",userID,targetIDs)
 				if targetSpec.hasSoftDelete{q=q.Where("deleted_at IS NULL")}
 				var found []uint
 				if err:=q.Pluck("id",&found).Error;err!=nil{return err}
