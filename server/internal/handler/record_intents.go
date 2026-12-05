@@ -76,16 +76,7 @@ func writeRecordIntent(db *gorm.DB,userID uint,raw []byte)(model.RecordIntentRec
 			switch req.Operation{
 			case "patch":
 				if len(fields)==0{return errRecordInput}
-				current,e:=getRecord(tx,userID,req.Kind,req.RecordID)
-				if e!=nil{return e}
-				if current.LocalRevision!=expected{return errRecordConflict}
-				draft:=draftFromRecord(current)
-				if e:=applyRecordFields(fields,req.Kind,&draft,current.SourceID!=nil);e!=nil{return e}
-				if current.SourceID!=nil{
-					row,err=editRecordSupplement(tx,userID,req.Kind,req.RecordID,expected,draft.LocalNote,draft.TagIDs)
-				}else{
-					row,err=editManualRecord(tx,userID,req.Kind,req.RecordID,expected,draft)
-				}
+				row,err=patchRecordFields(tx,userID,req.Kind,req.RecordID,expected,fields)
 			case "delete","restore":
 				var source int
 				if e:=fields.required("expected_source_revision",&source);e!=nil||source<0{return errRecordInput}
