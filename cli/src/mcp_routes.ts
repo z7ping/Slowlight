@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { apiRoutes, stagedRecordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+import { apiRoutes, recordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
 
 import { sourceRecordInput, sourceRecordLookup, sourceRecordReceipt, recordListQuery, recordPageReceipt, recordDetailReceipt } from './record_contracts.js';
 
@@ -190,11 +190,11 @@ export function mcpToolName(route: ApiRoute): string {
   return (group + '_' + action).replaceAll('-', '_');
 }
 
-export const mcpRoutes = apiRoutes.filter(route => route.mcpScope !== undefined);
+export const mcpRoutes = apiRoutes.filter(route => route.mcpScope !== undefined && route.path !== '/api/record-sources/:id/records/import');
 export const additionalMcpRoutes = mcpRoutes.filter(route => route.mcpScope?.startsWith('mcp:'));
 
 // Batch import and all user-session mutations deliberately stay CLI-only.
-export const stagedRecordMcpRoutes = stagedRecordRoutes.filter(route => route.mcpScope && !route.path.endsWith('/import'));
+export const recordMcpRoutes = recordRoutes.filter(route => route.mcpScope && !route.path.endsWith('/import'));
 
 export function mcpRouteDefinition(route: ApiRoute) {
   const { group, action, params } = routeCommand(route);
