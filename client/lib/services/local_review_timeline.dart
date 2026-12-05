@@ -77,7 +77,7 @@ abstract final class LocalReviewTimeline {
         'r.deleted_at IS NULL AND r.is_completed=1 AND r.completed_at>=p.start_utc '
         'AND r.completed_at<p.end_utc AND ${_tag('task_tags','task_id','r.id')}'),
       _row('habit_checked','r.id','r.habit_id','r.date','r.date',
-        'CASE WHEN ${_day('r.occurred_at')}=r.date THEN r.occurred_at END',
+        "CASE WHEN substr(r.occurred_at,-1)='Z' AND ${_day('r.occurred_at')}=r.date THEN r.occurred_at END",
         'h.name','0','habit_logs r JOIN habits h ON h.id=r.habit_id',
         'h.deleted_at IS NULL AND r.date>=p.from_day AND r.date<p.until_day '
         'AND ${_tag('habit_tags','habit_id','r.habit_id')}'),
@@ -92,7 +92,7 @@ abstract final class LocalReviewTimeline {
           "r.deleted_at IS NULL AND r.entry_type='$kind' AND r.created_at>=p.start_utc "
           'AND r.created_at<p.end_utc AND ${_tag('reflection_tags','reflection_id','r.id')}'),
       _row('output','r.id','r.id','r.occurred_date','r.occurred_date',
-        'CASE WHEN ${_day('r.occurred_at')}=r.occurred_date THEN r.occurred_at END',
+        "CASE WHEN substr(r.occurred_at,-1)='Z' AND ${_day('r.occurred_at')}=r.occurred_date THEN r.occurred_at END",
         'r.title','0','output_records r LEFT JOIN record_types t ON t.id=r.type_id '
         'LEFT JOIN record_sources s ON s.id=r.source_id',
         'r.deleted_at IS NULL AND r.occurred_date BETWEEN p.from_day AND p.last_day '
