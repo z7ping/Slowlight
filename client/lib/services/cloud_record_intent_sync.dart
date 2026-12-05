@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../repositories/cloud_record_intent_store.dart';
@@ -15,7 +17,24 @@ typedef RecordIntentRun = ({int attempted, int failed, int unknown,
 /// coordinator. Freeze mapped request bytes BEFORE the first HTTP attempt.
 class CloudRecordIntentSync {
   final CloudRecordIntentStore store;
-  CloudRecordIntentSync(this.store);
+  final Future<http.Response> Function(Uri uri,Map<String,String> headers) _get;
+  final Future<http.Response> Function(Uri uri,Map<String,String> headers,String wire) _post;
+  final Future<Map<String,String>> Function()? _testHeaders;
+
+  CloudRecordIntentSync(this.store)
+      : _get = _httpGet, _post = _httpPost, _testHeaders = null;
+
+  @visibleForTesting
+  CloudRecordIntentSync.forTest(this.store,{
+    required Future<http.Response> Function(Uri,Map<String,String>) get,
+    required Future<http.Response> Function(Uri,Map<String,String>,String) post,
+    required Future<Map<String,String>> Function() headers,
+  }) : _get=get,_post=post,_testHeaders=headers;
+
+  static Future<http.Response> _httpGet(Uri uri,Map<String,String> headers) =>
+      HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
+  static Future<http.Response> _httpPost(Uri uri,Map<String,String> headers,String wire) =>
+      HttpUtil.post(uri,headers:headers,body:wire,timeout:ApiService.postTimeout);
 
   static const _path = '/sync/record-intents';
   static const _where = 'entity_type = ? AND entity_local_id = ? AND intent = ? AND value = ? AND updated_at = ?';
@@ -98,9 +117,9 @@ class CloudRecordIntentSync {
   }
 
   Future<Map<String,String>> _headers() async {
-    ApiService.validateCloudEndpoint();
     await store.requireValid();
-    final headers = await ApiService.authHeaders();
+    if (_testHeaders == null) ApiService.validateCloudEndpoint();
+    final headers = await (_testHeaders?.call() ?? ApiService.authHeaders());
     await store.requireValid();
     if (headers['Authorization'] == null) throw StateError('云端凭据不可用');
     return headers;
@@ -205,11 +224,11 @@ class CloudRecordIntentSync {
     // After a lost ACK or process death, first reconcile by the exact hash.
     // A fresh, newly frozen intent can go directly to its first POST.
     if (wasSent) {
-      final lookup = await HttpUtil.get(
+      final lookup = await _get(
         Uri.parse('${ApiService.baseUrl}$_path').replace(queryParameters:{
           'account_id':store.accountId.toString(),
           'request_id':data['request_id'] as String,'request_hash':_hash(wire),
-        }),headers:await _headers(),timeout:ApiService.getTimeout);
+        }),await _headers());
       await store.requireValid();
       final read = _object(lookup.body);
       if (lookup.statusCode == 200) {
@@ -225,8 +244,8 @@ class CloudRecordIntentSync {
   
     }
 
-    final response = await HttpUtil.post(Uri.parse('${ApiService.baseUrl}$_path'),
-      headers:await _headers(),body:wire,timeout:ApiService.postTimeout);
+    final response = await _post(Uri.parse('${ApiService.baseUrl}$_path'),
+      await _headers(),wire);
     await store.requireValid();
     final result = _object(response.body);
     if (response.statusCode == 200) {
