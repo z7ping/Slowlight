@@ -23,6 +23,7 @@ TARGETS = (
     "test/screens/calendar_screen_test.dart",
     "test/screens/stats_screen_test.dart",
     "test/screens/settings_appearance_rest_test.dart",
+    "test/screens/ai_settings_screen_test.dart",
     "test/screens/migration_history_dialog_test.dart",
     "test/screens/feishu_screen_mode_switch_test.dart",
     "test/screens/daily_todo_mapping_preview_test.dart",
