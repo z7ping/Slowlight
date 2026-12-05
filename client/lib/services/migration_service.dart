@@ -387,18 +387,18 @@ class MigrationService {
     return db.transaction((txn) => _readSnapshot(txn, sourceID!));
   }
 
-  Future<Map<String, dynamic>> _readSnapshot(DatabaseExecutor txn, String sourceID) async {
-      final lists = await txn.query('lists', where: 'deleted_at IS NULL');
-      final tags = await txn.query('tags');
-      final systemTags = await txn.query('system_tags');
-      final habits = await txn.query('habits', where: 'deleted_at IS NULL');
-      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL');
-      final subtasks = await txn.query('subtasks');
-      final taskTags = await txn.query('task_tags');
-      final habitLogs = await txn.query('habit_logs');
+  Future<Map<String, dynamic>> _readSnapshot(Transaction txn, String sourceID) async {
+      final lists = await txn.query('lists', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final tags = await txn.query('tags', orderBy: 'id ASC');
+      final systemTags = await txn.query('system_tags', orderBy: 'id ASC');
+      final habits = await txn.query('habits', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final tasks = await txn.query('tasks', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      final subtasks = await txn.query('subtasks', orderBy: 'id ASC');
+      final taskTags = await txn.query('task_tags', orderBy: 'task_id ASC, tag_id ASC');
+      final habitLogs = await txn.query('habit_logs', orderBy: 'id ASC');
       final goalRevisions = await txn.query('habit_goal_revisions',
           orderBy: 'habit_id ASC, revision ASC');
-      final sessions = await txn.query('work_sessions');
+      final sessions = await txn.query('work_sessions', orderBy: 'id ASC');
       final recordDomain = await RecordSchema.migrationSnapshot(txn, {
         'task': tasks.map((row) => row['id'] as int).toSet(),
         'habit': habits.map((row) => row['id'] as int).toSet(),
