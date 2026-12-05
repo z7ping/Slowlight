@@ -54,7 +54,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ('output','成果'),('observation','观察记录'),
   ];
   ReviewPeriod _period=ReviewPeriod.today;
-  String? _customStart,_customEnd,_kind;
+  String? _customStart,_customEnd,_draftStart,_draftEnd,_kind;
   int? _tagId;
   ReviewWindow? _window;
   ReviewOverview? _overview;
@@ -67,6 +67,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool _overviewFailed=false,_timelineFailed=false,_tagsFailed=false,_partial=false;
   bool _pageLoading=false,_pageFailed=false,_dirty=false,_picking=false,_detailBusy=false;
   bool _resolvedPage=false;
+  String? _tagMessage;
   final _scroll=ScrollController();
 
   bool _current(int version)=>mounted&&version==_epoch;
@@ -120,7 +121,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _dirty=false;
     setState((){
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
-      _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;
+      _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;_tagMessage=null;
       _selection=null;_next=null;_pageLoading=false;
       if(reset){
         _window=null;_overview=null;_rows=const [];_resolvedPage=false;_partial=false;
@@ -175,7 +176,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       final removed=_tagId!=null&&!tags.any((tag)=>tag.id==_tagId);
       setState((){
         _tags=tags;
-        if(removed){_tagId=null;_rows=const [];_resolvedPage=false;_partial=false;}
+        if(removed){_tagId=null;_rows=const [];_resolvedPage=false;_partial=false;_tagMessage='原标签已不存在，已清除筛选。';}
       });
       if(removed)await _readFirstPage(version,window);
     }catch(_){
@@ -241,34 +242,64 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Future<void> _choosePeriod(int index) async {
     if(_picking)return;
     final period=ReviewPeriod.values[index];
+    if(period==_period)return;
     if(period==ReviewPeriod.custom){
-      final version=_epoch;
-      setState(()=>_picking=true);
-      try{
-        final w=_window;
-        final initial=DateTime.parse(_customStart??w?.firstDay??LocalTimeBoundary.dateKey(DateTime.now()));
-        final start=await showFxDatePicker(context:context,initialDate:initial,
-          firstDate:DateTime(1),lastDate:DateTime(9998,12,31),title:'选择起始日');
-        if(start==null||!_current(version)||!widget.active)return;
-        final endInitial=DateTime.parse(_customEnd??w?.lastDay??LocalTimeBoundary.dateKey(start));
-        final maxEnd=DateTime(start.year,start.month,start.day+ReviewWindow.maxDays-1);
-        final end=await showFxDatePicker(context:context,initialDate:endInitial,
-          firstDate:start,lastDate:maxEnd.isAfter(DateTime(9998,12,31))?DateTime(9998,12,31):maxEnd,
-          title:'选择结束日（最多 366 天）');
-        if(end==null||!_current(version)||!widget.active)return;
-        _customStart=LocalTimeBoundary.dateKey(start);
-        _customEnd=LocalTimeBoundary.dateKey(end);
-      }finally{
-        if(mounted)setState(()=>_picking=false);
-      }
-    }else if(period==_period){
-      return;
+      final day=_window?.lastDay??LocalTimeBoundary.dateKey(DateTime.now());
+      _customStart??=_window?.firstDay??day;
+      _customEnd??=day;
+      _draftStart=_customStart;_draftEnd=_customEnd;
     }
-    if(!mounted)return;
     setState(()=>_period=period);
     if(_scroll.hasClients)_scroll.jumpTo(0);
     await _reload(reset:true);
   }
+
+  bool get _rangeValid {
+    final start=DateTime.tryParse('${_draftStart}T00:00:00Z');
+    final end=DateTime.tryParse('${_draftEnd}T00:00:00Z');
+    return start!=null&&end!=null&&!end.isBefore(start)&&
+      end.difference(start).inDays<ReviewWindow.maxDays;
+  }
+
+  Future<void> _editRange(bool start) async {
+    if(_picking)return;
+    final version=_epoch;
+    setState(()=>_picking=true);
+    try {
+      final current=DateTime.parse((start?_draftStart:_draftEnd)!);
+      final selected=await showFxDatePicker(context:context,initialDate:current,
+          firstDate:DateTime(1),lastDate:DateTime(9998,12,31),
+          title:start?'选择起始日':'选择结束日');
+      if(selected==null||!_current(version)||!widget.active)return;
+      setState((){
+        if(start)_draftStart=LocalTimeBoundary.dateKey(selected);
+        else _draftEnd=LocalTimeBoundary.dateKey(selected);
+      });
+    }finally{
+      if(mounted)setState(()=>_picking=false);
+    }
+  }
+
+  Future<void> _applyRange() async {
+    if(!_rangeValid||_picking||(_draftStart==_customStart&&_draftEnd==_customEnd))return;
+    _customStart=_draftStart;_customEnd=_draftEnd;
+    await _reload(reset:true);
+  }
+
+  Widget _customRange()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const SizedBox(height:SlowlightSpacing.md),
+    FxResponsiveFormGrid(minColumnWidth:136,children:[
+      FxFormField(label:'开始',child:FxButton(label:_draftStart??'选择日期',
+        variant:FxButtonVariant.outline,expanded:true,onPressed:_picking?null:()=>_editRange(true))),
+      FxFormField(label:'结束',child:FxButton(label:_draftEnd??'选择日期',
+        variant:FxButtonVariant.outline,expanded:true,onPressed:_picking?null:()=>_editRange(false))),
+    ]),
+    if(!_rangeValid)_quiet('日期范围须为 1–366 天。'),
+    if(_draftStart!=_customStart||_draftEnd!=_customEnd)
+      Align(alignment:Alignment.centerRight,child:FxButton(label:'应用范围',
+        size:FxButtonSize.sm,variant:FxButtonVariant.outline,
+        onPressed:_rangeValid&&!_picking?_applyRange:null)),
+  ]);
 
   Future<void> _openRecord(ReviewFact row) async {
     if(_detailBusy||_timelineLoading||_timelineFailed)return;
@@ -329,6 +360,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       FxSegmented(labels:_labels,selectedIndex:_period.index,expanded:false,
         itemKeys:[for(final p in ReviewPeriod.values)ValueKey('review.period.${p.name}')],
         onChanged:(i)=>unawaited(_choosePeriod(i))),
+      if(_period==ReviewPeriod.custom)_customRange(),
       if(w?.includesFuture??false)_quiet('包含尚未发生的日期，不生成上一期对照。'),
     ]);
   }
@@ -350,9 +382,9 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
             children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
           if(_overviewLoading)_quiet('正在刷新，以上为上次数据。'),
-          if(_overviewFailed)_quiet('概况读取未确认，保留同周期的上次数据。'),
+          if(_overviewFailed)_quiet(_overview==null?'概况读取未确认。':'概况读取未确认，以上为上次数据。'),
           if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_measure(k).comparable))
-            _quiet('部分来源未确认；— 不代表 0。云端休息仅含新协议记录。'),
+            _quiet('部分来源未确认；— 不代表 0。'),
         ])),
     ]);
   }
@@ -388,6 +420,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           if(_tagId!=null&&!tagIds.contains(_tagId))FxSelectOption(value:_tagId!,label:'标签待核对')],
         enabled:!_tagLoading&&!_tagsFailed&&!_resolving&&_window!=null,
         onChanged:(v)=>unawaited(_filter(kind:_kind,tag:v==0?null:v))),
+      if(_tagMessage!=null)_quiet(_tagMessage!),
       if(_tagsFailed)_action('标签读取失败，重试',_window==null?null:()=>_readTags(_epoch,_window!)),
       if(_tagId!=null&&_kind=='rest')_quiet('休息记录不关联标签。'),
       const SizedBox(height:SlowlightSpacing.md),
@@ -491,8 +524,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
       child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:980),
         child:LayoutBuilder(builder:(context,box){
-          final wide=!SlowlightPlatformDensity.usesMobileTouchTargets&&box.maxWidth>=760&&
-            box.maxHeight>=580&&MediaQuery.textScalerOf(context).scale(1)<=1.3;
+          final scale=MediaQuery.textScalerOf(context).scale(1);
+          final wide=!SlowlightPlatformDensity.usesMobileTouchTargets&&
+            box.maxWidth>=760+(scale-1).clamp(0.0,1.0)*180&&
+            box.maxHeight>=480+scale*100&&_period!=ReviewPeriod.custom;
           if(wide){
             return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               const SizedBox(height:SlowlightSpacing.xl),_header(),
