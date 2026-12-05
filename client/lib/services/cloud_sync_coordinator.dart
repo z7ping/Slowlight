@@ -193,6 +193,7 @@ class CloudSyncCoordinator {
       } while (_rerunRequested &&
           generation == _generation &&
           DataModeManager().isCloud);
+      if (generation != _generation) return false;
       await refreshStandalonePendingCount();
       return result &&
           generation == _generation &&
@@ -224,6 +225,10 @@ class CloudSyncCoordinator {
         throw StateError('云端账号不可用，请重新核对');
       }
       final db = await _cache.database;
+      if (_cache.currentAccountId != accountId ||
+          !await _isRunValid(accountId: accountId, generation: generation)) {
+        throw StateError('云端账号已变化，原核对结果已作废');
+      }
       final intents = await db.query(
         'sync_intents',
         where: "entity_type = 'tasks' AND intent = 'completion' "
@@ -332,7 +337,8 @@ class CloudSyncCoordinator {
     final sync = SyncService();
     await sync.init(startPeriodic: false);
     final db = await _cache.database;
-    if (!await _isRunValid(accountId: accountId, generation: generation)) {
+    if (_cache.currentAccountId != accountId ||
+        !await _isRunValid(accountId: accountId, generation: generation)) {
       return false;
     }
 
@@ -482,7 +488,7 @@ class CloudSyncCoordinator {
 
     // A lost PATCH receipt is reconciled by this GET on the next pass.
     // Completion is never re-enqueued as an unrelated ordinary field update.
-    final remote = await TaskApi.getTask(serverId);
+    final remote = await TaskApi.getTask(serverId, expectedAccountId: accountId);
     if (!await _isRunValid(accountId: accountId, generation: generation) ||
         !await _isTaskIntentCurrent(
           db,
@@ -518,6 +524,15 @@ class CloudSyncCoordinator {
           completed: desiredCompleted,
           expectedCompleted: remote.isCompleted,
           expectedCompletedAt: remote.completedAt,
+          expectedAccountId: accountId,
+          beforeSend: () async {
+            if (!await _isRunValid(accountId: accountId, generation: generation) ||
+                _cache.currentAccountId != accountId || !db.isOpen ||
+                !await _isTaskIntentCurrent(db, entityLocalId,
+                    expectedIntentValue, intentUpdatedAt)) {
+              throw StateError('任务完成意图已变化，取消旧请求');
+            }
+          },
         );
       } catch (error) {
         if (NetworkRetry.requestNotSent(error) &&
@@ -542,6 +557,8 @@ class CloudSyncCoordinator {
       return false;
     }
     return db.transaction((txn) async {
+      if (!await _isRunValid(accountId: accountId, generation: generation) ||
+          _cache.currentAccountId != accountId || !db.isOpen) return false;
       final removed = await _deleteTaskIntent(
         txn,
         entityLocalId,
@@ -559,6 +576,9 @@ class CloudSyncCoordinator {
         "WHERE id = ? AND deleted_at IS NULL",
         [applied.completedAt?.toUtc().toIso8601String(), entityLocalId],
       );
+      if (!await _isRunValid(accountId: accountId, generation: generation)) {
+        throw StateError('任务完成回执已过期');
+      }
       return true;
     });
   }
@@ -652,7 +672,11 @@ class CloudSyncCoordinator {
             (remote.questionId??'')!=(row['question_id'] as String? ?? '')) {
           throw const FormatException('观察同步回执身份未确认');
         }
-        await _reflectionCache.markCreateSynced(db, localId, remote);
+        await _reflectionCache.markCreateSynced(db, localId, remote,
+            expectedIntent: intent,
+            valid: () async => _cache.currentAccountId == accountId &&
+                db.isOpen && await _isRunValid(
+                    accountId: accountId, generation: generation));
       } catch (error) {
         failed++;
         networkUnreachable |= error is SocketException;
@@ -719,7 +743,8 @@ class CloudSyncCoordinator {
   }) async {
     if (!DataModeManager().isCloud || generation != _generation) return false;
     final user = await AuthService.getUser();
-    return user != null && user.id == accountId;
+    return DataModeManager().isCloud && generation == _generation &&
+        user != null && user.id == accountId;
   }
 
   void stop() {
