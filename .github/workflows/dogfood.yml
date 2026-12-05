@@ -81,9 +81,17 @@ jobs:
       - name: Verify lockfile is committed
         working-directory: client
         run: git diff --exit-code -- pubspec.lock
+      - name: Record build provenance
+        run: |
+          echo "SLOWLIGHT_BUILD_COMMIT_HASH=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SLOWLIGHT_BUILD_COMMIT_TIME=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
       - name: Build APK
         working-directory: client
-        run: flutter build apk --release --dart-define=SERVER_URL="$SERVER_URL"
+        run: |
+          flutter build apk --release \
+            --dart-define=SERVER_URL="$SERVER_URL" \
+            --dart-define=SLOWLIGHT_BUILD_COMMIT_HASH="$SLOWLIGHT_BUILD_COMMIT_HASH" \
+            --dart-define=SLOWLIGHT_BUILD_COMMIT_TIME="$SLOWLIGHT_BUILD_COMMIT_TIME"
       - name: Package APK
         shell: bash
         run: |
@@ -116,9 +124,14 @@ jobs:
       - name: Verify lockfile is committed
         working-directory: client
         run: git diff --exit-code -- pubspec.lock
+      - name: Record build provenance
+        shell: pwsh
+        run: |
+          "SLOWLIGHT_BUILD_COMMIT_HASH=$(git rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SLOWLIGHT_BUILD_COMMIT_TIME=$(git show -s --format=%cI HEAD)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build Windows
         working-directory: client
-        run: flutter build windows --release --dart-define=SERVER_URL="$env:SERVER_URL"
+        run: flutter build windows --release --dart-define=SERVER_URL="$env:SERVER_URL" --dart-define=SLOWLIGHT_BUILD_COMMIT_HASH="$env:SLOWLIGHT_BUILD_COMMIT_HASH" --dart-define=SLOWLIGHT_BUILD_COMMIT_TIME="$env:SLOWLIGHT_BUILD_COMMIT_TIME"
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup --no-progress -y

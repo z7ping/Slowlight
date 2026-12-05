@@ -39,6 +39,32 @@ class ServerVersionInfo {
   }
 }
 
+/// Provenance baked into the client binary by the packaging pipeline.
+///
+/// Values come from build-time `--dart-define` injected by the release
+/// workflow or the local installer script. Empty values mean this build
+/// carries no provenance: never substitute the current checkout, the local
+/// clock, or the server's metadata for them.
+class ClientBuildInfo {
+  final String? commitHash;
+  final String? commitTime;
+
+  const ClientBuildInfo({this.commitHash, this.commitTime});
+
+  static const _hash = String.fromEnvironment('SLOWLIGHT_BUILD_COMMIT_HASH');
+  static const _time = String.fromEnvironment('SLOWLIGHT_BUILD_COMMIT_TIME');
+
+  factory ClientBuildInfo.fromEnvironment() => ClientBuildInfo(
+        commitHash: _clean(_hash),
+        commitTime: _clean(_time),
+      );
+
+  static String? _clean(String value) {
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+}
+
 class AppInfoService {
   AppInfoService._();
 
@@ -60,8 +86,7 @@ class AppInfoService {
       throw StateError('服务端版本查询失败（HTTP ${response.statusCode}）');
     }
     final decoded = jsonDecode(response.body);
-    if (decoded is! Map<String, dynamic> ||
-        !decoded.containsKey('version')) {
+    if (decoded is! Map<String, dynamic> || !decoded.containsKey('version')) {
       throw const FormatException('服务端版本响应格式无效');
     }
     return ServerVersionInfo.fromJson(decoded);
