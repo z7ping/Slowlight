@@ -3,7 +3,9 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -208,4 +210,53 @@ func hierarchyLegacyRows(db *gorm.DB, userID, parentID uint) ([]model.Subtask, e
 		rows = append(rows, view)
 	}
 	return rows, nil
+}
+
+func replaceHierarchyTaskTags(tx *gorm.DB, taskID uint, tagIDs []uint) error {
+	if err := tx.Where("task_id = ?", taskID).Delete(&model.TaskTag{}).Error; err != nil {
+		return err
+	}
+	for _, id := range tagIDs {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&model.TaskTag{TaskID: taskID, TagID: id}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeHierarchyError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+	case errors.Is(err, errTaskHierarchyConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": "父子任务关系不合法或已变化，请刷新后重试"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "任务保存失败"})
+	}
+}
+
+type taskHierarchyResponse struct {
+	model.Task
+	ParentTaskID *uint `json:"parent_task_id"`
+}
+
+func (h *TaskHandler) writeTaskJSON(c *gin.Context, status int, task model.Task) {
+	if h.hierarchyEnabled {
+		c.JSON(status, taskHierarchyResponse{Task: task, ParentTaskID: task.ParentTaskID})
+		return
+	}
+	c.JSON(status, task)
+}
+
+func (h *TaskHandler) writeTaskListJSON(c *gin.Context, tasks []model.Task) {
+	if h.hierarchyEnabled {
+		rows := make([]taskHierarchyResponse, 0, len(tasks))
+		for _, task := range tasks {
+			rows = append(rows, taskHierarchyResponse{Task: task, ParentTaskID: task.ParentTaskID})
+		}
+		c.JSON(http.StatusOK, rows)
+		return
+	}
+	c.JSON(http.StatusOK, tasks)
 }
