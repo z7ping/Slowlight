@@ -1,6 +1,6 @@
 import 'task.dart';
 
-enum CalendarRecordType { task, habit, focus, reflection }
+enum CalendarRecordType { task, habit, focus, reflection, output, summary }
 
 enum CalendarRecordKind { plan, actual }
 
@@ -25,6 +25,8 @@ class CalendarRecord {
   final bool completed;
   final String priority;
   final Task? task;
+  final int? localRecordId;
+  final String? recordScope;
 
   const CalendarRecord({
     required this.id,
@@ -41,6 +43,8 @@ class CalendarRecord {
     this.completed = false,
     this.priority = 'none',
     this.task,
+    this.localRecordId,
+    this.recordScope,
   });
 
   String get typeLabel => switch (type) {
@@ -48,6 +52,8 @@ class CalendarRecord {
         CalendarRecordType.habit => '习惯',
         CalendarRecordType.focus => '专注',
         CalendarRecordType.reflection => '观察',
+        CalendarRecordType.output => '成果',
+        CalendarRecordType.summary => '总结',
       };
 
   String get kindLabel => kind == CalendarRecordKind.plan ? '计划' : '实际';
