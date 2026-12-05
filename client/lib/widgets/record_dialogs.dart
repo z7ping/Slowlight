@@ -138,7 +138,7 @@ class _RecordEditorState extends State<_RecordEditor>{
     _type!=widget.existing?['type_id']||
     _start!=(widget.existing==null?_defaultDay:
       _old(_summary?'period_start':'occurred_date'))||
-    (_summary&&_end!=(widget.existing==null?(widget.day??recordDay(DateTime.now())):_old('period_end')))||
+    (_summary&&_end!=(widget.existing==null?_defaultDay:_old('period_end')))||
     _instant!=DateTime.tryParse(_old('occurred_at'))||!setEquals(_selected,_originalTags);
 
   @override
@@ -150,6 +150,7 @@ class _RecordEditorState extends State<_RecordEditor>{
     setState((){_loading=true;_loaded=false;_error=null;});
     try{
       final repo=_repo??widget.repository??await RecordRepository.open();
+      _repo=repo;
       if(!await repo.cacheInitialized())throw StateError('记录缓存尚未初始化');
       final types=await repo.listTypes(widget.kind);
       final tags=await repo.tagChoices();
@@ -335,6 +336,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     setState((){_loading=true;_error=null;});
     try{
       final repo=_repo??await RecordRepository.open();
+      _repo=repo;
       final row=await repo.get(widget.kind,widget.id);
       final types=await repo.listTypes(widget.kind);
       final sources=await repo.listSources();
@@ -411,6 +413,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     final externalId=row?['external_id'] as String? ?? '';
     final body=row?[summary?'content_markdown':'description'] as String? ?? '';
     final note=row?['local_note'] as String? ?? '';
+    final stamp=DateTime.tryParse(row?[summary?'recorded_at':'occurred_at'] as String? ?? '')?.toLocal();
     return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)_finish();},
       child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.72),
         child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -430,6 +433,8 @@ class _RecordDetailState extends State<_RecordDetail>{
                 Text(row['title'] as String,style:SlowlightTypography.cardTitle(context)),
                 const SizedBox(height:SlowlightSpacing.xs),
                 Text('${_name(_types,row['type_id'],'类型未确认')} · ${source==null?'手动记录':_name(_sources,source,'来源未确认')} · $date',
+                  style:SlowlightTypography.caption(context)),
+                if(stamp!=null)Text((summary?'记录于 ':'发生于 ')+recordDay(stamp)+' '+TimeOfDay.fromDateTime(stamp).format(context),
                   style:SlowlightTypography.caption(context)),
                 if(row['sync_status']!='synced'||_pending!=null)...[
                   const SizedBox(height:SlowlightSpacing.md),
