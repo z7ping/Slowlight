@@ -400,60 +400,60 @@ class SyncService extends ChangeNotifier {
     int? entityServerId,
     required String operation,
     Map<String, dynamic>? payload,
+    bool replaceUnknown = false,
   }) async {
     _requireCloudMode();
     await init(startPeriodic: false);
     final db = await _db.database;
     final now = DateTime.now().toUtc().toIso8601String();
 
-    final existing = await db.query(
-      'sync_queue',
-      where: 'entity_type = ? AND entity_local_id = ?',
-      whereArgs: [entityType, entityLocalId],
-      orderBy: 'id DESC',
-      limit: 1,
-    );
-    if (existing.isNotEmpty && operation != 'create') {
-      await db.update(
+    await db.transaction((txn) async {
+      final existing = await txn.query(
         'sync_queue',
-        {
-          'entity_server_id': entityServerId,
-          'operation': operation,
-          'payload': payload == null ? null : jsonEncode(payload),
-          'retry_count': 0,
-          'last_error': '',
-          'updated_at': now,
-        },
-        where: 'id = ?',
-        whereArgs: [existing.first['id']],
+        where: 'entity_type = ? AND entity_local_id = ?',
+        whereArgs: [entityType, entityLocalId],
+        orderBy: 'id DESC',
       );
-    } else {
-      await db.insert('sync_queue', {
-        'entity_type': entityType,
-        'entity_local_id': entityLocalId,
+      final uncertain = existing.where((row) =>
+          _hasUnconfirmedWrite(row['last_error'] as String? ?? ''));
+      final preserve = !replaceUnknown && uncertain.isNotEmpty;
+      final evidence = preserve ? uncertain.first : null;
+      final retryCount = evidence?['retry_count'] ?? 0;
+      final lastError = evidence?['last_error'] ?? '';
+      final values = <String, Object?>{
         'entity_server_id': entityServerId,
         'operation': operation,
         'payload': payload == null ? null : jsonEncode(payload),
-        'retry_count': 0,
-        'last_error': '',
-        'created_at': now,
+        'retry_count': retryCount,
+        'last_error': lastError,
         'updated_at': now,
-      });
-    }
+      };
+      if (existing.isNotEmpty && operation != 'create') {
+        await txn.update('sync_queue', values,
+            where: 'id = ?', whereArgs: [existing.first['id']]);
+      } else {
+        await txn.insert('sync_queue', {
+          'entity_type': entityType,
+          'entity_local_id': entityLocalId,
+          ...values,
+          'created_at': now,
+        });
+      }
 
-    if (await _hasColumn(db, entityType, 'sync_status')) {
-      await db.update(
-        entityType,
-        {
-          'sync_status': 'pending',
-          'version': await _currentVersion(db, entityType, entityLocalId) + 1,
-          'last_modified': now,
-          'device_id': _deviceId,
-        },
-        where: 'id = ?',
-        whereArgs: [entityLocalId],
-      );
-    }
+      if (await _hasColumn(txn, entityType, 'sync_status')) {
+        await txn.update(
+          entityType,
+          {
+            'sync_status': preserve ? 'conflict' : 'pending',
+            'version': await _currentVersion(txn, entityType, entityLocalId) + 1,
+            'last_modified': now,
+            'device_id': _deviceId,
+          },
+          where: 'id = ?',
+          whereArgs: [entityLocalId],
+        );
+      }
+    });
     _pendingCount = await _getQueueCount();
     notifyListeners();
   }
@@ -1142,7 +1142,7 @@ class SyncService extends ChangeNotifier {
     return rows.first['cnt'] as int? ?? 0;
   }
 
-  Future<int> _currentVersion(Database db, String table, int id) async {
+  Future<int> _currentVersion(DatabaseExecutor db, String table, int id) async {
     if (!await _hasColumn(db, table, 'version')) return 0;
     final rows = await db.query(
       table,
@@ -1287,6 +1287,7 @@ class SyncService extends ChangeNotifier {
     String entityType = 'tasks',
   }) async {
     _requireCloudMode();
+    if (isSyncing || _reconciling) return false;
     await init(startPeriodic: false);
     final selected = SyncConflictPolicy.requestedStrategy(
       keepLocal: keepLocal,
@@ -1326,7 +1327,7 @@ class SyncService extends ChangeNotifier {
         await enqueue(entityType: entityType,
             entityLocalId: entityLocalId,
             entityServerId: sid,
-            operation: operation);
+            operation: operation, replaceUnknown: true);
         return true;
       }
 
@@ -1362,6 +1363,7 @@ class SyncService extends ChangeNotifier {
         entityLocalId: entityLocalId,
         entityServerId: sid,
         operation: 'update',
+        replaceUnknown: true,
       );
       return true;
     } catch (_) {
@@ -1969,7 +1971,7 @@ class SyncService extends ChangeNotifier {
         .toList();
   }
 
-  Future<bool> _hasColumn(Database db, String table, String column) async {
+  Future<bool> _hasColumn(DatabaseExecutor db, String table, String column) async {
     final rows = await db.rawQuery('PRAGMA table_info($table)');
     return rows.any((row) => row['name'] == column);
   }
