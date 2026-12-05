@@ -84,6 +84,7 @@
 | GET | `/api/reminder/stats` |
 | GET | `/api/reminder/today` |
 | POST | `/api/reminder/rest-facts` |
+| GET | `/api/reminder/rest-facts` |
 | GET | `/api/habits` |
 | GET | `/api/habits/search` |
 | POST | `/api/habits` |
@@ -181,4 +182,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 174 条路由。
+共 175 条路由。

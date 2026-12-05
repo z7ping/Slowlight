@@ -325,6 +325,9 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
       // writes. Never reissue a failed or ambiguous remote mutation.
       final reconciliation = await widget.sync.reconcileFailedWrites();
       final completions = await CloudSyncCoordinator().reconcileSentCompletions();
+      final records = const bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW')
+          ? await CloudSyncCoordinator().reconcileSentRecords()
+          : const SyncReconciliationReport(verified:0,conflicts:0,unknown:0);
       final conflicts = await widget.sync.getAllConflicts();
       final failures = await widget.sync.getPendingFailures();
       await CloudSyncCoordinator().refreshStandalonePendingCount();
@@ -334,14 +337,14 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
         _failures = Future.value(failures);
         _conflictReadFailed = false;
         _requestError = null;
-        _verifiedRetrySafe = reconciliation.unknown + completions.unknown == 0 &&
-            reconciliation.conflicts == 0 &&
+        _verifiedRetrySafe = reconciliation.unknown + completions.unknown + records.unknown == 0 &&
+            reconciliation.conflicts + completions.conflicts + records.conflicts == 0 &&
             conflicts.isEmpty &&
             failures.isEmpty &&
             !CloudSyncCoordinator().standalonePendingUnknown.value;
-        _feedback = '远端核对：${reconciliation.verified + completions.verified} 项已验证写入，'
-            '${reconciliation.conflicts} 项状态不一致，'
-            '${reconciliation.unknown + completions.unknown} 项仍未知。'
+        _feedback = '远端核对：${reconciliation.verified + completions.verified + records.verified} 项已验证写入，'
+            '${reconciliation.conflicts + completions.conflicts + records.conflicts} 项状态不一致，'
+            '${reconciliation.unknown + completions.unknown + records.unknown} 项仍未知。'
             '${conflicts.isNotEmpty ? '请先解决同步冲突。' : ''}'
             '本次没有重复提交写入。';
       });

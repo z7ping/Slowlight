@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"fmt"
 	"testing"
 	"time"
 
@@ -32,6 +34,7 @@ func newReminderRouter(h *ReminderHandler, userID uint) *gin.Engine {
 	r.POST("/reminder/end-rest", h.EndRest)
 	r.POST("/reminder/skip-rest", h.SkipRest)
 	r.POST("/reminder/rest-facts", h.UploadRestFact)
+	r.GET("/reminder/rest-facts", h.ListRestFacts)
 	r.GET("/reminder/stats", h.GetStats)
 	r.GET("/reminder/today", h.GetTodayStats)
 	return r
@@ -472,4 +475,55 @@ func TestUploadRestFactIdempotentAndAccountBound(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.ReminderRestFact{}).Where("user_id = ?",account).Count(&count).Error; err != nil || count != 1 { t.Fatalf("fact count %d %v", count,err) }
 	if err := db.Model(&model.ReminderSession{}).Where("user_id = ?",account).Count(&count).Error; err != nil || count != 0 { t.Fatalf("synthetic work session %d %v",count,err) }
+}
+
+func TestListRestFactsWindowAndReceiptIsolation(t *testing.T) {
+	db, h, account := setupReminderTest(t)
+	other := createTestUser(t, db)
+	r := newReminderRouter(h, account)
+	start := time.Date(2026,8,21,0,0,0,0,time.FixedZone("test",8*3600))
+	end := start.Add(24*time.Hour)
+	add := func(owner uint, n int, at time.Time) model.ReminderRestFact {
+		t.Helper()
+		row := model.ReminderRestFact{UserID:owner, ClientKey:fmt.Sprintf("rest-%032x",n),
+			DeviceID:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			StartedAt:at, EndedAt:at.Add(20*time.Second), DurationSeconds:20}
+		if err := db.Create(&row).Error; err != nil { t.Fatal(err) }
+		return row
+	}
+	first := add(account,1,start)
+	last := add(account,2,end.Add(-time.Second))
+	add(account,3,end)
+	add(other.ID,1,start)
+	add(account,4,start.Add(-time.Second))
+	if err := db.Create(&model.ReminderSession{UserID:account,StartedAt:start,RestSeconds:999}).Error; err != nil { t.Fatal(err) }
+	get := func(router *gin.Engine, q url.Values) *httptest.ResponseRecorder {
+		w:=httptest.NewRecorder()
+		router.ServeHTTP(w,httptest.NewRequest("GET","/reminder/rest-facts?"+q.Encode(),nil))
+		return w
+	}
+	q:=url.Values{"account_id":{fmt.Sprint(account)},"from":{start.Format(time.RFC3339)},"until":{end.Format(time.RFC3339)}}
+	w:=get(r,q)
+	var result struct {
+		Version int `json:"version"`
+		AccountID uint `json:"account_id"`
+		Complete bool `json:"complete"`
+		From time.Time `json:"from"`
+		Until time.Time `json:"until"`
+		Rows []model.ReminderRestFact `json:"rows"`
+	}
+	if w.Code!=200 || json.Unmarshal(w.Body.Bytes(),&result)!=nil ||
+		!result.Complete || result.Version!=1 || result.AccountID!=account ||
+		!result.From.Equal(start) || !result.Until.Equal(end) ||
+		len(result.Rows)!=2 || result.Rows[0].ID!=first.ID || result.Rows[1].ID!=last.ID {
+		t.Fatalf("invalid window %d %+v",w.Code,result)
+	}
+	if w:=get(newReminderRouter(h,other.ID),q); w.Code!=403 { t.Fatalf("foreign range %d",w.Code) }
+	q.Set("until",start.Add(34*24*time.Hour).Format(time.RFC3339))
+	if w:=get(r,q);w.Code!=400{t.Fatalf("oversized range %d",w.Code)}
+	lookup:=url.Values{"account_id":{fmt.Sprint(account)},"client_key":{first.ClientKey}}
+	if w:=get(r,lookup);w.Code!=200{t.Fatalf("lookup %d",w.Code)}
+	if w:=get(newReminderRouter(h,other.ID),lookup);w.Code!=403{t.Fatalf("foreign receipt %d",w.Code)}
+	lookup.Set("client_key","rest-ffffffffffffffffffffffffffffffff")
+	if w:=get(r,lookup);w.Code!=404{t.Fatalf("missing receipt %d",w.Code)}
 }
