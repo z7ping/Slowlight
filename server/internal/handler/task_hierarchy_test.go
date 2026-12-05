@@ -205,3 +205,45 @@ func TestHierarchyLegacyHTTPUsesSingleTaskAuthority(t *testing.T) {
 		t.Fatalf("legacy deletion did not remove task: %v", err)
 	}
 }
+
+func TestHierarchyUnknownHistoricalCompletionUndo(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	handler.hierarchyEnabled = true
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	child := model.Task{UserID: user.ID, ListID: list.ID, Title: "historical child"}
+	if err := withTaskHierarchyTx(db, user.ID, func(tx *gorm.DB) error {
+		return createHierarchyTask(tx, &child, &parent.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Historical source proves completed status but not the actual instant.
+	if err := db.Model(&model.Task{}).Where("id = ?", child.ID).Updates(map[string]interface{}{
+		"is_completed": true, "completed_at": nil,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := newTaskRouter(handler, user.ID)
+	path := "/tasks/" + itoa(child.ID) + "/complete"
+	request := func(body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPatch, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	undo := `{"is_completed":false,"expected_completed":true,"expected_completed_at":null}`
+	if w := request(undo); w.Code != http.StatusOK {
+		t.Fatalf("historical undo: %d %s", w.Code, w.Body.String())
+	}
+	if w := request(`{"is_completed":true,"expected_completed":false}`); w.Code != http.StatusOK {
+		t.Fatalf("real completion: %d %s", w.Code, w.Body.String())
+	}
+	if w := request(undo); w.Code != http.StatusConflict {
+		t.Fatalf("stale historical undo: %d %s", w.Code, w.Body.String())
+	}
+	var current model.Task
+	if err := db.First(&current, child.ID).Error; err != nil || !current.IsCompleted || current.CompletedAt == nil {
+		t.Fatalf("real completion damaged: %+v %v", current, err)
+	}
+}
