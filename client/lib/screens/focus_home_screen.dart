@@ -1243,7 +1243,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
               source: 'AuthNavigation',
               error: 'account_entry.opened',
             ));
-            openPage(const SettingsScreen(initialSection: 'account'));
+            openPage(SettingsScreen(initialSection: 'account', onRecordsChanged: _refreshRecordSurfaces));
           },
           borderRadius: BorderRadius.circular(SlowlightRadius.md),
           child: ConstrainedBox(
@@ -1446,7 +1446,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                       child: _navItem(
                         icon: LucideIcons.settings,
                         label: '设置',
-                        onTap: () => openPage(const SettingsScreen()),
+                        onTap: () => openPage(SettingsScreen(onRecordsChanged: _refreshRecordSurfaces)),
                       ),
                     ),
                     FxIconButton(
