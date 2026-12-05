@@ -36,6 +36,19 @@ type ReminderSession struct {
 	CreatedAt    time.Time  `json:"created_at" gorm:"autoCreateTime"`
 }
 
+// ReminderRestFact is an immutable completed device break, not a paired
+// work/rest state-machine session. The row itself is the idempotent receipt.
+type ReminderRestFact struct {
+	ID              uint      `json:"id" gorm:"primaryKey"`
+	UserID          uint      `json:"account_id" gorm:"not null;uniqueIndex:idx_rest_fact_identity,priority:1;index:idx_rest_fact_start,priority:1"`
+	ClientKey       string    `json:"client_key" gorm:"size:37;not null;uniqueIndex:idx_rest_fact_identity,priority:2"`
+	DeviceID        string    `json:"device_id" gorm:"size:64;not null"`
+	StartedAt       time.Time `json:"started_at" gorm:"not null;index:idx_rest_fact_start,priority:2"`
+	EndedAt         time.Time `json:"ended_at" gorm:"not null"`
+	DurationSeconds int       `json:"duration_seconds" gorm:"not null"`
+	CreatedAt       time.Time `json:"created_at" gorm:"autoCreateTime"`
+}
+
 // ReminderStats 休息提醒统计数据
 type ReminderStats struct {
 	TotalWorkSeconds  int                `json:"total_work_seconds"`
