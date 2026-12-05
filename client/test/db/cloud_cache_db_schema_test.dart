@@ -268,22 +268,25 @@ void main() {
     expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 13);
   });
 
-  test('Local/Cloud 新库与原地升级仅保留空层级字段，不转换旧记录', () async {
+  test('Local/Cloud 新库保留空层级字段及唯一迁移身份', () async {
     const now = '2026-10-23T02:43:18.835056Z';
     final local = await LocalDb().database;
     final cloud = await CloudCacheDb().database;
     for (final db in [local, cloud]) {
       expect(await columns(db, 'tasks'),
           containsAll(['parent_task_id', 'legacy_subtask_id']));
+      final list = await db.insert('lists', {
+        'name': '任务测试', 'created_at': now, 'updated_at': now,
+      });
       final task = await db.insert('tasks', {
-        'list_id': 1, 'title': '已有任务', 'created_at': now, 'updated_at': now,
+        'list_id': list, 'title': '已有任务', 'created_at': now, 'updated_at': now,
       });
       final row = (await db.query('tasks', where: 'id = ?', whereArgs: [task])).single;
       expect(row['parent_task_id'], isNull);
       expect(row['legacy_subtask_id'], isNull);
       await db.update('tasks', {'legacy_subtask_id': 99}, where: 'id = ?', whereArgs: [task]);
       await expectLater(db.insert('tasks', {
-        'list_id': 1, 'title': '重复迁移', 'created_at': now, 'updated_at': now,
+        'list_id': list, 'title': '重复迁移', 'created_at': now, 'updated_at': now,
         'legacy_subtask_id': 99,
       }), throwsA(isA<DatabaseException>()));
     }

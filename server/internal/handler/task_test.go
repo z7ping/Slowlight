@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"slowlight/internal/config"
 	"slowlight/internal/model"
 )
 
@@ -1391,5 +1392,48 @@ func TestTaskHierarchyStorageIsNotExposedByLegacyAPI(t *testing.T) {
 	var unchanged model.Subtask
 	if err := db.First(&unchanged, legacy.ID).Error; err != nil || !unchanged.IsCompleted {
 		t.Fatal("old subtask was modified")
+	}
+}
+
+func TestLegacySubtaskMigrationPreflightDoesNotWrite(t *testing.T) {
+	db, _, user, list := setupTaskTest(t)
+	read := func() map[string]int64 {
+		t.Helper()
+		rows, err := config.InspectLegacySubtaskMigration(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := make(map[string]int64)
+		for _, row := range rows {
+			counts[row.Status] = row.Total
+		}
+		return counts
+	}
+	before := read()
+	parent := createTestTask(t, db, user.ID, list.ID, "migration parent")
+	repeating := createTestTask(t, db, user.ID, list.ID, "repeating parent")
+	if err := db.Model(&repeating).Update("repeat_type", "daily").Error; err != nil {
+		t.Fatal(err)
+	}
+	ready := model.Subtask{TaskID: parent.ID, Title: "ready", IsCompleted: true}
+	blocked := model.Subtask{TaskID: repeating.ID, Title: "blocked"}
+	for _, subtask := range []*model.Subtask{&ready, &blocked} {
+		if err := db.Create(subtask).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		after := read()
+		if after["ready"] != before["ready"]+1 || after["repeating_parent"] != before["repeating_parent"]+1 {
+			t.Fatalf("unexpected preflight counts: before=%v after=%v", before, after)
+		}
+	}
+	var total int64
+	if err := db.Model(&model.Task{}).Where("user_id = ? AND legacy_subtask_id IS NOT NULL", user.ID).Count(&total).Error; err != nil || total != 0 {
+		t.Fatal("preflight wrote task mappings")
+	}
+	var unchanged model.Subtask
+	if err := db.First(&unchanged, ready.ID).Error; err != nil || !unchanged.IsCompleted {
+		t.Fatal("preflight changed the original completed subtask")
 	}
 }
