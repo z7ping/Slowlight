@@ -107,7 +107,19 @@ func draftFromRecord(row recordRow)recordDraft{
 
 func applyRecordFields(f recordFields,kind string,d *recordDraft,sourceOwned bool)error{
 	if sourceOwned{
-		for key:=range f{if key!="local_note"&&key!="tag_ids"{return errRecordOwnership}}
+		for key:=range f{
+			switch key{
+			case "local_note","tag_ids":
+			case "type_id","title","source_url":return errRecordOwnership
+			case "description","occurred_at","occurred_date":
+				if kind!=model.RecordKindOutput{return errRecordInput}
+				return errRecordOwnership
+			case "content_markdown","period_start","period_end":
+				if kind!=model.RecordKindSummary{return errRecordInput}
+				return errRecordOwnership
+			default:return errRecordInput
+			}
+		}
 	}
 	if err:=f.take("local_note",&d.LocalNote,false);err!=nil{return err}
 	if err:=f.take("tag_ids",&d.TagIDs,false);err!=nil{return err}
