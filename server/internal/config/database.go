@@ -133,6 +133,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.OutputRecordTag{},
 		&model.SummaryRecordTag{},
 		&model.RecordLink{},
+		&model.RecordIntentReceipt{},
 		&model.CalDAVSyncState{},
 		&model.MigrationReport{},
 	); err != nil {
