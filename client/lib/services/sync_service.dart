@@ -474,19 +474,24 @@ class SyncService extends ChangeNotifier {
     _lastNetworkUnreachable = false;
     notifyListeners();
     try {
-      final db = await _db.database;
-      final accountId = _db.currentAccountId;
+      final generation = DataModeManager().generation;
+      final accountId = (await AuthService.getUser())?.id;
       if (accountId == null) throw StateError('云端账号未确认');
+      final db = await _db.database;
+      await _requireQueueScope(db, accountId, generation);
       String? firstFailure;
       var attempted = 0;
       var failed = 0;
       for (final item in await _orderedQueue(db, 50)) {
         attempted++;
-        final failure = await _processQueueItem(db, item);
+        final failure = await _processQueueItem(db, item, accountId, generation);
+        await _requireQueueScope(db, accountId, generation);
         if (failure != null) failed++;
         firstFailure ??= failure;
       }
-      _pendingCount = await _getQueueCount();
+      final count = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM sync_queue')) ?? 0;
+      await _requireQueueScope(db, accountId, generation);
+      _pendingCount = count;
       _lastQueueRun = SyncQueueRunEvidence(
         attempted: attempted, failed: failed,
       );
@@ -512,9 +517,18 @@ class SyncService extends ChangeNotifier {
       if (e is SocketException) _lastNetworkUnreachable = true;
       _status = SyncStatusEnum.error;
       _lastError = e.toString();
-      _pendingCount = await _getQueueCount();
+      // The original account may no longer be available; do not read a new queue here.
       notifyListeners();
       return false;
+    }
+  }
+
+  Future<void> _requireQueueScope(Database db, int accountId, int generation) async {
+    final user = await AuthService.getUser();
+    if (!DataModeManager().isCloud ||
+        DataModeManager().generation != generation ||
+        user?.id != accountId || _db.currentAccountId != accountId || !db.isOpen) {
+      throw StateError('同步期间账号或数据模式已变化，旧推送已取消');
     }
   }
 
@@ -544,7 +558,10 @@ class SyncService extends ChangeNotifier {
   Future<String?> _processQueueItem(
     Database db,
     Map<String, Object?> item,
+    int accountId,
+    int generation,
   ) async {
+    await _requireQueueScope(db, accountId, generation);
     final table = item['entity_type'] as String;
     final localId = item['entity_local_id'] as int;
     final operation = item['operation'] as String;
@@ -571,7 +588,8 @@ class SyncService extends ChangeNotifier {
     }
     try {
       if (debugQueuePush == null) {
-        await _syncItem(db, Map<String, dynamic>.from(item));
+        await _requireQueueScope(db, accountId, generation);
+        await _syncItem(db, Map<String, dynamic>.from(item), accountId);
       } else {
         await debugQueuePush!(db, item);
       }
@@ -671,7 +689,7 @@ class SyncService extends ChangeNotifier {
     'created_at', 'updated_at',
   ].every((key) => original[key] == current[key]);
 
-  Future<void> _syncItem(Database db, Map<String, dynamic> item) async {
+  Future<void> _syncItem(Database db, Map<String, dynamic> item, int accountId) async {
     _requireCloudMode();
     final table = item['entity_type'] as String;
     final op = item['operation'] as String;
@@ -679,17 +697,17 @@ class SyncService extends ChangeNotifier {
     final serverId = item['entity_server_id'] as int?;
     switch (table) {
       case 'tasks':
-        return _pushTask(db, op, localId, serverId);
+        return _pushTask(db, op, localId, serverId, accountId);
       case 'lists':
-        return _pushList(db, op, localId, serverId);
+        return _pushList(db, op, localId, serverId, accountId);
       case 'tags':
-        return _pushTag(db, op, localId, serverId);
+        return _pushTag(db, op, localId, serverId, accountId);
       case 'system_tags':
-        return _pushSystemTag(db, op, localId, serverId);
+        return _pushSystemTag(db, op, localId, serverId, accountId);
       case 'habits':
-        return _pushHabit(db, op, localId, serverId);
+        return _pushHabit(db, op, localId, serverId, accountId);
       case 'habit_logs':
-        return _pushHabitLog(db, op, localId, serverId);
+        return _pushHabitLog(db, op, localId, serverId, accountId);
       default:
         throw StateError('Unsupported sync entity: $table');
     }
@@ -700,10 +718,11 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteTask(queuedServerId)
+        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -719,6 +738,7 @@ class SyncService extends ChangeNotifier {
     final tagIds = await _remoteTagIds(db, localId);
 
     Future<Task> create() => TaskApi.createTask(
+          expectedAccountId: accountId,
           listId: listId,
           title: row['title'] as String,
           description: row['description'] as String?,
@@ -754,6 +774,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
     await TaskApi.updateTask(
+      expectedAccountId: accountId,
       taskId: sid,
       listId: listId,
       title: row['title'] as String,
@@ -784,10 +805,11 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteList(queuedServerId)
+        await ApiService.deleteList(queuedServerId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -795,6 +817,7 @@ class SyncService extends ChangeNotifier {
     final row = await _row(db, 'lists', localId);
     if (op == 'create') {
       final remote = await ApiService.createList(
+        expectedAccountId: accountId,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '📋',
         color: row['color'] as String? ?? '#1890ff',
@@ -807,6 +830,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('List has no server id');
     await ApiService.updateList(
+      expectedAccountId: accountId,
       id: sid,
       name: row['name'] as String?,
       icon: row['icon'] as String?,
@@ -819,10 +843,11 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteTag(queuedServerId)
+        await ApiService.deleteTag(queuedServerId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -830,6 +855,7 @@ class SyncService extends ChangeNotifier {
     final row = await _row(db, 'tags', localId);
     if (op == 'create') {
       final remote = await ApiService.createTag(
+        expectedAccountId: accountId,
         name: row['name'] as String,
         color: row['color'] as String? ?? '#0075de',
       ).timeout(const Duration(seconds: 10));
@@ -840,6 +866,7 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Tag has no server id');
     await ApiService.updateTag(
+      expectedAccountId: accountId,
       id: sid,
       name: row['name'] as String?,
       color: row['color'] as String?,
@@ -851,10 +878,11 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteSystemTag(queuedServerId)
+        await ApiService.deleteSystemTag(queuedServerId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -863,6 +891,7 @@ class SyncService extends ChangeNotifier {
     final dimensionKey = row['dimension_key'] as String? ?? '';
     if (op == 'create') {
       final remote = await SyncRemoteApi.createSystemTag(
+        expectedAccountId: accountId,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '🏷️',
         color: row['color'] as String? ?? '#1890ff',
@@ -878,6 +907,7 @@ class SyncService extends ChangeNotifier {
     }
     await SyncRemoteApi.updateSystemTag(
       sid,
+      expectedAccountId: accountId,
       name: row['name'] as String?,
       icon: row['icon'] as String?,
       color: row['color'] as String?,
@@ -890,10 +920,11 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
-        await ApiService.deleteHabit(queuedServerId)
+        await ApiService.deleteHabit(queuedServerId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -911,6 +942,7 @@ class SyncService extends ChangeNotifier {
     final scheduleRule = _jsonMap(row['schedule_rule']);
     if (op == 'create') {
       final remote = await ApiService.createHabit(
+        expectedAccountId: accountId,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '✅',
         color: row['color'] as String? ?? '#52c41a',
@@ -959,7 +991,7 @@ class SyncService extends ChangeNotifier {
       'show_checkin_dialog': (row['show_checkin_dialog'] as int? ?? 0) == 1,
       'specific_time': row['specific_time'],
       'reminder_at': reminderAt,
-    }).timeout(const Duration(seconds: 10));
+    }, expectedAccountId: accountId).timeout(const Duration(seconds: 10));
   }
 
   Future<void> _pushHabitLog(
@@ -967,6 +999,7 @@ class SyncService extends ChangeNotifier {
     String op,
     int localId,
     int? queuedServerId,
+    int accountId,
   ) async {
     if (op != 'create' && op != 'delete') {
       // Unrecognized history intents are not processed operations.
@@ -978,7 +1011,7 @@ class SyncService extends ChangeNotifier {
       final serverLogId = queuedServerId ?? row['server_id'] as int?;
       final habitServerId = await _serverId(db, 'habits', row['habit_id'] as int? ?? 0);
       if (serverLogId != null && serverLogId > 0 && habitServerId > 0) {
-        await ApiService.deleteHabitLog(habitServerId, serverLogId)
+        await ApiService.deleteHabitLog(habitServerId, serverLogId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -990,6 +1023,7 @@ class SyncService extends ChangeNotifier {
     final occurrenceKey = row['occurrence_key'] as String?;
     final result = await ApiService.checkInHabit(
       habitServerId,
+      expectedAccountId: accountId,
       note: row['note'] as String? ?? '',
       date: date,
       durationMin: row['duration_min'] as int?,
@@ -1078,17 +1112,24 @@ class SyncService extends ChangeNotifier {
     _lastNetworkUnreachable = false;
     notifyListeners();
     try {
+      final generation = DataModeManager().generation;
+      final accountId = (await AuthService.getUser())?.id;
+      if (accountId == null) throw StateError('云端账号未确认');
       final db = await _db.database;
+      await _requireQueueScope(db, accountId, generation);
       String? firstFailure;
       var attempted = 0;
       var failed = 0;
       for (final item in await _orderedQueue(db, batchSize)) {
         attempted++;
-        final failure = await _processQueueItem(db, item);
+        final failure = await _processQueueItem(db, item, accountId, generation);
+        await _requireQueueScope(db, accountId, generation);
         if (failure != null) failed++;
         firstFailure ??= failure;
       }
-      _pendingCount = await _getQueueCount();
+      final count = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM sync_queue')) ?? 0;
+      await _requireQueueScope(db, accountId, generation);
+      _pendingCount = count;
       _lastQueueRun = SyncQueueRunEvidence(
         attempted: attempted, failed: failed,
       );
