@@ -1367,6 +1367,62 @@ void main() {
     expect(row['note'], '本地记录');
   });
 
+  test('普通批量同步与手动同步共用一把执行锁', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': 123,
+      'operation': 'update', 'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    var writes = 0;
+    SyncService().debugQueuePush = (_, __) async {
+      writes++;
+      entered.complete();
+      await release.future;
+    };
+    final pending = SyncService().syncBatch();
+    await entered.future;
+    try {
+      expect(await SyncService().manualSync(), isFalse);
+      await SyncService().syncBatch();
+      expect(writes, 1);
+    } finally {
+      release.complete();
+      await pending;
+    }
+    expect(await db.query('sync_queue'), isEmpty);
+  });
+
+  test('普通待同步队列未清空时不能 Pull 或报告全部完成', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    for (var i = 0; i < 51; i++) {
+      await db.insert('sync_queue', {
+        'entity_type': 'lists', 'entity_local_id': i + 100,
+        'operation': 'update', 'created_at': remoteTime, 'updated_at': remoteTime,
+      });
+    }
+    var pushes = 0;
+    var reads = 0;
+    SyncService().debugQueuePush = (_, __) async { pushes++; };
+    await http.runWithClient(() async {
+      expect(await SyncService().manualSync(), isFalse);
+      expect(SyncService().pendingCount, 1);
+      expect(await db.query('sync_queue'), hasLength(1));
+      expect(pushes, 50);
+      expect(reads, 0);
+      expect(await SyncService().manualSync(), isTrue);
+      expect(SyncService().pendingCount, 0);
+    }, () => MockClient((request) async {
+      reads++;
+      return emptyCloudPull(request);
+    }));
+    expect(pushes, 51);
+    expect(reads, greaterThan(0));
+  });
+
   test('远端冲突选择与队列清理同事务，清理失败时保留原记录', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
