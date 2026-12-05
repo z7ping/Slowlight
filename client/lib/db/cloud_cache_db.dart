@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../services/auth_service.dart';
 import 'unified_tag_schema.dart';
 import 'record_schema.dart';
+import 'task_hierarchy_schema.dart';
 
 /// Cloud Data Mode 专用的离线缓存数据库。
 ///
@@ -75,7 +76,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 12,
+      version: 13,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -261,6 +262,7 @@ class CloudCacheDb {
     await RecordSchema.ensureTables(db);
     await ensureRecordSyncProjection(db);
     await _ensureRestHistory(db);
+    await TaskHierarchySchema.ensure(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -358,6 +360,7 @@ class CloudCacheDb {
       await ensureRecordSyncProjection(db);
     }
     if (oldVersion < 12) await _ensureRestHistory(db);
+    if (oldVersion < 13) await TaskHierarchySchema.ensure(db);
   }
 
   // Exact window snapshots, not a second mutable source of truth.

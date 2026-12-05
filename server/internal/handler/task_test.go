@@ -1350,3 +1350,46 @@ func TestCompleteTask_RepeatYearly_NoDueDate(t *testing.T) {
 		t.Errorf("新任务 RepeatInterval = %d, 期望 2", newTask.RepeatInterval)
 	}
 }
+
+func TestTaskHierarchyStorageIsNotExposedByLegacyAPI(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	legacy := model.Subtask{TaskID: parent.ID, Title: "legacy", IsCompleted: true}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Schema can hold a stable mapping, but old JSON cannot enable it.
+	router := newTaskRouter(handler, user.ID)
+	payload, err := json.Marshal(map[string]interface{}{
+		"title": "ordinary", "list_id": list.ID, "parent_task_id": parent.ID,
+		"legacy_subtask_id": legacy.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/tasks", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create status %d: %s", w.Code, w.Body.String())
+	}
+	var created model.Task
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&created, created.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if created.ParentTaskID != nil || created.LegacySubtaskID != nil {
+		t.Fatal("legacy JSON wrote reserved hierarchy fields")
+	}
+	if bytes.Contains(w.Body.Bytes(), []byte("parent_task_id")) ||
+		bytes.Contains(w.Body.Bytes(), []byte("legacy_subtask_id")) {
+		t.Fatal("reserved hierarchy fields exposed before cutover")
+	}
+	var unchanged model.Subtask
+	if err := db.First(&unchanged, legacy.ID).Error; err != nil || !unchanged.IsCompleted {
+		t.Fatal("old subtask was modified")
+	}
+}

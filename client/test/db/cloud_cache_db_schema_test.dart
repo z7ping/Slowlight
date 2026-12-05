@@ -155,12 +155,15 @@ void main() {
     expect((await db.query('habit_logs')).single['count_value'], 2);
   });
 
-  test('v4 Cloud Cache 原地升级 v12，保留旧习惯、打卡与待同步队列', () async {
+  test('v4 Cloud Cache 原地升级 v13，保留旧习惯、打卡与待同步队列', () async {
     const now = '2026-10-23T02:43:18.835056Z';
     final oldDb = await openDatabase(
       databasePath,
       version: 4,
       onCreate: (db, _) async {
+        await db.execute('''
+          CREATE TABLE tasks (id INTEGER PRIMARY KEY)
+        ''');
         await db.execute('''
           CREATE TABLE habits (
             id INTEGER PRIMARY KEY,
@@ -208,7 +211,7 @@ void main() {
     await expectRecordColumns(upgraded);
     expect(await columns(upgraded, 'record_sync_state'), containsAll(['cursor','last_full_at']));
     expect(await columns(upgraded, 'cloud_record_links'), containsAll(['record_id','target_server_id','available']));
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 12);
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 13);
     final oldHabit = (await upgraded.query('habits', where: 'id = 7')).single;
     expect(oldHabit['server_id'], 27);
     expect(oldHabit['name'], '喝水');
@@ -243,6 +246,9 @@ void main() {
       version: 4,
       onCreate: (db, _) async {
         await db.execute('''
+          CREATE TABLE tasks (id INTEGER PRIMARY KEY)
+        ''');
+        await db.execute('''
           CREATE TABLE habits (
             id INTEGER PRIMARY KEY,
             record_type TEXT NOT NULL DEFAULT 'legacy'
@@ -259,6 +265,49 @@ void main() {
     await oldDb.close();
     final upgraded = await CloudCacheDb().database;
     await expectRecordColumns(upgraded);
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 12);
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 13);
+  });
+
+  test('Local/Cloud 新库与原地升级仅保留空层级字段，不转换旧记录', () async {
+    const now = '2026-10-23T02:43:18.835056Z';
+    final local = await LocalDb().database;
+    final cloud = await CloudCacheDb().database;
+    for (final db in [local, cloud]) {
+      expect(await columns(db, 'tasks'),
+          containsAll(['parent_task_id', 'legacy_subtask_id']));
+      final task = await db.insert('tasks', {
+        'list_id': 1, 'title': '已有任务', 'created_at': now, 'updated_at': now,
+      });
+      final row = (await db.query('tasks', where: 'id = ?', whereArgs: [task])).single;
+      expect(row['parent_task_id'], isNull);
+      expect(row['legacy_subtask_id'], isNull);
+      await db.update('tasks', {'legacy_subtask_id': 99}, where: 'id = ?', whereArgs: [task]);
+      await expectLater(db.insert('tasks', {
+        'list_id': 1, 'title': '重复迁移', 'created_at': now, 'updated_at': now,
+        'legacy_subtask_id': 99,
+      }), throwsA(isA<DatabaseException>()));
+    }
+  });
+
+  test('v26 Local 原地升级保留旧子任务及未确认的队列', () async {
+    final path = LocalDb.debugDatabasePathOverride!;
+    final oldDb = await openDatabase(path, version: 26, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT)');
+      await db.execute('CREATE TABLE subtasks (id INTEGER PRIMARY KEY, task_id INTEGER, is_completed INTEGER)');
+      await db.execute('CREATE TABLE sync_queue (id INTEGER PRIMARY KEY, payload TEXT)');
+      await db.insert('tasks', {'id': 8, 'title': '父任务'});
+      await db.insert('subtasks', {'id': 9, 'task_id': 8, 'is_completed': 1});
+      await db.insert('sync_queue', {'id': 10, 'payload': 'pending'});
+    });
+    await oldDb.close();
+    final db = await LocalDb().database;
+    expect(await columns(db, 'tasks'), containsAll(['parent_task_id', 'legacy_subtask_id']));
+    expect((await db.query('tasks')).single['title'], '父任务');
+    expect((await db.query('subtasks')).single['is_completed'], 1);
+    expect((await db.query('sync_queue')).single['payload'], 'pending');
+    expect(await db.getVersion(), 27);
+    await LocalDb().close();
+    final reopened = await LocalDb().database;
+    expect(await reopened.query('subtasks'), hasLength(1));
   });
 }
