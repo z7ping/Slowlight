@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
+import 'package:http/http.dart' as http;
 
 import '../db/cloud_cache_db.dart';
 import '../models/record_draft.dart';
@@ -69,6 +70,19 @@ class CloudRecordPull {
     if (!await valid() || headers['Authorization'] == null) {
       throw StateError('云端账号已变化');
     }
+    final combined=await fetchPages(accountId,
+        since:full?null:previous!['cursor'] as String,
+        valid:valid,
+        get:(uri)=>HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout));
+    await apply(db,combined,accountId,expectedFull:full,valid:valid);
+  }
+
+  /// Collect one bounded pass. The server's first-page timestamp is a replay
+  /// watermark, not a cross-request MVCC snapshot.
+  static Future<Map<String,dynamic>> fetchPages(int accountId,
+      {required String? since,required Future<bool> Function() valid,
+      required Future<http.Response> Function(Uri) get}) async {
+    final full=since==null;
     // Fetch bounded owner graphs, validate every page, then apply the complete
     // pass in the existing transaction. No intermediate page advances cursor.
     final combined=<String,dynamic>{
@@ -89,9 +103,9 @@ class CloudRecordPull {
             'record_domain':'1','record_only':'1','record_page':table,
             'record_after':after.toString(),
             if(until!=null)'record_until':until,
-            if(!full)'record_since':previous!['cursor'] as String,
+            if(since!=null)'record_since':since,
           });
-        final response=await HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
+        final response=await get(uri);
         if(response.statusCode!=200)throw StateError('记录分页读取失败，保留原游标');
         final size=response.bodyBytes.length;
         bytes+=size;
@@ -137,7 +151,7 @@ class CloudRecordPull {
     }
     combined['server_time']=until;
     if(!await valid())throw StateError('云端账号已变化');
-    await apply(db,combined,accountId,expectedFull:full,valid:valid);
+    return combined;
   }
 
   static Future<void> apply(Database db, Map<String, dynamic> domain, int accountId,
