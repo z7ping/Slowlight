@@ -83,7 +83,7 @@ class ReviewApi {
   static Future<bool> _windowValid(ReviewWindow window,int generation) async {
     final mode=DataModeManager();
     if(mode.generation!=generation||mode.isCloud!=window.isCloud)return false;
-    if(!window.isCloud)return true;
+    if(!window.isCloud)return window.calendarCurrent;
     final account=await AuthService.captureCloudAccountId();
     final user=await AuthService.getUser();
     return mode.generation==generation&&mode.isCloud&&
