@@ -18,6 +18,8 @@ import (
 
 type TaskHandler struct {
 	DB *gorm.DB
+	// Internal staging only; NewTaskHandler intentionally leaves this off.
+	hierarchyEnabled bool
 }
 
 func NewTaskHandler(db *gorm.DB) *TaskHandler {
@@ -25,9 +27,9 @@ func NewTaskHandler(db *gorm.DB) *TaskHandler {
 }
 
 // fillSubtaskProgress 为任务列表填充子任务进度
-func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
+func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) error {
 	if len(tasks) == 0 {
-		return
+		return nil
 	}
 	taskIDs := make([]uint, len(tasks))
 	for i, t := range tasks {
@@ -40,13 +42,27 @@ func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
 		Completed int
 	}
 	var results []progress
-	h.DB.Raw(`
+	query := `
 		SELECT task_id,
 			COUNT(*) as total,
 			COUNT(*) FILTER (WHERE is_completed) as completed
 		FROM subtasks WHERE task_id IN ?
 		GROUP BY task_id
-	`, taskIDs).Scan(&results)
+	`
+	if h.hierarchyEnabled {
+		query = `
+			SELECT child.parent_task_id AS task_id,
+				COUNT(*) AS total,
+				COUNT(*) FILTER (WHERE child.is_completed) AS completed
+			FROM tasks child JOIN tasks parent
+				ON child.parent_task_id = parent.id AND child.user_id = parent.user_id
+			WHERE child.deleted_at IS NULL AND parent.deleted_at IS NULL AND parent.id IN ?
+			GROUP BY child.parent_task_id
+		`
+	}
+	if err := h.DB.Raw(query, taskIDs).Scan(&results).Error; err != nil {
+		return err
+	}
 
 	m := make(map[uint]progress)
 	for _, r := range results {
@@ -58,6 +74,7 @@ func (h *TaskHandler) fillSubtaskProgress(tasks []model.Task) {
 			tasks[i].CompletedSubtask = p.Completed
 		}
 	}
+	return nil
 }
 
 // FillSubtaskProgress 公开方法，供其他 handler 使用
@@ -137,7 +154,18 @@ func (h *TaskHandler) validateTaskReferences(c *gin.Context, userID uint, task *
 func (h *TaskHandler) CreateTask(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var task model.Task
-	if err := c.ShouldBindJSON(&task); err != nil {
+	var parentID *uint
+	if h.hierarchyEnabled {
+		var request struct {
+			model.Task
+			ParentTaskID *uint `json:"parent_task_id"`
+		}
+		if err := c.ShouldBindJSON(&request); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "任务创建参数无效"})
+			return
+		}
+		task, parentID = request.Task, request.ParentTaskID
+	} else if err := c.ShouldBindJSON(&task); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -154,7 +182,19 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 	// 保存 tag_ids（用于后续设置标签）
 	tagIDs := task.TagIDs
 
-	if err := h.DB.Create(&task).Error; err != nil {
+	if h.hierarchyEnabled {
+		task.ID = 0
+		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			if err := createHierarchyTask(tx, &task, parentID); err != nil {
+				return err
+			}
+			return replaceHierarchyTaskTags(tx, task.ID, tagIDs)
+		})
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+	} else if err := h.DB.Create(&task).Error; err != nil {
 		// 只返回明确的写入失败标识，避免泄漏数据库内部信息。
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"code": "task_create_db_error",
@@ -164,7 +204,7 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 	}
 
 	// 设置标签关联
-	if len(tagIDs) > 0 {
+	if !h.hierarchyEnabled && len(tagIDs) > 0 {
 		h.updateTaskTags(task.ID, tagIDs)
 	}
 
@@ -175,7 +215,7 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 		"id": task.ID, "title": task.Title, "list_id": task.ListID, "priority": task.Priority,
 	})
 
-	c.JSON(http.StatusCreated, task)
+	h.writeTaskJSON(c, http.StatusCreated, task)
 }
 
 // GetTasks 获取任务列表
@@ -195,8 +235,11 @@ func (h *TaskHandler) GetTasks(c *gin.Context) {
 	}
 
 	query.Order("sort_order ASC, created_at DESC").Find(&tasks)
-	h.fillSubtaskProgress(tasks)
-	c.JSON(http.StatusOK, tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	h.writeTaskListJSON(c, tasks)
 }
 
 // GetTask 获取单个任务
@@ -209,10 +252,26 @@ func (h *TaskHandler) GetTask(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
 		return
 	}
-	// 填充子任务列表
-	h.DB.Where("task_id = ?", task.ID).Order("sort_order ASC, created_at ASC").Find(&task.Subtasks)
-	h.fillSubtaskProgress([]model.Task{task})
-	c.JSON(http.StatusOK, task)
+	// Fill the detail and its counters from the same authoritative rows.
+	var err error
+	if h.hierarchyEnabled {
+		task.Subtasks, err = hierarchyLegacyRows(h.DB, userID, task.ID)
+	} else {
+		err = h.DB.Where("task_id = ?", task.ID).
+			Order("sort_order ASC, created_at ASC, id ASC").Find(&task.Subtasks).Error
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务读取失败"})
+		return
+	}
+	task.SubtaskCount = len(task.Subtasks)
+	task.CompletedSubtask = 0
+	for _, subtask := range task.Subtasks {
+		if subtask.IsCompleted {
+			task.CompletedSubtask++
+		}
+	}
+	h.writeTaskJSON(c, http.StatusOK, task)
 }
 
 // UpdateTask 更新任务
@@ -299,7 +358,7 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			"id": task.ID, "title": task.Title, "list_id": task.ListID,
 			"is_completed": task.IsCompleted,
 		})
-		c.JSON(http.StatusOK, task)
+		h.writeTaskJSON(c, http.StatusOK, task)
 		return
 	}
 
@@ -323,16 +382,42 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			updates[field] = value
 		}
 	}
-	if len(updates) > 0 {
-		if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if h.hierarchyEnabled {
+		var parent, expected *uint
+		parentJSON, parentProvided := raw["parent_task_id"]
+		expectedJSON, expectedProvided := raw["expected_parent_task_id"]
+		if parentProvided != expectedProvided ||
+			(parentProvided && (json.Unmarshal(parentJSON, &parent) != nil ||
+				json.Unmarshal(expectedJSON, &expected) != nil)) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "父任务变更须提供原关系与目标关系"})
 			return
 		}
-	}
-
-	// 更新标签关联（如果提供了 tag_ids）
-	if _, provided := raw["tag_ids"]; provided {
-		h.updateTaskTags(task.ID, updateData.TagIDs)
+		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			var err error
+			task, err = updateHierarchyTask(tx, userID, task.ID, updates, parentProvided, parent, expected)
+			if err != nil {
+				return err
+			}
+			if _, provided := raw["tag_ids"]; provided {
+				return replaceHierarchyTaskTags(tx, task.ID, updateData.TagIDs)
+			}
+			return nil
+		})
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+	} else {
+		if len(updates) > 0 {
+			if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		// 更新标签关联（如果提供了 tag_ids）
+		if _, provided := raw["tag_ids"]; provided {
+			h.updateTaskTags(task.ID, updateData.TagIDs)
+		}
 	}
 
 	h.DB.Preload("List").Preload("Tags").First(&task, id)
@@ -342,7 +427,7 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 		"id": task.ID, "title": task.Title, "list_id": task.ListID, "is_completed": task.IsCompleted,
 	})
 
-	c.JSON(http.StatusOK, task)
+	h.writeTaskJSON(c, http.StatusOK, task)
 }
 
 // DeleteTask 删除任务
@@ -350,10 +435,29 @@ func (h *TaskHandler) DeleteTask(c *gin.Context) {
 	userID := c.GetUint("userID")
 	id := c.Param("id")
 
-	result := h.DB.Where("user_id = ?", userID).Delete(&model.Task{}, id)
-	if result.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
-		return
+	if h.hierarchyEnabled {
+		taskID, err := strconv.ParseUint(id, 10, 64)
+		if err != nil || taskID == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的任务 ID"})
+			return
+		}
+		err = withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			return deleteHierarchyTask(tx, userID, uint(taskID))
+		})
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+	} else {
+		result := h.DB.Where("user_id = ?", userID).Delete(&model.Task{}, id)
+		if result.Error != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "任务删除失败"})
+			return
+		}
+		if result.RowsAffected == 0 {
+			c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+			return
+		}
 	}
 
 	// 触发 Webhook
@@ -374,8 +478,11 @@ func (h *TaskHandler) GetTasksByList(c *gin.Context) {
 		Where("list_id = ? AND user_id = ?", listID, userID).
 		Order("sort_order ASC, created_at DESC").
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
-	c.JSON(http.StatusOK, tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	h.writeTaskListJSON(c, tasks)
 }
 
 // GetTodayTasks 获取今日任务（含已完成，未完成在前）
@@ -401,8 +508,11 @@ func (h *TaskHandler) GetTodayTasks(c *gin.Context) {
 				"ELSE 2 END, priority DESC, created_at DESC",
 			today, today)).
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
-	c.JSON(http.StatusOK, tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	h.writeTaskListJSON(c, tasks)
 }
 
 // PostponeTask 顺延任务到用户时区的明天
@@ -427,7 +537,7 @@ func (h *TaskHandler) PostponeTask(c *gin.Context) {
 	})
 	h.DB.Preload("List").Preload("Tags").First(&task, task.ID)
 	h.fillSubtaskProgress([]model.Task{task})
-	c.JSON(http.StatusOK, task)
+	h.writeTaskJSON(c, http.StatusOK, task)
 }
 
 // GetCompletedTasks 获取已完成任务
@@ -439,8 +549,11 @@ func (h *TaskHandler) GetCompletedTasks(c *gin.Context) {
 		Where("user_id = ? AND is_completed = ?", userID, true).
 		Order("completed_at DESC").
 		Find(&tasks)
-	h.fillSubtaskProgress(tasks)
-	c.JSON(http.StatusOK, tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	h.writeTaskListJSON(c, tasks)
 }
 
 // CompleteTask supports both legacy no-body toggle and conditional target writes.
@@ -453,17 +566,23 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 	var requested struct {
 		IsCompleted         *bool      `json:"is_completed"`
 		ExpectedCompleted   *bool      `json:"expected_completed"`
-		ExpectedCompletedAt *time.Time `json:"expected_completed_at"`
+		ExpectedCompletedAt json.RawMessage `json:"expected_completed_at"`
 	}
 	conditional := c.Request.ContentLength != 0
+	var expectedAt *time.Time
 	if conditional {
 		if err := c.ShouldBindJSON(&requested); err != nil ||
 			requested.IsCompleted == nil || requested.ExpectedCompleted == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "完成状态参数无效"})
 			return
 		}
-		if *requested.ExpectedCompleted &&
-			requested.ExpectedCompletedAt == nil {
+		if len(requested.ExpectedCompletedAt) > 0 &&
+			json.Unmarshal(requested.ExpectedCompletedAt, &expectedAt) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "原完成时间无效"})
+			return
+		}
+		if *requested.ExpectedCompleted && expectedAt == nil &&
+			(!h.hierarchyEnabled || string(requested.ExpectedCompletedAt) != "null") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "撤销缺少原完成时间"})
 			return
 		}
@@ -477,7 +596,7 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 	var desired bool
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	errConflict := errors.New("task completion changed")
-	err := h.DB.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).First(&task, id).Error; err != nil {
 			return err
 		}
@@ -489,67 +608,28 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 			if task.IsCompleted != expected {
 				return errConflict
 			}
-			if expected &&
-				(task.CompletedAt == nil ||
-					!task.CompletedAt.Equal(*requested.ExpectedCompletedAt)) {
-				return errConflict
+			if expected {
+				if expectedAt == nil {
+					// Only migrated legacy rows can explicitly acknowledge an
+					// unknown historical completion time. A later real completion
+					// has a timestamp and therefore fails this stale undo.
+					if !h.hierarchyEnabled || task.LegacySubtaskID == nil || task.CompletedAt != nil {
+						return errConflict
+					}
+				} else if task.CompletedAt == nil || !task.CompletedAt.Equal(*expectedAt) {
+					return errConflict
+				}
 			}
 		}
 
-		// CAS keeps two clients that read the same completion state from both
-		// committing. Include completed_at to reject an old undo after a new
-		// completion cycle, even when both observed is_completed == true.
-		query := tx.Model(&model.Task{}).
-			Where("id = ? AND user_id = ? AND is_completed = ?", task.ID, userID, expected)
-		if task.CompletedAt != nil {
-			query = query.Where("completed_at = ?", *task.CompletedAt)
-		} else {
-			query = query.Where("completed_at IS NULL")
-		}
-		var completedAt *time.Time
-		if desired {
-			completedAt = &now
-		}
-		result := query.Updates(map[string]interface{}{
-			"is_completed": desired, "completed_at": completedAt,
-		})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return errConflict
-		}
-
-		if err := tx.Preload("List").First(&task, task.ID).Error; err != nil {
-			return err
-		}
-		if !desired {
-			// Model.AfterSave deliberately skips partial updates without
-			// UserID. Remove events explicitly, in the same transaction.
-			return tx.Where(
-				"user_id = ? AND event_type = ? AND entity_type = ? AND entity_id = ?",
-				userID, "task_completed", "task", task.ID,
-			).Delete(&model.BehaviorEvent{}).Error
-		}
-
-		if task.RepeatType != "none" {
-			if err := h.createNextRepeatTaskWithDB(tx, task); err != nil {
-				return err
-			}
-		}
-		metadata, _ := json.Marshal(map[string]interface{}{
-			"title": task.Title, "list_name": task.List.Name,
-			"task_type": task.TaskType, "output_level": task.OutputLevel,
-			"mood_before": task.MoodBefore, "mood_after": task.MoodAfter,
-			"milestone": task.IsMilestone,
-		})
-		return tx.Create(&model.BehaviorEvent{
-			UserID: userID, EventType: "task_completed",
-			EntityType: "task", EntityID: task.ID,
-			SystemTagID: task.SystemTagID,
-			OccurredAt: now, Metadata: string(metadata),
-		}).Error
-	})
+		return h.applyTaskCompletion(tx, &task, userID, expected, desired, now, errConflict)
+	}
+	var err error
+	if h.hierarchyEnabled {
+		err = withTaskHierarchyTx(h.DB, userID, write)
+	} else {
+		err = h.DB.Transaction(write)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -568,7 +648,64 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 			"id": task.ID, "title": task.Title, "list_id": task.ListID,
 		})
 	}
-	c.JSON(http.StatusOK, task)
+	h.writeTaskJSON(c, http.StatusOK, task)
+}
+
+// applyTaskCompletion is shared by the Task endpoint and the staged legacy adapter.
+func (h *TaskHandler) applyTaskCompletion(tx *gorm.DB, task *model.Task, userID uint, expected, desired bool, now time.Time, errConflict error) error {
+	// CAS keeps two clients that read the same completion state from both
+	// committing. Include completed_at to reject an old undo after a new
+	// completion cycle, even when both observed is_completed == true.
+	query := tx.Model(&model.Task{}).
+		Where("id = ? AND user_id = ? AND is_completed = ?", task.ID, userID, expected)
+	if task.CompletedAt != nil {
+		query = query.Where("completed_at = ?", *task.CompletedAt)
+	} else {
+		query = query.Where("completed_at IS NULL")
+	}
+	var completedAt *time.Time
+	if desired {
+		completedAt = &now
+	}
+	result := query.Updates(map[string]interface{}{
+		"is_completed": desired, "completed_at": completedAt,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errConflict
+	}
+
+	if err := tx.Preload("List").First(task, task.ID).Error; err != nil {
+		return err
+	}
+	if !desired {
+		// Model.AfterSave deliberately skips partial updates without
+		// UserID. Remove events explicitly, in the same transaction.
+		return tx.Where(
+			"user_id = ? AND event_type = ? AND entity_type = ? AND entity_id = ?",
+			userID, "task_completed", "task", task.ID,
+		).Delete(&model.BehaviorEvent{}).Error
+	}
+
+	if task.RepeatType != "none" {
+		if err := h.createNextRepeatTaskWithDB(tx, *task); err != nil {
+			return err
+		}
+	}
+	metadata, _ := json.Marshal(map[string]interface{}{
+		"title": task.Title, "list_name": task.List.Name,
+		"task_type": task.TaskType, "output_level": task.OutputLevel,
+		"mood_before": task.MoodBefore, "mood_after": task.MoodAfter,
+		"milestone": task.IsMilestone,
+	})
+	return tx.Create(&model.BehaviorEvent{
+		UserID: userID, EventType: "task_completed",
+		EntityType: "task", EntityID: task.ID,
+		SystemTagID: task.SystemTagID,
+		OccurredAt: now, Metadata: string(metadata),
+	}).Error
 }
 
 // createNextRepeatTask 创建下一个重复任务
@@ -663,8 +800,11 @@ func (h *TaskHandler) SearchTasks(c *gin.Context) {
 		Order("created_at DESC").
 		Find(&tasks)
 
-	h.fillSubtaskProgress(tasks)
-	c.JSON(http.StatusOK, tasks)
+	if err := h.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	h.writeTaskListJSON(c, tasks)
 }
 
 // GetStats 任务统计：完成率、优先级分布、清单分布

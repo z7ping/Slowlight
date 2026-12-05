@@ -16,6 +16,8 @@ import (
 
 type SubtaskHandler struct {
 	DB *gorm.DB
+	// Same staged cutover contract as TaskHandler; disabled in production.
+	hierarchyEnabled bool
 }
 
 func NewSubtaskHandler(db *gorm.DB) *SubtaskHandler {
@@ -50,6 +52,15 @@ func (h *SubtaskHandler) GetSubtasks(c *gin.Context) {
 	}
 
 	var subtasks []model.Subtask
+	if h.hierarchyEnabled {
+		rows, err := hierarchyLegacyRows(h.DB, c.GetUint("userID"), uint(taskID))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务读取失败"})
+			return
+		}
+		c.JSON(http.StatusOK, rows)
+		return
+	}
 	if err := h.DB.Where("task_id = ?", taskID).
 		Order("sort_order ASC, created_at ASC, id ASC").
 		Find(&subtasks).Error; err != nil {
@@ -84,6 +95,15 @@ func (h *SubtaskHandler) CreateSubtask(c *gin.Context) {
 	// Legacy request bodies cannot choose identity, parent or timestamps.
 	subtask := model.Subtask{TaskID: uint(taskID), Title: request.Title,
 		IsCompleted: request.IsCompleted, SortOrder: request.SortOrder}
+	if h.hierarchyEnabled {
+		view, err := createLegacyHierarchyChild(h.DB, c.GetUint("userID"), subtask)
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, view)
+		return
+	}
 	if err := h.DB.Create(&subtask).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务保存失败"})
 		return
@@ -153,6 +173,20 @@ func validLegacySubtaskTitle(title string) bool {
 // Serialize old writes to one row and report only committed state. This
 // preserves the original API contract while the Task cutover is disabled.
 func (h *SubtaskHandler) mutateLegacySubtask(c *gin.Context, taskID uint, update func(model.Subtask) map[string]interface{}) {
+	if h.hierarchyEnabled {
+		alias, err := strconv.ParseUint(c.Param("subtaskId"), 10, 64)
+		if err != nil || alias == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的子任务 ID"})
+			return
+		}
+		view, err := mutateLegacyHierarchyChild(h.DB, c.GetUint("userID"), taskID, uint(alias), update)
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, view)
+		return
+	}
 	var subtask model.Subtask
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -198,6 +232,27 @@ func (h *SubtaskHandler) DeleteSubtask(c *gin.Context) {
 
 	subtaskID := c.Param("subtaskId")
 
+	if h.hierarchyEnabled {
+		alias, err := strconv.ParseUint(subtaskID, 10, 64)
+		if err != nil || alias == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的子任务 ID"})
+			return
+		}
+		err = withTaskHierarchyTx(h.DB, c.GetUint("userID"), func(tx *gorm.DB) error {
+			child, err := loadLegacyHierarchyChild(tx, c.GetUint("userID"), uint(taskID), uint(alias))
+			if err != nil {
+				return err
+			}
+			return deleteHierarchyTask(tx, c.GetUint("userID"), child.ID)
+		})
+		if err != nil {
+			writeHierarchyError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
+		return
+	}
+
 	result := h.DB.Where("task_id = ? AND id = ?", taskID, subtaskID).Delete(&model.Subtask{})
 	if result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务删除失败"})
@@ -227,7 +282,11 @@ func (h *SubtaskHandler) GetSubtaskProgress(c *gin.Context) {
 		Total     int64
 		Completed int64
 	}
-	if err := h.DB.Model(&model.Subtask{}).Where("task_id = ?", taskID).
+	query := h.DB.Model(&model.Subtask{}).Where("task_id = ?", taskID)
+	if h.hierarchyEnabled {
+		query = h.DB.Model(&model.Task{}).Where("user_id = ? AND parent_task_id = ?", c.GetUint("userID"), taskID)
+	}
+	if err := query.
 		Select("COUNT(*) AS total, COUNT(*) FILTER (WHERE is_completed) AS completed").
 		Scan(&progress).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
