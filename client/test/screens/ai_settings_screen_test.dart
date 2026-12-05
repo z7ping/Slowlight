@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +44,72 @@ class _Secrets implements AiSecretStore {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('AI 服务 Windows 双栏首卡对齐且操作紧凑右对齐', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = AiConfigStore(secrets: _Secrets());
+    await store.save(const AiConfig(
+      provider: AiProviderType.compatible,
+      endpoint: 'http://127.0.0.1:9000/v1',
+      model: 'test-model',
+    ));
+    await tester.pumpWidget(buildFxTestHost(home: AiSettingsScreen(store: store)));
+    await tester.pumpAndSettle();
+
+    final list = tester.getRect(find.byKey(const ValueKey('ai.profile.card')));
+    final editor = tester.getRect(find.byKey(const ValueKey('ai.editor.card')));
+    final testButton = tester.getRect(find.widgetWithText(FxButton, '测试连接'));
+    final saveButton = tester.getRect(find.widgetWithText(FxButton, '保存配置'));
+    expect((list.top - editor.top).abs(), lessThan(1));
+    expect(editor.left - list.right, closeTo(SlowlightSpacing.xxxl, 1));
+    expect(saveButton.left, greaterThan(testButton.right));
+    expect(saveButton.right, closeTo(editor.right, 1));
+    expect(saveButton.width, lessThan(160));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('AI 服务 Android 360dp 大字体单列且底部操作可达', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = AiConfigStore(secrets: _Secrets());
+    await store.save(const AiConfig(
+      provider: AiProviderType.compatible,
+      endpoint: 'http://127.0.0.1:9000/v1',
+      model: 'test-model',
+    ));
+    await tester.pumpWidget(buildFxTestHost(
+      home: AiSettingsScreen(store: store),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: const TextScaler.linear(1.3),
+        ),
+        child: child!,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final list = tester.getRect(find.byKey(const ValueKey('ai.profile.card')));
+    final editor = tester.getRect(find.byKey(const ValueKey('ai.editor.card')));
+    expect(editor.top, greaterThan(list.bottom));
+    expect(editor.left, closeTo(list.left, 1));
+    expect(editor.width, closeTo(list.width, 1));
+    for (final label in ['测试连接', '保存配置']) {
+      final button = find.widgetWithText(FxButton, label);
+      expect(tester.getSize(button).height,
+          greaterThanOrEqualTo(SlowlightControlSize.minTouchTarget));
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(800));
+    }
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
   });
 
   testWidgets('兼容接口复用同一配置页，API 密钥允许留空', (tester) async {
