@@ -244,4 +244,24 @@ void main() {
 
     expect(coordinator.standalonePendingCount.value, 0);
   });
+
+  test('period pending replay and prior remote cache converge without duplicate row',()async{
+    final repo=CloudReflectionCacheRepository();
+    const key='review-week:2026-11-30:2026-12-06';
+    Future<ReflectionEntry> pending(int account,String content)=>repo.createPending(
+      content:content,entryType:'reflection',questionId:key,context:const {},
+      clientRequestId:'period:$key',expectedAccountId:account);
+    await expectLater(pending(99,'wrong account'),throwsStateError);
+    final first=await pending(userId,'本期回应');
+    expect((await pending(userId,'本期回应')).id,first.id);
+    await expectLater(pending(userId,'不同内容'),throwsStateError);
+    final remote=ReflectionEntry(id:802,entryType:'reflection',questionId:key,
+      content:'本期回应',createdAt:DateTime.now());
+    await repo.cacheRemote([remote],expectedAccountId:userId);
+    final db=await CloudCacheDb().database;
+    await repo.markCreateSynced(db,-first.id,remote);
+    expect((await repo.recent()).single.id,802);
+    expect(await db.query('sync_intents'),isEmpty);
+  });
+
 }
