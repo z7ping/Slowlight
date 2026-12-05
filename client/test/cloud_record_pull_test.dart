@@ -214,4 +214,28 @@ void main() {
     expect((await db.query('record_sources')).single['revision'],2);
   });
 
+  test('projection reset rejects pending operations and retains legacy mappings',() async {
+    await apply(domain(t1,full:true));
+    final store=CloudRecordIntentStore(db,7,() async=>true);
+    final id=(await db.query('summary_records')).single['id'] as int;
+    await store.supplementPending(RecordKind.summary,id,1,note:'pending',tagIds:[1]);
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>true),throwsStateError);
+    expect(await cursor(),t1);
+    expect(await store.pending(),hasLength(1));
+    await db.delete('sync_intents');
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>true),throwsStateError);
+    await db.update('summary_records',{'sync_status':'synced'});
+    await expectLater(CloudCacheDb.resetRecordProjection(db,valid:() async=>false),throwsStateError);
+    expect(await cursor(),t1);
+    await CloudCacheDb.resetRecordProjection(db,valid:() async=>true);
+    expect(await db.query('record_sync_state'),isEmpty);
+    expect(await db.query('summary_records'),isEmpty);
+    expect(await db.query('record_external_keys'),isEmpty);
+    expect(await db.query('cloud_record_links'),isEmpty);
+    expect(await db.query('tags'),hasLength(1));
+    await apply(domain(t2,full:true));
+    expect(await cursor(),t2);
+    expect(await db.query('summary_records'),hasLength(1));
+  });
+
 }
