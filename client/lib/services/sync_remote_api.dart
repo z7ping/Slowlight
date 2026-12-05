@@ -55,12 +55,12 @@ class SyncRemoteApi {
     }
   }
 
-  static Future<Map<String, dynamic>> getChanges({String? since}) async {
+  static Future<Map<String, dynamic>> getChanges({String? since, int? expectedAccountId}) async {
     final headers = await ApiService.authHeaders();
     final uri = Uri.parse('${ApiService.baseUrl}/sync/changes').replace(
       queryParameters: since == null || since.isEmpty ? null : {'since': since},
     );
-    final response = await HttpUtil.get(uri, headers: headers)
+    final response = await HttpUtil.get(uri, headers: headers, expectedAccountId: expectedAccountId)
         .timeout(ApiService.getTimeout);
     if (response.statusCode != 200) {
       throw Exception('读取同步变更失败: ${response.statusCode}');
