@@ -221,7 +221,7 @@ class ReviewApi {
   static Future<List<Tag>> getWindowTags(ReviewWindow window) async {
     final generation=DataModeManager().generation;
     if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
-    final tags=await TagRepository().getTags();
+    final tags=window.isCloud?await ApiService.getTags():await TagRepository().getTags();
     if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
     final ids=<int>{};
     if(tags.any((tag)=>tag.id<=0||!ids.add(tag.id))) {
