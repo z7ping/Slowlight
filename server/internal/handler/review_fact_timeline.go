@@ -93,7 +93,7 @@ func parseReviewFactFilter(c *gin.Context,fromDay,untilDay string,loc *time.Loca
 }
 
 func reviewFactDay(instant string) string {
-	return "to_char("+instant+" AT TIME ZONE p.tz,'YYYY-MM-DD')"
+	return "to_char(("+instant+")::timestamptz AT TIME ZONE p.tz,'YYYY-MM-DD')"
 }
 func reviewFactTag(table,key,id string) string {
 	return "(p.tag_id=0 OR EXISTS (SELECT 1 FROM "+table+" lk JOIN tags tg ON tg.id=lk.tag_id "+
@@ -101,7 +101,7 @@ func reviewFactTag(table,key,id string) string {
 }
 func reviewFactSelect(kind,id,entity,day,sourceDay,end,instant,title,seconds,typeName,sourceName,from,where string) string {
 	return fmt.Sprintf("SELECT '%s' AS kind,%s AS fact_id,%s AS entity_id,%s AS day,%s AS source_day,"+
-		"%s AS period_end,%s AS occurred_at,%s AS title,%s AS duration_seconds,%s AS type_name,%s AS source_name "+
+		"%s AS period_end,(%s)::timestamptz AS occurred_at,%s AS title,%s AS duration_seconds,%s AS type_name,%s AS source_name "+
 		"FROM %s CROSS JOIN params p WHERE %s",kind,id,entity,day,sourceDay,end,instant,title,seconds,typeName,sourceName,from,where)
 }
 
