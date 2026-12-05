@@ -8,6 +8,7 @@ import '../local_today_timeline_service.dart';
 import '../../models/today_timeline_item.dart';
 import '../../models/review_window.dart';
 import '../../models/review_core_facts.dart';
+import '../../models/review_trend.dart';
 import '../../models/review_overview.dart';
 import '../../models/review_timeline.dart';
 import '../../models/tag.dart';
@@ -110,6 +111,18 @@ class ReviewApi {
     final json=jsonDecode(response.body);
     if(json is! Map<String,dynamic>)throw const FormatException('周期事实响应无效');
     return json;
+  }
+
+  static Future<ReviewTrend> getTrend(ReviewWindow window) async {
+    final generation=DataModeManager().generation;
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    final read=window.trendReadWindow;
+    final result=read==null?ReviewTrend.fromRows(window,const []):window.isCloud
+      ? ReviewTrend.fromJson(window,await _readCloudWindow(read,'core_trend',generation,
+          query:{...read.queryFor('core_trend'),'bucket_days':window.trendBucketDays.toString()}))
+      : await LocalTodayTimelineService().getTrend(window);
+    if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
+    return result;
   }
 
   static Future<ReviewCoreFacts> getCoreFacts(ReviewWindow window) async {

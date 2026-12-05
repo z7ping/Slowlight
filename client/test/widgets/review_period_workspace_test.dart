@@ -8,6 +8,7 @@ import 'package:slowlight/models/reflection_entry.dart';
 import 'package:slowlight/services/api/reflection_api.dart';
 import 'package:slowlight/models/review_overview.dart';
 import 'package:slowlight/models/review_timeline.dart';
+import 'package:slowlight/models/review_trend.dart';
 import 'package:slowlight/models/review_window.dart';
 import 'package:slowlight/models/tag.dart';
 import 'package:slowlight/ui/fx.dart';
@@ -32,6 +33,12 @@ ReviewOverview _overview(ReviewWindow window,int tasks)=>ReviewOverview(
     rest:ReviewMeasure(0,ReviewCoverage.confirmed,seconds:0),
   ),
 );
+
+ReviewTrend _trend(ReviewWindow w,int tasks)=>ReviewTrend.fromRows(w,[
+  for(final b in w.trendBuckets)
+    {'from_day':b.firstDay,'until_day':b.untilDay,'task_count':tasks,
+      'habit_count':0,'observation_count':0},
+]);
 
 Future<ReviewTimelineSelection> _selection(ReviewWindow w,{String? kind,int? tagId}) async=>
   ReviewTimelineSelection(w,kind:kind,tagId:tagId,
@@ -69,7 +76,7 @@ void main(){
     ReviewWindow? oldWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w){
         if(w.period==ReviewPeriod.today){oldWindow=w;return pending.future;}
         return Future.value(_overview(w,7));
@@ -103,7 +110,7 @@ void main(){
     var calls=0;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async=>_overview(w,0),
       loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async{
         calls++;
@@ -133,7 +140,7 @@ void main(){
     String? opened;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(tool)=>opened=tool,resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async=>ReviewOverview(w,null,ReviewExtendedFacts.unavailable),
       loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
         ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
@@ -156,7 +163,7 @@ void main(){
     final calls=<ReviewWindow>[];
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async{
         calls.add(w);
         final prior=w.firstDay=='2026-11-23';
@@ -193,7 +200,7 @@ void main(){
     ReviewWindow? priorWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w){
         if(w.firstDay=='2026-12-04'){priorWindow=w;return prior.future;}
         return Future.value(_overview(w,w.firstDay=='2026-11-23'?1:4));
@@ -239,7 +246,7 @@ void main(){
     ReflectionEntry? persisted;
     await _pumpHost(tester,ReviewPeriodWorkspace(
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
-      loadTags:(_)async=>const <Tag>[],
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),
       loadOverview:(w)async=>_overview(w,0),
       loadResponse:(w)async=>w.period==ReviewPeriod.today?persisted:null,
       saveResponse:(w,content)async{
@@ -280,6 +287,38 @@ void main(){
     expect(find.text('已保存'),findsOneWidget);
     expect(find.text('今天的草稿'),findsOneWidget);
     expect(writes,1);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+
+  testWidgets('trend is independent of timeline and rejects late period results',
+    (tester) async{
+    final late=Completer<ReviewTrend>();
+    ReviewWindow? old;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
+      loadOverview:(w)async=>_overview(w,0),
+      loadTrend:(w){
+        if(w.period==ReviewPeriod.week){old=w;return late.future;}
+        return Future.value(_trend(w,13));
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review.period.week')));
+    await tester.pump(const Duration(milliseconds:200));
+    expect(old,isNotNull);
+    await tester.tap(find.byKey(const ValueKey('review.period.month')));
+    await tester.pumpAndSettle();
+    final panel=find.byKey(const ValueKey('review.period.trend'));
+    await tester.ensureVisible(panel);
+    expect(find.descendant(of:panel,matching:find.text('13')),findsOneWidget);
+    late.complete(_trend(old!,99));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of:panel,matching:find.text('99')),findsNothing);
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });
