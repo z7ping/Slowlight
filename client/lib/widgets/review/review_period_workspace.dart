@@ -257,7 +257,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
               FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
                 controller:state.draft,label:'本期最值得记住的一件事是什么？',
                 placeholder:'写下此刻真实的想法…',maxLines:4,
-                readOnly:state.saving,onChanged:(_)=>setState((){})),
+                readOnly:state.saving),
               const SizedBox(height:SlowlightSpacing.sm),
             ],
             if(state.loading)_quiet('正在核对回应…')
@@ -270,11 +270,12 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                 size:FxButtonSize.sm,variant:FxButtonVariant.secondary,
                 onPressed:()=>_readResponse(window)))
             else if(saved==null)
-              Align(alignment:Alignment.centerRight,child:FxButton(
-                key:const ValueKey('review.response.save'),
-                label:state.saving?'保存中…':'保存回应',size:FxButtonSize.sm,
-                onPressed:busy||!state.checked||state.draft.text.trim().isEmpty?
-                  null:()=>_saveResponse(window,state))),
+              Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
+                valueListenable:state.draft,builder:(context,value,child)=>FxButton(
+                  key:const ValueKey('review.response.save'),
+                  label:state.saving?'保存中…':'保存回应',size:FxButtonSize.sm,
+                  onPressed:busy||!state.checked||value.text.trim().isEmpty?
+                    null:()=>_saveResponse(window,state)))),
           ],
         ])),
       const SizedBox(height:SlowlightSpacing.xl),
