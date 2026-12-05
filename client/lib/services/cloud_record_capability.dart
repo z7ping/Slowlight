@@ -9,9 +9,10 @@ import 'http_util.dart';
 /// authorize a new-domain transport. A legacy 200 response is insufficient.
 class CloudRecordCapability {
   final int restFactsVersion;
+  final int restHistoryVersion;
   final bool releaseReady;
 
-  const CloudRecordCapability._(this.restFactsVersion, this.releaseReady);
+  const CloudRecordCapability._(this.restFactsVersion, this.restHistoryVersion, this.releaseReady);
 
   static CloudRecordCapability parse(http.Response response, int accountId) {
     if (response.statusCode != 200 || accountId <= 0 ||
@@ -27,12 +28,16 @@ class CloudRecordCapability {
         caps['record_intents_version'] is! int || caps['record_intents_version'] != 1 ||
         caps['rest_facts_version'] is! int ||
         !const [0, 1].contains(caps['rest_facts_version']) ||
+        (caps.containsKey('rest_history_version') &&
+          (caps['rest_history_version'] is! int || !const [0, 1].contains(caps['rest_history_version']))) ||
         caps['release_ready'] is! bool ||
-        (caps['release_ready'] == true && caps['rest_facts_version'] != 1)) {
+        (caps['release_ready'] == true && (caps['rest_facts_version'] != 1 ||
+          caps['rest_history_version'] != 1))) {
       throw const FormatException('云端记录协议不兼容或账号不符');
     }
     return CloudRecordCapability._(
-      caps['rest_facts_version'] as int, caps['release_ready'] as bool);
+      caps['rest_facts_version'] as int, (caps['rest_history_version'] as int?) ?? 0,
+      caps['release_ready'] as bool);
   }
 
   /// No cached approval across sessions or servers. Recheck before each
