@@ -282,7 +282,7 @@ class CloudCacheRepository {
       entityLocalId: localId,
       operation: 'create',
     );
-    return _taskByLocalId(db, localId);
+    return taskByLocalId(db, localId);
   });
 
   Future<Task> updateTask({
@@ -357,7 +357,7 @@ class CloudCacheRepository {
         operation: 'update',
       );
     }
-    return _taskByLocalId(db, localId);
+    return taskByLocalId(db, localId);
   });
 
   Future<void> deleteTask(int publicId) =>
@@ -789,7 +789,8 @@ class CloudCacheRepository {
     return {'checked': false};
   });
 
-  Future<Task> _taskByLocalId(DatabaseExecutor db, int localId) async {
+  /// Read a task from the caller's already-scoped cache/transaction.
+  Future<Task> taskByLocalId(DatabaseExecutor db, int localId) async {
     final row = (await db.query(
       'tasks',
       where: 'id = ? AND deleted_at IS NULL',
