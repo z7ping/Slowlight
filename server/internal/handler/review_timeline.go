@@ -24,6 +24,10 @@ type todayTimelineItem struct {
 // GetTodayTimeline 保留既有路由，同时按账号时区支持 today/week/rolling month。
 // 软删除、取消打卡/完成的旧事件不能回到时间轨迹。
 func (h *ReviewHandler) GetTodayTimeline(c *gin.Context) {
+    if c.Query("window_version") != "" || c.Query("projection") != "" {
+        h.getReviewCoreWindow(c)
+        return
+    }
     offset, offsetErr := strconv.Atoi(c.DefaultQuery("offset", "0"))
     limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "40"))
     if offsetErr != nil || limitErr != nil || offset < 0 || offset > 1000000 || limit < 1 || limit > 40 {
