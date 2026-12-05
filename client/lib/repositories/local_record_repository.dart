@@ -339,6 +339,12 @@ class LocalRecordRepository {
         if (changedKey != 1) _conflict();
         return (status: 'updated', record: await _read(txn, kind, id));
       }
+      for (final table in ['output_records', 'summary_records']) {
+        final orphan = await txn.query(table, columns: ['id'],
+            where: 'source_id = ? AND external_id = ?',
+            whereArgs: [sourceId, externalId], limit: 1);
+        if (orphan.isNotEmpty) _conflict();
+      }
       if (source['disabled_at'] != null) {
         throw const RecordException(RecordFailure.sourceDisabled);
       }
