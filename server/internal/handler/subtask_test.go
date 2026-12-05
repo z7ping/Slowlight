@@ -316,3 +316,46 @@ func TestGetSubtaskProgress_NonExistentTask(t *testing.T) {
 		t.Fatalf("GetSubtaskProgress 返回 %d, 期望 404", w.Code)
 	}
 }
+
+
+func TestUpdateLegacySubtaskZeroValuesAndIdentity(t *testing.T) {
+	db, handler, user, parent := setupSubtaskTest(t)
+	r := newSubtaskRouter(handler, user.ID)
+	sub := model.Subtask{TaskID: parent.ID, Title: "original", IsCompleted: true, SortOrder: 9}
+	if err := db.Create(&sub).Error; err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]interface{}{
+		"id": sub.ID + 999, "task_id": parent.ID + 999,
+		"is_completed": false, "sort_order": 0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodPut, "/tasks/"+itoa(parent.ID)+"/subtasks/"+itoa(sub.ID), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update returned %d: %s", w.Code, w.Body.String())
+	}
+	var got model.Subtask
+	if err := db.First(&got, sub.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != sub.ID || got.TaskID != parent.ID || got.IsCompleted || got.SortOrder != 0 || got.Title != sub.Title {
+		t.Fatalf("unexpected legacy update: %+v", got)
+	}
+}
+
+func TestLegacySubtaskRejectsBlankTitle(t *testing.T) {
+	_, handler, user, parent := setupSubtaskTest(t)
+	r := newSubtaskRouter(handler, user.ID)
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodPost, "/tasks/"+itoa(parent.ID)+"/subtasks", bytes.NewBufferString(`{"title":" "}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("blank title returned %d", w.Code)
+	}
+}
