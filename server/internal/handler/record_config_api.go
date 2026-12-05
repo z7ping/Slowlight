@@ -107,6 +107,7 @@ func (h *RecordSourceHandler) saveSource(edit bool)gin.HandlerFunc{
 // mounting stays behind the P2 synchronization release gate.
 func RegisterRecordCRUDRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *RecordSourceHandler){
 	auth:=AuthMiddleware()
+	RegisterRecordIntentRoutes(r,h)
 	r.GET("/api/record-types",auth,h.types)
 	r.POST("/api/record-types",auth,h.saveType(false))
 	r.PUT("/api/record-types/:id",auth,h.saveType(true))
