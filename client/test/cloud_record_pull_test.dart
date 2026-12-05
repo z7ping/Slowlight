@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/db/cloud_cache_db.dart';
 import 'package:slowlight/db/record_schema.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/cloud_record_intent_store.dart';
 import 'package:slowlight/services/cloud_record_pull.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -48,6 +52,7 @@ void main() {
     await db.insert('tags',{'id':1,'server_id':100});
     await RecordSchema.ensureTables(db);
     await CloudCacheDb.ensureRecordSyncProjection(db);
+    await CloudCacheDb.ensureSyncIntents(db);
   });
   tearDown(()=>db.close());
 
@@ -88,4 +93,58 @@ void main() {
     await expectLater(apply(domain(t3,full:true),valid:false),throwsStateError);
     expect(await cursor(),t2);
   });
+  test('local supplement intent survives a conflicting pull; receipt and graph commit together',() async {
+    await apply(domain(t1,full:true));
+    final id=(await db.query('summary_records')).single['id'] as int;
+    final store=CloudRecordIntentStore(db,7,() async => true);
+    await store.supplementPending(RecordKind.summary,id,1,note:'offline',tagIds:[1]);
+    final pending=(await store.pending()).single;
+    final data=CloudRecordIntentStore.decode(pending);
+    expect(data['state'],'queued');
+    expect((await db.query('summary_records')).single['local_note'],'note');
+    await expectLater(apply(domain(t2,record:{...row,'local_revision':2,'local_note':'another device','updated_at':t2})),throwsStateError);
+    expect(await cursor(),t1);
+    expect(await store.pending(),hasLength(1));
+    await expectLater(store.discardRejected(RecordKind.summary,id,confirmed:true),throwsStateError);
+    // Simulate a verified durable receipt; an older graph cannot consume it.
+    await db.update('sync_intents',{'value':jsonEncode({...data,'state':'acknowledged','receipt':{
+      'kind':'summary','record_id':400,'local_revision':2,'source_revision':1,'deleted':false,
+    }})});
+    await expectLater(apply(domain(t2)),throwsFormatException);
+    expect(await store.pending(),hasLength(1));
+    await apply(domain(t3,full:true,record:{...row,'local_revision':3,'local_note':'later edit','updated_at':t3}));
+    expect(await store.pending(),isEmpty);
+    expect((await db.query('summary_records')).single['sync_status'],'synced');
+    expect((await db.query('summary_records')).single['local_note'],'later edit');
+    expect(await cursor(),t3);
+  });
+
+  test('offline creation keeps one draft and request identity until acknowledged',() async {
+    await apply(domain(t1,full:true));
+    final store=CloudRecordIntentStore(db,7,() async => true);
+    final typeId=(await db.query('record_types')).single['id'] as int;
+    final draft=RecordDraft(typeId:typeId,title:'manual',contentMarkdown:'body',
+      periodStart:'2026-01-01',periodEnd:'2026-01-02',tagIds:[1]);
+    final id=await store.createPending(RecordKind.summary,'stable-create',draft);
+    expect(await store.createPending(RecordKind.summary,'stable-create',draft),id);
+    final pending=(await store.pending()).single;
+    expect(CloudRecordIntentStore.decode(pending)['request_id'],'stable-create');
+    final manual={...row,'id':401,'source_id':null,'external_id':null,
+      'source_revision':0,'client_request_id':'stable-create','title':'manual'};
+    final full=domain(t2,full:true);
+    full['summary_records']=[row,manual];
+    await expectLater(apply(full),throwsStateError);
+    expect(await db.query('summary_records'),hasLength(2));
+    expect(await cursor(),t1);
+    await db.update('summary_records',{'server_id':401},where:'id = ?',whereArgs:[id]);
+    await db.update('sync_intents',{'value':jsonEncode({
+      ...CloudRecordIntentStore.decode(pending),'state':'acknowledged','receipt':{
+        'kind':'summary','record_id':401,'local_revision':1,'source_revision':0,'deleted':false,
+      }})});
+    await apply({...full,'server_time':t3});
+    expect(await store.pending(),isEmpty);
+    expect((await db.query('summary_records',where:'server_id = 401')).single['id'],id);
+    expect(await db.query('summary_records'),hasLength(2));
+  });
+
 }
