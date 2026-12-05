@@ -8,6 +8,7 @@ import '../../models/record_draft.dart';
 import '../../models/reflection_entry.dart';
 import '../../models/review_overview.dart';
 import '../../models/review_timeline.dart';
+import '../../models/review_trend.dart';
 import '../../models/review_window.dart';
 import '../../models/tag.dart';
 import '../../repositories/record_repository.dart';
@@ -32,6 +33,7 @@ class ReviewPeriodWorkspace extends StatefulWidget {
     this.loadPage=ReviewApi.getTimelinePage,
     this.loadTags=ReviewApi.getWindowTags,
     this.loadResponse,this.saveResponse,
+    this.loadTrend=ReviewApi.getTrend,
   });
 
   final ValueChanged<String> onOpenRelated;
@@ -43,6 +45,7 @@ class ReviewPeriodWorkspace extends StatefulWidget {
   final Future<ReviewTimelineSelection> Function(ReviewWindow,{String? kind,int? tagId}) openTimeline;
   final Future<ReviewTimelinePage> Function(ReviewTimelineSelection,{int limit,ReviewTimelineCursor? before}) loadPage;
   final Future<List<Tag>> Function(ReviewWindow) loadTags;
+  final Future<ReviewTrend> Function(ReviewWindow) loadTrend;
   final Future<ReflectionEntry?> Function(ReviewWindow)? loadResponse;
   final Future<ReflectionEntry> Function(ReviewWindow,String)? saveResponse;
 
@@ -72,6 +75,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Map<String,ReviewMeasure> _staleMeasures=const {};
   ReviewOverview? _comparisonCurrent,_comparisonPrevious;
   bool _comparisonLoading=false,_comparisonFailed=false;
+  ReviewTrend? _trend;
+  bool _trendLoading=false,_trendFailed=false;
   ReviewTimelineSelection? _selection;
   ReviewTimelineCursor? _next;
   List<ReviewFact> _rows=const [];
@@ -117,6 +122,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     setState((){
       _window=null;_overview=null;_staleMeasures=const {};_selection=null;_next=null;_rows=const [];
       _comparisonCurrent=null;_comparisonPrevious=null;_comparisonLoading=false;_comparisonFailed=false;
+      _trend=null;_trendLoading=false;_trendFailed=false;
       _tags=const [];_kind=null;_tagId=null;_resolvedPage=false;_dirty=true;
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
     });
@@ -147,7 +153,9 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;_tagMessage=null;
       _selection=null;_next=null;_pageLoading=false;
       _comparisonCurrent=null;_comparisonPrevious=null;_comparisonLoading=false;_comparisonFailed=false;
+      _trendLoading=false;_trendFailed=false;
       if(reset){
+        _trend=null;
         _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_resolvedPage=false;_partial=false;
         _kind=null;_tagId=null;_tags=const [];
       }
@@ -162,16 +170,19 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         // Failed identity/window resolution is not permission to show a
         // potentially different account's prior facts.
         _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_tags=const [];_tagId=null;_resolvedPage=false;
+        _trend=null;_trendLoading=false;
       });
       return;
     }
     if(!_current(version))return;
     setState((){
-      if(_window==null||!_sameWindow(_window!,window)){
+      if(_window==null||!_sameWindow(_window!,window)||_window!.trendReadWindow?.untilDay!=window.trendReadWindow?.untilDay){
+        _trend=null;
         _overview=null;_staleMeasures=const {};_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
       }
       _window=window;_resolving=false;
       _comparisonLoading=window.comparison!=null;
+      _trendLoading=window.period!=ReviewPeriod.today;
     });
     // Independent sources: a failed tag read or timeline never blocks the
     // confirmed overview. On refresh the previous same-window data stays.
@@ -180,6 +191,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _readFirstPage(version,window),
       _readTags(version,window),
       _readResponse(window),
+      if(window.period!=ReviewPeriod.today)_readTrend(version,window),
     ]);
   }
 
@@ -748,8 +760,82 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       ]);
   }
 
+  Future<void> _readTrend(int version,ReviewWindow window) async {
+    if(!_current(version))return;
+    setState((){_trendLoading=true;_trendFailed=false;});
+    try{
+      final trend=await widget.loadTrend(window);
+      if(!_current(version))return;
+      if(!_sameWindow(trend.window,window)||trend.window.trendReadWindow?.untilDay!=window.trendReadWindow?.untilDay){
+        throw StateError('趋势周期未确认');
+      }
+      setState(()=>_trend=trend);
+    }catch(_){
+      if(_current(version))setState(()=>_trendFailed=true);
+    }finally{
+      if(_current(version))setState(()=>_trendLoading=false);
+    }
+  }
+
+  Widget _trendPanel(){
+    final window=_window;
+    if(window==null||_period==ReviewPeriod.today||_resolving)return const SizedBox.shrink();
+    final trend=_trend;
+    return Padding(
+      key:const ValueKey('review.period.trend'),
+      padding:const EdgeInsets.only(bottom:SlowlightSpacing.xl),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const FxSectionHeader(title:'记录节奏'),
+        FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            if(trend==null&&_trendLoading)
+              const FxSkeletonGroup(child:FxSkeleton(height:92))
+            else if(trend!=null&&trend.buckets.isNotEmpty)_trendBars(trend)
+            else if(trend!=null)_quiet('所选范围尚未发生。'),
+            if(_trendLoading&&trend!=null)_quiet('正在刷新，趋势为上次数据。'),
+            if(_trendFailed)...[
+              _quiet(trend==null?'记录趋势未确认。':'趋势未确认，以上为上次数据。'),
+              _action('重试趋势',()=>_readTrend(_epoch,window)),
+            ],
+            if(trend!=null&&trend.buckets.isNotEmpty)
+              _quiet('完成任务 · 习惯记录 · 观察（条数，非完成率）'),
+            if(window.includesFuture||window.lastDay!=window.naturalLastDay)
+              _quiet('尚未发生的日期不计入趋势。'),
+          ])),
+      ]));
+  }
+
+  Widget _trendBars(ReviewTrend trend){
+    final buckets=trend.buckets;
+    final peak=buckets.fold<int>(1,(a,b)=>b.total>a?b.total:a);
+    final scale=MediaQuery.textScalerOf(context).scale(1);
+    final theme=Theme.of(context);
+    return LayoutBuilder(builder:(context,constraints){
+      final minimum=buckets.length*44.0*scale;
+      final width=constraints.maxWidth>minimum?constraints.maxWidth:minimum;
+      return SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(
+        width:width,
+        child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+          for(final bucket in buckets)Expanded(child:Padding(
+            padding:const EdgeInsets.symmetric(horizontal:SlowlightSpacing.xs),
+            child:Semantics(label:'${bucket.window.firstDay} 至 ${bucket.window.lastDay}，${bucket.total} 条，完成任务 ${bucket.taskCount}，习惯记录 ${bucket.habitCount}，观察 ${bucket.observationCount}',
+              child:FxTooltip(message:'${bucket.window.firstDay} — ${bucket.window.lastDay}：${bucket.total} 条',
+                child:Column(children:[
+                  _quiet('${bucket.total}'),
+                  SizedBox(height:54,child:Align(alignment:Alignment.bottomCenter,
+                    child:Container(width:18,height:bucket.total==0?0:54.0*bucket.total/peak,
+                      decoration:BoxDecoration(color:theme.colorScheme.primary.withValues(alpha:.82),
+                        borderRadius:const BorderRadius.vertical(top:Radius.circular(SlowlightRadius.sm)))))),
+                  const SizedBox(height:SlowlightSpacing.xs),
+                  _quiet(bucket.window.firstDay.substring(5)),
+                ]))))),
+        ]))));
+    });
+  }
+
   List<Widget> _timelineSlivers()=>[
     SliverToBoxAdapter(child:_comparisonPanel()),
+    SliverToBoxAdapter(child:_trendPanel()),
     SliverToBoxAdapter(child:_filters()),
     SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(_rows[index]),
       childCount:_rows.length)),
