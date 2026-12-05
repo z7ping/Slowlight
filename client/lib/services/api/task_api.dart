@@ -482,12 +482,16 @@ class TaskApi {
   }
 
   /// 获取所有任务
-  static Future<List<Task>> getAllTasks({bool requireComplete = false}) async {
-    if (DataModeManager().isLocal) return _localApi.getAllTasks();
+  static Future<List<Task>> getAllTasks({bool requireComplete = false, int? expectedAccountId}) async {
+    if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.getAllTasks();
+    }
     final headers = await ApiService.authHeaders();
     final listsResponse = await HttpUtil.get(
       Uri.parse('${ApiService.baseUrl}/lists'),
       headers: headers,
+      expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (listsResponse.statusCode != 200) throw Exception('获取清单失败');
     final List<dynamic> lists = json.decode(listsResponse.body);
@@ -497,6 +501,7 @@ class TaskApi {
         final tasksResponse = await HttpUtil.get(
           Uri.parse('${ApiService.baseUrl}/lists/${list['id']}/tasks'),
           headers: headers,
+      expectedAccountId: expectedAccountId,
         ).timeout(ApiService.getTimeout);
         if (tasksResponse.statusCode == 200) {
           final List<dynamic> data = json.decode(tasksResponse.body);
