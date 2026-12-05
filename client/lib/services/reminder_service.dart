@@ -684,24 +684,14 @@ class ReminderService extends ChangeNotifier {
   void skipToNextRest() {
     if (_state == 'micro_rest' || _state == 'long_rest') return;
     _timer?.cancel();
-    final op = _state == 'working' ? _local.endWork() : Future<void>.value();
-    _state = 'idle';
-    notifyListeners();
-    op.then((_) {
-      startMicroRest();
-    });
+    startMicroRest();
   }
 
   /// 跳到下一次长休息（直接进入休息）
   void skipToNextLongRest() {
     if (_state == 'micro_rest' || _state == 'long_rest') return;
     _timer?.cancel();
-    final op = _state == 'working' ? _local.endWork() : Future<void>.value();
-    _state = 'idle';
-    notifyListeners();
-    op.then((_) {
-      startLongRest();
-    });
+    startLongRest();
   }
 
   /// 暂停休息直到指定时间
