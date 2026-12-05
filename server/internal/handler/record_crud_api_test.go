@@ -3,6 +3,8 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -115,4 +117,29 @@ func TestRecordCRUDSourceOwnershipAndPeriodOverlap(t *testing.T){
 	require.NotContains(t,w.Body.String(),"content_markdown")
 	w=integrationRequest(t,r,"PUT",fmt.Sprintf("/api/record-sources/%d",source.ID),session,`{"expected_revision":1,"disabled":true}`,200)
 	require.Contains(t,w.Body.String(),`"name":"source"`)
+}
+
+func TestRecordConfigAccountAssertion(t *testing.T){
+	db:=beginTx(t,setupTestDB(t))
+	t.Setenv("JWT_SECRET","record-config-account-test")
+	owner,other:=createTestUser(t,db),createTestUser(t,db)
+	session,err:=generateToken(owner.ID);require.NoError(t,err)
+	r:=newTestGin()
+	RegisterRecordCRUDRoutes(r,NewIntegrationTokenHandler(db),NewRecordSourceHandler(db))
+	send:=func(account uint)*httptest.ResponseRecorder{
+		req:=httptest.NewRequest("POST","/api/record-sources",strings.NewReader(`{"name":"source"}`))
+		req.Header.Set("Authorization","Bearer "+session)
+		req.Header.Set("Content-Type","application/json")
+		req.Header.Set("X-Slowlight-Account-ID",fmt.Sprint(account))
+		w:=httptest.NewRecorder()
+		r.ServeHTTP(w,req)
+		return w
+	}
+	require.Equal(t,403,send(other.ID).Code)
+	var count int64
+	require.NoError(t,db.Model(&model.RecordSource{}).Where("user_id = ?",owner.ID).Count(&count).Error)
+	require.Zero(t,count)
+	w:=send(owner.ID)
+	require.Equal(t,201,w.Code)
+	require.Equal(t,fmt.Sprint(owner.ID),w.Header().Get("X-Slowlight-Account-ID"))
 }
