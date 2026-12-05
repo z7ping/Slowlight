@@ -258,6 +258,34 @@ class CloudSyncCoordinator {
     }
   }
 
+  Future<SyncReconciliationReport> reconcileSentRecords() async {
+    if (!_recordsPreview || !DataModeManager().isCloud || isSyncing.value) {
+      throw StateError('记录核对不可用或同步正在执行');
+    }
+    isSyncing.value=true;
+    final generation=_generation;
+    try{
+      final accountId=(await AuthService.getUser())?.id;
+      if(accountId==null || !await _isRunValid(accountId:accountId,generation:generation)){
+        throw StateError('云端账号不可用');
+      }
+      final db=await _cache.database;
+      Future<bool> valid() async =>
+          await _isRunValid(accountId:accountId,generation:generation) &&
+          await CloudRecordPull.accountValid(db,accountId) && generation==_generation;
+      final store=CloudRecordIntentStore(db,accountId,valid);
+      final report=await CloudRecordIntentSync(store).reconcileSent();
+      await store.requireValid();
+      await refreshStandalonePendingCount();
+      await store.requireValid();
+      return SyncReconciliationReport(verified:report.verified,
+          conflicts:report.conflicts,unknown:report.unknown);
+    }finally{
+      isSyncing.value=false;
+      if(_rerunRequested && DataModeManager().isCloud)unawaited(syncNow());
+    }
+  }
+
   Future<bool> _runOnce(int generation) async {
     final accountId = (await AuthService.getUser())?.id;
     if (accountId == null ||

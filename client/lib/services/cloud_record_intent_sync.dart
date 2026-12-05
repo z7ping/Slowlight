@@ -10,6 +10,10 @@ import '../repositories/cloud_record_intent_store.dart';
 import 'api_service.dart';
 import 'http_util.dart';
 
+class _MissingRecordDependency implements Exception {
+  const _MissingRecordDependency();
+}
+
 typedef RecordIntentRun = ({int attempted, int failed, int unknown,
   bool networkUnreachable});
 
@@ -52,7 +56,8 @@ class CloudRecordIntentSync {
   Future<int> _mapped(DatabaseExecutor db,String table,Object? id) async {
     if (!_positive(id)) throw const FormatException('无效本地映射');
     final rows = await db.query(table,where:'id = ?',whereArgs:[id],limit:1);
-    final server = rows.isEmpty ? null : rows.single['server_id'];
+    if (rows.isEmpty) throw const _MissingRecordDependency();
+    final server = rows.single['server_id'];
     if (!_positive(server) || rows.single['sync_status'] != 'synced') {
       throw StateError('依赖映射尚未完成');
     }
@@ -100,10 +105,13 @@ class CloudRecordIntentSync {
       }
       if (operation == 'link') {
         final target = body['target_kind'];
-        if (target == 'task' || target == 'habit') {
-          body['target_id'] = await _mapped(txn,'${target}s',body['target_id']);
-        } else if (target != 'session' || !_positive(body['target_id'])) {
+        final explicitServer = body.remove('target_is_server') == true;
+        if (!const ['task','habit','session'].contains(target) ||
+            !_positive(body['target_id'])) {
           throw const FormatException('关联目标无效');
+        }
+        if ((target == 'task' || target == 'habit') && !explicitServer) {
+          body['target_id'] = await _mapped(txn,'${target}s',body['target_id']);
         }
       }
       final wire = jsonEncode({
@@ -197,7 +205,7 @@ class CloudRecordIntentSync {
     });
   }
 
-  Future<String> _process(Map<String,Object?> snapshot) async {
+  Future<String> _process(Map<String,Object?> snapshot,{bool lookupOnly=false}) async {
     var data = CloudRecordIntentStore.decode(snapshot);
     if (data['account_id'] != store.accountId ||
         snapshot['entity_type'] != '${data['kind']}_records' ||
@@ -205,11 +213,19 @@ class CloudRecordIntentSync {
       throw const FormatException('记录意图身份不符');
     }
     final wasSent = data['state'] == 'sent';
+    if (lookupOnly && !wasSent) return 'not_attempted';
     switch(data['state']){
       case 'acknowledged':return 'acknowledged';
       case 'conflict':case 'rejected':return 'failed';
       case 'queued':
-        snapshot = await _freeze(snapshot,data);
+        try {
+          snapshot = await _freeze(snapshot,data);
+        } on _MissingRecordDependency {
+          // No request has been sent. Preserve the user's intent for explicit
+          // resolution rather than retry a missing local identity forever.
+          await _reject(snapshot,data,'rejected','dependency_missing');
+          return 'failed';
+        }
         data = CloudRecordIntentStore.decode(snapshot);
         break;
       case 'sent':break;
@@ -241,6 +257,7 @@ class CloudRecordIntentSync {
         return 'failed';
       }
       if (lookup.statusCode != 404 || read?['code'] != 'record_not_found') return 'unknown';
+      if (lookupOnly) return 'unknown';
   
     }
 
@@ -265,6 +282,25 @@ class CloudRecordIntentSync {
       return 'failed';
     }
     return 'unknown';
+  }
+
+  /// Explicit read-only reconciliation: never freeze queued work or POST.
+  Future<({int verified,int conflicts,int unknown})> reconcileSent() async {
+    var verified=0,conflicts=0,unknown=0;
+    for(final item in await store.pending()){
+      await store.requireValid();
+      if(CloudRecordIntentStore.decode(item)['state']!='sent')continue;
+      try{
+        final status=await _process(item,lookupOnly:true);
+        if(status=='acknowledged')verified++;
+        else if(status=='failed')conflicts++;
+        else unknown++;
+      }catch(_){
+        await store.requireValid();
+        unknown++;
+      }
+    }
+    return (verified:verified,conflicts:conflicts,unknown:unknown);
   }
 
   Future<RecordIntentRun> run() async {

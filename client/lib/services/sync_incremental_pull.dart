@@ -194,6 +194,16 @@ class SyncIncrementalPull {
         break;
       case 'tags':
         await db.delete('task_tags', where: 'tag_id = ?', whereArgs: [localId]);
+        // A confirmed remote tombstone detaches confirmed cached links.
+        // Pending desired tag IDs stay in sync_intents, not rewritten here.
+        // Older schemas/isolated tests may not yet have these tables.
+        for (final linkTable in ['output_record_tags','summary_record_tags']) {
+          final exists = await db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [linkTable]);
+          if (exists.isNotEmpty) {
+            await db.delete(linkTable,where:'tag_id = ?',whereArgs:[localId]);
+          }
+        }
         await db.delete('tags', where: 'id = ?', whereArgs: [localId]);
         break;
       case 'system_tags':
