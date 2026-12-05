@@ -1,4 +1,7 @@
 import '../models/record_draft.dart';
+import '../models/observation_tag.dart';
+import '../db/local_db.dart';
+import 'package:sqflite/sqflite.dart';
 import '../services/api/record_config_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
@@ -72,6 +75,48 @@ class RecordRepository {
           'source_revision','created_at','updated_at','sync_status'],
         where:'deleted_at IS NULL'+(beforeId == 0 ? '' : ' AND id < ?'),
         whereArgs:[if(beforeId != 0) beforeId],orderBy:'id DESC',limit:limit);
+  });
+
+  Future<Database> _database() async => isLocal ? await LocalDb().database : _cloud!.db;
+
+  // Record relationships always use local SQLite IDs, never the public
+  // TagRepository's server-ID projection in Cloud mode.
+  Future<List<ObservationTag>> tagChoices() => _read(() async {
+    final db=await _database();
+    final rows=await db.query('tags',columns:['id','name','color'],orderBy:'name ASC,id ASC');
+    return rows.map((r)=>ObservationTag(id:r['id'] as int,name:r['name'] as String,
+        icon:'',color:r['color'] as String? ?? '#0075de')).toList();
+  });
+
+  /// Day membership is based on the recorded day/period start, not created_at.
+  /// Count is independent of the bounded display result.
+  Future<({List<Map<String,Object?>> rows,int outputCount,int total})> dayFacts(String day,
+      {int limit=100}) => _read(() async {
+    if(!validRecordDay(day)||limit<1||limit>200)invalidRecord();
+    if(!await cacheInitialized())throw StateError('记录缓存尚未初始化');
+    final db=await _database();
+    return db.transaction((txn) async {
+      final rows=await txn.rawQuery("""
+        SELECT r.id,'output' AS kind,r.title,r.occurred_at AS instant,r.sync_status,
+          t.name AS type_name,s.name AS source_name
+        FROM output_records r JOIN record_types t ON t.id=r.type_id
+          LEFT JOIN record_sources s ON s.id=r.source_id
+        WHERE r.deleted_at IS NULL AND r.occurred_date=?
+        UNION ALL
+        SELECT r.id,'summary' AS kind,r.title,
+          CASE WHEN substr(r.recorded_at,1,10)=r.period_start THEN r.recorded_at ELSE NULL END AS instant,
+          r.sync_status,t.name,s.name
+        FROM summary_records r JOIN record_types t ON t.id=r.type_id
+          LEFT JOIN record_sources s ON s.id=r.source_id
+        WHERE r.deleted_at IS NULL AND r.period_start=?
+        ORDER BY instant DESC,kind,id DESC LIMIT ?
+      """,[day,day,limit]);
+      final outputs=Sqflite.firstIntValue(await txn.rawQuery(
+        'SELECT COUNT(*) FROM output_records WHERE deleted_at IS NULL AND occurred_date=?',[day]))!;
+      final summaries=Sqflite.firstIntValue(await txn.rawQuery(
+        'SELECT COUNT(*) FROM summary_records WHERE deleted_at IS NULL AND period_start=?',[day]))!;
+      return (rows:rows,outputCount:outputs,total:outputs+summaries);
+    });
   });
 
   Future<Map<String,Object?>> get(RecordKind kind,int id) => _read(() async {
