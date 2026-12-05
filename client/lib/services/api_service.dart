@@ -379,14 +379,21 @@ class ApiService {
     String icon = '📁',
     String color = '#1890ff',
     bool isInbox = false,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline)
       return _localApi.createList(
           name: name, icon: icon, color: color, isInbox: isInbox);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/lists'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode({
         'name': name,
         'icon': icon,
@@ -406,17 +413,24 @@ class ApiService {
     String? name,
     String? icon,
     String? color,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline)
       return _localApi.updateList(id: id, name: name, icon: icon, color: color);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (icon != null) body['icon'] = icon;
     if (color != null) body['color'] = color;
     final response = await HttpUtil.put(
       Uri.parse('$baseUrl/lists/$id'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(_postTimeout);
     if (response.statusCode == 200) {
@@ -429,7 +443,11 @@ class ApiService {
   static Future<void> deleteList(int id, {
     bool deleteTasks = false,
     int? expectedTaskCount,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline) {
       return _localApi.deleteList(
         id, deleteTasks: deleteTasks,
@@ -437,13 +455,16 @@ class ApiService {
       );
     }
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final uri = Uri.parse('$baseUrl/lists/$id').replace(queryParameters: {
       if (deleteTasks) 'delete_tasks': 'true',
       if (expectedTaskCount != null)
         'expected_tasks': expectedTaskCount.toString(),
     });
     final response = await HttpUtil.delete(
-      uri, headers: headers,
+      uri, headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(_getTimeout);
     if (response.statusCode == 409) {
       throw StateError('清单任务范围已变化，请重新核对删除范围');
@@ -615,7 +636,11 @@ class ApiService {
     bool showCheckinDialog = false,
     String specificTime = '',
     Map<String, dynamic>? reminderAt,
+    int? expectedAccountId,
   }) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline)
       return _localApi.createHabit(
         name: name,
@@ -640,6 +665,9 @@ class ApiService {
         reminderAt: reminderAt,
       );
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{
       'name': name,
       'icon': icon,
@@ -664,7 +692,7 @@ class ApiService {
     if (systemTagId != null) body['system_tag_id'] = systemTagId;
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/habits'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(_postTimeout);
     if (response.statusCode == 201) {
@@ -712,12 +740,18 @@ class ApiService {
   }
 
   // 删除系统标签
-  static Future<void> deleteSystemTag(int id) async {
+  static Future<void> deleteSystemTag(int id, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline) return _localApi.deleteSystemTag(id);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.delete(
       Uri.parse('$baseUrl/system-tags/$id'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(_getTimeout);
     if (response.statusCode != 200) {
       throw Exception('删除系统标签失败');
@@ -734,13 +768,19 @@ class ApiService {
       String? confirmedOffScheduleDate,
       int? countValue,
       String? occurredAt,
-      String? clientKey}) async {
+      String? clientKey, int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final effectiveKey = clientKey ?? createHabitRecordKey();
     if (DataModeManager().isOffline)
       return _localApi.checkInHabit(habitId,
           note: note, date: date, durationMin: durationMin, countValue: countValue, occurredAt: occurredAt, period: period, clientKey: effectiveKey, occurrenceKey: occurrenceKey,
           confirmedOffScheduleDate: confirmedOffScheduleDate);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{
       'note': note,
       'duration_min': durationMin ?? 0,
@@ -758,7 +798,7 @@ class ApiService {
     if (occurredAt != null) body['occurred_at'] = occurredAt;
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/habits/$habitId/checkin'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(_postTimeout);
     if (response.statusCode == 200) {
@@ -783,14 +823,20 @@ class ApiService {
     throw StateError('打卡失败（HTTP ${response.statusCode}）');
   }
 
-  static Future<void> deleteHabitLog(int habitId, int logId) async {
+  static Future<void> deleteHabitLog(int habitId, int logId, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline) {
       return _localApi.deleteHabitLog(habitId, logId);
     }
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.delete(
       Uri.parse('$baseUrl/habits/$habitId/logs/$logId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(_postTimeout);
     if (response.statusCode != 200 && response.statusCode != 404) {
       throw Exception('撤销记录失败（${response.statusCode}）');
@@ -862,12 +908,18 @@ class ApiService {
   }
 
   // 删除习惯
-  static Future<void> deleteHabit(int habitId) async {
+  static Future<void> deleteHabit(int habitId, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline) return _localApi.deleteHabit(habitId);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.delete(
       Uri.parse('$baseUrl/habits/$habitId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(_getTimeout);
     if (response.statusCode != 200) {
       throw Exception('删除失败');
@@ -876,11 +928,17 @@ class ApiService {
 
   // 更新习惯
   static Future<void> updateHabit(
-      int habitId, Map<String, dynamic> data) async {
+      int habitId, Map<String, dynamic> data, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.put(
       Uri.parse('$baseUrl/habits/$habitId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: jsonEncode(data),
     ).timeout(_postTimeout);
     if (response.statusCode != 200) {
@@ -1448,13 +1506,19 @@ class ApiService {
 
   // 创建标签
   static Future<Tag> createTag(
-      {required String name, required String color}) async {
+      {required String name, required String color, int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline)
       return _localApi.createTag(name: name, color: color);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/tags'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode({'name': name, 'color': color}),
     ).timeout(_postTimeout);
     if (response.statusCode == 201) {
@@ -1465,17 +1529,23 @@ class ApiService {
 
   // 更新标签
   static Future<Tag> updateTag(
-      {required int id, String? name, String? color}) async {
+      {required int id, String? name, String? color, int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline)
       return _localApi.updateTag(id: id, name: name, color: color);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (color != null) body['color'] = color;
 
     final response = await HttpUtil.put(
       Uri.parse('$baseUrl/tags/$id'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
       body: json.encode(body),
     ).timeout(_postTimeout);
     if (response.statusCode == 200) {
@@ -1485,12 +1555,18 @@ class ApiService {
   }
 
   // 删除标签
-  static Future<void> deleteTag(int tagId) async {
+  static Future<void> deleteTag(int tagId, {int? expectedAccountId}) async {
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     if (DataModeManager().isOffline) return _localApi.deleteTag(tagId);
     final headers = await _authHeaders();
+    if (expectedAccountId != null && !DataModeManager().isCloud) {
+      throw StateError('云端同步已取消');
+    }
     final response = await HttpUtil.delete(
       Uri.parse('$baseUrl/tags/$tagId'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(_getTimeout);
     if (response.statusCode != 200) {
       throw Exception('删除标签失败');
