@@ -2,6 +2,7 @@ import '../db/local_db.dart';
 import '../db/local_product_core_schema.dart';
 import '../models/actual_rest.dart';
 import '../models/review_timeline.dart';
+import '../utils/local_time_boundary.dart';
 
 /// Read only a compact, bounded page from canonical tables. No body blobs,
 /// BehaviorEvent duplicates or cache copy; Local rest candidates use exactly
@@ -12,7 +13,7 @@ abstract final class LocalReviewTimeline {
   }) async {
     selection.validatePage(limit,before);
     if(selection.window.isCloud)throw StateError('本地事实不能使用云端范围');
-    await LocalProductCoreSchema.ensureReady();
+    if(before==null)await LocalProductCoreSchema.ensureReady();
     final db=await LocalDb().database;
     final w=selection.window;
     final range=w.utcRange;
@@ -23,7 +24,9 @@ abstract final class LocalReviewTimeline {
         throw StateError('标签已不存在，请重新选择');
       }
       return txn.rawQuery(_sql(selection,before),[
-        w.firstDay,w.lastDay,w.untilDay,range.startUtc,range.endUtc,selection.tagId??0,
+        w.firstDay,w.lastDay,w.untilDay,
+        LocalTimeBoundary.sqliteSecondBoundary(range.localStart),
+        LocalTimeBoundary.sqliteSecondBoundary(range.localEnd),selection.tagId??0,
         if(selection.kind!=null)selection.kind,
         if(before!=null)...[before.day,before.sortAt,before.kind,before.id],
         limit+1,
@@ -113,9 +116,11 @@ abstract final class LocalReviewTimeline {
         'AND r.rest_started_utc<p.end_utc) OR (r.rest_started_utc IS NULL '
         'AND r.started_at>=p.from_day AND r.started_at<p.until_day))',rest:true),
     ];
+    final selected=selection.kind==null?branches:
+        branches.where((sql)=>sql.startsWith("SELECT '${selection.kind}' AS kind,"));
     return 'WITH params AS (SELECT ? AS from_day,? AS last_day,? AS until_day,'
         '? AS start_utc,? AS end_utc,? AS tag_id), facts AS ('
-        '${branches.join(' UNION ALL ')}), ordered AS ('
+        '${selected.join(' UNION ALL ')}), ordered AS ('
         "SELECT *, CASE WHEN occurred_at IS NULL THEN '' ELSE substr(occurred_at,1,19)||'Z' END AS sort_at FROM facts) "
         'SELECT * FROM ordered WHERE 1=1 '
         '${selection.kind==null?'':'AND kind=? '}'
