@@ -66,9 +66,8 @@ class CloudRecordPull {
     }
     final uri = Uri.parse('${ApiService.baseUrl}/sync/changes').replace(
       queryParameters: {
-        // Legacy collections are not consumed in this independent pass.
-        'since': DateTime.now().toUtc().toIso8601String(),
         'record_domain': '1',
+        'record_only': '1',
         if (!full) 'record_since': previous!['cursor'] as String,
       },
     );
@@ -282,6 +281,7 @@ class CloudRecordPull {
     final prior = await _find(db,table,_id(values['server_id']));
     if (prior == null) return db.insert(table,values);
     final id = _id(prior['id']);
+    if (values.entries.every((entry) => prior[entry.key] == entry.value)) return id;
     if (await db.update(table,values,where:'id = ?',whereArgs:[id]) != 1) _invalid();
     return id;
   }
