@@ -475,6 +475,8 @@ class SyncService extends ChangeNotifier {
     notifyListeners();
     try {
       final db = await _db.database;
+      final accountId = _db.currentAccountId;
+      if (accountId == null) throw StateError('云端账号未确认');
       String? firstFailure;
       var attempted = 0;
       var failed = 0;
@@ -495,7 +497,7 @@ class SyncService extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      await pullFromServer();
+      await pullFromServer(expectedAccountId: accountId);
       final unresolved = await getAllConflicts();
       if (unresolved.isNotEmpty) {
         _status = SyncStatusEnum.error;
@@ -1310,22 +1312,50 @@ class SyncService extends ChangeNotifier {
     return _serverId(db, entityType, localId);
   }
 
-  Future<void> pullFromServer() async {
+  Future<void> pullFromServer({int? expectedAccountId}) async {
     _requireCloudMode();
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+    if (accountId == null || accountId <= 0) {
+      throw StateError('云端账号未确认');
+    }
     final db = await _db.database;
-    await _pullLists(db);
-    await _pullSystemTags(db);
-    await _pullTags(db);
-    await _pullHabits(db);
-    await _pullTasks(db);
-    await _pullHabitLogs(db);
-    // 仅在普通多实体 Pull 全部成功后应用权威删除并推进 cursor。
-    await SyncIncrementalPull(accountId: _db.currentAccountId).applyDeleted(db);
+
+    Future<void> requireValid() async {
+      final user = await AuthService.getUser();
+      if (!mode.isCloud || mode.generation != generation ||
+          user?.id != accountId || _db.currentAccountId != accountId ||
+          !db.isOpen) {
+        throw StateError('同步期间账号或数据模式已变化，旧拉取已取消');
+      }
+    }
+
+    await requireValid();
+    await _pullLists(db, accountId, requireValid);
+    await requireValid();
+    await _pullSystemTags(db, accountId, requireValid);
+    await requireValid();
+    await _pullTags(db, accountId, requireValid);
+    await requireValid();
+    await _pullHabits(db, accountId, requireValid);
+    await requireValid();
+    await _pullTasks(db, accountId, requireValid);
+    await requireValid();
+    await _pullHabitLogs(db, accountId, requireValid);
+    await requireValid();
+    // 游标与缓存及 HTTP 请求必须始终使用本轮捕获的同一个账号。
+    await SyncIncrementalPull(accountId: accountId).applyDeleted(
+      db, requireValid: requireValid,
+    );
+    await requireValid();
   }
 
-  Future<void> _pullLists(Database db) async {
+  Future<void> _pullLists(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final items =
-        await ApiService.getLists().timeout(const Duration(seconds: 15));
+        await ApiService.getLists(expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+    await requireValid();
     for (final item in items) {
       await _upsert(db, 'lists', item.id, {
         'name': item.name,
@@ -1339,9 +1369,11 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullSystemTags(Database db) async {
+  Future<void> _pullSystemTags(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final items =
-        await ApiService.getSystemTags().timeout(const Duration(seconds: 15));
+        await ApiService.getSystemTags(expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+    await requireValid();
     for (final item in items) {
       final id = item['id'] as int?;
       if (id == null) continue;
@@ -1356,9 +1388,11 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullTags(Database db) async {
+  Future<void> _pullTags(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final items =
-        await ApiService.getTags().timeout(const Duration(seconds: 15));
+        await ApiService.getTags(expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+    await requireValid();
     for (final item in items) {
       await _upsert(db, 'tags', item.id, {
         'name': item.name,
@@ -1369,9 +1403,11 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullHabits(Database db) async {
+  Future<void> _pullHabits(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final items =
-        await ApiService.getHabits().timeout(const Duration(seconds: 15));
+        await ApiService.getHabits(expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+    await requireValid();
     for (final item in items) {
       final id = item['id'] as int?;
       if (id == null) continue;
@@ -1409,9 +1445,11 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullTasks(Database db) async {
+  Future<void> _pullTasks(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final items =
-        await TaskApi.getAllTasks(requireComplete: true).timeout(const Duration(seconds: 15));
+        await TaskApi.getAllTasks(requireComplete: true, expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+    await requireValid();
     final localIds = <int, int>{};
 
     // 第一遍先建立所有 server_id → local id，避免 relatedQuest 前向引用丢失。
@@ -1481,7 +1519,8 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullHabitLogs(Database db) async {
+  Future<void> _pullHabitLogs(Database db, int accountId,
+      Future<void> Function() requireValid) async {
     final habits = await db.query(
       'habits',
       columns: ['id', 'server_id'],
@@ -1490,8 +1529,10 @@ class SyncService extends ChangeNotifier {
     for (final habit in habits) {
       final localHabitId = habit['id'] as int;
       final remoteHabitId = habit['server_id'] as int;
-      final response = await ApiService.getHabitLogs(remoteHabitId)
-          .timeout(const Duration(seconds: 15));
+      await requireValid();
+      final response = await ApiService.getHabitLogs(remoteHabitId,
+          expectedAccountId: accountId).timeout(const Duration(seconds: 15));
+      await requireValid();
       final logs = response['logs'];
       if (logs is! List) continue;
       for (final raw in logs) {
