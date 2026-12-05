@@ -18,6 +18,7 @@ class CalendarRepository {
   final SessionRepository _sessionRepository;
   final Future<List<Task>> Function(int year, int month)? _taskLoader;
   final Future<List<Task>> Function()? _completedTaskLoader;
+  final Future<RecordLookupResult> Function(String start, String end)? _recordLookup;
 
   CalendarRepository({
     HabitRepository? habitRepository,
@@ -25,11 +26,13 @@ class CalendarRepository {
     SessionRepository? sessionRepository,
     Future<List<Task>> Function(int year, int month)? taskLoader,
     Future<List<Task>> Function()? completedTaskLoader,
+    Future<RecordLookupResult> Function(String start, String end)? recordLookup,
   })  : _habitRepository = habitRepository ?? HabitRepository(),
         _reflectionRepository = reflectionRepository ?? ReflectionRepository(),
         _sessionRepository = sessionRepository ?? SessionRepository(),
         _taskLoader = taskLoader,
-        _completedTaskLoader = completedTaskLoader;
+        _completedTaskLoader = completedTaskLoader,
+        _recordLookup = recordLookup;
 
   Future<CalendarMonthData> loadMonth(DateTime month) async {
     final normalized = DateTime(month.year, month.month, 1);
@@ -41,7 +44,7 @@ class CalendarRepository {
       _appendHabits(normalized, records, unavailable),
       _appendFocus(normalized, records, unavailable),
       _appendReflections(normalized, records, unavailable),
-      if (RecordRepository.available && _taskLoader == null)
+      if (_recordLookup != null || RecordRepository.available)
         _appendRecords(normalized, records, unavailable),
     ]);
     records.sort((a, b) {
@@ -296,15 +299,14 @@ class CalendarRepository {
     CalendarRecordType type(RecordKind kind) => kind == RecordKind.output
         ? CalendarRecordType.output : CalendarRecordType.summary;
     try {
-      final repo = await RecordRepository.open();
-      final result = await repo.lookup(
-        startDay: recordDay(month),
-        endDay: recordDay(DateTime(month.year, month.month + 1, 0)),
-        limit: 1000,
-      );
+      final start = recordDay(month);
+      final end = recordDay(DateTime(month.year, month.month + 1, 0));
+      final result = await (_recordLookup?.call(start, end) ??
+          (await RecordRepository.open()).lookup(startDay: start, endDay: end, limit: null));
       unavailable.addAll(result.incomplete.map(type));
       for (final row in result.rows) {
         final date = DateTime.parse(row.day);
+        if (!_inMonth(date, month)) { unavailable.add(type(row.kind)); continue; }
         final instant = DateTime.tryParse(row.instant)?.toLocal();
         final knownTime = instant != null && _sameCivilDay(date, instant);
         target.add(CalendarRecord(
