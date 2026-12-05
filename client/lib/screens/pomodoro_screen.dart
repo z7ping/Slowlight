@@ -61,6 +61,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   String? _finishError;
   PomodoroCycleProgress _cycle = const PomodoroCycleProgress();
   String? _cyclePrefsKey;
+  int? _sessionScopeGeneration;
+  int _statsRevision = 0;
+  int _taskRevision = 0;
   bool _restoringSession = true;
   bool _sessionStatusUnknown = false;
   int? _confirmedNaturalWorkRounds;
@@ -102,24 +105,45 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   }
 
   Future<void> _loadTodayStats() async {
+    final revision = ++_statsRevision;
+    final generation = DataModeManager().generation;
+    final day = DateUtils.dateOnly(DateTime.now());
     try {
+      final scope = await _cycleStorageKey();
       final stats = await _sessions.getTodaySessionStats();
-      if (!mounted) return;
+      final currentScope = await _cycleStorageKey();
+      if (!mounted || revision != _statsRevision) return;
+      if (generation != DataModeManager().generation || scope != currentScope ||
+          day != DateUtils.dateOnly(DateTime.now())) {
+        setState(() => _todayStatsKnown = false);
+        return;
+      }
+      final seconds = stats['total_work_seconds'];
+      final count = stats['work_count'];
+      if (seconds is! int || seconds < 0 || count is! int || count < 0) {
+        throw const FormatException('今日专注统计未确认');
+      }
       setState(() {
-        _todayWorkSeconds = (stats['total_work_seconds'] as num?)?.toInt() ?? 0;
-        _todayWorkCount = (stats['work_count'] as num?)?.toInt() ?? 0;
+        _todayWorkSeconds = seconds;
+        _todayWorkCount = count;
         _todayStatsKnown = true;
       });
     } catch (_) {
-      if (mounted) setState(() => _todayStatsKnown = false);
+      if (mounted && revision == _statsRevision) {
+        setState(() => _todayStatsKnown = false);
+      }
     }
   }
 
   Future<void> _loadTodayTasks() async {
+    final revision = ++_taskRevision;
+    final generation = DataModeManager().generation;
     try {
       final requestedScope = await _cycleStorageKey();
       final tasks = await DataService().getTodayTasks();
-      if (!mounted || requestedScope != await _cycleStorageKey()) return;
+      final currentScope = await _cycleStorageKey();
+      if (!mounted || revision != _taskRevision ||
+          generation != DataModeManager().generation || requestedScope != currentScope) return;
       setState(() {
         _todayTasks = tasks.where((task) => !task.isCompleted).toList();
         // An active session may be linked to a task no longer in today's
@@ -133,13 +157,15 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   }
 
   Future<void> _restoreActiveSession() async {
+    final generation = DataModeManager().generation;
     try {
       // Discard a delayed response from a different data mode or Cloud
       // account; it must never rehydrate a previous account's session.
       final requestedScope = await _cycleStorageKey();
       final data = await _sessions.getActiveSession();
       if (!mounted) return;
-      if (requestedScope != await _cycleStorageKey()) {
+      final currentScope = await _cycleStorageKey();
+      if (!mounted || generation != DataModeManager().generation || requestedScope != currentScope) {
         throw StateError('账号或数据模式已切换');
       }
       if (requestedScope != _cyclePrefsKey) {
@@ -150,7 +176,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           requestedScope == null ? null : prefs.getString(requestedScope),
           cycleSize: _sessionsBeforeLong,
         );
-        if (!mounted || requestedScope != await _cycleStorageKey()) {
+        final latestScope = await _cycleStorageKey();
+        if (!mounted || generation != DataModeManager().generation || requestedScope != latestScope) {
           throw StateError('账号或数据模式已切换');
         }
         setState(() {
@@ -159,9 +186,12 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           _linkedTaskId = null;
           _todayTasks = const [];
           _confirmedNaturalWorkRounds = null;
+          _todayStatsKnown = false;
+          ++_statsRevision;
         });
         unawaited(_loadTodayTasks());
       }
+      _sessionScopeGeneration = generation;
       final active = data['active'];
       if (active == true) {
         _applySession(Map<String, dynamic>.from(data['session'] as Map));
@@ -221,10 +251,18 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     return '${_cyclePrefix}cloud_${user.id}';
   }
 
+  Future<void> _requireSessionScope() async {
+    final scope = await _cycleStorageKey();
+    if (!mounted || _sessionScopeGeneration != DataModeManager().generation ||
+        scope != _cyclePrefsKey) {
+      throw StateError('专注账号或数据模式已变化');
+    }
+  }
+
   Future<bool> _rememberNaturalWork(int sessionId) async {
     // A changed account/data mode must never inherit another scope's cycle.
     try {
-      if (await _cycleStorageKey() != _cyclePrefsKey) return false;
+      await _requireSessionScope();
     } catch (_) {
       return false;
     }
@@ -395,6 +433,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     }
     setState(() => _sessionTransitioning = true);
     try {
+      await _requireSessionScope();
+      final expectedId = _activeSession ? _sessionId : null;
       final response = !_activeSession
           ? await _sessions.startSession(
               _sessionType,
@@ -403,8 +443,12 @@ class _PomodoroScreenState extends State<PomodoroScreen>
               requireInactive: true,
             )
           : await _sessions.resumeSession(_sessionId!, _sessionRevision);
-      if (!mounted) return;
-      _applySession(Map<String, dynamic>.from(response['session'] as Map));
+      await _requireSessionScope();
+      final session = Map<String, dynamic>.from(response['session'] as Map);
+      if (expectedId != null && session['id'] != expectedId) {
+        throw StateError('继续会话回执身份不符');
+      }
+      _applySession(session);
     } catch (_) {
       if (mounted) {
         _timer?.cancel();
@@ -421,9 +465,12 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         _finalizingSession || _sessionTransitioning || _sessionId == null) return;
     setState(() => _sessionTransitioning = true);
     try {
+      await _requireSessionScope();
       final response = await _sessions.pauseSession(_sessionId!, _sessionRevision);
-      if (!mounted) return;
-      _applySession(Map<String, dynamic>.from(response['session'] as Map));
+      await _requireSessionScope();
+      final session = Map<String, dynamic>.from(response['session'] as Map);
+      if (session['id'] != _sessionId) throw StateError('暂停回执身份不符');
+      _applySession(session);
     } catch (_) {
       if (mounted) {
         _timer?.cancel();
@@ -438,9 +485,14 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   Future<bool> _freezeBeforeEnding() async {
     if (!_activeSession || _sessionId == null) return true;
     try {
+      await _requireSessionScope();
       final response = await _sessions.pauseSession(_sessionId!, _sessionRevision);
-      if (!mounted) return false;
-      _applySession(Map<String, dynamic>.from(response['session'] as Map));
+      await _requireSessionScope();
+      final session = Map<String, dynamic>.from(response['session'] as Map);
+      if (session['id'] != _sessionId || session['paused_at'] == null) {
+        throw StateError('结束前暂停回执未确认');
+      }
+      _applySession(session);
       return true;
     } catch (_) {
       if (mounted) {
@@ -461,11 +513,18 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     List<int>? tagIds, {
     required bool naturallyCompleted,
   }) async {
+    await _requireSessionScope();
+    final expectedId = _sessionId;
     final result = await _sessions.endSession(
-      sessionId: _sessionId,
+      sessionId: expectedId,
       expectedRevision: _sessionRevision,
       naturallyCompleted: naturallyCompleted,
     );
+    await _requireSessionScope();
+    final ended = result['session'];
+    if (expectedId == null || ended is! Map || ended['id'] != expectedId) {
+      throw StateError('结束回执身份不符');
+    }
     final rawRounds = result['completed_work_rounds'];
     final naturalRounds = rawRounds is num && rawRounds.toInt() >= 0
         ? rawRounds.toInt()
@@ -480,11 +539,13 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (rawId is! num || rawId.toInt() <= 0) {
         throw StateError('缺少结束记录的有效 ID');
       }
+      await _requireSessionScope();
       await TagLinksRepository().replaceFor(
         TagLinkedEntity.session,
         rawId.toInt(),
         tagIds,
       );
+      await _requireSessionScope();
       return (tagsSaved: true, naturalRounds: naturalRounds);
     } catch (_) {
       return (tagsSaved: false, naturalRounds: naturalRounds);
@@ -518,6 +579,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           tagIds,
           naturallyCompleted: true,
         );
+        await _requireSessionScope();
         tagsSaved = result.tagsSaved;
         naturalRounds = result.naturalRounds;
       }
@@ -597,6 +659,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     }
     if (!mounted || confirmed != true || !_activeSession ||
         _sessionId != sessionId || _sessionType != sessionType ||
+        _sessionStatusUnknown || _restoringSession ||
         _finalizingSession || _sessionTransitioning) return;
     _timer?.cancel();
     setState(() {
@@ -620,6 +683,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           tagIds,
           naturallyCompleted: false,
         );
+        await _requireSessionScope();
         tagsSaved = result.tagsSaved;
       }
     } catch (_) {
