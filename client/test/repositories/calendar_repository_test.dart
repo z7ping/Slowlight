@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/calendar_record.dart';
+import 'package:slowlight/models/actual_rest.dart';
 import 'package:slowlight/models/record_draft.dart';
 import 'package:slowlight/repositories/record_repository.dart';
 import 'package:slowlight/models/habit.dart';
@@ -105,6 +106,44 @@ class _NoSessions extends SessionRepository {
 }
 
 void main() {
+  test('actual rest calendar keeps second precision and start-day attribution', () async {
+    final repo = CalendarRepository(
+      habitRepository: _NoHabits(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      taskLoader: (_, _) async => <Task>[],
+      restLookup: (start, end) async {
+        expect(start, DateTime(2026, 8));
+        expect(end, DateTime(2026, 9));
+        return (rows: [
+          ActualRest(id: 1, startedAt: DateTime(2026, 8, 31, 23, 59, 55),
+            endedAt: DateTime(2026, 9, 1, 0, 0, 15), seconds: 20),
+        ], complete: true);
+      },
+    );
+    final month = await repo.loadMonth(DateTime(2026, 8));
+    final record = month.records.singleWhere((r) => r.type == CalendarRecordType.rest);
+    expect(record.date, DateTime(2026, 8, 31));
+    expect(record.kind, CalendarRecordKind.actual);
+    expect(record.timeLabel, '23:59');
+    expect(record.durationLabel, '20 秒');
+    expect(record.layoutMinutes, closeTo(1 / 3, .001));
+    expect(record.title, '休息 20 秒');
+  });
+
+  test('rest source failure retains other actual facts', () async {
+    final repo = CalendarRepository(
+      habitRepository: _SampleHabit(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      taskLoader: (_, _) async => <Task>[],
+      restLookup: (_, _) async => throw StateError('rest unavailable'),
+    );
+    final month = await repo.loadMonth(DateTime(2026, 8));
+    expect(month.unavailableTypes, contains(CalendarRecordType.rest));
+    expect(month.records.any((r) => r.type == CalendarRecordType.habit), isTrue);
+  });
+
   test('P3.3 records appear on occurrence day or summary period start only', () async {
     final repository = CalendarRepository(
       habitRepository: _NoHabits(),
