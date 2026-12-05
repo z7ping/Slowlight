@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/ui/fx.dart';
+import 'package:slowlight/models/actual_rest.dart';
+import 'package:slowlight/models/today_timeline_item.dart';
 import 'package:slowlight/widgets/dashboard/dashboard_body.dart';
 
 import '../support/fx_test_host.dart';
@@ -133,6 +135,43 @@ void main() {
     expect(find.text('今天想记录什么'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('点击去回应 →'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('actual rest source failure preserves confirmed rest and other timeline facts', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var reads = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: DashboardBody(
+        tasks: const [],
+        habits: const [],
+        dimensionLoader: () async => {'dimensions': []},
+        reviewLoader: () async => {'questions': [], 'facts': {}},
+        timelineLoader: () async => [
+          TodayTimelineItem(id: 'reflection:1', kind: 'observation',
+            title: '已有观察', durationMinutes: 0, occurredAt: DateTime.now()),
+        ],
+        restLoader: (start, end) async {
+          if (++reads > 1) throw StateError('rest unavailable');
+          expect(end, DateTime(start.year, start.month, start.day + 1));
+          return (rows: [
+            ActualRest(id: 9, startedAt: start,
+              endedAt: start.add(const Duration(seconds: 20)), seconds: 20),
+          ], complete: true);
+        },
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('休息 20 秒'), findsOneWidget);
+    expect(find.text('已有观察'), findsOneWidget);
+    await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.text('轨迹刷新未确认'), findsOneWidget);
+    expect(find.text('休息 20 秒'), findsOneWidget);
+    expect(find.text('已有观察'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });

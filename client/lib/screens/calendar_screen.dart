@@ -1225,8 +1225,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final top = ((minute - _calendarStartMinute) *
         _calendarHourHeight / 60).clamp(0.0, 732.0).toDouble();
     // Start-only tasks are short markers, not invented one-hour meetings.
-    final rawHeight = record.durationMin > 0
-        ? (record.durationMin * _calendarHourHeight / 60)
+    final rawHeight = record.layoutMinutes > 0
+        ? (record.layoutMinutes * _calendarHourHeight / 60)
             .clamp(25.0, 180.0).toDouble()
         : 33.0;
     final height = rawHeight.clamp(24.0, 756.0 - top).toDouble();
@@ -1264,8 +1264,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
             onTap: () => _openRecord(record),
             child: Semantics(
               label: record.title + '，' + _timeText(minute) +
-                  (record.durationMin > 0
-                      ? '，' + record.durationMin.toString() + '分钟'
+                  (record.durationLabel.isNotEmpty
+                      ? '，' + record.durationLabel
                       : '，未指定结束时间'),
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -1402,6 +1402,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         CalendarRecordType.reflection => '观察',
         CalendarRecordType.output => '成果',
         CalendarRecordType.summary => '总结',
+        CalendarRecordType.rest => '休息',
       },
     );
     return Padding(
@@ -1796,8 +1797,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 _detailLine('状态', record.completed ? '已记录' : '待完成'),
                 if (record.timeLabel.isNotEmpty)
                   _detailLine('时间', record.timeLabel),
-                if (record.durationMin > 0)
-                  _detailLine('时长', '${record.durationMin} 分钟'),
+                if (record.durationLabel.isNotEmpty)
+                  _detailLine('时长', record.durationLabel),
                 if (record.amountLabel.isNotEmpty)
                   _detailLine('数量', record.amountLabel),
                 if (record.dimensionLabel.isNotEmpty)
