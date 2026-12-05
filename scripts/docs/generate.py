@@ -27,16 +27,25 @@ def render_api_routes() -> str:
         r'^\s*(r|api)\.(GET|POST|PUT|PATCH|DELETE)\("([^"]+)"', re.MULTILINE
     )
     rows: list[tuple[str, str]] = []
-    for owner, method, path in pattern.findall(source.read_text(encoding="utf-8")):
+    main = source.read_text(encoding="utf-8")
+    for owner, method, path in pattern.findall(main):
         full_path = path if owner == "r" else f"/api{path}"
         rows.append((method, full_path))
+    # Shared record route registrars are explicitly mounted at the end of main.
+    if "handler.RegisterRecordCRUDRoutes(" in main:
+        for name in ("record_intents.go", "record_config_api.go"):
+            registered = ROOT / "server" / "internal" / "handler" / name
+            rows.extend((method, path) for _, method, path in pattern.findall(registered.read_text(encoding="utf-8")))
+    if "handler.RegisterRecordSourceRoutes(" in main:
+        registered = ROOT / "server" / "internal" / "handler" / "record_source_api.go"
+        rows.extend((method, path) for _, method, path in pattern.findall(registered.read_text(encoding="utf-8")))
 
     lines = [
         "# API 路由（自动生成）",
         "",
         AUTO_MARK,
         "",
-        "权威源：`server/cmd/main.go`。本文件只描述实际注册的 HTTP 方法与路径。",
+        "权威源：`server/cmd/main.go` 及其记录路由注册函数。本文件只描述实际注册的 HTTP 方法与路径。",
         "",
         "| 方法 | 路径 |",
         "|---|---|",

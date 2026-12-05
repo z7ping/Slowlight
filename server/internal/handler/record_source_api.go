@@ -203,10 +203,10 @@ func (h *RecordSourceHandler) Import(c *gin.Context){
 	c.JSON(http.StatusOK,gin.H{"items":results,"succeeded":success,"failed":failed,"unknown":unknown,"not_attempted":skipped})
 }
 
-// Keep the complete route family together for the P2 release gate. The main
-// router must not expose new-domain production writes until sync is ready.
+// Keep source routes together; the binding middleware enforces the same
+// source path family and minimum permission.
 func RegisterRecordSourceRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *RecordSourceHandler){
-	r.GET(recordSourcePath,tokens.Authorize(ScopeRecordIngest),h.Lookup)
-	r.PUT(recordSourcePath,tokens.Authorize(ScopeRecordIngest),h.Upsert)
-	r.POST(recordSourcePath+"/import",tokens.Authorize(ScopeRecordIngest),h.Import)
+	r.GET("/api/record-sources/:id/records",tokens.Authorize(ScopeRecordIngest),h.Lookup)
+	r.PUT("/api/record-sources/:id/records",tokens.Authorize(ScopeRecordIngest),h.Upsert)
+	r.POST("/api/record-sources/:id/records/import",tokens.Authorize(ScopeRecordIngest),h.Import)
 }

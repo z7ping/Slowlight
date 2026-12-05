@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
+import 'package:http/http.dart' as http;
 
 import '../db/cloud_cache_db.dart';
 import '../models/record_draft.dart';
@@ -65,27 +66,94 @@ class CloudRecordPull {
     final full = acknowledged || lastFull == null || cursor == null ||
         cursor.isBefore(lastFull) || cursor.difference(lastFull) >= fullInterval ||
         DateTime.now().toUtc().difference(lastFull) >= fullInterval;
-    final headers = await ApiService.authHeaders();
-    if (!await valid() || headers['Authorization'] == null) {
-      throw StateError('云端账号已变化');
+    final combined=await fetchPages(accountId,
+        since:full?null:previous!['cursor'] as String,
+        valid:valid,
+        get:(uri) async {
+          final headers=await ApiService.authHeaders();
+          if(!await valid()||headers['Authorization']==null){
+            throw StateError('云端账号已变化');
+          }
+          return HttpUtil.get(uri,headers:headers,timeout:ApiService.getTimeout);
+        });
+    await apply(db,combined,accountId,expectedFull:full,valid:valid);
+  }
+
+  /// Collect one bounded pass. The server's first-page timestamp is a replay
+  /// watermark, not a cross-request MVCC snapshot.
+  static Future<Map<String,dynamic>> fetchPages(int accountId,
+      {required String? since,required Future<bool> Function() valid,
+      required Future<http.Response> Function(Uri) get}) async {
+    final full=since==null;
+    // Fetch bounded owner graphs, validate every page, then apply the complete
+    // pass in the existing transaction. No intermediate page advances cursor.
+    final combined=<String,dynamic>{
+      'version':1,'account_id':accountId,'full':full,
+      for(final table in _tables)table:<Map<String,dynamic>>[],
+      'record_external_keys':<Map<String,dynamic>>[],
+      'record_links':<Map<String,dynamic>>[],
+    };
+    String? until;
+    var bytes=0, pages=0;
+    for(final table in _tables){
+      var after=0;
+      while(true){
+        if(!await valid())throw StateError('云端账号已变化');
+        if(++pages>10000)throw StateError('记录同步页数超过容量上限，保留原游标');
+        final uri=Uri.parse('${ApiService.baseUrl}/sync/changes').replace(
+          queryParameters:{
+            'record_domain':'1','record_only':'1','record_page':table,
+            'record_after':after.toString(),
+            if(until!=null)'record_until':until,
+            if(since!=null)'record_since':since,
+          });
+        final response=await get(uri);
+        if(response.statusCode!=200)throw StateError('记录分页读取失败，保留原游标');
+        final size=response.bodyBytes.length;
+        bytes+=size;
+        if(size>9*1024*1024||bytes>128*1024*1024){
+          throw StateError('记录同步容量超限，保留原缓存及游标');
+        }
+        final raw=jsonDecode(response.body);
+        if(raw is! Map<String,dynamic>||raw['record_domain'] is! Map<String,dynamic>)_invalid();
+        final domain=raw['record_domain'] as Map<String,dynamic>;
+        final stamp=_text(domain['server_time']);
+        _time(stamp);
+        if(domain['version']!=1||domain['account_id']!=accountId||domain['full']!=full||
+            (until!=null&&stamp!=until))_invalid();
+        until??=stamp;
+        final page=domain['page'];
+        if(page is! Map||page['table']!=table||!page.containsKey('next_after_id'))_invalid();
+        for(final name in _tables){
+          final part=_rows(domain,name);
+          if(name!=table&&part.isNotEmpty)_invalid();
+          if(name==table&&part.length>16)_invalid();
+        }
+        final part=_rows(domain,table);
+        final ids=<int>{};
+        var last=after;
+        for(final item in part){
+          final id=_id(item['id']);
+          if(id<=last||!ids.add(id))_invalid();
+          last=id;
+        }
+        final keys=_rows(domain,'record_external_keys');
+        final links=_rows(domain,'record_links');
+        final kind=table=='output_records'?'output':table=='summary_records'?'summary':null;
+        if(keys.any((k)=>kind==null||k['kind']!=kind||!ids.contains(k['record_id']))||
+            links.any((l)=>kind==null||l['record_kind']!=kind||!ids.contains(l['record_id'])))_invalid();
+        (combined[table] as List<Map<String,dynamic>>).addAll(part);
+        (combined['record_external_keys'] as List<Map<String,dynamic>>).addAll(keys);
+        (combined['record_links'] as List<Map<String,dynamic>>).addAll(links);
+        final next=page['next_after_id'];
+        if(next==null)break;
+        if(part.isEmpty||next!=last||last<=after)_invalid();
+        after=last;
+      }
     }
-    final uri = Uri.parse('${ApiService.baseUrl}/sync/changes').replace(
-      queryParameters: {
-        'record_domain': '1',
-        'record_only': '1',
-        if (!full) 'record_since': previous!['cursor'] as String,
-      },
-    );
-    final response = await HttpUtil.get(uri, headers: headers, timeout: ApiService.getTimeout);
-    if (response.statusCode != 200) throw StateError('记录增量读取失败');
-    final raw = jsonDecode(response.body);
-    if (raw is! Map<String, dynamic> || raw['record_domain'] is! Map<String, dynamic>) {
-      // Old server is unknown capability, not a successful empty pull.
-      _invalid();
-    }
-    if (!await valid()) throw StateError('云端账号已变化');
-    await apply(db, raw['record_domain'] as Map<String, dynamic>, accountId,
-        expectedFull: full, valid: valid);
+    combined['server_time']=until;
+    if(!await valid())throw StateError('云端账号已变化');
+    return combined;
   }
 
   static Future<void> apply(Database db, Map<String, dynamic> domain, int accountId,
