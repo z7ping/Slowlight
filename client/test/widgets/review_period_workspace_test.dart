@@ -70,6 +70,26 @@ Future<void> _pumpHost(WidgetTester tester,Widget workspace,{
 }
 
 void main(){
+  testWidgets('wrong overview period and timeline selection cannot publish facts', (tester) async {
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,
+      loadOverview:(w)async=>_overview(await _window(ReviewPeriod.week),99),
+      openTimeline:(w,{String? kind,int? tagId})async=>
+          _selection(await _window(ReviewPeriod.week),kind:kind,tagId:tagId),
+      loadTags:(_)async=>const <Tag>[],
+      loadTrend:(w)async=>_trend(w,0),
+      loadResponse:(_)async=>null,
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,[_row(s,1,'task_completed',title:'错期事实')],
+            limit:limit,hasMore:false,before:before),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('99'),findsNothing);
+    expect(find.text('错期事实'),findsNothing);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('period switch rejects late overview; custom date controls and confirmed zero stay distinct',
     (tester) async {
     final pending=Completer<ReviewOverview>();

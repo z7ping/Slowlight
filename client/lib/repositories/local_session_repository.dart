@@ -27,9 +27,7 @@ class LocalSessionRepository {
 
     final db = await _db();
     final now = DateTime.now().toUtc();
-    late int id;
-
-    await db.transaction((txn) async {
+    return db.transaction<Map<String, dynamic>>((txn) async {
       // 与服务端保持一致：启动新会话时自动结束已有活跃会话。
       final active = await txn.query(
         'work_sessions',
@@ -63,7 +61,7 @@ class LocalSessionRepository {
         );
       }
 
-      id = await txn.insert('work_sessions', {
+      final id = await txn.insert('work_sessions', {
         'session_type': sessionType,
         'task_id': taskId,
         'target_minutes': targetMinutes ?? 0,
@@ -77,10 +75,8 @@ class LocalSessionRepository {
         'system_tag_id': null,
         'created_at': now.toIso8601String(),
       });
+      return {'message': '会话已开始', 'session': await _getById(txn, id)};
     });
-
-    final session = await _getById(db, id);
-    return {'message': '会话已开始', 'session': session};
   }
 
   Future<Map<String, dynamic>> endSession({
@@ -97,10 +93,7 @@ class LocalSessionRepository {
     }
     final db = await _db();
     final now = DateTime.now().toUtc();
-    late int endedSessionId;
-    late int durationSec;
-
-    await db.transaction((txn) async {
+    return db.transaction<Map<String, dynamic>>((txn) async {
       final active = await txn.query(
         'work_sessions',
         where: sessionId == null ? 'ended_at IS NULL' : 'ended_at IS NULL AND id = ?',
@@ -117,8 +110,8 @@ class LocalSessionRepository {
           (row['revision'] as int? ?? 0) != expectedRevision) {
         throw StateError('会话版本已变更，请重新核对');
       }
-      endedSessionId = row['id'] as int;
-      durationSec = _activeSeconds(row, now);
+      final endedSessionId = row['id'] as int;
+      final durationSec = _activeSeconds(row, now);
       final target = row['target_minutes'] as int? ?? 0;
       final completedNaturally = naturallyCompleted &&
           row['session_type'] == 'work' &&
@@ -145,15 +138,13 @@ class LocalSessionRepository {
         where: 'id = ? AND ended_at IS NULL',
         whereArgs: [endedSessionId],
       );
+      return {
+        'message': '会话已结束',
+        'session': await _getById(txn, endedSessionId),
+        'duration': durationSec,
+        'completed_work_rounds': await _completedWorkRounds(txn),
+      };
     });
-
-    final session = await _getById(db, endedSessionId);
-    return {
-      'message': '会话已结束',
-      'session': session,
-      'duration': durationSec,
-      'completed_work_rounds': await _completedWorkRounds(db),
-    };
   }
 
   // SQLite 事务确保重复点击/重试不会重置暂停时间或重复累计。
@@ -166,7 +157,7 @@ class LocalSessionRepository {
   Future<Map<String, dynamic>> _transitionSession(int sessionId, int revision, {required bool pause}) async {
     final db = await _db();
     final now = DateTime.now().toUtc();
-    await db.transaction((txn) async {
+    return db.transaction<Map<String, dynamic>>((txn) async {
       final rows = await txn.query('work_sessions',
           where: 'id = ? AND ended_at IS NULL', whereArgs: [sessionId], limit: 1);
       if (rows.isEmpty) throw StateError('会话不存在或已结束');
@@ -176,7 +167,7 @@ class LocalSessionRepository {
       if (currentRevision != revision) {
         if (currentRevision == revision + 1 &&
             ((pause && rawPausedAt != null) || (!pause && rawPausedAt == null))) {
-          return; // 一次成功写入的重复请求
+          return {'session': _toJson(session)}; // 一次成功写入的重复请求
         }
         throw StateError('会话状态已由其他操作改变，请刷新');
       }
@@ -197,14 +188,15 @@ class LocalSessionRepository {
             where: 'id = ? AND ended_at IS NULL AND paused_at = ? AND revision = ?',
             whereArgs: [sessionId, rawPausedAt, revision]);
       }
+      return {'session': await _getById(txn, sessionId)};
     });
-    return {'session': await _getById(db, sessionId)};
   }
 
   Future<Map<String, dynamic>> getActiveSession() async {
     final db = await _db();
-    final completed = await _completedWorkRounds(db);
-    final rows = await db.query(
+    return db.transaction<Map<String, dynamic>>((txn) async {
+    final completed = await _completedWorkRounds(txn);
+    final rows = await txn.query(
       'work_sessions',
       where: 'ended_at IS NULL',
       orderBy: 'started_at DESC',
@@ -219,6 +211,7 @@ class LocalSessionRepository {
       'config': _defaultConfig(),
       'completed_work_rounds': completed,
     };
+    });
   }
 
   Future<Map<String, dynamic>> getSessionStats({String period = 'week'}) async {
@@ -365,7 +358,7 @@ class LocalSessionRepository {
     };
   }
 
-  Future<Map<String, dynamic>> _getById(Database db, int id) async {
+  Future<Map<String, dynamic>> _getById(DatabaseExecutor db, int id) async {
     final rows = await db.query(
       'work_sessions',
       where: 'id = ?',
