@@ -26,6 +26,7 @@ import '../services/app_error_logger.dart';
 import '../services/data_mode_manager.dart';
 import '../services/data_service.dart';
 import '../services/notification_service.dart';
+import '../services/reminder_local.dart';
 import '../services/tray_service.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -155,6 +156,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     _accountFuture = _loadAccountDisplay();
     authStateNotifier.addListener(_resetWorkspace);
     DataModeManager().addListener(_resetWorkspace);
+    ReminderLocal().actualRestRevision.addListener(_refreshRestFacts);
     _reload();
     NotificationService().checkAndScheduleReminders();
     TrayService().loadAfterLogin();
@@ -168,6 +170,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     authStateNotifier.removeListener(_resetWorkspace);
     DataModeManager().removeListener(_resetWorkspace);
+    ReminderLocal().actualRestRevision.removeListener(_refreshRestFacts);
     _shortcutFocusNode.dispose();
     _calendarHeaderController.dispose();
     _listCreateRequest.dispose();
@@ -1139,10 +1142,15 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     onQuickAdd: _quickAdd,
     onWriteObservation: _quickRecord,
     recordsEnabled: RecordRepository.available,
+    restFactsEnabled: DataModeManager().isLocal,
     onRecordTap: _openRecord,
     onStartFocus: _startFocus,
     onRefresh: _reload,
   );
+
+  void _refreshRestFacts() {
+    if (DataModeManager().isLocal) _refreshRecordSurfaces();
+  }
 
   void _refreshRecordSurfaces({bool calendar = true}) {
     if (mounted) setState(() {

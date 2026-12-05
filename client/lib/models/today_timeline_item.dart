@@ -39,6 +39,7 @@ class TodayTimelineItem {
     'reflection' => '反思',
     'output' => '成果',
     'summary' => '总结',
+    'rest' => '休息',
     _ => '记录',
   };
 
