@@ -6,9 +6,8 @@ import { requestIdPattern } from './api.js';
 import { registerApiCommands } from './api_commands.js';
 import { registerAuthCommands } from './auth_commands.js';
 import { cliApi } from './cli_session.js';
-import { availableApiRoutes } from './routes.js';
+import { apiRoutes } from './routes.js';
 import { registerRecordImportCommand } from './record_import.js';
-const apiRoutes = availableApiRoutes(process.env);
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const program = new Command()
@@ -68,7 +67,7 @@ tokens.command('create')
     return name;
   })
   .option('--inbox-write', '同时授予收集箱写入权限')
-  .option('--record-source <id>', '绑定来源 ID（P2 预览）', (value: string) => {
+  .option('--record-source <id>', '绑定来源 ID', (value: string) => {
     const id = Number(value);
     if (!/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(id)) throw new InvalidArgumentError('来源 ID 必须是正整数。');
     return id;
@@ -81,8 +80,8 @@ tokens.command('create')
   }, [])
   .option('--json', '输出 JSON，包含明文令牌')
   .action(async (name: string, { inboxWrite, json, scope, recordSource }: { inboxWrite?: boolean; json?: boolean; scope?: string[]; recordSource?: number }) => {
-    if (recordSource !== undefined && (process.env.SLOWLIGHT_RECORDS_PREVIEW !== '1' || inboxWrite || !scope?.includes('mcp:records:ingest'))) {
-      throw new Error('来源令牌须显式启用预览、绑定来源且授予 mcp:records:ingest，不可授予收集箱写入。');
+    if (recordSource !== undefined && (inboxWrite || !scope?.includes('mcp:records:ingest'))) {
+      throw new Error('来源令牌须绑定来源且授予 mcp:records:ingest，不可授予收集箱写入。');
     }
     if (scope?.includes('mcp:records:ingest') && recordSource === undefined) throw new Error('来源写入必须绑定 --record-source。');
     const token = await (await cliApi(process.env, 'session')).createToken(name, inboxWrite === true, scope ?? [], recordSource);
@@ -152,7 +151,7 @@ review.command('today')
 
 registerAuthCommands(program);
 registerApiCommands(program, apiRoutes);
-if (process.env.SLOWLIGHT_RECORDS_PREVIEW === '1') registerRecordImportCommand(program);
+registerRecordImportCommand(program);
 
 try {
   await program.parseAsync(process.argv);
