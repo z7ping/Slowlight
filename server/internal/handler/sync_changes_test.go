@@ -182,7 +182,7 @@ func TestRecordSyncKeysetPagesPreserveOwnerGraph(t *testing.T){
 	seen:=map[uint]bool{}
 	for _,d:=range []recordSyncDomain{page,second}{
 		for _,key:=range d.Keys{
-			if key.UserID!=user.ID||seen[key.RecordID]{t.Fatalf("invalid owner graph %+v",key)}
+			if key.SourceID!=source.ID||seen[key.RecordID]{t.Fatalf("invalid owner graph %+v",key)}
 			seen[key.RecordID]=true
 		}
 	}
