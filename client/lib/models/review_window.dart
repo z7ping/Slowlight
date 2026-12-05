@@ -140,10 +140,13 @@ class ReviewWindow {
         previous:slice(priorStart,_add(priorStart,matched),_first));
   }
 
-  Map<String,String> get query {
+  /// Project the same frozen civil/UTC window with another explicit read contract.
+  Map<String,String> get query => queryFor('core_counts');
+
+  Map<String,String> queryFor(String projection) {
     final range=utcRange;
     return {
-      'window_version':'1','projection':'core_counts',
+      'window_version':'1','projection':projection,
       'from_day':firstDay,'until_day':untilDay,
       'from_utc':range.startUtc,'until_utc':range.endUtc,
       if(isCloud) 'account_id':accountId.toString(),
