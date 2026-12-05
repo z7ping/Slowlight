@@ -2,6 +2,7 @@ import '../models/record_draft.dart';
 import '../services/api/record_config_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
+import '../services/sync_service.dart';
 import 'cloud_record_intent_store.dart';
 import 'local_record_repository.dart';
 
@@ -180,6 +181,14 @@ class RecordRepository {
     await _cloud!.linkPending(kind,id,expected,targetKind,targetId,
         attached:attached,targetIsServer:targetIsServer);
     return _queued(id);
+  }
+
+  Future<SyncReconciliationReport> reconcileSent() async {
+    await _valid();
+    if(isLocal)throw StateError('本地模式没有云端待核对操作');
+    final result=await CloudSyncCoordinator().reconcileSentRecords();
+    await _valid();
+    return result;
   }
 
   Future<void> discardRejected(RecordKind kind,int id,{required bool confirmed}) async {
