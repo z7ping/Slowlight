@@ -10,6 +10,7 @@ import 'package:slowlight/repositories/record_repository.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/models/review_overview.dart';
 import 'package:slowlight/models/review_window.dart';
+import 'package:slowlight/models/review_timeline.dart';
 import 'package:slowlight/services/api/review_api.dart';
 
 import '../helpers/isolated_test_db.dart';
@@ -133,5 +134,32 @@ void main() {
     expect(result.measure('rest').seconds,81);
     expect(result.measure('rest').coverage,ReviewCoverage.partial);
     expect(result.measure('rest').comparable,isFalse);
+    final selection=await ReviewApi.openTimeline(window);
+    final all=<ReviewFact>[];
+    var partial=false,pages=0;
+    ReviewTimelineCursor? cursor;
+    do {
+      final page=await ReviewApi.getTimelinePage(selection,limit:1,before:cursor);
+      partial=partial||page.partial;
+      all.addAll(page.items);
+      cursor=page.next;
+      pages++;
+    } while(cursor!=null&&pages<10);
+    expect(cursor,isNull);
+    expect(partial,isTrue);
+    expect(all.map((r)=>r.kind).toSet(),{'output','summary','rest'});
+    expect(all.length,3);
+    final summaryFact=all.singleWhere((r)=>r.kind=='summary');
+    expect(summaryFact.sourceDay,'2020-01-30');
+    expect(summaryFact.day,'2020-02-01');
+    expect(summaryFact.periodEnd,'2020-02-01');
+    expect(summaryFact.occurredAt,isNull);
+    final restFact=all.singleWhere((r)=>r.kind=='rest');
+    expect(restFact.durationSeconds,81);
+    expect(restFact.occurredAt,actual);
+    expect(await repo.resolveReviewRecordId(RecordKind.summary,summaryFact.id,
+        expectedScope:summaryFact.scope,serverIdentity:summaryFact.serverIdentity),summaryFact.id);
+    await expectLater(repo.resolveReviewRecordId(RecordKind.summary,summaryFact.id,
+        expectedScope:'cloud:7',serverIdentity:true),throwsStateError);
   });
 }

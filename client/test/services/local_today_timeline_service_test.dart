@@ -6,6 +6,9 @@ import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/db/local_product_core_schema.dart';
 import 'package:slowlight/services/local_today_timeline_service.dart';
 import 'package:slowlight/models/review_window.dart';
+import 'package:slowlight/models/review_timeline.dart';
+import 'package:slowlight/models/review_overview.dart';
+import 'package:slowlight/services/local_review_timeline.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../helpers/isolated_test_db.dart';
@@ -172,7 +175,9 @@ void main() {
       'list_id':list,'title':'task','is_completed':complete,'completed_at':stamp,
       'output_level':'S','created_at':from,'updated_at':from,'deleted_at':deleted,
     });
-    await task(from);await task(until);await task(from,complete:0);await task(from,deleted:from);
+    await task(day.add(const Duration(microseconds:1)).toUtc().toIso8601String());
+    await task(DateTime(2026,8,22).add(const Duration(microseconds:1)).toUtc().toIso8601String());
+    await task(from,complete:0);await task(from,deleted:from);
     final habit=await db.insert('habits',{'name':'read','created_at':from,'updated_at':from});
     for(final key in ['a','b']){
       await db.insert('habit_logs',{'habit_id':habit,'date':'2026-08-21',
@@ -208,6 +213,34 @@ void main() {
     expect(facts.observationCount,45);
     expect(facts.reflectionCount,1);
     expect(facts.counts.containsKey('output'),isFalse);
+    final selection=ReviewTimelineSelection(window,extendedCoverage:ReviewCoverage.confirmed,modeGeneration:0);
+    final all=<ReviewFact>[];
+    ReviewTimelineCursor? before;
+    do {
+      final page=await LocalReviewTimeline.load(selection,limit:7,before:before);
+      all.addAll(page.items);
+      expect(page.partial,isFalse);
+      before=page.next;
+    } while(before!=null&&all.length<=100);
+    expect(all.length,50);
+    expect(all.map((r)=>r.identity).toSet().length,50);
+    for(final entry in facts.counts.entries){
+      expect(all.where((r)=>r.kind==entry.key).length,entry.value);
+    }
+    expect(all.where((r)=>r.kind=='habit_checked').every((r)=>r.occurredAt==null&&r.entityId==habit),isTrue);
+    expect(all.singleWhere((r)=>r.kind=='session_ended').durationSeconds,81);
+    final tag=await db.insert('tags',{'name':'review tag','created_at':from,'updated_at':from});
+    await db.insert('habit_tags',{'habit_id':habit,'tag_id':tag});
+    final filtered=ReviewTimelineSelection(window,kind:'habit_checked',tagId:tag,
+      extendedCoverage:ReviewCoverage.confirmed,modeGeneration:0);
+    final p=await LocalReviewTimeline.load(filtered);
+    expect(p.items.length,2);
+    expect(p.items.every((r)=>r.entityId==habit),isTrue);
+    final first=await LocalReviewTimeline.load(selection,limit:1);
+    await expectLater(LocalReviewTimeline.load(filtered,before:first.next),throwsArgumentError);
+    final missing=ReviewTimelineSelection(window,tagId:tag+999,
+      extendedCoverage:ReviewCoverage.confirmed,modeGeneration:0);
+    await expectLater(LocalReviewTimeline.load(missing),throwsStateError);
   });
 
 }
