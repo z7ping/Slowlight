@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
 import '../models/record_draft.dart';
+import '../repositories/cloud_record_intent_store.dart';
 import 'api_service.dart';
 import 'auth_service.dart';
 import 'data_mode_manager.dart';
@@ -57,7 +58,11 @@ class CloudRecordPull {
     final previous = state.isEmpty ? null : state.single;
     final lastFull = DateTime.tryParse(previous?['last_full_at'] as String? ?? '');
     final cursor = DateTime.tryParse(previous?['cursor'] as String? ?? '');
-    final full = lastFull == null || cursor == null ||
+    final acknowledged = (await db.query('sync_intents',
+      where: "entity_type IN ('output_records','summary_records') AND intent = ?",
+      whereArgs: [CloudRecordIntentStore.intent])).any((row) =>
+        CloudRecordIntentStore.decode(row)['state'] == 'acknowledged');
+    final full = acknowledged || lastFull == null || cursor == null ||
         cursor.isBefore(lastFull) || cursor.difference(lastFull) >= fullInterval ||
         DateTime.now().toUtc().difference(lastFull) >= fullInterval;
     final headers = await ApiService.authHeaders();
@@ -125,7 +130,15 @@ class CloudRecordPull {
       (byOwner[(kind,id)] ??= []).add(link);
     }
     if (!await valid()) throw StateError('云端账号已变化');
-    await db.transaction((txn) async {
+    final complete = await db.transaction((txn) async {
+      var blocked = false;
+      final pending = await txn.query('sync_intents',
+          where: "entity_type IN ('output_records','summary_records') AND intent = ?",
+          whereArgs:[CloudRecordIntentStore.intent]);
+      final intents = <(String,int),Map<String,Object?>>{
+        for (final item in pending)
+          (item['entity_type'] as String,item['entity_local_id'] as int):item,
+      };
       final state = await txn.query('record_sync_state', where: 'id = 1');
       final previous = state.isEmpty ? null : state.single;
       if (previous == null && !expectedFull) _invalid();
@@ -186,7 +199,41 @@ class CloudRecordPull {
           final prior = await _find(txn,table,id);
           final localRevision = _revision(remote['local_revision']);
           final sourceRevision = _revision(remote['source_revision'],zero:true);
-          _checkWritable(prior,localRevision,sourceRevision);
+          Map<String,Object?>? acknowledgedIntent;
+          if (prior != null && prior['sync_status'] != 'synced') {
+            final intent = intents[(table,_id(prior['id']))];
+            if (intent == null) {
+              throw StateError('记录存在未登记的本地待处理修改，保留原缓存和游标');
+            }
+            final data = CloudRecordIntentStore.decode(intent);
+            if (data['state'] != 'acknowledged') {
+              blocked = true;
+              continue;
+            }
+            final receipt = data['receipt'];
+            if (receipt is! Map || receipt['record_id'] != id ||
+                receipt['kind'] != kind ||
+                localRevision < _id(receipt['local_revision']) ||
+                sourceRevision < _revision(receipt['source_revision'],zero:true) ||
+                localRevision < (prior['local_revision'] as int) ||
+                sourceRevision < (prior['source_revision'] as int)) _invalid();
+            if (data['operation'] == 'create' &&
+                remote['client_request_id'] != data['request_id']) _invalid();
+            acknowledgedIntent = intent;
+          } else {
+            _checkWritable(prior,localRevision,sourceRevision);
+          }
+          // An unresolved create can already exist on the server after a lost
+          // response. Do not insert a duplicate or guess its identity.
+          if (prior == null && remote['client_request_id'] != null) {
+            final draft = await txn.query(table,columns:['id'],
+                where:"client_request_id = ? AND server_id IS NULL AND sync_status <> 'synced'",
+                whereArgs:[remote['client_request_id']],limit:1);
+            if (draft.isNotEmpty) {
+              blocked = true;
+              continue;
+            }
+          }
           final type = await _find(txn,'record_types',_id(remote['type_id']));
           if (type == null || type['kind'] != kind) _invalid();
           final source = remote['source_id'] == null ? null :
@@ -260,14 +307,26 @@ class CloudRecordPull {
               'created_at':_time(link['created_at']),
             });
           }
+          if (acknowledgedIntent != null) {
+            final removed = await txn.delete('sync_intents',
+                where:'entity_type = ? AND entity_local_id = ? AND intent = ? AND value = ? AND updated_at = ?',
+                whereArgs:[table,localId,CloudRecordIntentStore.intent,
+                  acknowledgedIntent['value'],acknowledgedIntent['updated_at']]);
+            if (removed != 1) _invalid();
+          }
         }
       }
       if (!await valid()) throw StateError('云端账号已变化');
+      // Other records can still refresh while a conflict is retained. Replay
+      // this window next time: never advance past a skipped pending record.
+      if (blocked) return false;
       await txn.insert('record_sync_state', {
         'id':1, 'cursor':wireTime,
         'last_full_at':expectedFull ? wireTime : previous!['last_full_at'],
       },conflictAlgorithm:ConflictAlgorithm.replace);
+      return true;
     });
+    if (!complete) throw StateError('仍有记录同步意图待核对，游标未推进');
   }
 
   static Future<Map<String,Object?>?> _find(DatabaseExecutor db,String table,int serverId) async {
