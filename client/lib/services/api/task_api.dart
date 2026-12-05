@@ -144,7 +144,7 @@ class TaskApi {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
-    int? expectedAccountId,
+    int? expectedAccountId, Future<void> Function()? beforeSend,
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
@@ -203,7 +203,7 @@ class TaskApi {
 
     final response = await HttpUtil.post(
       Uri.parse('${ApiService.baseUrl}/tasks'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
       body: json.encode(body),
     ).timeout(const Duration(seconds: 15));
     if (response.statusCode == 201) {
@@ -235,7 +235,7 @@ class TaskApi {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
-    int? expectedAccountId,
+    int? expectedAccountId, Future<void> Function()? beforeSend,
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
@@ -295,7 +295,7 @@ class TaskApi {
 
     final response = await HttpUtil.put(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
       body: json.encode(body),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {
@@ -305,7 +305,7 @@ class TaskApi {
   }
 
   /// 删除任务
-  static Future<void> deleteTask(int taskId, {int? expectedAccountId}) async {
+  static Future<void> deleteTask(int taskId, {int? expectedAccountId, Future<void> Function()? beforeSend}) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
@@ -318,7 +318,7 @@ class TaskApi {
     }
     final response = await HttpUtil.delete(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode != 200) throw Exception('删除失败');
   }
