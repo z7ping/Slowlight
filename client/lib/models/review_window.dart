@@ -1,7 +1,7 @@
 import 'package:timezone/timezone.dart' as tz;
 
 import '../utils/local_time_boundary.dart';
-import 'habit_log.dart';
+import 'record_draft.dart';
 import 'habit_timezone_policy.dart';
 
 enum ReviewPeriod { today, week, month, quarter, year, custom }
@@ -30,7 +30,7 @@ class ReviewWindow {
 
   static DateTime _parseDay(String? value) {
     if (value == null) throw const FormatException('请选择完整的日期范围');
-    HabitLog.validateDate(value);
+    if (!validRecordDay(value)) throw const FormatException('日期必须是有效的 YYYY-MM-DD');
     final day = DateTime.parse('${value}T00:00:00Z');
     if (day.year < 1 || day.year > 9998) throw const FormatException('日期超出范围');
     return day;
@@ -57,20 +57,26 @@ class ReviewWindow {
     switch(period) {
       case ReviewPeriod.today:
         first=current; naturalUntil=tomorrow;
+        break;
       case ReviewPeriod.week:
         first=_add(current,1-current.weekday); naturalUntil=_add(first,7);
+        break;
       case ReviewPeriod.month:
         first=DateTime.utc(current.year,current.month);
         naturalUntil=DateTime.utc(current.year,current.month+1);
+        break;
       case ReviewPeriod.quarter:
         first=DateTime.utc(current.year,1+((current.month-1)~/3)*3);
         naturalUntil=DateTime.utc(first.year,first.month+3);
+        break;
       case ReviewPeriod.year:
         first=DateTime.utc(current.year);
         naturalUntil=DateTime.utc(current.year+1);
+        break;
       case ReviewPeriod.custom:
         first=_parseDay(customStart);
         naturalUntil=_add(_parseDay(customEnd),1);
+        break;
     }
     final until=period==ReviewPeriod.custom?naturalUntil:_earlier(naturalUntil,tomorrow);
     final days=until.difference(first).inDays;
