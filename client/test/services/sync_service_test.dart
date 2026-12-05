@@ -422,6 +422,90 @@ void main() {
     });
   }
 
+  test('创建请求发送前已落盘未知回执，缓存关闭重开后禁止盲重发', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '请求可能已提交', 'sync_status': 'pending',
+      'created_at': now, 'updated_at': now,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        operation: 'create');
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      final reopened = await CloudCacheDb().database;
+      final row = (await reopened.query('sync_queue')).single;
+      expect(row['last_error'], contains('结果尚未确认'));
+      expect(row['retry_count'], 0);
+      await SyncService().syncBatch();
+      expect(await reopened.query('sync_queue'), hasLength(1));
+      expect((await reopened.query('lists')).single['sync_status'], 'conflict');
+    }, () => MockClient((request) async {
+      requests++;
+      expect(request.method, 'POST');
+      expect((await db.query('sync_queue')).single['last_error'],
+          contains('结果尚未确认'));
+      await CloudCacheDb().close();
+      return jsonResponse({'id': 801, 'name': '请求可能已提交', 'created_at': now}, 201);
+    }));
+    expect(requests, 1);
+  });
+
+  test('未知创建回执在后续编辑入队时保持，重试不发送新操作', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '旧草稿', 'sync_status': 'pending',
+      'created_at': now, 'updated_at': now,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        operation: 'create');
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      final queued = (await db.query('sync_queue')).single;
+      expect(queued['operation'], 'delete');
+      expect(queued['last_error'], contains('结果尚未确认'));
+      expect((await db.query('lists')).single['sync_status'], 'conflict');
+      await SyncService().syncBatch();
+      expect(await db.query('sync_queue'), hasLength(1));
+    }, () => MockClient((request) async {
+      requests++;
+      await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+          operation: 'delete');
+      throw TimeoutException('提交结果未知');
+    }));
+    expect(requests, 1);
+  });
+
+  test('普通创建收到不明确的 500 后保留未知回执，不自动重新创建', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final id = await db.insert('lists', {
+      'name': '可能已创建', 'sync_status': 'pending',
+      'created_at': now, 'updated_at': now,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        operation: 'create');
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch();
+      final queued = (await db.query('sync_queue')).single;
+      expect(queued['last_error'], contains('结果尚未确认'));
+      expect((await db.query('lists')).single['sync_status'], 'conflict');
+      await SyncService().syncBatch();
+      expect(await db.query('sync_queue'), hasLength(1));
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({'error': 'unknown result'}, 500);
+    }));
+    expect(requests, 1);
+  });
+
   test('Push 拒绝其他账号凭据，POST PUT DELETE 均保留原队列', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
