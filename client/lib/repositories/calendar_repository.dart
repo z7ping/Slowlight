@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../models/calendar_record.dart';
 import '../models/actual_rest.dart';
 import '../services/reminder_local.dart';
+import '../services/cloud_rest_history.dart';
 import '../services/data_mode_manager.dart';
 import '../models/habit.dart';
 import '../models/reflection_entry.dart';
@@ -52,14 +53,9 @@ class CalendarRepository {
       _appendReflections(normalized, records, unavailable),
       if (_recordLookup != null || RecordRepository.available)
         _appendRecords(normalized, records, unavailable),
-      if (_restLookup != null || DataModeManager().isLocal)
+      if (_restLookup != null || RecordRepository.available)
         _appendRests(normalized, records, unavailable),
     ]);
-    // Cloud's legacy reminder sync cannot establish complete account facts.
-    // Do not project unowned device rows into Cloud account history.
-    if (_restLookup == null && !DataModeManager().isLocal && RecordRepository.available) {
-      unavailable.add(CalendarRecordType.rest);
-    }
     records.sort((a, b) {
       final byDate = a.date.compareTo(b.date);
       if (byDate != 0) return byDate;
@@ -347,9 +343,11 @@ class CalendarRepository {
       Set<CalendarRecordType> unavailable) async {
     try {
       final end = DateTime(month.year, month.month + 1);
+      final generation = DataModeManager().generation;
       final result = await (_restLookup?.call(month, end) ??
-          ReminderLocal().actualRests(month, end));
-      if (_restLookup == null && !DataModeManager().isLocal) {
+          (DataModeManager().isLocal ? ReminderLocal().actualRests(month, end) :
+            CloudRestHistory.load(month, end)));
+      if (_restLookup == null && DataModeManager().generation != generation) {
         unavailable.add(CalendarRecordType.rest);
         return;
       }
