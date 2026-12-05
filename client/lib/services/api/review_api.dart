@@ -177,10 +177,10 @@ class ReviewApi {
       try { return await getCoreFacts(window); }
       catch (_) { return null; }
     }
-    final coreFuture=core(), extendedFuture=getExtendedFacts(window);
-    final native=await coreFuture, extended=await extendedFuture;
+    final results=await Future.wait<Object?>([core(),getExtendedFacts(window)]);
     if(!await _windowValid(window,generation))throw StateError('回顾账号或日历已变化');
-    return ReviewOverview(window,native,extended);
+    return ReviewOverview(window,results[0] as ReviewCoreFacts?,
+        results[1] as ReviewExtendedFacts);
   }
 
   static Future<Map<String, dynamic>> getTasksReview({int days = 7}) async {
