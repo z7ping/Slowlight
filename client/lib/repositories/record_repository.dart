@@ -104,7 +104,7 @@ class RecordRepository {
         WHERE r.deleted_at IS NULL AND r.occurred_date=?
         UNION ALL
         SELECT r.id,'summary' AS kind,r.title,
-          CASE WHEN substr(r.recorded_at,1,10)=r.period_start THEN r.recorded_at ELSE NULL END AS instant,
+          NULL AS instant,
           r.sync_status,t.name,s.name
         FROM summary_records r JOIN record_types t ON t.id=r.type_id
           LEFT JOIN record_sources s ON s.id=r.source_id
