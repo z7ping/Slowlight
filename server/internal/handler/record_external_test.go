@@ -83,3 +83,25 @@ func TestExternalRecordUpsertLifecycle(t *testing.T) {
 	var keys int64
 	if err:=db.Unscoped().Model(&model.RecordExternalKey{}).Where("user_id = ? AND source_id = ?",user.ID,source.ID).Count(&keys).Error;err!=nil||keys!=1{t.Fatalf("key count: %d %v",keys,err)}
 }
+
+func TestExternalSummaryIdentityScopeAndOrphanProtection(t *testing.T) {
+	db:=beginTx(t,setupTestDB(t))
+	user:=createTestUser(t,db)
+	typ,err:=saveRecordType(db,user.ID,model.RecordKindSummary,0,0,recordTypeDraft{Name:"summary"})
+	if err!=nil{t.Fatal(err)}
+	a,err:=saveRecordSource(db,user.ID,0,0,"source A",false)
+	if err!=nil{t.Fatal(err)}
+	b,err:=saveRecordSource(db,user.ID,0,0,"source B",false)
+	if err!=nil{t.Fatal(err)}
+	input:=externalRecordDraft{Kind:model.RecordKindSummary,ExternalID:"same",Draft:recordDraft{
+		TypeID:typ.ID,Title:"summary",ContentMarkdown:"text",PeriodStart:"2026-01-01",PeriodEnd:"2026-01-02",
+	}}
+	first,err:=upsertExternalRecord(db,user.ID,a.ID,input)
+	if err!=nil||first.Status!="created"||first.Record.RecordedAt==nil{t.Fatalf("summary: %+v %v",first,err)}
+	second,err:=upsertExternalRecord(db,user.ID,b.ID,input)
+	if err!=nil||second.Status!="created"||second.Record.ID==first.Record.ID{t.Fatalf("source identity: %+v %v",second,err)}
+	if err:=db.Unscoped().Where("user_id = ? AND source_id = ? AND external_id = ?",user.ID,a.ID,input.ExternalID).Delete(&model.RecordExternalKey{}).Error;err!=nil{t.Fatal(err)}
+	if _,err:=upsertExternalRecord(db,user.ID,a.ID,input);!errors.Is(err,errRecordConflict){t.Fatalf("orphan duplicate: %v",err)}
+	var count int64
+	if err:=db.Unscoped().Model(&model.SummaryRecord{}).Where("user_id = ? AND source_id = ?",user.ID,a.ID).Count(&count).Error;err!=nil||count!=1{t.Fatalf("orphan count: %d %v",count,err)}
+}
