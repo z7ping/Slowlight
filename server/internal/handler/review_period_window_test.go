@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"slowlight/internal/model"
+	"github.com/gin-gonic/gin"
 )
 
 func TestReviewWindowCivilDST(t *testing.T) {
@@ -105,6 +106,25 @@ func TestReviewCoreCountsCanonicalAccountWindow(t *testing.T){
 		delete(want,row.Kind)
 	}
 	if len(want)!=0{t.Fatalf("missing kinds %+v",want)}
+	timeline:=reviewTestAllFacts(t,r,q,false,7)
+	assertReviewFactCounts(t,timeline,result.Counts)
+	for _,row:=range timeline {
+		if row.Kind=="habit_checked"&&(row.EntityID!=habit.ID||row.OccurredAt!=nil){
+			t.Fatalf("backfilled habit identity/time %+v",row)
+		}
+	}
+	tag:=model.Tag{UserID:account,Name:"review tag"}
+	foreignTag:=model.Tag{UserID:other.ID,Name:"review tag"}
+	for _,row:=range []*model.Tag{&tag,&foreignTag}{if err:=db.Create(row).Error;err!=nil{t.Fatal(err)}}
+	if err:=db.Create(&model.HabitTag{HabitID:habit.ID,TagID:tag.ID}).Error;err!=nil{t.Fatal(err)}
+	filter:=cloneReviewQuery(q)
+	filter.Set("kind","habit_checked")
+	filter.Set("tag_id",fmt.Sprint(tag.ID))
+	filtered:=reviewTestAllFacts(t,r,filter,false,1)
+	if len(filtered)!=2{t.Fatalf("filtered habits %+v",filtered)}
+	filter.Set("tag_id",fmt.Sprint(foreignTag.ID))
+	filter.Set("projection","timeline");filter.Set("include_extended","0");filter.Set("limit","1")
+	if w:=reviewTestRequest(r,filter);w.Code!=400{t.Fatalf("foreign tag %d",w.Code)}
 	q.Set("account_id",fmt.Sprint(other.ID))
 	if w:=get();w.Code!=403{t.Fatalf("foreign account %d",w.Code)}
 	q.Set("account_id",fmt.Sprint(account))
@@ -183,6 +203,80 @@ func TestReviewExtendedCountsOverlapAndRestCoverage(t *testing.T) {
 		delete(want,row.Kind)
 	}
 	if len(want)!=0{t.Fatalf("missing kinds %+v",want)}
+	timeline:=reviewTestAllFacts(t,r,q,true,2)
+	assertReviewFactCounts(t,timeline,result.Counts)
+	for _,row:=range timeline {
+		if row.Kind=="summary"&&(row.Day<"2026-02-01"||row.OccurredAt!=nil){t.Fatalf("summary anchor %+v",row)}
+	}
 	q.Set("account_id",fmt.Sprint(other.ID))
 	if w:=get();w.Code!=403{t.Fatalf("foreign account %d",w.Code)}
+}
+
+
+func cloneReviewQuery(source url.Values) url.Values {
+	result:=make(url.Values,len(source))
+	for k,v:=range source {result[k]=append([]string(nil),v...)}
+	return result
+}
+
+func reviewTestRequest(r *gin.Engine,q url.Values)*httptest.ResponseRecorder {
+	w:=httptest.NewRecorder()
+	r.ServeHTTP(w,httptest.NewRequest("GET","/review/today/timeline?"+q.Encode(),nil))
+	return w
+}
+
+func reviewTestAllFacts(t *testing.T,r *gin.Engine,source url.Values,extended bool,limit int) []reviewFactRow {
+	t.Helper()
+	q:=cloneReviewQuery(source)
+	q.Set("projection","timeline")
+	q.Set("include_extended","0")
+	if extended{q.Set("include_extended","1")}
+	q.Set("limit",fmt.Sprint(limit))
+	rows:=make([]reviewFactRow,0)
+	seen:=make(map[string]bool)
+	for page:=0;page<100;page++ {
+		w:=reviewTestRequest(r,q)
+		var response struct{
+			Rows []reviewFactRow `json:"rows"`
+			HasMore bool `json:"has_more"`
+		}
+		if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&response)!=nil||len(response.Rows)>limit{
+			t.Fatalf("timeline page %d %s",w.Code,w.Body.String())
+		}
+		for _,row:=range response.Rows {
+			key:=fmt.Sprintf("%s:%d",row.Kind,row.FactID)
+			if seen[key]{t.Fatalf("duplicate fact %s",key)}
+			seen[key]=true
+			if len(rows)>0 {
+				last:=rows[len(rows)-1]
+				if row.Day>last.Day||(row.Day==last.Day&&(row.SortAt>last.SortAt||
+					(row.SortAt==last.SortAt&&(row.Kind>last.Kind||(row.Kind==last.Kind&&row.FactID>=last.FactID))))){
+					t.Fatalf("wrong page order %+v %+v",last,row)
+				}
+			}
+			rows=append(rows,row)
+		}
+		if !response.HasMore{return rows}
+		if len(response.Rows)!=limit{t.Fatal("missing page cursor")}
+		last:=response.Rows[len(response.Rows)-1]
+		q.Set("before_day",last.Day);q.Set("before_time",last.SortAt)
+		q.Set("before_kind",last.Kind);q.Set("before_id",fmt.Sprint(last.FactID))
+	}
+	t.Fatal("pagination did not terminate")
+	return nil
+}
+
+func assertReviewFactCounts(t *testing.T,rows []reviewFactRow,counts []reviewCoreCount) {
+	t.Helper()
+	actual:=make(map[string]reviewCoreCount)
+	for _,row:=range rows{
+		count:=actual[row.Kind];count.Kind=row.Kind;count.Count++;count.DurationSeconds+=row.DurationSeconds
+		actual[row.Kind]=count
+	}
+	for _,want:=range counts{
+		got:=actual[want.Kind]
+		if got.Count!=want.Count||got.DurationSeconds!=want.DurationSeconds{t.Fatalf("timeline/overview mismatch %+v %+v",want,got)}
+		delete(actual,want.Kind)
+	}
+	if len(actual)!=0{t.Fatalf("unexpected timeline sources %+v",actual)}
 }
