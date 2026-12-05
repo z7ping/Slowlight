@@ -44,7 +44,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -228,6 +228,7 @@ class CloudCacheDb {
     await _createReflections(db);
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
+    await _createRecordSyncProjection(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -321,6 +322,32 @@ class CloudCacheDb {
     if (oldVersion < 10) {
       await RecordSchema.ensureTables(db);
     }
+    if (oldVersion < 11) {
+      await _createRecordSyncProjection(db);
+    }
+  }
+
+  // Account-scoped cursor commits with the new-domain graph. Remote targets
+  // are not fake local IDs: Cloud Cache has no work_sessions table.
+  Future<void> _createRecordSyncProjection(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS record_sync_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        cursor TEXT NOT NULL,
+        last_full_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cloud_record_links (
+        record_kind TEXT NOT NULL CHECK (record_kind IN ('output','summary')),
+        record_id INTEGER NOT NULL,
+        target_kind TEXT NOT NULL CHECK (target_kind IN ('task','habit','session')),
+        target_server_id INTEGER NOT NULL,
+        available INTEGER NOT NULL CHECK (available IN (0,1)),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (record_kind, record_id, target_kind, target_server_id)
+      )
+    ''');
   }
 
   Future<void> _createSyncIntents(Database db) async {
