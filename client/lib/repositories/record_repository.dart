@@ -11,6 +11,17 @@ import 'local_record_repository.dart';
 
 typedef RecordMutationResult = ({int localId, bool queued});
 
+/// A read-only projection for the calendar and search. The ID is always
+/// local to the repository's account scope; never a server ID.
+typedef RecordListItem = ({
+  RecordKind kind, int id, String scope, String title, String day,
+  String instant, String typeName, String sourceName, String syncStatus,
+});
+
+typedef RecordLookupResult = ({
+  List<RecordListItem> rows, Set<RecordKind> incomplete,
+});
+
 /// One data-mode/account-bound entry point for future record pages. Every
 /// record, type and tag ID in this interface is a local SQLite identity.
 /// Cloud session links are explicitly server IDs; never mix ID namespaces.
@@ -35,6 +46,7 @@ class RecordRepository {
   }
 
   bool get isLocal => _local != null;
+  String get scope => isLocal ? 'local' : 'cloud:${_cloud!.accountId}';
 
   Future<void> _valid() async {
     if (isLocal != DataModeManager().isLocal) throw StateError('数据模式已变化');
@@ -116,6 +128,74 @@ class RecordRepository {
       final summaries=Sqflite.firstIntValue(await txn.rawQuery(
         'SELECT COUNT(*) FROM summary_records WHERE deleted_at IS NULL AND period_start=?',[day]))!;
       return (rows:rows,outputCount:outputs,total:outputs+summaries);
+    });
+  });
+
+  /// Search only the current account's visible projection. Date membership
+  /// follows dayFacts: an output's occurrence day or a summary's period start.
+  /// Keep a bounded, explicitly partial result rather than reporting a false
+  /// complete count when a large history exceeds the display budget.
+  Future<RecordLookupResult> lookup({
+    String? query, String? startDay, String? endDay, int limit = 500,
+  }) => _read(() async {
+    final keyword = query?.trim();
+    final dateRange = startDay != null && endDay != null;
+    if (limit < 1 || limit > 1000 ||
+        ((startDay != null || endDay != null) &&
+          (!dateRange || !validRecordDay(startDay!) ||
+            !validRecordDay(endDay!) || startDay!.compareTo(endDay!) > 0)) ||
+        (!dateRange && (keyword == null || keyword.isEmpty))) {
+      invalidRecord();
+    }
+    if (!await cacheInitialized()) throw StateError('记录缓存尚未初始化');
+    final db = await _database();
+    return db.transaction((txn) async {
+      final rows = <RecordListItem>[];
+      final incomplete = <RecordKind>{};
+      for (final kind in RecordKind.values) {
+        final table = CloudRecordIntentStore.table(kind);
+        final tags = CloudRecordIntentStore.tagTable(kind);
+        final output = kind == RecordKind.output;
+        final date = output ? 'occurred_date' : 'period_start';
+        final instant = output ? 'occurred_at' : 'recorded_at';
+        final body = output ? 'description' : 'content_markdown';
+        final where = <String>['r.deleted_at IS NULL'];
+        final args = <Object?>[];
+        if (dateRange) {
+          where.add('r.$date BETWEEN ? AND ?');
+          args.addAll([startDay, endDay]);
+        }
+        if (keyword != null && keyword.isNotEmpty) {
+          final fields = ['r.title', 'r.$body', 'r.local_note', 't.name', 's.name'];
+          final matches = [
+            for (final field in fields) "instr(lower(coalesce($field,'')),lower(?)) > 0",
+            "EXISTS (SELECT 1 FROM $tags rt JOIN tags tag ON tag.id=rt.tag_id "
+                "WHERE rt.record_id=r.id AND instr(lower(tag.name),lower(?)) > 0)",
+          ];
+          where.add('(${matches.join(' OR ')})');
+          args.addAll(List.filled(matches.length, keyword));
+        }
+        final found = await txn.rawQuery(
+          'SELECT r.id,r.title,r.$date AS day,r.$instant AS instant,r.sync_status,'
+          't.name AS type_name,s.name AS source_name '
+          'FROM $table r JOIN record_types t ON t.id=r.type_id '
+          'LEFT JOIN record_sources s ON s.id=r.source_id '
+          'WHERE ${where.join(' AND ')} ORDER BY r.$date DESC,r.id DESC LIMIT ?',
+          [...args, limit + 1],
+        );
+        if (found.length > limit) incomplete.add(kind);
+        for (final row in found.take(limit)) {
+          rows.add((
+            kind: kind, id: row['id'] as int, scope: scope,
+            title: row['title'] as String, day: row['day'] as String,
+            instant: row['instant'] as String? ?? '',
+            typeName: row['type_name'] as String,
+            sourceName: row['source_name'] as String? ?? '手动记录',
+            syncStatus: row['sync_status'] as String,
+          ));
+        }
+      }
+      return (rows: rows, incomplete: incomplete);
     });
   });
 
