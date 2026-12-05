@@ -36,7 +36,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 25,
+        version: 26,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -46,7 +46,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 25,
+      version: 26,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -556,7 +556,7 @@ class LocalDb {
     if (oldVersion < 24) {
       await RecordSchema.ensureTables(db);
     }
-    if (oldVersion < 25) await _ensureReminderRestIdentity(db);
+    if (oldVersion < 26) await _ensureReminderRestIdentity(db);
   }
 
   Future<void> _ensureReminderRestIdentity(Database db) async {
@@ -569,6 +569,7 @@ class LocalDb {
       'rest_device_id': 'TEXT',
       'rest_started_utc': 'TEXT',
       'rest_ended_utc': 'TEXT',
+      'rest_sync_error': 'TEXT',
     }.entries) {
       if (!columns.contains(entry.key)) {
         await db.execute('ALTER TABLE reminder_sessions ADD COLUMN ${entry.key} ${entry.value}');
