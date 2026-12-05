@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"slowlight/internal/model"
+	"slowlight/internal/diagnostics"
 )
 
 const maxRecordImportItems = 100
@@ -116,7 +117,7 @@ func respondRecordSourceError(c *gin.Context,err error){
 
 type RecordSourceHandler struct{DB *gorm.DB}
 
-func NewRecordSourceHandler(db *gorm.DB)*RecordSourceHandler{return &RecordSourceHandler{DB:db}}
+func NewRecordSourceHandler(db *gorm.DB)*RecordSourceHandler{return &RecordSourceHandler{DB:db.Session(&gorm.Session{Logger:diagnostics.NewDBLogger()})}}
 
 func (h *RecordSourceHandler) requestSource(c *gin.Context)(uint,uint,bool){
 	c.Header("Cache-Control","no-store")
