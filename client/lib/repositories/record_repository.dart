@@ -14,13 +14,14 @@ typedef RecordMutationResult = ({int localId, bool queued});
 /// Open a new repository after login or a mode switch.
 class RecordRepository {
   static const _preview = bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW');
+  static bool get available => DataModeManager().isLocal || _preview;
   final LocalRecordRepository? _local;
   final CloudRecordIntentStore? _cloud;
 
   RecordRepository._(this._local,this._cloud);
 
   static Future<RecordRepository> open() async {
-    if (!_preview) {
+    if (!available) {
       throw StateError('成果与总结尚未开放');
     }
     final repo = DataModeManager().isLocal
