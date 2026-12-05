@@ -8,6 +8,9 @@ import 'package:slowlight/repositories/local_record_repository.dart';
 import 'package:slowlight/repositories/local_tag_repository.dart';
 import 'package:slowlight/repositories/record_repository.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
+import 'package:slowlight/models/review_overview.dart';
+import 'package:slowlight/models/review_window.dart';
+import 'package:slowlight/services/api/review_api.dart';
 
 import '../helpers/isolated_test_db.dart';
 
@@ -65,6 +68,19 @@ void main() {
     final february = await repo.lookup(startDay: '2020-02-01', endDay: '2020-02-29',
         limit: null);
     expect(february.rows.single.title, '外部接入');
+    final reviewFeb = await repo.lookup(startDay:'2020-02-01',endDay:'2020-02-29',
+        intersectSummaries:true,limit:null);
+    expect(reviewFeb.rows.map((r)=>(r.kind,r.id)).toSet(),{
+      (RecordKind.output,february.rows.single.id),
+      (RecordKind.summary,s.localId),
+    });
+    final counts = await repo.reviewCounts('2020-02-01','2020-02-29');
+    expect(counts.outputs,1);
+    expect(counts.summaries,1);
+    expect(await repo.reviewCounts('2020-02-02','2020-02-02'),(outputs:0,summaries:1));
+    expect(await repo.reviewCounts('2020-02-03','2020-02-29'),(outputs:0,summaries:0));
+    expect(await repo.reviewCounts('2020-01-01','2020-01-31'),(outputs:2,summaries:1));
+    await expectLater(repo.lookup(query:'总结',intersectSummaries:true),throwsA(isA<RecordException>()));
     for (final query in ['归档标签', '正文 literal %', '%']) {
       expect((await repo.lookup(query: query)).rows.single.id, one.localId);
     }
@@ -79,5 +95,43 @@ void main() {
         beforeDay: first.rows.single.day, beforeId: first.rows.single.id, limit: 1);
     expect(next.rows.single.id, one.localId);
     expect(next.incomplete, isEmpty);
+  });
+
+  test('local overview combines native counts and valid period facts without cloud data', () async {
+    final repo=await RecordRepository.open();
+    final output=(await repo.saveType(kind:RecordKind.output,name:'文章')).localId;
+    final summary=(await repo.saveType(kind:RecordKind.summary,name:'总结')).localId;
+    await repo.createManual(RecordKind.output,'overview-output',
+        RecordDraft(typeId:output,title:'成果',occurredDate:'2020-02-01'));
+    await repo.createManual(RecordKind.summary,'overview-summary',
+        RecordDraft(typeId:summary,title:'跨期总结',contentMarkdown:'正文',
+          periodStart:'2020-01-30',periodEnd:'2020-02-01'));
+    final db=await LocalDb().database;
+    final actual=DateTime(2020,2,1,12).toUtc();
+    Future<void> rest(int seconds,int actualSeconds,{int? owner=0,int skipped=0}) async {
+      await db.insert('reminder_sessions',{
+        'type':'rest','started_at':'2020-01-30T12:00:00.000',
+        'ended_at':'2020-01-30T12:01:00.000',
+        'rest_started_utc':actual.toIso8601String(),
+        'rest_ended_utc':actual.add(Duration(seconds:actualSeconds)).toIso8601String(),
+        'duration_seconds':seconds,'skipped':skipped,'rest_account_id':owner,
+        'created_at':'2020-01-30T12:00:00.000','synced':0,
+      });
+    }
+    await rest(81,81);
+    await rest(10,15);
+    await rest(100,100,owner:7);
+    await rest(60,60,skipped:1);
+    final window=await ReviewApi.resolveWindow(ReviewPeriod.custom,
+      customStart:'2020-02-01',customEnd:'2020-02-01');
+    final result=await ReviewApi.getOverview(window);
+    expect(result.core,isNotNull);
+    expect(result.measure('task_completed').count,0);
+    expect(result.measure('output').count,1);
+    expect(result.measure('summary').count,1);
+    expect(result.measure('rest').count,1);
+    expect(result.measure('rest').seconds,81);
+    expect(result.measure('rest').coverage,ReviewCoverage.partial);
+    expect(result.measure('rest').comparable,isFalse);
   });
 }

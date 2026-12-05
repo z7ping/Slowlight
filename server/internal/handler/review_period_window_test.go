@@ -114,3 +114,75 @@ func TestReviewCoreCountsCanonicalAccountWindow(t *testing.T){
 	q.Set("until_utc",end.Add(time.Hour).Format(time.RFC3339))
 	if w:=get();w.Code!=400{t.Fatalf("wrong range %d",w.Code)}
 }
+
+func TestReviewExtendedCountsOverlapAndRestCoverage(t *testing.T) {
+	db,h,account:=setupReviewTest(t)
+	other:=createTestUser(t,db)
+	if err:=db.Model(&model.User{}).Where("id = ?",account).Update("timezone","Asia/Shanghai").Error;err!=nil{t.Fatal(err)}
+	start:=time.Date(2026,1,31,16,0,0,0,time.UTC)
+	end:=time.Date(2026,2,28,16,0,0,0,time.UTC)
+	for _,owner:=range []uint{account,other.ID}{
+		ot:=model.RecordType{UserID:owner,Kind:"output",Name:"article"}
+		st:=model.RecordType{UserID:owner,Kind:"summary",Name:"weekly"}
+		if err:=db.Create(&ot).Error;err!=nil{t.Fatal(err)}
+		if err:=db.Create(&st).Error;err!=nil{t.Fatal(err)}
+		for _,day:=range []string{"2026-01-31","2026-02-01","2026-02-28","2026-03-01"}{
+			row:=model.OutputRecord{UserID:owner,TypeID:ot.ID,Title:"output",OccurredDate:day}
+			if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+		}
+		for _,span:=range [][2]string{
+			{"2026-01-01","2026-01-31"},{"2026-01-31","2026-02-01"},
+			{"2026-02-28","2026-03-01"},{"2026-03-01","2026-03-02"},
+			{"2025-12-01","2026-03-31"},
+		}{
+			row:=model.SummaryRecord{UserID:owner,TypeID:st.ID,Title:"summary",
+				ContentMarkdown:"body",PeriodStart:span[0],PeriodEnd:span[1],RecordedAt:end.Add(time.Hour)}
+			if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+		}
+		deleted:=model.SummaryRecord{UserID:owner,TypeID:st.ID,Title:"deleted",ContentMarkdown:"body",
+			PeriodStart:"2026-02-01",PeriodEnd:"2026-02-01",RecordedAt:end}
+		if err:=db.Create(&deleted).Error;err!=nil{t.Fatal(err)}
+		if err:=db.Delete(&deleted).Error;err!=nil{t.Fatal(err)}
+		for i,rest:=range []struct{at time.Time; seconds,actual int}{
+			{start,20,20},{end.Add(-time.Second),65,65},{end,30,30},
+			{start.Add(-time.Second),40,40},{start.Add(time.Hour),10,15},
+		}{
+			row:=model.ReminderRestFact{UserID:owner,ClientKey:fmt.Sprintf("rest-%032x",i+1),
+				DeviceID:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				StartedAt:rest.at,EndedAt:rest.at.Add(time.Duration(rest.actual)*time.Second),DurationSeconds:rest.seconds}
+			if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+		}
+	}
+	if err:=db.Create(&model.ReminderSession{UserID:account,StartedAt:start,RestSeconds:999}).Error;err!=nil{t.Fatal(err)}
+	r:=newReviewRouter(h,account)
+	q:=url.Values{"window_version":{"1"},"projection":{"extended_counts"},"account_id":{fmt.Sprint(account)},
+		"timezone":{"Asia/Shanghai"},"from_day":{"2026-02-01"},"until_day":{"2026-03-01"},
+		"from_utc":{start.Format(time.RFC3339)},"until_utc":{end.Format(time.RFC3339)}}
+	get:=func()*httptest.ResponseRecorder{
+		w:=httptest.NewRecorder()
+		r.ServeHTTP(w,httptest.NewRequest("GET","/review/today/timeline?"+q.Encode(),nil))
+		return w
+	}
+	w:=get()
+	var result struct {
+		Counts []reviewCoreCount `json:"extended_counts"`
+		RestCoverage string `json:"rest_coverage"`
+		RestInvalidCount int `json:"rest_invalid_count"`
+	}
+	if w.Code!=200||json.Unmarshal(w.Body.Bytes(),&result)!=nil||len(result.Counts)!=3||
+		result.RestCoverage!="verified_protocol_only"||result.RestInvalidCount!=1{
+		t.Fatalf("extended window %d %s",w.Code,w.Body.String())
+	}
+	want:=map[string]reviewCoreCount{
+		"output":{Kind:"output",Count:2},
+		"summary":{Kind:"summary",Count:3},
+		"rest":{Kind:"rest",Count:2,DurationSeconds:85},
+	}
+	for _,row:=range result.Counts{
+		if row!=want[row.Kind]{t.Fatalf("unexpected extended count %+v",row)}
+		delete(want,row.Kind)
+	}
+	if len(want)!=0{t.Fatalf("missing kinds %+v",want)}
+	q.Set("account_id",fmt.Sprint(other.ID))
+	if w:=get();w.Code!=403{t.Fatalf("foreign account %d",w.Code)}
+}

@@ -44,7 +44,8 @@ func validateReviewWindow(fromDay, untilDay, fromUTC, untilUTC string, loc *time
 // Legacy period=month retains its rolling-30-day meaning.
 func (h *ReviewHandler) getReviewCoreWindow(c *gin.Context) {
 	c.Header("Cache-Control","no-store")
-	if c.Query("window_version")!="1" || c.Query("projection")!="core_counts" {
+	projection:=c.Query("projection")
+	if c.Query("window_version")!="1" || (projection!="core_counts" && projection!="extended_counts") {
 		c.JSON(http.StatusBadRequest,gin.H{"code":"review_window_unsupported"})
 		return
 	}
@@ -74,6 +75,10 @@ func (h *ReviewHandler) getReviewCoreWindow(c *gin.Context) {
 	start,end,ok:=validateReviewWindow(fromDay,untilDay,c.Query("from_utc"),c.Query("until_utc"),loc)
 	if !ok {
 		c.JSON(http.StatusBadRequest,gin.H{"code":"review_window_invalid"})
+		return
+	}
+	if projection=="extended_counts" {
+		h.getReviewExtendedCounts(c,account,user.Timezone,fromDay,untilDay,start,end)
 		return
 	}
 	// A single statement snapshot over canonical business rows. No page
@@ -114,4 +119,52 @@ func (h *ReviewHandler) getReviewCoreWindow(c *gin.Context) {
 		"account_id":account,"timezone":user.Timezone,
 		"from_day":fromDay,"until_day":untilDay,
 		"from_utc":start,"until_utc":end,"core_counts":counts})
+}
+
+
+// Extended facts are read directly from account-owned domain tables, not a
+// possibly stale client projection or the legacy paired reminder sessions.
+// One statement gives a consistent snapshot; no per-month fetch or page limit.
+func (h *ReviewHandler) getReviewExtendedCounts(c *gin.Context, account uint, timezone, fromDay, untilDay string, start,end time.Time) {
+	var counts []reviewCoreCount
+	err:=h.DB.WithContext(c.Request.Context()).Raw(`
+		WITH rest_candidates AS (
+			SELECT duration_seconds,
+				(ended_at>started_at AND duration_seconds>0
+				 AND duration_seconds<=86400
+				 AND ended_at-started_at<=interval '24 hours'
+				 AND floor(extract(epoch FROM ended_at-started_at))=duration_seconds) AS valid
+			FROM reminder_rest_facts
+			WHERE user_id=? AND started_at>=? AND started_at<?
+		)
+		SELECT 'output' AS kind, COUNT(*) AS count, 0::bigint AS duration_seconds
+		FROM output_records
+		WHERE user_id=? AND deleted_at IS NULL
+			AND occurred_date>=? AND occurred_date<?
+		UNION ALL
+		SELECT 'summary', COUNT(*), 0::bigint
+		FROM summary_records
+		WHERE user_id=? AND deleted_at IS NULL
+			AND period_end>=? AND period_start<?
+		UNION ALL
+		SELECT 'rest', COUNT(*), COALESCE(SUM(duration_seconds),0)::bigint
+		FROM rest_candidates WHERE valid IS TRUE
+		UNION ALL
+		SELECT 'rest_invalid', COUNT(*), 0::bigint
+		FROM rest_candidates WHERE valid IS NOT TRUE
+	`,account,start,end,account,fromDay,untilDay,account,fromDay,untilDay).Scan(&counts).Error
+	if err!=nil || len(counts)!=4 {
+		c.JSON(http.StatusInternalServerError,gin.H{"code":"review_extended_unconfirmed"})
+		return
+	}
+	// Do not silently omit damaged rows and call the remaining set complete.
+	var invalidRestCount int64
+	values:=make([]reviewCoreCount,0,3)
+	for _,row:=range counts {
+		if row.Kind=="rest_invalid" { invalidRestCount=row.Count } else { values=append(values,row) }
+	}
+	c.JSON(http.StatusOK,gin.H{"window_version":1,"projection":"extended_counts",
+		"account_id":account,"timezone":timezone,"from_day":fromDay,"until_day":untilDay,
+		"from_utc":start,"until_utc":end,"extended_counts":values,
+		"rest_coverage":"verified_protocol_only","rest_invalid_count":invalidRestCount})
 }
