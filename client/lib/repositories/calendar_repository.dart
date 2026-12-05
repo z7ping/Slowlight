@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../models/calendar_record.dart';
 import '../models/habit.dart';
 import '../models/reflection_entry.dart';
+import '../models/record_draft.dart';
+import 'record_repository.dart';
 import '../models/task.dart';
 import '../services/api_service.dart';
 import 'habit_repository.dart';
@@ -16,6 +18,7 @@ class CalendarRepository {
   final SessionRepository _sessionRepository;
   final Future<List<Task>> Function(int year, int month)? _taskLoader;
   final Future<List<Task>> Function()? _completedTaskLoader;
+  final Future<RecordLookupResult> Function(String start, String end)? _recordLookup;
 
   CalendarRepository({
     HabitRepository? habitRepository,
@@ -23,11 +26,13 @@ class CalendarRepository {
     SessionRepository? sessionRepository,
     Future<List<Task>> Function(int year, int month)? taskLoader,
     Future<List<Task>> Function()? completedTaskLoader,
+    Future<RecordLookupResult> Function(String start, String end)? recordLookup,
   })  : _habitRepository = habitRepository ?? HabitRepository(),
         _reflectionRepository = reflectionRepository ?? ReflectionRepository(),
         _sessionRepository = sessionRepository ?? SessionRepository(),
         _taskLoader = taskLoader,
-        _completedTaskLoader = completedTaskLoader;
+        _completedTaskLoader = completedTaskLoader,
+        _recordLookup = recordLookup;
 
   Future<CalendarMonthData> loadMonth(DateTime month) async {
     final normalized = DateTime(month.year, month.month, 1);
@@ -39,6 +44,8 @@ class CalendarRepository {
       _appendHabits(normalized, records, unavailable),
       _appendFocus(normalized, records, unavailable),
       _appendReflections(normalized, records, unavailable),
+      if (_recordLookup != null || RecordRepository.available)
+        _appendRecords(normalized, records, unavailable),
     ]);
     records.sort((a, b) {
       final byDate = a.date.compareTo(b.date);
@@ -285,6 +292,42 @@ class CalendarRepository {
       dimensionLabel: entry.dimensionKey ?? '',
       completed: true,
     );
+  }
+
+  Future<void> _appendRecords(DateTime month, List<CalendarRecord> target,
+      Set<CalendarRecordType> unavailable) async {
+    CalendarRecordType type(RecordKind kind) => kind == RecordKind.output
+        ? CalendarRecordType.output : CalendarRecordType.summary;
+    try {
+      final start = recordDay(month);
+      final end = recordDay(DateTime(month.year, month.month + 1, 0));
+      final result = await (_recordLookup?.call(start, end) ??
+          (await RecordRepository.open()).lookup(startDay: start, endDay: end, limit: null));
+      unavailable.addAll(result.incomplete.map(type));
+      for (final row in result.rows) {
+        final date = DateTime.parse(row.day);
+        if (!_inMonth(date, month)) { unavailable.add(type(row.kind)); continue; }
+        final instant = DateTime.tryParse(row.instant)?.toLocal();
+        final knownTime = instant != null && _sameCivilDay(date, instant);
+        target.add(CalendarRecord(
+          id: '${row.kind.name}-${row.id}',
+          type: type(row.kind),
+          kind: CalendarRecordKind.actual,
+          date: date,
+          title: row.title,
+          timeLabel: knownTime ? DateFormat('HH:mm').format(instant!) : '',
+          description: [row.typeName, row.sourceName,
+            if (row.syncStatus == 'pending') '待同步',
+            if (row.syncStatus == 'conflict') '待核对',
+          ].join(' · '),
+          completed: true,
+          localRecordId: row.id,
+          recordScope: row.scope,
+        ));
+      }
+    } catch (_) {
+      unavailable.addAll([CalendarRecordType.output, CalendarRecordType.summary]);
+    }
   }
 
   bool _inMonth(DateTime date, DateTime month) =>
