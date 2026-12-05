@@ -21,6 +21,24 @@ void main() {
     AuthStorageDiagnostics.debugTraceSink = null;
   });
 
+  test('rest ownership requires matching cached account and JWT claim', () async {
+    String token(int id) {
+      String part(Map<String,dynamic> value) =>
+          base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+      return '${part({'alg':'HS256'})}.${part({'user_id':id,'exp':1})}.signature';
+    }
+    SharedPreferences.setMockInitialValues({'user_data': jsonEncode({
+      'id': 7, 'username': 'test', 'email': 'test@example.invalid',
+      'created_at': '2026-01-01T00:00:00Z',
+    })});
+    FlutterSecureStorage.setMockInitialValues({'auth_token': token(7)});
+    expect(await AuthService.captureCloudAccountId(), 7);
+    FlutterSecureStorage.setMockInitialValues({'auth_token': token(8)});
+    expect(await AuthService.captureCloudAccountId(), isNull);
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'local:123'});
+    expect(await AuthService.captureCloudAccountId(), isNull);
+  });
+
   test('正式云端地址只接受 HTTPS，开发/自托管可用本地 HTTP', () {
     expect(
       () => ApiService.validateCloudEndpoint(
