@@ -50,6 +50,7 @@ export const recordImportInput = z.strictObject({items:z.array(sourceRecordInput
 const batchItem = z.object({
   index:rev,status:z.enum(['created','updated','unchanged','failed','unknown','not_attempted']),
   id:id.optional(),source_id:id.optional(),external_id:exactKey.optional(),
+  kind:z.enum(['output','summary']).optional(),
   source_revision:id.optional(),local_revision:id.optional(),
   code:text.optional(),http_status:z.int().min(400).max(599).optional(),
 });
@@ -65,7 +66,7 @@ export function confirmImportReceipt(body:unknown, sourceId:number, input:z.infe
     if(item.index!==i)throw new Error('批量回执索引不匹配');
     switch(item.status){
       case 'created':case 'updated':case 'unchanged':
-        if(item.source_id!==sourceId || item.external_id!==input.items[i].external_id ||
+        if(item.source_id!==sourceId || item.external_id!==input.items[i].external_id || item.kind!==input.items[i].kind ||
            item.id===undefined||item.source_revision===undefined||item.local_revision===undefined)
           throw new Error('批量回执身份不匹配');
         counts.succeeded++;break;
