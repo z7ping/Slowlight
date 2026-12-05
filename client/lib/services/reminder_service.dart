@@ -8,7 +8,7 @@ import '../services/data_mode_manager.dart';
 
 /// 休息提醒服务（全局单例）
 ///
-/// 本地优先架构：所有数据先写 SQLite，服务端异步同步。
+/// 计时事实先写设备 SQLite；旧的无归属会话上传已停用。配置仍沿用现有云端接口。
 /// 状态机: idle → working → micro_rest → working → micro_rest → working → long_rest → idle → ...
 class ReminderService extends ChangeNotifier {
   static final ReminderService _instance = ReminderService._();
@@ -69,7 +69,6 @@ class ReminderService extends ChangeNotifier {
   String _todayDayEnd = '';
   bool _todayIsActive = false;
 
-  int _pendingSyncCount = 0;
 
   // ── Getters ──
 
@@ -116,7 +115,6 @@ class ReminderService extends ChangeNotifier {
   String get todayDayStart => _todayDayStart;
   String get todayDayEnd => _todayDayEnd;
   bool get todayIsActive => _todayIsActive;
-  int get pendingSyncCount => _pendingSyncCount;
 
   Future<void> refreshStats() async {
     await _refreshLocalStats();
@@ -182,13 +180,11 @@ class ReminderService extends ChangeNotifier {
       _todayDayEnd = stats['day_end'] as String;
       _todayIsActive = stats['is_active'] as bool;
 
-      _pendingSyncCount = await _local.getPendingCount();
       _loaded = true;
       _loadFailed = false;
       notifyListeners();
 
       _syncConfigFromServer();
-      _syncPendingToServer();
       _startSyncTimer();
       _startStatsTimer();
       autoStartIfNeeded();
@@ -453,9 +449,8 @@ class ReminderService extends ChangeNotifier {
   void forceRest() {
     if (_state == 'micro_rest' || _state == 'long_rest') return;
     _timer?.cancel();
-    if (_state == 'working') {
-      _safeSync(() => ApiService.startRestSession());
-    }
+    // The device timer owns this transition. Never advance an unrelated
+    // server session; its start/end times are not the device's actual facts.
     startMicroRest();
   }
 
@@ -548,7 +543,6 @@ class ReminderService extends ChangeNotifier {
       _todayDayStart = stats['day_start'] as String;
       _todayDayEnd = stats['day_end'] as String;
       _todayIsActive = stats['is_active'] as bool;
-      _pendingSyncCount = await _local.getPendingCount();
       notifyListeners();
     } catch (e) {
     }
@@ -588,7 +582,6 @@ class ReminderService extends ChangeNotifier {
     if (DataModeManager().isLocal) return;
     try {
       await apiCall().timeout(const Duration(seconds: 5));
-      _syncPendingToServer();
     } catch (e) {
     }
   }
@@ -628,27 +621,11 @@ class ReminderService extends ChangeNotifier {
     }
   }
 
-  Future<void> _syncPendingToServer() async {
-    if (DataModeManager().isLocal) return;
-    final pending = await _local.getPendingSync();
-    if (pending.isEmpty) return;
-    for (final row in pending) {
-      try {
-        final localId = row['id'] as int;
-        await ApiService.startWorkSession().timeout(const Duration(seconds: 5));
-        await _local.markSynced(localId, 0);
-      } catch (e) {
-        break;
-      }
-    }
-    _pendingSyncCount = await _local.getPendingCount();
-    notifyListeners();
-  }
-
+  // No legacy history upload: old rows have no trustworthy account identity,
+  // and start-work is not an idempotent receipt for an actual completed fact.
   void _startSyncTimer() {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(minutes: 5), (timer) {
-      _syncPendingToServer();
       _syncConfigFromServer();
     });
   }
