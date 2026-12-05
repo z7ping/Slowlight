@@ -140,7 +140,7 @@ func (h *RecordSourceHandler) lookupIntent(c *gin.Context){
 	c.JSON(200,result)
 }
 
-// Session-only transport, staged with the rest of the record write routes.
+// Session-only transport, registered with the record CRUD route family.
 func RegisterRecordIntentRoutes(r *gin.Engine,h *RecordSourceHandler){
 	r.POST("/api/sync/record-intents",AuthMiddleware(),h.writeIntent)
 	r.GET("/api/sync/record-intents",AuthMiddleware(),h.lookupIntent)
