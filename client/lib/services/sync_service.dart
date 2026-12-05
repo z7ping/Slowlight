@@ -588,6 +588,15 @@ class SyncService extends ChangeNotifier {
   bool _hasUnconfirmedWrite(String error) =>
       error.startsWith(_unconfirmedWrite);
 
+  /// A legacy failed create is also unsafe to discard: the old client did
+  /// not persist its send checkpoint before the request.
+  bool habitCreateMayHaveBeenSent(Map<String, Object?> queue) =>
+      queue['entity_type'] == 'habit_logs' &&
+      queue['operation'] == 'create' &&
+      (_hasUnconfirmedWrite(queue['last_error'] as String? ?? '') ||
+          (queue['retry_count'] as int? ?? 0) > 0 ||
+          (queue['last_error'] as String? ?? '').isNotEmpty);
+
   /// 返回单项错误供外层汇总；真正冲突必须由用户确认，禁止自动推送。
   bool _isAmbiguousSyncError(String error) {
     final value = error.toLowerCase();
@@ -827,7 +836,7 @@ class SyncService extends ChangeNotifier {
       case 'habits':
         return _pushHabit(db, op, localId, serverId, accountId, beforeSend);
       case 'habit_logs':
-        return _pushHabitLog(db, op, localId, serverId, accountId);
+        return _pushHabitLog(db, op, localId, serverId, accountId, beforeSend);
       default:
         throw StateError('Unsupported sync entity: $table');
     }
@@ -1125,6 +1134,7 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    Future<void> Function() beforeSend,
   ) async {
     if (op != 'create' && op != 'delete') {
       // Unrecognized history intents are not processed operations.
@@ -1135,13 +1145,11 @@ class SyncService extends ChangeNotifier {
     if (op == 'delete') {
       final serverLogId = queuedServerId ?? row['server_id'] as int?;
       final habitServerId = await _serverId(db, 'habits', row['habit_id'] as int? ?? 0);
-      if (serverLogId != null && serverLogId > 0) {
-        if (habitServerId <= 0) {
-          throw StateError('习惯日志缺少远端习惯映射，不能确认删除');
-        }
-        await ApiService.deleteHabitLog(habitServerId, serverLogId, expectedAccountId: accountId)
-            .timeout(const Duration(seconds: 10));
+      if (serverLogId == null || serverLogId <= 0 || habitServerId <= 0) {
+        throw StateError('习惯日志缺少远端记录或习惯映射，不能确认删除');
       }
+      await ApiService.deleteHabitLog(habitServerId, serverLogId, expectedAccountId: accountId)
+          .timeout(const Duration(seconds: 10));
       return;
     }
     final habitServerId =
@@ -1158,6 +1166,7 @@ class SyncService extends ChangeNotifier {
     final result = await ApiService.checkInHabit(
       habitServerId,
       expectedAccountId: accountId,
+      beforeSend: beforeSend,
       note: row['note'] as String? ?? '',
       date: date,
       durationMin: row['duration_min'] as int?,

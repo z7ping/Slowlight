@@ -709,6 +709,15 @@ class CloudCacheRepository {
     if (rows.isEmpty) throw StateError('记录不属于此习惯');
     final row = rows.first;
     final serverId = row['server_id'] as int?;
+    // The create checkpoint is written under the same SQLite lock before
+    // HTTP dispatch. A cancellation either wins before that checkpoint, or
+    // retains the original client key and queue until the outcome is known.
+    final creates = await db.query('sync_queue',
+        where: 'entity_type = ? AND entity_local_id = ? AND operation = ?',
+        whereArgs: ['habit_logs', logId, 'create']);
+    if (creates.any(SyncService().habitCreateMayHaveBeenSent)) {
+      throw StateError('打卡提交结果尚未确认，请先同步确认原记录后再撤销');
+    }
     if (serverId == null) {
       await db.delete('sync_queue', where: 'entity_type = ? AND entity_local_id = ?',
           whereArgs: ['habit_logs', logId]);

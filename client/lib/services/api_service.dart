@@ -768,7 +768,8 @@ class ApiService {
       String? confirmedOffScheduleDate,
       int? countValue,
       String? occurredAt,
-      String? clientKey, int? expectedAccountId}) async {
+      String? clientKey, int? expectedAccountId,
+      Future<void> Function()? beforeSend}) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
@@ -799,6 +800,7 @@ class ApiService {
     final response = await HttpUtil.post(
       Uri.parse('$baseUrl/habits/$habitId/checkin'),
       headers: headers, expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
       body: json.encode(body),
     ).timeout(_postTimeout);
     if (response.statusCode == 200) {
