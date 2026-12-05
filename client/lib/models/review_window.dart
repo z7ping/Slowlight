@@ -165,6 +165,11 @@ class ReviewWindow {
     ReviewPeriod.custom => (days+11)~/12,
   };
 
+  ReviewWindow? get trendReadWindow {
+    final end=_earlier(_until,_add(_today,1));
+    return end.isAfter(_first)?ReviewWindow._(period,_first,end,end,_today,accountTimezone,accountId,_location):null;
+  }
+
   List<ReviewWindow> get trendBuckets {
     final result=<ReviewWindow>[];
     final until=_earlier(_until,_add(_today,1));
