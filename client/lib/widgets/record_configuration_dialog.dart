@@ -47,12 +47,13 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
     try{
       final repo=_repo??await RecordRepository.open();
       _repo=repo;
-      if(synchronize&&!repo.isLocal)await repo.sync();
+      final refreshed=!synchronize||repo.isLocal||await repo.sync();
       if(!await repo.cacheInitialized())throw StateError('记录缓存尚未初始化');
       final kind=widget.kind;
       final rows=kind==null?await repo.listSources():await repo.listTypes(kind);
       if(!mounted||version!=_readVersion)return;
-      setState((){_rows=rows;_loading=false;});
+      setState((){_rows=rows;_loading=false;
+        if(!refreshed)_error='同步未全部确认，保留上次数据。';});
     }catch(_){
       if(!mounted||version!=_readVersion)return;
       setState((){_loading=false;_error='配置读取未确认，请重试。';});
@@ -86,7 +87,7 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
         if(_error!=null) ...[
           Text(rows==null?_error!:'上次配置 · '+_error!,
             style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error)),
-          FxButton(label:'重新读取',variant:FxButtonVariant.outline,size:FxButtonSize.sm,
+          FxButton(label:_repo?.isLocal==false?'同步核对':'重新读取',variant:FxButtonVariant.outline,size:FxButtonSize.sm,
             onPressed:_loading?null:()=>_load(synchronize:true)),
         ],
         if(rows!=null&&rows.isEmpty&&_error==null&&!_loading)
@@ -201,12 +202,13 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
     }finally{if(mounted)setState(()=>_saving=false);}
   }
 
-  Widget _choice(String label,bool selected,VoidCallback action,{Color? color})=>FxChip(
+  Widget _choice(String label,bool selected,VoidCallback action,{Color? color,String? semanticLabel})=>Semantics(
+    label:semanticLabel,selected:selected,child:FxChip(
     label:label,onTap:_saving||_unknown?null:action,
     backgroundColor:selected?Theme.of(context).colorScheme.primary.withValues(alpha:.12):fxSubtleSurface(context),
     foregroundColor:color??(selected?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.onSurfaceVariant),
     borderColor:selected?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,
-    borderRadius:SlowlightRadius.pill);
+    borderRadius:SlowlightRadius.pill));
 
   @override
   Widget build(BuildContext context){
@@ -229,7 +231,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
                   FxFormField(label:'颜色',child:Wrap(spacing:SlowlightSpacing.xs,runSpacing:SlowlightSpacing.xs,children:[
                     _choice('默认',_color.isEmpty,()=>setState(()=>_color='')),
                     for(final color in ClassificationVisuals.colors)
-                      _choice('●',_color==color,()=>setState(()=>_color=color),color:ColorUtils.safeParse(color)),
+                      _choice('●',_color==color,()=>setState(()=>_color=color),color:ColorUtils.safeParse(color),semanticLabel:color),
                   ])),
                   const SizedBox(height:SlowlightSpacing.md),
                   FxInput(label:'排序（数值越小越靠前）',controller:_order,enabled:enabled,keyboardType:TextInputType.number),
