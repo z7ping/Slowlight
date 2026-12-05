@@ -1010,7 +1010,10 @@ class SyncService extends ChangeNotifier {
     if (op == 'delete') {
       final serverLogId = queuedServerId ?? row['server_id'] as int?;
       final habitServerId = await _serverId(db, 'habits', row['habit_id'] as int? ?? 0);
-      if (serverLogId != null && serverLogId > 0 && habitServerId > 0) {
+      if (serverLogId != null && serverLogId > 0) {
+        if (habitServerId <= 0) {
+          throw StateError('习惯日志缺少远端习惯映射，不能确认删除');
+        }
         await ApiService.deleteHabitLog(habitServerId, serverLogId, expectedAccountId: accountId)
             .timeout(const Duration(seconds: 10));
       }
@@ -1021,6 +1024,12 @@ class SyncService extends ChangeNotifier {
     if (habitServerId <= 0) throw StateError('Habit has not been synced');
     final date = row['date'] as String?;
     final occurrenceKey = row['occurrence_key'] as String?;
+    final clientKey = row['client_key'] as String?;
+    // Legacy rows without a durable key may already have been submitted.
+    // Never let the API generate a new key on each background retry.
+    if (clientKey == null || clientKey.trim().isEmpty) {
+      throw StateError('习惯日志缺少稳定请求标识，请先核对云端记录');
+    }
     final result = await ApiService.checkInHabit(
       habitServerId,
       expectedAccountId: accountId,
@@ -1030,7 +1039,7 @@ class SyncService extends ChangeNotifier {
       countValue: row['count_value'] as int?,
       occurredAt: row['occurred_at'] as String?,
       period: row['period'] as String?,
-      clientKey: row['client_key'] as String?,
+      clientKey: clientKey,
       occurrenceKey: occurrenceKey,
       // A queued off-schedule fact already carries consent for its saved date.
       confirmedOffScheduleDate:
@@ -1038,10 +1047,11 @@ class SyncService extends ChangeNotifier {
     ).timeout(const Duration(seconds: 10));
     final log = result['log'];
     final remoteId = log is Map ? log['id'] as int? : result['id'] as int?;
-    if (remoteId != null) {
-      await db.update('habit_logs', {'server_id': remoteId},
-          where: 'id = ?', whereArgs: [localId]);
+    if (remoteId == null || remoteId <= 0) {
+      throw StateError('习惯日志写入回执缺少有效远端 ID，结果未确认');
     }
+    await db.update('habit_logs', {'server_id': remoteId},
+        where: 'id = ?', whereArgs: [localId]);
   }
 
   void _startPeriodicSync() {
