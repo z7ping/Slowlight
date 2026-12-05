@@ -69,12 +69,31 @@ class SecureAiProfileSecretStore implements AiProfileSecretStore {
 class AiConfigStore {
   static const _configKey = 'slowlight.ai.config.v1';
   static const _profilesKey = 'slowlight.ai.profiles.v1';
+  static Future<void> _catalogTail = Future.value();
   final AiSecretStore secrets;
   final AiProfileSecretStore profileSecrets;
 
   AiConfigStore({AiSecretStore? secrets, AiProfileSecretStore? profileSecrets})
       : secrets = secrets ?? SecureAiSecretStore(),
         profileSecrets = profileSecrets ?? SecureAiProfileSecretStore();
+
+  // Serialize catalog mutations and credential snapshots across store instances.
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final result = _catalogTail.then((_) => action());
+    _catalogTail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
+  Future<({AiConfig config, String apiKey})> loadActiveRequest() =>
+      _serialize(() async {
+        final catalog = await loadCatalog();
+        final active = catalog.active;
+        final config = (active?.config ?? const AiConfig())
+            .copyWith(enabled: catalog.enabled && active != null);
+        final key = config.enabled && active != null
+            ? await loadProfileKey(active) ?? '' : '';
+        return (config: config, apiKey: key);
+      });
 
   /// Existing AI consumers always receive the one active configuration.
   /// The old v1 key is retained for upgrades and existing integrations.
@@ -152,7 +171,7 @@ class AiConfigStore {
     String? newApiKey,
     bool clearKey = false,
     AiProfile? deletedProfile,
-  }) async {
+  }) => _serialize(() async {
     if (secretProfile != null && deletedProfile != null) {
       throw ArgumentError('Only one key mutation per catalog commit');
     }
@@ -180,7 +199,7 @@ class AiConfigStore {
       }
       rethrow;
     }
-  }
+  });
 
   Future<void> save(AiConfig config) async {
     final prefs = await SharedPreferences.getInstance();
@@ -192,7 +211,7 @@ class AiConfigStore {
   /// 密钥变更必须先成功，再提交非敏感的生效配置。
   /// 若第二阶段失败，尽力恢复原密钥；不会把密钥写入偏好设置。
   /// 跨两种系统存储无法保证进程崩溃时的原子性，失败时 UI 不得宣称保存成功。
-  Future<void> saveConfiguration(AiConfig config, {String? newApiKey}) async {
+  Future<void> saveConfiguration(AiConfig config, {String? newApiKey}) => _serialize(() async {
     final nextKey = newApiKey?.trim();
     if (nextKey == null || nextKey.isEmpty) {
       await save(config);
@@ -214,7 +233,7 @@ class AiConfigStore {
       }
       rethrow;
     }
-  }
+  });
 
   Future<String?> loadApiKey(AiProviderType provider) async {
     final prefs = await SharedPreferences.getInstance();
