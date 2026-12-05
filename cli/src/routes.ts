@@ -81,6 +81,7 @@ const baseApiRoutes: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/reminder/skip-rest', auth: 'business', mcpScope: 'mcp:reminder:write' },
   { method: 'GET', path: '/api/reminder/stats', auth: 'business', mcpScope: 'mcp:reminder:read' },
   { method: 'GET', path: '/api/reminder/today', auth: 'business', mcpScope: 'mcp:reminder:read' },
+  { method: 'POST', path: '/api/reminder/rest-facts', auth: 'session' },
   { method: 'GET', path: '/api/habits', auth: 'business', mcpScope: 'mcp:habits:read' },
   { method: 'GET', path: '/api/habits/search', auth: 'business', mcpScope: 'mcp:habits:read' },
   { method: 'POST', path: '/api/habits', auth: 'business', mcpScope: 'mcp:habits:write' },

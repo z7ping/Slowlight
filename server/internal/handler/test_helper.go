@@ -91,6 +91,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.WorkSession{},
 		&model.ReminderConfig{},
 		&model.ReminderSession{},
+		&model.ReminderRestFact{},
 		&model.CalDAVSyncState{},
 		&model.MigrationReport{},
 		&model.Webhook{},

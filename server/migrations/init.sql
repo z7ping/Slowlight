@@ -345,3 +345,17 @@ CREATE INDEX IF NOT EXISTS idx_webhooks_event ON webhooks(event);
 -- work_sessions
 CREATE INDEX IF NOT EXISTS idx_work_sessions_user_id ON work_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_work_sessions_system_tag_id ON work_sessions(system_tag_id);
+
+-- Independent completed device rests (no synthetic work stage).
+CREATE TABLE IF NOT EXISTS reminder_rest_facts (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    client_key VARCHAR(37) NOT NULL,
+    device_id VARCHAR(64) NOT NULL,
+    started_at TIMESTAMPTZ NOT NULL,
+    ended_at TIMESTAMPTZ NOT NULL,
+    duration_seconds BIGINT NOT NULL,
+    created_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rest_fact_identity ON reminder_rest_facts (user_id, client_key);
+CREATE INDEX IF NOT EXISTS idx_rest_fact_start ON reminder_rest_facts (user_id, started_at);

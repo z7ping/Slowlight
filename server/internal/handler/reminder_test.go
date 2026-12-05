@@ -31,6 +31,7 @@ func newReminderRouter(h *ReminderHandler, userID uint) *gin.Engine {
 	r.POST("/reminder/start-rest", h.StartRest)
 	r.POST("/reminder/end-rest", h.EndRest)
 	r.POST("/reminder/skip-rest", h.SkipRest)
+	r.POST("/reminder/rest-facts", h.UploadRestFact)
 	r.GET("/reminder/stats", h.GetStats)
 	r.GET("/reminder/today", h.GetTodayStats)
 	return r
@@ -423,4 +424,52 @@ func TestGetReminderStats_MonthPeriod(t *testing.T) {
 	assertEqual(t, stats.SessionCount, 1, "SessionCount")
 	assertEqual(t, stats.TotalWorkSeconds, 1200, "TotalWorkSeconds")
 	assertEqual(t, stats.TotalRestSeconds, 600, "TotalRestSeconds")
+}
+
+func TestUploadRestFactIdempotentAndAccountBound(t *testing.T) {
+	db, h, account := setupReminderTest(t)
+	other := createTestUser(t, db)
+	r := newReminderRouter(h, account)
+	now := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+	input := restFactInput{
+		AccountID: account,
+		ClientKey: "rest-00000000000000000000000000000001",
+		DeviceID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		StartedAt: now, EndedAt: now.Add(20*time.Second), DurationSeconds: 20,
+	}
+	post := func(router *gin.Engine, value restFactInput) *httptest.ResponseRecorder {
+		wire, err := json.Marshal(value)
+		if err != nil { t.Fatal(err) }
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("POST", "/reminder/rest-facts", bytes.NewReader(wire)))
+		return w
+	}
+	read := func(w *httptest.ResponseRecorder) model.ReminderRestFact {
+		t.Helper()
+		var result struct { Version int `json:"version"`; Fact model.ReminderRestFact `json:"rest_fact"` }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Version != 1 || result.Fact.ID == 0 {
+			t.Fatalf("invalid receipt %d %s", w.Code, w.Body.String())
+		}
+		return result.Fact
+	}
+	first := read(post(r,input))
+	again := read(post(r,input))
+	if first.ID != again.ID || first.UserID != account || !first.StartedAt.Equal(now) || first.DurationSeconds != 20 {
+		t.Fatalf("wrong receipt %+v %+v", first, again)
+	}
+	changed := input
+	changed.EndedAt = now.Add(21*time.Second)
+	changed.DurationSeconds = 21
+	if w := post(r,changed); w.Code != 409 { t.Fatalf("changed payload %d",w.Code) }
+	if w := post(newReminderRouter(h,other.ID),input); w.Code != 403 { t.Fatalf("foreign account %d",w.Code) }
+	foreign := input
+	foreign.AccountID = other.ID
+	foreignFact := read(post(newReminderRouter(h,other.ID),foreign))
+	if foreignFact.ID == first.ID || foreignFact.UserID != other.ID { t.Fatal("account identities mixed") }
+	bad := input
+	bad.DurationSeconds = 19
+	if w := post(r,bad); w.Code != 400 { t.Fatalf("wrong duration %d",w.Code) }
+	var count int64
+	if err := db.Model(&model.ReminderRestFact{}).Where("user_id = ?",account).Count(&count).Error; err != nil || count != 1 { t.Fatalf("fact count %d %v", count,err) }
+	if err := db.Model(&model.ReminderSession{}).Where("user_id = ?",account).Count(&count).Error; err != nil || count != 0 { t.Fatalf("synthetic work session %d %v",count,err) }
 }

@@ -320,7 +320,8 @@ final _definitions = <_TableDefinition>[
       '休息提醒表',
       'reminder_session',
       _fields(['类型', '开始时间', '结束时间', '时长(秒)', '跳过休息', '设备', 'Slowlight本地ID']),
-      (db) => db.query('reminder_sessions'),
+      (db) => db.query('reminder_sessions',
+        where: 'rest_account_id IS NULL OR rest_account_id = 0'),
       (row) => _withID(row, {
             '类型': row['type'],
             '开始时间': row['started_at'],

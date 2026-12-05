@@ -119,3 +119,9 @@ pg_dump -Fc slowlight > slowlight-backup.dump
 - 本机回填只映射配置和记录的四张主表，关联表随领域图迁移；回执核对完整八表计数、统一标签别名及失效目标映射。旧域为空时仍支持原回执。
 - PostgreSQL 沿用整库 `pg_dump -Fc` 与 `pg_restore`，仅在隔离恢复库执行 `psql -v ON_ERROR_STOP=1 -f docs/verify-record-restore.sql`，检查八表数量、跨账号引用和外部身份/墓碑一致性。将恢复前后数量对比，并保留序列状态；不只导出单张业务表。
 - Local Data 复用 SQLite 原生 backup API：在具备 Python 3.9+ 的电脑上，执行 `python scripts/record_db_backup.py backup <源SQLite> <新备份文件>`，恢复至独立新文件用 `restore <备份> <新文件>`，用 `verify <文件>` 核对完整性。工具不覆盖任何既有文件、不输出业务正文、不改变原库；需要支持同卷硬链接的目标文件系统。Android 文件应通过有权限的导出/备份方式取得一致的 SQLite 副本；不绕过应用沙箱。实际恢复至 App 前关闭 App、保存原库及迁移身份配置，避免用 Cloud Cache 替换 Local Data。工具只恢复数据库文件，不恢复登录凭据或 SharedPreferences，不把数据迁移当作备份。
+
+### 独立休息事实（P3.4.4b，预览）
+
+- LocalDb v25 对既有 `reminder_sessions` 增加可空的账号、客户端键、设备摘要及 UTC 起止字段；不回填、不清空旧行或旧 `synced/server_id`。新开始时固定归属（0=Local，-1=身份未确认，正数=Cloud 账号）；旧 `NULL` 行不自动进入上传。所有设备历史仍保留，本机新域读取排除新云端归属行。
+- 服务端启动新增 `reminder_rest_facts`，不改原成对工作/休息会话或旧接口。会话认证 `POST /api/reminder/rest-facts` 要求正文 account_id 与当前账号相符；原始毫秒级 UTC 起止、整数秒时长、设备摘要和稳定随机客户端键，按 `(user_id,client_key)` 唯一插入；同键同内容返回同一真实 ID，内容不同返回 409，不创建工作会话。拒绝无效/超过24小时/结束时间超服务端5分钟的记录，不修正或假造时间。客户端仅在匹配完整回执后更新原行同步状态，丢 ACK 后沿原键安全重放。新能力为 rest_facts_version=1（上传），release_ready=false，客户端仅显式记录预览启用上传。
+- 整库 PostgreSQL 备份/恢复包含新表及唯一索引；隔离恢复验证脚本增加事实数量、账号存在、键与时长完整性检查。SQLite 整库备份保留原行和新增字段；设备标识配置及登录凭据仍不属于文件备份，旧身份不重新归属。不要降级打开升级后的 v25 SQLite；旧版本服务器不会授权新上传。历史错误回执、读取、统计归属及发布门禁另在 P3.4.4c 收口。实际 PostgreSQL/SQLite 升级、恢复、跨设备和性能必须在副本验证，本次不代表生产验证通过。

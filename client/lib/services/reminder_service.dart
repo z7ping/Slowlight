@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/lock_screen.dart';
 import '../services/reminder_local.dart';
 import '../services/data_mode_manager.dart';
+import 'rest_fact_sync.dart';
 
 /// 休息提醒服务（全局单例）
 ///
@@ -185,6 +186,7 @@ class ReminderService extends ChangeNotifier {
       notifyListeners();
 
       _syncConfigFromServer();
+      unawaited(RestFactSync().syncNow());
       _startSyncTimer();
       _startStatsTimer();
       autoStartIfNeeded();
@@ -274,12 +276,14 @@ class ReminderService extends ChangeNotifier {
   void startMicroRest() {
     final shouldEndWork = _state == 'working';
     _activeWorkStartedAt = null;
+    // Capture rest ownership immediately, rather than after work/stat IO.
+    final restWrite = _local.startRest();
     unawaited(() async {
       if (shouldEndWork) {
         await _local.endWork();
         await _refreshLocalStats();
       }
-      await _local.startRest();
+      await restWrite;
     }());
     _nativeOverlayFailed = false;
     _state = 'micro_rest';
@@ -297,12 +301,14 @@ class ReminderService extends ChangeNotifier {
   void startLongRest() {
     final shouldEndWork = _state == 'working';
     _activeWorkStartedAt = null;
+    // Capture rest ownership immediately, rather than after work/stat IO.
+    final restWrite = _local.startRest();
     unawaited(() async {
       if (shouldEndWork) {
         await _local.endWork();
         await _refreshLocalStats();
       }
-      await _local.startRest();
+      await restWrite;
     }());
     _nativeOverlayFailed = false;
     _state = 'long_rest';
@@ -327,7 +333,7 @@ class ReminderService extends ChangeNotifier {
     }
     LockScreenManager().unlock();
 
-    _local.skipRest().then((_) async {
+    _local.skipRest(requireStarted: true).then((_) async {
       await _refreshLocalStats();
     if (_autoLoop && !_paused) {
       startWork();
@@ -354,7 +360,8 @@ class ReminderService extends ChangeNotifier {
     LockScreenManager().unlock();
 
     // 无论当前完成哪种休息，都先进入下一轮工作，避免休息紧接休息。
-    _local.endRest().then((_) async {
+    _local.endRest(requireStarted: true).then((_) async {
+      unawaited(RestFactSync().syncNow());
       await _refreshLocalStats();
       if (_autoLoop && !_paused) {
         startWork();
@@ -621,11 +628,11 @@ class ReminderService extends ChangeNotifier {
     }
   }
 
-  // No legacy history upload: old rows have no trustworthy account identity,
-  // and start-work is not an idempotent receipt for an actual completed fact.
+  // Independent, immutable rest facts; no legacy start-work replay.
   void _startSyncTimer() {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(minutes: 5), (timer) {
+      unawaited(RestFactSync().syncNow());
       _syncConfigFromServer();
     });
   }
@@ -677,24 +684,14 @@ class ReminderService extends ChangeNotifier {
   void skipToNextRest() {
     if (_state == 'micro_rest' || _state == 'long_rest') return;
     _timer?.cancel();
-    final op = _state == 'working' ? _local.endWork() : Future<void>.value();
-    _state = 'idle';
-    notifyListeners();
-    op.then((_) {
-      startMicroRest();
-    });
+    startMicroRest();
   }
 
   /// 跳到下一次长休息（直接进入休息）
   void skipToNextLongRest() {
     if (_state == 'micro_rest' || _state == 'long_rest') return;
     _timer?.cancel();
-    final op = _state == 'working' ? _local.endWork() : Future<void>.value();
-    _state = 'idle';
-    notifyListeners();
-    op.then((_) {
-      startLongRest();
-    });
+    startLongRest();
   }
 
   /// 暂停休息直到指定时间
