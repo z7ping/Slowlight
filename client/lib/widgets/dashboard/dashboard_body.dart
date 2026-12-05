@@ -8,6 +8,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../models/habit.dart';
 import '../../models/actual_rest.dart';
 import '../../services/reminder_local.dart';
+import '../../services/cloud_rest_history.dart';
+import '../../services/data_mode_manager.dart';
 import '../../utils/local_time_boundary.dart';
 import '../../models/task.dart';
 import '../../models/today_timeline_item.dart';
@@ -266,7 +268,8 @@ class _DashboardBodyState extends State<DashboardBody> {
       });
       try {
         final result = await (widget.restLoader?.call(start, end) ??
-            ReminderLocal().actualRests(start, end));
+            (DataModeManager().isLocal ? ReminderLocal().actualRests(start, end) :
+              CloudRestHistory.load(start, end)));
         if (!mounted || version != _loadVersion) return;
         setState(() {
           _restTimeline = result.rows.map((row) => TodayTimelineItem(
@@ -615,8 +618,8 @@ class _DashboardBodyState extends State<DashboardBody> {
               ],
             ),
           ),
-        if(widget.recordsEnabled && !widget.restFactsEnabled && widget.restLoader == null)
-          Text('云端休息记录尚未确认。',style:SlowlightTypography.caption(context)),
+        if(widget.recordsEnabled && DataModeManager().isCloud && widget.restLoader == null)
+          Text('云端仅包含新协议确认的休息记录，旧历史不自动补齐。',style:SlowlightTypography.caption(context)),
         if((_recordTotal??0)>_recordTimeline.length)
           Text('成果与总结仅展示最多 100 条，数量为当日总数。',style:SlowlightTypography.caption(context)),
         if (combined.isNotEmpty) ...[

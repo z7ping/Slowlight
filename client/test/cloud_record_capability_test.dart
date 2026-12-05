@@ -15,6 +15,13 @@ void main() {
   test('preview support is not production readiness', () {
     final result = CloudRecordCapability.parse(response(contract), 7);
     expect(result.restFactsVersion, 0);
+    expect(result.restHistoryVersion, 0);
+    final readReady = CloudRecordCapability.parse(response({...contract,
+      'rest_facts_version':1, 'rest_history_version':1}),7);
+    expect(readReady.restHistoryVersion,1);
+    expect(readReady.releaseReady,isFalse);
+    expect(() => CloudRecordCapability.parse(response({...contract,
+      'rest_facts_version':1,'release_ready':true}),7),throwsFormatException);
     expect(result.releaseReady, isFalse);
     for (final invalid in [
       {...contract, 'version': 2},
@@ -23,6 +30,7 @@ void main() {
       {...contract, 'record_intents_version': 0},
       {...contract, 'release_ready': true},
       {...contract, 'rest_facts_version': 99},
+      {...contract, 'rest_history_version': 99},
       {...contract, 'account_id': 7.0},
     ]) {
       expect(() => CloudRecordCapability.parse(response(invalid), 7),

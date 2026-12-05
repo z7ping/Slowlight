@@ -44,7 +44,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -229,6 +229,7 @@ class CloudCacheDb {
     await UnifiedTagSchema.ensureTables(db);
     await RecordSchema.ensureTables(db);
     await ensureRecordSyncProjection(db);
+    await _ensureRestHistory(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -325,6 +326,20 @@ class CloudCacheDb {
     if (oldVersion < 11) {
       await ensureRecordSyncProjection(db);
     }
+    if (oldVersion < 12) await _ensureRestHistory(db);
+  }
+
+  // Exact window snapshots, not a second mutable source of truth.
+  static Future<void> _ensureRestHistory(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cloud_rest_history (
+        range_start TEXT NOT NULL,
+        range_end TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        PRIMARY KEY(range_start, range_end)
+      )
+    ''');
   }
 
   // Account-scoped cursor commits with the new-domain graph. Remote targets
