@@ -389,6 +389,42 @@ class SyncService extends ChangeNotifier {
     if (startPeriodic && DataModeManager().isCloud) _startPeriodicSync();
   }
 
+  /// Mutate the original account's cache and queue in one SQLite transaction.
+  /// Never reacquire a database or start a nested transaction inside [action].
+  Future<T> writeCache<T>(
+      Future<T> Function(Transaction txn, String deviceId) action) async {
+    _requireCloudMode();
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
+    final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
+    final deviceId = await ensureDeviceId();
+    await _requireQueueScope(db, accountId, generation);
+    var count = 0;
+    final result = await db.transaction<T>((txn) async {
+      await _requireQueueScope(db, accountId, generation);
+      final value = await action(txn, deviceId);
+      count = Sqflite.firstIntValue(await txn.rawQuery(
+          'SELECT COUNT(*) FROM sync_queue')) ?? 0;
+      await _requireQueueScope(db, accountId, generation);
+      return value;
+    });
+    await _requireQueueScope(db, accountId, generation);
+    if (!_initialized || _initializedAccountId != accountId) {
+      _lastQueueRun = null;
+      _lastNetworkUnreachable = false;
+      _lastError = null;
+      _status = SyncStatusEnum.idle;
+      _initialized = true;
+      _initializedAccountId = accountId;
+    }
+    _deviceId = deviceId;
+    _pendingCount = count;
+    notifyListeners();
+    return result;
+  }
+
   Future<void> enqueue({
     required String entityType,
     required int entityLocalId,
@@ -396,61 +432,71 @@ class SyncService extends ChangeNotifier {
     required String operation,
     Map<String, dynamic>? payload,
     bool replaceUnknown = false,
+  }) => writeCache<void>((txn, deviceId) => enqueueInTransaction(
+    txn, deviceId: deviceId, entityType: entityType,
+    entityLocalId: entityLocalId, entityServerId: entityServerId,
+    operation: operation, payload: payload, replaceUnknown: replaceUnknown,
+  ));
+
+  /// Caller owns the transaction that writes the matching cache entity.
+  Future<void> enqueueInTransaction(
+    Transaction txn, {
+    required String deviceId,
+    required String entityType,
+    required int entityLocalId,
+    int? entityServerId,
+    required String operation,
+    Map<String, dynamic>? payload,
+    bool replaceUnknown = false,
   }) async {
-    _requireCloudMode();
-    await init(startPeriodic: false);
-    final db = await _db.database;
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = _now();
+    final existing = await txn.query(
+      'sync_queue',
+      where: 'entity_type = ? AND entity_local_id = ?',
+      whereArgs: [entityType, entityLocalId],
+      orderBy: 'id DESC',
+    );
+    final uncertain = existing.where((row) =>
+        _hasUnconfirmedWrite(row['last_error'] as String? ?? ''));
+    final preserve = !replaceUnknown && uncertain.isNotEmpty;
+    final evidence = preserve ? uncertain.first : null;
+    final retryCount = evidence?['retry_count'] ?? 0;
+    final lastError = evidence?['last_error'] ?? '';
+    final values = <String, Object?>{
+      'entity_server_id': entityServerId,
+      'operation': operation,
+      'payload': payload == null ? null : jsonEncode(payload),
+      'retry_count': retryCount,
+      'last_error': lastError,
+      'updated_at': now,
+    };
+    if (existing.isNotEmpty && operation != 'create') {
+      await txn.update('sync_queue', values,
+          where: 'id = ?', whereArgs: [existing.first['id']]);
+    } else {
+      await txn.insert('sync_queue', {
+        'entity_type': entityType,
+        'entity_local_id': entityLocalId,
+        ...values,
+        'created_at': now,
+      });
+    }
 
-    await db.transaction((txn) async {
-      final existing = await txn.query(
-        'sync_queue',
-        where: 'entity_type = ? AND entity_local_id = ?',
-        whereArgs: [entityType, entityLocalId],
-        orderBy: 'id DESC',
+    if (await _hasColumn(txn, entityType, 'sync_status')) {
+      await txn.update(
+        entityType,
+        {
+          'sync_status': preserve ? 'conflict' :
+              entityType == 'habit_logs' && operation == 'delete'
+                  ? 'pending_delete' : 'pending',
+          'version': await _currentVersion(txn, entityType, entityLocalId) + 1,
+          'last_modified': now,
+          'device_id': deviceId,
+        },
+        where: 'id = ?',
+        whereArgs: [entityLocalId],
       );
-      final uncertain = existing.where((row) =>
-          _hasUnconfirmedWrite(row['last_error'] as String? ?? ''));
-      final preserve = !replaceUnknown && uncertain.isNotEmpty;
-      final evidence = preserve ? uncertain.first : null;
-      final retryCount = evidence?['retry_count'] ?? 0;
-      final lastError = evidence?['last_error'] ?? '';
-      final values = <String, Object?>{
-        'entity_server_id': entityServerId,
-        'operation': operation,
-        'payload': payload == null ? null : jsonEncode(payload),
-        'retry_count': retryCount,
-        'last_error': lastError,
-        'updated_at': now,
-      };
-      if (existing.isNotEmpty && operation != 'create') {
-        await txn.update('sync_queue', values,
-            where: 'id = ?', whereArgs: [existing.first['id']]);
-      } else {
-        await txn.insert('sync_queue', {
-          'entity_type': entityType,
-          'entity_local_id': entityLocalId,
-          ...values,
-          'created_at': now,
-        });
-      }
-
-      if (await _hasColumn(txn, entityType, 'sync_status')) {
-        await txn.update(
-          entityType,
-          {
-            'sync_status': preserve ? 'conflict' : 'pending',
-            'version': await _currentVersion(txn, entityType, entityLocalId) + 1,
-            'last_modified': now,
-            'device_id': _deviceId,
-          },
-          where: 'id = ?',
-          whereArgs: [entityLocalId],
-        );
-      }
-    });
-    _pendingCount = await _getQueueCount();
-    notifyListeners();
+    }
   }
 
   Future<bool> manualSync() =>
@@ -1751,6 +1797,9 @@ class SyncService extends ChangeNotifier {
               "AND i.intent = 'completion')"
           : '';
       final status = local['sync_status'] as String? ?? 'synced';
+      if (status == 'pending_delete' && table == 'habit_logs') {
+        return local['id'] as int;
+      }
       if (status == 'pending' || status == 'conflict') {
         if (await _hasColumn(db, table, 'sync_status')) {
           await db.update(
