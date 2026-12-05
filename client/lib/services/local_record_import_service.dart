@@ -158,6 +158,26 @@ class LocalRecordImportService {
         source['revision'] as int, parsed);
   }
 
+  /// Read-only lookup for uncertain receipts. A found row is not proof that
+  /// this particular import succeeded; show its current identity/version.
+  Future<({String status, RecordKind? kind, int? id, int? sourceRevision})>
+      inspect(LocalRecordImportPlan plan, int index) async {
+    if (!_isLocal() || !identical(plan._owner, _owner) || _executing ||
+        index < 0 || index >= plan.items.length) {
+      throw StateError('导入计划或数据模式已变化');
+    }
+    try {
+      final result = await _repo.readExternal(plan.sourceId, plan.items[index].externalId);
+      if (!_isLocal()) throw StateError('数据模式已变化');
+      return (status: result.status, kind: result.kind,
+        id: result.record['id'] as int,
+        sourceRevision: result.record['source_revision'] as int);
+    } on RecordException catch (e) {
+      if (e.code != RecordFailure.notFound || !_isLocal()) rethrow;
+      return (status: 'not_found', kind: null, id: null, sourceRevision: null);
+    }
+  }
+
   Future<List<LocalRecordImportOutcome>> execute(
       LocalRecordImportPlan plan, {required bool confirmed}) async {
     if (!confirmed || !identical(plan._owner, _owner) || _executing || !_isLocal()) {
