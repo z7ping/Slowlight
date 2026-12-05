@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { Command } from 'commander';
-import { apiRoutes, routeCommand, routePath } from '../dist/routes.js';
+import { apiRoutes, stagedRecordRoutes, availableApiRoutes, routeCommand, routePath } from '../dist/routes.js';
 import { registerApiCommands } from '../dist/api_commands.js';
-import { mcpRoutes, additionalMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
+import { mcpRoutes, additionalMcpRoutes, stagedRecordMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
 
 test('every registered server HTTP route has exactly one CLI command and the correct auth mode', () => {
   const go = readFileSync(new URL('../../server/cmd/main.go', import.meta.url), 'utf8');
@@ -72,7 +72,7 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   const run = (args, input = '', extra = {}) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['dist/index.js', ...args], {
       env: { ...process.env, SLOWLIGHT_URL: url + '/api', SLOWLIGHT_SESSION_TOKEN: 'session-test',
-        SLOWLIGHT_TOKEN: 'sl_int_test', ...extra },
+        SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_RECORDS_PREVIEW: '', ...extra },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '', err = '';
@@ -136,13 +136,15 @@ test('full commands preserve method, query, JSON body, auth and actual response'
 
 test('MCP scopes and tool names cover precisely the explicitly authorized routes', () => {
   const source = readFileSync(new URL('../../server/internal/handler/integration_token.go', import.meta.url), 'utf8');
-  const declared = [...source.matchAll(/"(mcp:[^"]+)":\s*true/g)].map(m => m[1]).sort();
-  const scopes = [...new Set(additionalMcpRoutes.map(r => r.mcpScope))].sort();
+  const declared = [...source.matchAll(/"(mcp:[^"]+)":\s*true/g)].map(m => m[1]);
+  if (source.includes('ScopeRecordIngest: true')) declared.push('mcp:records:ingest');
+  declared.sort();
+  const scopes = [...new Set([...additionalMcpRoutes, ...stagedRecordMcpRoutes].map(r => r.mcpScope))].sort();
   assert.deepEqual(scopes, declared);
   assert.equal(mcpRoutes.length, apiRoutes.filter(r => r.auth === 'business').length);
   assert.equal(new Set(mcpRoutes.map(mcpToolName)).size, mcpRoutes.length);
   assert.ok(mcpRoutes.every(r => !new RegExp('^/api/(auth|sync|migration|integration|caldav|webhooks|feishu)(/|$)').test(r.path)));
-  for (const route of additionalMcpRoutes) {
+  for (const route of [...additionalMcpRoutes, ...stagedRecordMcpRoutes]) {
     const def = mcpRouteDefinition(route);
     assert.equal(def.annotations.readOnlyHint, route.method === 'GET');
     assert.ok(def.description.includes(route.mcpScope));
@@ -151,7 +153,7 @@ test('MCP scopes and tool names cover precisely the explicitly authorized routes
 });
 
 test('every MCP response contract rejects missing or malformed receipts', () => {
-  for (const route of additionalMcpRoutes) {
+  for (const route of [...additionalMcpRoutes, ...stagedRecordMcpRoutes]) {
     const definition = mcpRouteDefinition(route);
     assert.equal(definition.outputSchema.safeParse({status: 200, body: 'not a JSON object or list'}).success, false, definition.name);
     assert.equal(definition.outputSchema.safeParse({status: 200}).success, false, definition.name);
@@ -166,4 +168,24 @@ test('every MCP response contract rejects missing or malformed receipts', () => 
   const task = { id: 1, title: 'sample', is_completed: false, extra: 'preserved' };
   assert.deepEqual(definition('tasks_get').outputSchema.parse({status: 200, body: task}).body, task);
   assert.equal(definition('habits_list').outputSchema.safeParse({status: 200, body: null}).success, true);
+});
+
+test('record preview preserves live catalog and restricts MCP to six staged tools', () => {
+  assert.equal(availableApiRoutes({}).length, apiRoutes.length);
+  assert.equal(availableApiRoutes({SLOWLIGHT_RECORDS_PREVIEW:'1'}).length, apiRoutes.length+25);
+  assert.equal(stagedRecordRoutes.length,25);
+  assert.equal(stagedRecordMcpRoutes.length,6);
+  const names=availableApiRoutes({SLOWLIGHT_RECORDS_PREVIEW:'1'}).map(route=>{
+    const {group,action}=routeCommand(route);return group+' '+action;
+  });
+  assert.equal(new Set(names).size,names.length);
+  assert.ok(stagedRecordMcpRoutes.every(r=>r.auth==='business'&&!r.path.endsWith('/import')));
+  const lookup=mcpRouteDefinition(stagedRecordMcpRoutes.find(r=>r.mcpScope==='mcp:records:ingest'&&r.method==='GET'));
+  assert.equal(lookup.inputSchema.safeParse({id:1}).success,false);
+  assert.equal(lookup.inputSchema.safeParse({id:1,query:{external_id:'a/b'}}).success,true);
+  const write=mcpRouteDefinition(stagedRecordMcpRoutes.find(r=>r.method==='PUT'));
+  const body={kind:'summary',external_id:'x',type_id:1,title:'result',period_start:'2026-01-01',period_end:'2026-01-01',content_markdown:'body'};
+  assert.equal(write.inputSchema.safeParse({id:1,body}).success,false);
+  assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body}).success,true);
+  assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body:{...body,user_id:99}}).success,false);
 });

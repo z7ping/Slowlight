@@ -1,7 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/db/record_schema.dart';
 import 'package:slowlight/models/record_draft.dart';
 import 'package:slowlight/repositories/local_record_repository.dart';
+import 'package:slowlight/services/local_record_import_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Matcher failure(RecordFailure code) =>
@@ -37,6 +41,50 @@ void main() {
       int? typeId}) => RecordDraft(
     typeId: typeId ?? outputType, title: title, occurredDate: today, tagIds: tags,
   );
+
+  test('local file import requires confirmed plan and preserves item outcomes', () async {
+    var local = true;
+    final service = LocalRecordImportService.forTest(repo, () => local);
+    final sourceId = (await repo.saveSource(name: 'import source'))['id'] as int;
+    Map<String, Object?> item(String key, String title) => {
+      'kind': 'output', 'external_id': key, 'type_id': outputType,
+      'title': title, 'occurred_date': today,
+    };
+    Uint8List bytes(List<Map<String, Object?>> items) =>
+        Uint8List.fromList(utf8.encode(jsonEncode({'items': items})));
+    final plan = await service.prepare(bytes([
+      item('a', 'first'),
+      {...item('b', 'missing type'), 'type_id': 999999},
+      item('a', 'changed'),
+      item('c', 'last'),
+    ]), sourceId: sourceId);
+    expect(plan.sourceName, 'import source');
+    expect(plan.items, hasLength(4));
+    expect(await db.query('output_records'), isEmpty);
+    await expectLater(service.execute(plan, confirmed: false), throwsStateError);
+    expect(await db.query('output_records'), isEmpty);
+    final result = await service.execute(plan, confirmed: true);
+    expect(result.map((row) => row.status),
+        ['created', 'failed', 'failed', 'created']);
+    expect(result[1].code, 'notFound');
+    expect(result[2].code, 'conflict');
+    final again = await service.execute(plan, confirmed: true);
+    expect(again[0].status, 'unchanged');
+    expect(again[0].recordId, result[0].recordId);
+    expect(await db.query('output_records'), hasLength(2));
+    await expectLater(service.prepare(bytes([
+      {...item('bad', 'invalid'), 'source_id': 999},
+    ]), sourceId: sourceId), failure(RecordFailure.invalid));
+    await expectLater(service.prepare(bytes(List.generate(101,
+        (i) => item('item-$i', 'result'))), sourceId: sourceId),
+        failure(RecordFailure.invalid));
+    local = false;
+    await expectLater(service.execute(plan, confirmed: true), throwsStateError);
+    local = true;
+    await repo.saveSource(name: 'renamed', id: sourceId, expected: 1);
+    await expectLater(service.execute(plan, confirmed: true), throwsStateError);
+    expect(await db.query('output_records'), hasLength(2));
+  });
 
   test('legacy migration rejects record domain data, including unused configuration', () async {
     // Setup creates unused types: configuration alone must prevent omission.
