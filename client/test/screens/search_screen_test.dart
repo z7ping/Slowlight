@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/models/habit.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/record_repository.dart';
 import 'package:slowlight/models/reflection_entry.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/models/todo_list.dart';
@@ -14,6 +16,53 @@ import 'package:slowlight/screens/search_screen.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('P3.3 searches outputs and summaries independently and loads more', (tester) async {
+    RecordListItem row(RecordKind kind, int id) => (
+      kind: kind, id: id, scope: 'local', title: '记录 $id',
+      day: '2026-08-21', instant: '', typeName: '分类',
+      sourceName: '', syncStatus: 'synced',
+    );
+    await tester.pumpWidget(buildFxTestHost(
+      home: SearchScreen(
+        sourceLoaders: (
+          tasks: (_) async => <Task>[],
+          habits: () async => <Habit>[],
+          reflections: () async => <ReflectionEntry>[],
+          lists: () async => <TodoList>[],
+        ),
+        recordLoader: (String query, {RecordKind? kind, String? beforeDay,
+            int? beforeId}) async {
+          expect(query, '记录');
+          if (kind == null) {
+            return (rows: [row(RecordKind.output, 7), row(RecordKind.summary, 7)],
+                incomplete: {RecordKind.output});
+          }
+          expect(kind, RecordKind.output);
+          expect(beforeDay, '2026-08-21');
+          expect(beforeId, 7);
+          return (rows: [row(RecordKind.output, 6)], incomplete: <RecordKind>{});
+        },
+      ),
+    ));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText).first, '记录');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('成果 · 已载入 1 条'), findsOneWidget);
+    expect(find.text('总结 · 1 条'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-output-7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-summary-7')), findsOneWidget);
+    final more = find.byKey(const ValueKey('search-output-more'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('search-output-6')), findsOneWidget);
+    expect(find.text('成果 · 2 条'), findsOneWidget);
+    expect(more, findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P09 搜索观察/回应结果分别传递原始记录', (tester) async {
     final observation = ReflectionEntry(
       id: 912,
