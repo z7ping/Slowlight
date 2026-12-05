@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -259,4 +260,75 @@ func (h *TaskHandler) writeTaskListJSON(c *gin.Context, tasks []model.Task) {
 		return
 	}
 	c.JSON(http.StatusOK, tasks)
+}
+
+func loadLegacyHierarchyChild(tx *gorm.DB, userID, parentID, alias uint) (model.Task, error) {
+	if _, err := loadHierarchyTask(tx, userID, parentID); err != nil {
+		return model.Task{}, err
+	}
+	var child model.Task
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND parent_task_id = ? AND legacy_subtask_id = ?", userID, parentID, alias).
+		First(&child).Error
+	return child, err
+}
+
+func createLegacyHierarchyChild(db *gorm.DB, userID uint, source model.Subtask) (model.Subtask, error) {
+	var view model.Subtask
+	err := withTaskHierarchyTx(db, userID, func(tx *gorm.DB) error {
+		parent, err := loadHierarchyTask(tx, userID, source.TaskID)
+		if err != nil {
+			return err
+		}
+		child := model.Task{UserID: userID, ListID: parent.ListID, Title: source.Title, SortOrder: source.SortOrder}
+		if err := createHierarchyTask(tx, &child, &parent.ID); err != nil {
+			return err
+		}
+		if source.IsCompleted {
+			handler := TaskHandler{DB: tx}
+			if err := handler.applyTaskCompletion(tx, &child, userID, false, true, time.Now().UTC().Truncate(time.Microsecond), errTaskHierarchyConflict); err != nil {
+				return err
+			}
+		}
+		var ok bool
+		view, ok = child.LegacySubtaskView(userID, parent.ID)
+		if !ok {
+			return errTaskHierarchyConflict
+		}
+		return nil
+	})
+	return view, err
+}
+
+func mutateLegacyHierarchyChild(db *gorm.DB, userID, parentID, alias uint, update func(model.Subtask) map[string]interface{}) (model.Subtask, error) {
+	var view model.Subtask
+	err := withTaskHierarchyTx(db, userID, func(tx *gorm.DB) error {
+		child, err := loadLegacyHierarchyChild(tx, userID, parentID, alias)
+		if err != nil {
+			return err
+		}
+		before, ok := child.LegacySubtaskView(userID, parentID)
+		if !ok {
+			return errTaskHierarchyConflict
+		}
+		fields := update(before)
+		desired, completionProvided := fields["is_completed"].(bool)
+		delete(fields, "is_completed")
+		child, err = updateHierarchyTask(tx, userID, child.ID, fields, false, nil, nil)
+		if err != nil {
+			return err
+		}
+		if completionProvided && desired != child.IsCompleted {
+			handler := TaskHandler{DB: tx}
+			if err := handler.applyTaskCompletion(tx, &child, userID, child.IsCompleted, desired, time.Now().UTC().Truncate(time.Microsecond), errTaskHierarchyConflict); err != nil {
+				return err
+			}
+		}
+		view, ok = child.LegacySubtaskView(userID, parentID)
+		if !ok {
+			return errTaskHierarchyConflict
+		}
+		return nil
+	})
+	return view, err
 }

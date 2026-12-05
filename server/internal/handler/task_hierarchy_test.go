@@ -141,3 +141,67 @@ func TestHierarchyTaskHTTPContract(t *testing.T) {
 		t.Fatalf("child not preserved: %+v %v", current, err)
 	}
 }
+
+func TestHierarchyLegacyHTTPUsesSingleTaskAuthority(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	legacyHandler := NewSubtaskHandler(db)
+	legacyHandler.hierarchyEnabled = true
+	router := newSubtaskRouter(legacyHandler, user.ID)
+	base := "/tasks/" + itoa(parent.ID) + "/subtasks"
+	request := func(method, path string, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	w := request(http.MethodPost, base, `{"title":"legacy child","sort_order":4}`)
+	var view model.Subtask
+	if err := json.Unmarshal(w.Body.Bytes(), &view); w.Code != http.StatusCreated || err != nil || view.ID == 0 {
+		t.Fatalf("legacy create: %d %s %v", w.Code, w.Body.String(), err)
+	}
+	var child model.Task
+	if err := db.Where("user_id = ? AND legacy_subtask_id = ?", user.ID, view.ID).First(&child).Error; err != nil {
+		t.Fatal(err)
+	}
+	var oldRows int64
+	if err := db.Model(&model.Subtask{}).Where("task_id = ?", parent.ID).Count(&oldRows).Error; err != nil || oldRows != 0 {
+		t.Fatal("legacy adapter wrote a second authority")
+	}
+	path := base + "/" + itoa(view.ID)
+	w = request(http.MethodPut, path, `{"is_completed":true,"sort_order":0}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy completion: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.First(&child, child.ID).Error; err != nil || !child.IsCompleted || child.CompletedAt == nil || child.SortOrder != 0 {
+		t.Fatalf("legacy update not reflected in task: %+v %v", child, err)
+	}
+	var facts int64
+	if err := db.Model(&model.BehaviorEvent{}).Where("user_id = ? AND entity_type = ? AND entity_id = ? AND event_type = ?", user.ID, "task", child.ID, "task_completed").Count(&facts).Error; err != nil || facts != 1 {
+		t.Fatalf("completion facts: %d %v", facts, err)
+	}
+	w = request(http.MethodPatch, path+"/complete", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy undo: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.Model(&model.BehaviorEvent{}).Where("user_id = ? AND entity_type = ? AND entity_id = ? AND event_type = ?", user.ID, "task", child.ID, "task_completed").Count(&facts).Error; err != nil || facts != 0 {
+		t.Fatalf("undo facts: %d %v", facts, err)
+	}
+	handler.hierarchyEnabled = true
+	taskRouter := newTaskRouter(handler, user.ID)
+	w = httptest.NewRecorder()
+	taskRouter.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks/"+itoa(parent.ID), nil))
+	var detail model.Task
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); w.Code != http.StatusOK || err != nil || len(detail.Subtasks) != 1 || detail.Subtasks[0].ID != view.ID {
+		t.Fatalf("task detail legacy projection: %d %s %v", w.Code, w.Body.String(), err)
+	}
+	w = request(http.MethodDelete, path, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy delete: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.First(&child, child.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("legacy deletion did not remove task: %v", err)
+	}
+}
