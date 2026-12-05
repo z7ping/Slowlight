@@ -1,0 +1,523 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../models/actual_rest.dart';
+import '../../models/record_draft.dart';
+import '../../models/review_overview.dart';
+import '../../models/review_timeline.dart';
+import '../../models/review_window.dart';
+import '../../models/tag.dart';
+import '../../repositories/record_repository.dart';
+import '../../services/api/review_api.dart';
+import '../../services/data_mode_manager.dart';
+import '../../ui/fx.dart';
+import '../../utils/local_time_boundary.dart';
+import '../record_dialogs.dart';
+import '../timeline_type_label.dart';
+import 'review_timeline_item.dart';
+
+/// Six-period fact workspace. A selection never consumes a response from
+/// another period/filter/account. The existing response tools are retained
+/// by the host until the period-scoped response contract is ready.
+class ReviewPeriodWorkspace extends StatefulWidget {
+  const ReviewPeriodWorkspace({
+    super.key,required this.onOpenRelated, this.onRecordsChanged,
+    this.refreshTick=0,this.active=true,
+    this.resolveWindow=ReviewApi.resolveWindow,
+    this.loadOverview=ReviewApi.getOverview,
+    this.openTimeline=ReviewApi.openTimeline,
+    this.loadPage=ReviewApi.getTimelinePage,
+    this.loadTags=ReviewApi.getWindowTags,
+  });
+
+  final ValueChanged<String> onOpenRelated;
+  final VoidCallback? onRecordsChanged;
+  final int refreshTick;
+  final bool active;
+  final Future<ReviewWindow> Function(ReviewPeriod,{DateTime? now,String? customStart,String? customEnd}) resolveWindow;
+  final Future<ReviewOverview> Function(ReviewWindow) loadOverview;
+  final Future<ReviewTimelineSelection> Function(ReviewWindow,{String? kind,int? tagId}) openTimeline;
+  final Future<ReviewTimelinePage> Function(ReviewTimelineSelection,{int limit,ReviewTimelineCursor? before}) loadPage;
+  final Future<List<Tag>> Function(ReviewWindow) loadTags;
+
+  @override
+  State<ReviewPeriodWorkspace> createState()=>_ReviewPeriodWorkspaceState();
+}
+
+class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
+  static const _labels=['今天','本周','本月','季度','年度','自定义'];
+  static const _metrics=[
+    ('task_completed','完成任务'),('habit_checked','习惯记录'),
+    ('session_ended','专注时长'),('rest','休息时长'),
+    ('output','成果'),('observation','观察记录'),
+  ];
+  ReviewPeriod _period=ReviewPeriod.today;
+  String? _customStart,_customEnd,_kind;
+  int? _tagId;
+  ReviewWindow? _window;
+  ReviewOverview? _overview;
+  ReviewTimelineSelection? _selection;
+  ReviewTimelineCursor? _next;
+  List<ReviewFact> _rows=const [];
+  List<Tag> _tags=const [];
+  int _epoch=0,_timelineEpoch=0;
+  bool _resolving=true,_overviewLoading=true,_timelineLoading=true,_tagLoading=true;
+  bool _overviewFailed=false,_timelineFailed=false,_tagsFailed=false,_partial=false;
+  bool _pageLoading=false,_pageFailed=false,_dirty=false,_picking=false,_detailBusy=false;
+  bool _resolvedPage=false;
+  final _scroll=ScrollController();
+
+  bool _current(int version)=>mounted&&version==_epoch;
+  bool _currentPage(int version,int pageVersion)=>_current(version)&&pageVersion==_timelineEpoch;
+
+  @override
+  void initState(){
+    super.initState();
+    DataModeManager().addListener(_modeChanged);
+    if(widget.active)unawaited(_reload(reset:true));
+    else _dirty=true;
+  }
+
+  @override
+  void didUpdateWidget(covariant ReviewPeriodWorkspace oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(widget.refreshTick!=oldWidget.refreshTick)_dirty=true;
+    if(widget.active&&_dirty)unawaited(_reload());
+  }
+
+  void _modeChanged(){
+    if(!mounted)return;
+    // Clear old data immediately, even while the review destination is hidden.
+    _epoch++;
+    _timelineEpoch++;
+    setState((){
+      _window=null;_overview=null;_selection=null;_next=null;_rows=const [];
+      _tags=const [];_kind=null;_tagId=null;_resolvedPage=false;_dirty=true;
+      _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
+    });
+    if(widget.active)unawaited(_reload(reset:true));
+  }
+
+  @override
+  void dispose(){
+    _epoch++;_timelineEpoch++;
+    DataModeManager().removeListener(_modeChanged);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool _sameWindow(ReviewWindow a,ReviewWindow b)=>
+      a.period==b.period&&a.accountId==b.accountId&&a.accountTimezone==b.accountTimezone&&
+      a.firstDay==b.firstDay&&a.untilDay==b.untilDay&&
+      a.utcRange.startUtc==b.utcRange.startUtc&&a.utcRange.endUtc==b.utcRange.endUtc;
+
+  Future<void> _reload({bool reset=false}) async {
+    if(!mounted)return;
+    final version=++_epoch;
+    _timelineEpoch++;
+    _dirty=false;
+    setState((){
+      _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
+      _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;
+      _selection=null;_next=null;_pageLoading=false;
+      if(reset){
+        _window=null;_overview=null;_rows=const [];_resolvedPage=false;_partial=false;
+        _kind=null;_tagId=null;_tags=const [];
+      }
+    });
+    final ReviewWindow window;
+    try{
+      window=await widget.resolveWindow(_period,customStart:_customStart,customEnd:_customEnd);
+    }catch(_){
+      if(_current(version))setState((){
+        _resolving=false;_overviewLoading=false;_timelineLoading=false;_tagLoading=false;
+        _overviewFailed=true;_timelineFailed=true;_tagsFailed=true;
+        // Failed identity/window resolution is not permission to show a
+        // potentially different account's prior facts.
+        _window=null;_overview=null;_rows=const [];_tags=const [];_tagId=null;_resolvedPage=false;
+      });
+      return;
+    }
+    if(!_current(version))return;
+    setState((){
+      if(_window==null||!_sameWindow(_window!,window)){
+        _overview=null;_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
+      }
+      _window=window;_resolving=false;
+    });
+    // Independent sources: a failed tag read or timeline never blocks the
+    // confirmed overview. On refresh the previous same-window data stays.
+    await Future.wait<void>([
+      _readOverview(version,window),
+      _readFirstPage(version,window),
+      _readTags(version,window),
+    ]);
+  }
+
+  Future<void> _readOverview(int version,ReviewWindow window) async {
+    try{
+      final value=await widget.loadOverview(window);
+      if(!_current(version))return;
+      setState(()=>_overview=value);
+    }catch(_){
+      if(_current(version))setState(()=>_overviewFailed=true);
+    }finally{
+      if(_current(version))setState(()=>_overviewLoading=false);
+    }
+  }
+
+  Future<void> _readTags(int version,ReviewWindow window) async {
+    try{
+      final tags=await widget.loadTags(window);
+      if(!_current(version))return;
+      final removed=_tagId!=null&&!tags.any((tag)=>tag.id==_tagId);
+      setState((){
+        _tags=tags;
+        if(removed){_tagId=null;_rows=const [];_resolvedPage=false;_partial=false;}
+      });
+      if(removed)await _readFirstPage(version,window);
+    }catch(_){
+      if(_current(version))setState(()=>_tagsFailed=true);
+    }finally{
+      if(_current(version))setState(()=>_tagLoading=false);
+    }
+  }
+
+  Future<void> _readFirstPage(int version,ReviewWindow window) async {
+    final pageVersion=++_timelineEpoch;
+    setState((){
+      _timelineLoading=true;_timelineFailed=false;_pageFailed=false;
+      _pageLoading=false;_selection=null;_next=null;
+    });
+    try{
+      final selection=await widget.openTimeline(window,kind:_kind,tagId:_tagId);
+      if(!_currentPage(version,pageVersion))return;
+      final page=await widget.loadPage(selection,limit:_period==ReviewPeriod.today?40:8);
+      if(!_currentPage(version,pageVersion))return;
+      setState((){
+        _selection=selection;_rows=page.items;_next=page.next;
+        _partial=page.partial;_resolvedPage=true;
+      });
+    }catch(_){
+      if(_currentPage(version,pageVersion))setState(()=>_timelineFailed=true);
+    }finally{
+      if(_currentPage(version,pageVersion))setState(()=>_timelineLoading=false);
+    }
+  }
+
+  Future<void> _filter({required String? kind,required int? tag}) async {
+    final window=_window;
+    if(window==null||_resolving||(_kind==kind&&_tagId==tag))return;
+    setState((){
+      _kind=kind;_tagId=tag;_rows=const [];_resolvedPage=false;
+      _partial=false;_next=null;_selection=null;_pageFailed=false;
+    });
+    await _readFirstPage(_epoch,window);
+  }
+
+  Future<void> _more() async {
+    final selection=_selection,before=_next;
+    if(selection==null||before==null||_pageLoading||_timelineLoading)return;
+    final version=_epoch,pageVersion=_timelineEpoch;
+    setState(()=>{_pageLoading=true,_pageFailed=false});
+    try{
+      final page=await widget.loadPage(selection,limit:40,before:before);
+      if(!_currentPage(version,pageVersion))return;
+      final ids=_rows.map((row)=>row.identity).toSet();
+      final appended=page.items.where((row)=>ids.add(row.identity)).toList();
+      setState((){
+        _rows=[..._rows,...appended];_next=page.next;
+        _partial=_partial||page.partial||appended.length!=page.items.length;
+      });
+    }catch(_){
+      if(_currentPage(version,pageVersion))setState(()=>_pageFailed=true);
+    }finally{
+      if(_currentPage(version,pageVersion))setState(()=>_pageLoading=false);
+    }
+  }
+
+  Future<void> _choosePeriod(int index) async {
+    if(_picking)return;
+    final period=ReviewPeriod.values[index];
+    if(period==ReviewPeriod.custom){
+      final version=_epoch;
+      setState(()=>_picking=true);
+      try{
+        final w=_window;
+        final initial=DateTime.parse(_customStart??w?.firstDay??LocalTimeBoundary.dateKey(DateTime.now()));
+        final start=await showFxDatePicker(context:context,initialDate:initial,
+          firstDate:DateTime(1),lastDate:DateTime(9998,12,31),title:'选择起始日');
+        if(start==null||!_current(version)||!widget.active)return;
+        final endInitial=DateTime.parse(_customEnd??w?.lastDay??LocalTimeBoundary.dateKey(start));
+        final maxEnd=DateTime(start.year,start.month,start.day+ReviewWindow.maxDays-1);
+        final end=await showFxDatePicker(context:context,initialDate:endInitial,
+          firstDate:start,lastDate:maxEnd.isAfter(DateTime(9998,12,31))?DateTime(9998,12,31):maxEnd,
+          title:'选择结束日（最多 366 天）');
+        if(end==null||!_current(version)||!widget.active)return;
+        _customStart=LocalTimeBoundary.dateKey(start);
+        _customEnd=LocalTimeBoundary.dateKey(end);
+      }finally{
+        if(mounted)setState(()=>_picking=false);
+      }
+    }else if(period==_period){
+      return;
+    }
+    if(!mounted)return;
+    setState(()=>_period=period);
+    if(_scroll.hasClients)_scroll.jumpTo(0);
+    await _reload(reset:true);
+  }
+
+  Future<void> _openRecord(ReviewFact row) async {
+    if(_detailBusy||_timelineLoading||_timelineFailed)return;
+    final version=_epoch,pageVersion=_timelineEpoch;
+    _detailBusy=true;
+    try{
+      final kind=row.kind=='output'?RecordKind.output:RecordKind.summary;
+      final repo=await RecordRepository.open();
+      final id=await repo.resolveReviewRecordId(kind,row.id,
+          expectedScope:row.scope,serverIdentity:row.serverIdentity);
+      if(!_currentPage(version,pageVersion)||!widget.active)return;
+      if(id==null)throw StateError('记录详情尚未同步');
+      final changed=await RecordDialogs.detail(context,kind,id,expectedScope:row.scope);
+      if(!_current(version))return;
+      if(changed){
+        if(widget.onRecordsChanged!=null){widget.onRecordsChanged!();}
+        else{await _reload();}
+      }
+    }catch(_){
+      if(_currentPage(version,pageVersion)&&widget.active){
+        FxNotice.showContent(context,const Text('记录详情未确认，请同步后重试'),variant:FxNoticeVariant.warning);
+      }
+    }finally{_detailBusy=false;}
+  }
+
+  String _coverageLabel(ReviewCoverage c)=>switch(c){
+    ReviewCoverage.confirmed=>'',
+    ReviewCoverage.partial=>'部分记录',
+    ReviewCoverage.unavailable=>'待核对',
+    ReviewCoverage.notEnabled=>'未开放',
+    ReviewCoverage.protocolOnly=>'新协议记录',
+  };
+
+  ReviewMeasure _measure(String kind)=>_overview?.measure(kind)??const ReviewMeasure.unavailable();
+  String _value(String kind){
+    final m=_measure(kind);
+    if(m.count==null)return '—';
+    if(kind=='rest'||kind=='session_ended')return ActualRest.formatDuration(m.seconds!);
+    return '${m.count}';
+  }
+
+  Widget _quiet(String value)=>Text(value,style:SlowlightTypography.caption(context).copyWith(
+    color:Theme.of(context).colorScheme.onSurfaceVariant));
+  Widget _action(String label,FutureOr<void> Function()? onPressed,{Key? key})=>FxButton(
+    key:key,label:label,variant:FxButtonVariant.link,size:FxButtonSize.sm,onPressed:onPressed);
+
+  Widget _header(){
+    final w=_window;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,
+        crossAxisAlignment:WrapCrossAlignment.center,children:[
+          Text(w==null?'读取周期范围':w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}',
+            style:SlowlightTypography.cardTitle(context)),
+          _quiet('回看事实，留下自己的理解'),
+          _action('刷新',_resolving?null:()=>_reload(),key:const ValueKey('review.period.refresh')),
+        ]),
+      const SizedBox(height:SlowlightSpacing.md),
+      FxSegmented(labels:_labels,selectedIndex:_period.index,expanded:false,
+        itemKeys:[for(final p in ReviewPeriod.values)ValueKey('review.period.${p.name}')],
+        onChanged:(i)=>unawaited(_choosePeriod(i))),
+      if(w?.includesFuture??false)_quiet('包含尚未发生的日期，不生成上一期对照。'),
+    ]);
+  }
+
+  Widget _overviewPanel(){
+    if(_overview==null&&_overviewLoading){
+      return const FxSkeletonGroup(child:FxCard(expanded:true,child:FxResponsiveFormGrid(
+        minColumnWidth:96,maxColumns:6,children:[
+          for(var i=0;i<6;i++)FxSkeleton(height:42),
+        ])));
+    }
+    final mobile=SlowlightPlatformDensity.usesMobileTouchTargets;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      FxSectionHeader(title:_period==ReviewPeriod.today?'今日概况':'本期概况'),
+      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          FxResponsiveFormGrid(minColumnWidth:92,maxColumns:mobile?3:6,
+            horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
+            children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
+          if(_overviewLoading)_quiet('正在刷新，以上为上次数据。'),
+          if(_overviewFailed)_quiet('概况读取未确认，保留同周期的上次数据。'),
+          if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_measure(k).comparable))
+            _quiet('部分来源未确认；— 不代表 0。云端休息仅含新协议记录。'),
+        ])),
+    ]);
+  }
+
+  Widget _metric(String kind,String label){
+    final selected=_kind==kind;
+    final coverage=_coverageLabel(_measure(kind).coverage);
+    final displayLabel=coverage.isEmpty?label:'$label · $coverage';
+    return Semantics(button:true,selected:selected,label:'$displayLabel ${_value(kind)}',
+      child:FxInkWell(
+        key:ValueKey('review.period.metric.$kind'),
+        onTap:_window==null||_resolving?null:()=>unawaited(_filter(kind:selected?null:kind,tag:_tagId)),
+        borderRadius:BorderRadius.circular(SlowlightRadius.md),
+        child:ConstrainedBox(constraints:BoxConstraints(minHeight:SlowlightPlatformDensity.inputMinHeight),
+          child:FxStatCell(value:_value(kind),label:displayLabel,
+            backgroundColor:selected?Theme.of(context).colorScheme.primary.withValues(alpha:.08):Colors.transparent,
+            padding:const EdgeInsets.all(SlowlightSpacing.md))),
+      ));
+  }
+
+  Widget _filters(){
+    final tagIds=_tags.map((t)=>t.id).toSet();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':'已载入 ${_rows.length} 条',
+        trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null),
+      FxSegmented(labels:['全部',for(final kind in ReviewTimelineSelection.kinds)TimelineTypeLabel.labelFor(kind)],
+        selectedIndex:_kind==null?0:ReviewTimelineSelection.kinds.indexOf(_kind!)+1,
+        onChanged:(i)=>unawaited(_filter(kind:i==0?null:ReviewTimelineSelection.kinds[i-1],tag:_tagId))),
+      const SizedBox(height:SlowlightSpacing.md),
+      FxSelect<int>(key:const ValueKey('review.period.tag'),value:_tagId??0,
+        options:[const FxSelectOption(value:0,label:'全部标签'),
+          for(final tag in _tags)FxSelectOption(value:tag.id,label:tag.name),
+          if(_tagId!=null&&!tagIds.contains(_tagId))FxSelectOption(value:_tagId!,label:'标签待核对')],
+        enabled:!_tagLoading&&!_tagsFailed&&!_resolving&&_window!=null,
+        onChanged:(v)=>unawaited(_filter(kind:_kind,tag:v==0?null:v))),
+      if(_tagsFailed)_action('标签读取失败，重试',_window==null?null:()=>_readTags(_epoch,_window!)),
+      if(_tagId!=null&&_kind=='rest')_quiet('休息记录不关联标签。'),
+      const SizedBox(height:SlowlightSpacing.md),
+    ]);
+  }
+
+  Widget _row(ReviewFact fact){
+    final time=fact.calendarTime;
+    final clock=time==null?'—':'${time.hour.toString().padLeft(2,'0')}:${time.minute.toString().padLeft(2,'0')}';
+    final title=switch(fact.kind){
+      'session_ended'=>'专注 ${ActualRest.formatDuration(fact.durationSeconds)}',
+      'rest'=>'休息 ${ActualRest.formatDuration(fact.durationSeconds)}',
+      _=>fact.title,
+    };
+    final detail=[
+      if(fact.kind=='summary')'${fact.sourceDay} — ${fact.periodEnd}',
+      if(fact.typeName.isNotEmpty)fact.typeName,
+      if(fact.sourceName.isNotEmpty)fact.sourceName,
+    ].join(' · ');
+    final record=fact.kind=='output'||fact.kind=='summary';
+    return Padding(key:ValueKey(fact.identity),
+      padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        ReviewTimelineItem(color:TimelineTypeLabel.resolvedColor(context,fact.kind),
+          time:'${fact.day} $clock',title:title,note:detail.isEmpty?null:detail,
+          kind:fact.kind,compact:true),
+        if(record)Align(alignment:Alignment.centerRight,child:_action('查看详情',
+          _timelineLoading||_timelineFailed?null:()=>_openRecord(fact))),
+      ]));
+  }
+
+  bool get _extendedUnknown{
+    final selection=_selection;
+    if(selection==null)return false;
+    return selection.requestsExtended&&selection.extendedCoverage!=ReviewCoverage.confirmed;
+  }
+
+  Widget _timelineFooter(){
+    final unknown=_extendedUnknown||_partial||_timelineFailed||_timelineLoading||!_resolvedPage;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(_timelineLoading&&!_resolvedPage)
+        const FxSkeletonGroup(child:FxSkeletonList(kind:FxSkeletonRowKind.timeline,count:3)),
+      if(_timelineLoading&&_resolvedPage)_quiet('正在刷新，轨迹为上次数据。'),
+      if(_timelineFailed)_quiet('轨迹读取未确认，请重试。'),
+      if(_partial)_quiet('部分候选记录未确认，未将其作为事实展示。'),
+      if(_extendedUnknown)_quiet(switch(_selection!.extendedCoverage){
+        ReviewCoverage.notEnabled=>'云端扩展记录尚未开放。',
+        ReviewCoverage.unavailable=>'扩展事实暂不可读取。',
+        _=>'休息只包含新协议确认的记录，旧历史不自动补齐。',
+      }),
+      if(_rows.isEmpty&&!unknown&&_next==null)
+        const FxEmptyState(icon:LucideIcons.list,title:'没有符合条件的记录',subtitle:'当前周期与筛选已读取完成。',
+          padding:EdgeInsets.symmetric(vertical:SlowlightSpacing.page)),
+      if(_timelineFailed)_action('重新加载轨迹',_window==null?()=>_reload(reset:true):()=>_readFirstPage(_epoch,_window!)),
+      if(_next!=null)FxButton(key:const ValueKey('review.period.more'),
+        label:_pageLoading?'加载中…':_pageFailed?'重试下一页':'加载更多',
+        size:FxButtonSize.sm,variant:FxButtonVariant.outline,
+        onPressed:_pageLoading?null:_more),
+    ]);
+  }
+
+  Widget _related(){
+    final responseLabel=switch(_period){
+      ReviewPeriod.today=>'今日回应与问题',
+      ReviewPeriod.week=>'每周回顾与回应',
+      _=>'既有回应记录',
+    };
+    final responseTool=_period==ReviewPeriod.week?'weekly':'today';
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const FxSectionHeader(title:'复盘与改进'),
+      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          _quiet('本期总结 ${_value('summary')} 条 · ${_coverageLabel(_measure('summary').coverage)}'),
+          _quiet('总结作为复盘材料，不计作成果。'),
+          _action('查看本期总结',()=>_filter(kind:'summary',tag:null)),
+          const SizedBox(height:SlowlightSpacing.md),
+          _quiet('周期回应暂沿用原有入口；不将其他周期的回应冒充本期。'),
+          _action(responseLabel,()=>widget.onOpenRelated(responseTool)),
+        ])),
+      const SizedBox(height:SlowlightSpacing.xl),
+      const FxSectionHeader(title:'回顾相关工具'),
+      Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,children:[
+        for(final tool in [('stats','统计'),('weekly','每周回顾'),('rolling','近 30 天'),
+          ('distribution','时间分配'),('rest','休息回顾')])
+          _action(tool.$2,()=>widget.onOpenRelated(tool.$1)),
+      ]),
+    ]);
+  }
+
+  List<Widget> _timelineSlivers()=>[
+    SliverToBoxAdapter(child:_filters()),
+    SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(_rows[index]),
+      childCount:_rows.length)),
+    SliverToBoxAdapter(child:_timelineFooter()),
+  ];
+
+  @override
+  Widget build(BuildContext context){
+    return Padding(
+      padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
+      child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:980),
+        child:LayoutBuilder(builder:(context,box){
+          final wide=!SlowlightPlatformDensity.usesMobileTouchTargets&&box.maxWidth>=760&&
+            box.maxHeight>=580&&MediaQuery.textScalerOf(context).scale(1)<=1.3;
+          if(wide){
+            return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              const SizedBox(height:SlowlightSpacing.xl),_header(),
+              const SizedBox(height:SlowlightSpacing.xl),_overviewPanel(),
+              const SizedBox(height:SlowlightSpacing.xl),
+              Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Expanded(flex:12,child:FxRefresh(onRefresh:()=>_reload(),child:CustomScrollView(
+                  controller:_scroll,physics:const AlwaysScrollableScrollPhysics(),
+                  slivers:_timelineSlivers()))),
+                const SizedBox(width:SlowlightSpacing.page),
+                Expanded(flex:9,child:SingleChildScrollView(child:_related())),
+              ])),
+            ]);
+          }
+          return FxRefresh(onRefresh:()=>_reload(),child:CustomScrollView(
+            controller:_scroll,physics:const AlwaysScrollableScrollPhysics(),
+            slivers:[
+              SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.only(
+                top:SlowlightSpacing.xl,bottom:SlowlightSpacing.xl),child:_header())),
+              SliverToBoxAdapter(child:_overviewPanel()),
+              const SliverToBoxAdapter(child:SizedBox(height:SlowlightSpacing.xl)),
+              ..._timelineSlivers(),
+              SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.symmetric(
+                vertical:SlowlightSpacing.xl),child:_related())),
+            ],
+          ));
+        }))),
+    );
+  }
+}
