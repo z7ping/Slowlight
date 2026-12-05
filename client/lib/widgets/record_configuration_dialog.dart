@@ -139,7 +139,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
   late String _icon=widget.row?['icon'] as String? ?? '';
   late String _color=widget.row?['color'] as String? ?? '';
   late bool _disabled=widget.row?['disabled_at']!=null;
-  bool _saving=false,_unknown=false,_allowPop=false,_closing=false;
+  bool _saving=false,_unknown=false,_refreshRequired=false,_allowPop=false,_closing=false;
   String? _error;
   bool get _dirty=>_name.text!=(widget.row?['name']??'')||
     _order.text!=(widget.row?['sort_order']??0).toString()||
@@ -159,20 +159,20 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
 
   Future<void> _close() async{
     if(_saving||_closing)return;
-    if(!_dirty&&!_unknown){_finish(false);return;}
+    if(!_dirty&&!_unknown&&!_refreshRequired){_finish(false);return;}
     _closing=true;
     try{
       final confirmed=await FxDialog.confirm(context:context,
-        title:_unknown?'配置结果未确认':'放弃未保存的修改？',
-        content:_unknown?'先回到配置列表同步核对，不要重复提交。':'关闭后将丢失尚未保存的配置。',
-        confirmText:_unknown?'返回核对':'放弃修改',
-        destructive:!_unknown,draftDiscard:!_unknown);
-      if(confirmed==true&&mounted)_finish(_unknown);
+        title:_unknown?'配置结果未确认':_refreshRequired?'配置已变化':'放弃未保存的修改？',
+        content:_unknown||_refreshRequired?'返回配置列表重新核对；本次未保存的输入将丢失。':'关闭后将丢失尚未保存的配置。',
+        confirmText:_unknown||_refreshRequired?'返回核对':'放弃修改',
+        destructive:!_unknown&&!_refreshRequired,draftDiscard:!_unknown&&!_refreshRequired);
+      if(confirmed==true&&mounted)_finish(_unknown||_refreshRequired);
     }finally{_closing=false;}
   }
 
   Future<void> _save() async{
-    if(_saving||_unknown)return;
+    if(_saving||_unknown||_refreshRequired)return;
     final order=int.tryParse(_order.text);
     String name;
     try{
@@ -195,8 +195,11 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
     }on RecordConfigUnconfirmed{
       if(mounted)setState((){_unknown=true;_error='写入结果未确认。返回列表同步核对，禁止重复保存。';});
     }on RecordException catch(e){
-      if(mounted)setState(()=>_error=e.code==RecordFailure.conflict
-        ?'名称重复或版本已变化，请返回列表重新核对。':'配置无效，请检查输入。');
+      if(mounted)setState((){
+        _refreshRequired=e.code==RecordFailure.conflict&&widget.row!=null;
+        _error=e.code==RecordFailure.conflict
+          ?'名称重复或版本已变化，请核对名称或返回列表重新读取。':'配置无效，请检查输入。';
+      });
     }catch(_){
       if(mounted)setState(()=>_error='配置保存失败，输入已保留。');
     }finally{if(mounted)setState(()=>_saving=false);}
@@ -204,7 +207,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
 
   Widget _choice(String label,bool selected,VoidCallback action,{Color? color,String? semanticLabel})=>Semantics(
     label:semanticLabel,selected:selected,child:FxChip(
-    label:label,onTap:_saving||_unknown?null:action,
+    label:label,onTap:_saving||_unknown||_refreshRequired?null:action,
     backgroundColor:selected?Theme.of(context).colorScheme.primary.withValues(alpha:.12):fxSubtleSurface(context),
     foregroundColor:color??(selected?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.onSurfaceVariant),
     borderColor:selected?Theme.of(context).colorScheme.primary:Theme.of(context).colorScheme.outlineVariant,
@@ -212,7 +215,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
 
   @override
   Widget build(BuildContext context){
-    final enabled=!_saving&&!_unknown;
+    final enabled=!_saving&&!_unknown&&!_refreshRequired;
     return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_) {if(!didPop)_close();},
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
         children:[
@@ -249,7 +252,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
               ]))),
           const SizedBox(height:SlowlightSpacing.md),
           FxDialogActions(actions:[
-            FxButton(label:_unknown?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:_close),
+            FxButton(label:_unknown||_refreshRequired?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:_close),
             FxButton(label:_saving?'保存中…':'保存',onPressed:enabled?_save:null),
           ]),
         ]));
