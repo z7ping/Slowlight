@@ -2,7 +2,7 @@ import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { requestIdPattern, SlowlightApi, SlowlightError } from './api.js';
-import { additionalMcpRoutes, mcpRouteDefinition, mcpRequest } from './mcp_routes.js';
+import { additionalMcpRoutes, stagedRecordMcpRoutes, mcpRouteDefinition, mcpRequest } from './mcp_routes.js';
 
 const noArguments = z.strictObject({});
 const positiveId = z.int().positive();
@@ -90,7 +90,8 @@ export function serveMcp(version: string): void {
       async () => inboxOutput.parse(await api.addToInbox(title, id, context.mcpReq.signal)),
       id,
     ));
-    for (const route of additionalMcpRoutes) {
+    for (const route of process.env.SLOWLIGHT_RECORDS_PREVIEW === '1'
+      ? [...additionalMcpRoutes, ...stagedRecordMcpRoutes] : additionalMcpRoutes) {
       const { name, ...definition } = mcpRouteDefinition(route);
       server.registerTool(name, definition, (args, context) => toolResult(async () => {
         const { path, body } = mcpRequest(route, args as Record<string, unknown>);
@@ -101,6 +102,15 @@ export function serveMcp(version: string): void {
             throw new SlowlightError('写入回执格式不符，结果未确认；先查询核对，不要盲目重试。', 'write_unconfirmed', result.status);
           }
           throw new SlowlightError('服务端响应不符合业务契约。', 'invalid_response', result.status);
+        }
+        if (route.mcpScope === 'mcp:records:ingest') {
+          const input = args as Record<string, unknown>;
+          const expected = (input.body ?? input.query) as Record<string, unknown>;
+          const receipt = parsed.data.body as { source_id?: number; external_id?: string; kind?: string };
+          if (receipt.source_id !== input.id || receipt.external_id !== expected.external_id ||
+              (route.method === 'PUT' && receipt.kind !== expected.kind)) {
+            throw new SlowlightError('来源回执身份不符，先核对原记录。', route.method === 'GET' ? 'invalid_response' : 'write_unconfirmed', result.status);
+          }
         }
         return parsed.data;
       }));
