@@ -152,15 +152,22 @@ func (h *TaskHandler) validateTaskReferences(c *gin.Context, userID uint, task *
 // CreateTask 创建任务
 func (h *TaskHandler) CreateTask(c *gin.Context) {
 	userID := c.GetUint("userID")
-	var request struct {
-		model.Task
-		ParentTaskID *uint `json:"parent_task_id"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil {
+	var task model.Task
+	var parentID *uint
+	if h.hierarchyEnabled {
+		var request struct {
+			model.Task
+			ParentTaskID *uint `json:"parent_task_id"`
+		}
+		if err := c.ShouldBindJSON(&request); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "任务创建参数无效"})
+			return
+		}
+		task, parentID = request.Task, request.ParentTaskID
+	} else if err := c.ShouldBindJSON(&task); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	task := request.Task
 	if strings.TrimSpace(task.Title) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "任务标题不能为空"})
 		return
@@ -177,7 +184,7 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 	if h.hierarchyEnabled {
 		task.ID = 0
 		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
-			if err := createHierarchyTask(tx, &task, request.ParentTaskID); err != nil {
+			if err := createHierarchyTask(tx, &task, parentID); err != nil {
 				return err
 			}
 			return replaceHierarchyTaskTags(tx, task.ID, tagIDs)
@@ -589,59 +596,7 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 			}
 		}
 
-		// CAS keeps two clients that read the same completion state from both
-		// committing. Include completed_at to reject an old undo after a new
-		// completion cycle, even when both observed is_completed == true.
-		query := tx.Model(&model.Task{}).
-			Where("id = ? AND user_id = ? AND is_completed = ?", task.ID, userID, expected)
-		if task.CompletedAt != nil {
-			query = query.Where("completed_at = ?", *task.CompletedAt)
-		} else {
-			query = query.Where("completed_at IS NULL")
-		}
-		var completedAt *time.Time
-		if desired {
-			completedAt = &now
-		}
-		result := query.Updates(map[string]interface{}{
-			"is_completed": desired, "completed_at": completedAt,
-		})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return errConflict
-		}
-
-		if err := tx.Preload("List").First(&task, task.ID).Error; err != nil {
-			return err
-		}
-		if !desired {
-			// Model.AfterSave deliberately skips partial updates without
-			// UserID. Remove events explicitly, in the same transaction.
-			return tx.Where(
-				"user_id = ? AND event_type = ? AND entity_type = ? AND entity_id = ?",
-				userID, "task_completed", "task", task.ID,
-			).Delete(&model.BehaviorEvent{}).Error
-		}
-
-		if task.RepeatType != "none" {
-			if err := h.createNextRepeatTaskWithDB(tx, task); err != nil {
-				return err
-			}
-		}
-		metadata, _ := json.Marshal(map[string]interface{}{
-			"title": task.Title, "list_name": task.List.Name,
-			"task_type": task.TaskType, "output_level": task.OutputLevel,
-			"mood_before": task.MoodBefore, "mood_after": task.MoodAfter,
-			"milestone": task.IsMilestone,
-		})
-		return tx.Create(&model.BehaviorEvent{
-			UserID: userID, EventType: "task_completed",
-			EntityType: "task", EntityID: task.ID,
-			SystemTagID: task.SystemTagID,
-			OccurredAt: now, Metadata: string(metadata),
-		}).Error
+		return h.applyTaskCompletion(tx, &task, userID, expected, desired, now, errConflict)
 	})
 	if err != nil {
 		switch {
@@ -662,6 +617,63 @@ func (h *TaskHandler) CompleteTask(c *gin.Context) {
 		})
 	}
 	h.writeTaskJSON(c, http.StatusOK, task)
+}
+
+// applyTaskCompletion is shared by the Task endpoint and the staged legacy adapter.
+func (h *TaskHandler) applyTaskCompletion(tx *gorm.DB, task *model.Task, userID uint, expected, desired bool, now time.Time, errConflict error) error {
+	// CAS keeps two clients that read the same completion state from both
+	// committing. Include completed_at to reject an old undo after a new
+	// completion cycle, even when both observed is_completed == true.
+	query := tx.Model(&model.Task{}).
+		Where("id = ? AND user_id = ? AND is_completed = ?", task.ID, userID, expected)
+	if task.CompletedAt != nil {
+		query = query.Where("completed_at = ?", *task.CompletedAt)
+	} else {
+		query = query.Where("completed_at IS NULL")
+	}
+	var completedAt *time.Time
+	if desired {
+		completedAt = &now
+	}
+	result := query.Updates(map[string]interface{}{
+		"is_completed": desired, "completed_at": completedAt,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errConflict
+	}
+
+	if err := tx.Preload("List").First(task, task.ID).Error; err != nil {
+		return err
+	}
+	if !desired {
+		// Model.AfterSave deliberately skips partial updates without
+		// UserID. Remove events explicitly, in the same transaction.
+		return tx.Where(
+			"user_id = ? AND event_type = ? AND entity_type = ? AND entity_id = ?",
+			userID, "task_completed", "task", task.ID,
+		).Delete(&model.BehaviorEvent{}).Error
+	}
+
+	if task.RepeatType != "none" {
+		if err := h.createNextRepeatTaskWithDB(tx, *task); err != nil {
+			return err
+		}
+	}
+	metadata, _ := json.Marshal(map[string]interface{}{
+		"title": task.Title, "list_name": task.List.Name,
+		"task_type": task.TaskType, "output_level": task.OutputLevel,
+		"mood_before": task.MoodBefore, "mood_after": task.MoodAfter,
+		"milestone": task.IsMilestone,
+	})
+	return tx.Create(&model.BehaviorEvent{
+		UserID: userID, EventType: "task_completed",
+		EntityType: "task", EntityID: task.ID,
+		SystemTagID: task.SystemTagID,
+		OccurredAt: now, Metadata: string(metadata),
+	}).Error
 }
 
 // createNextRepeatTask 创建下一个重复任务
