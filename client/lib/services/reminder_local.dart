@@ -358,8 +358,8 @@ class ReminderLocal {
           'AND ((rest_started_utc IS NOT NULL AND rest_started_utc >= ? AND rest_started_utc < ?) '
           'OR (rest_started_utc IS NULL AND started_at >= ? AND started_at < ?)) '
           'AND (rest_account_id IS NULL OR rest_account_id = 0)',
-      whereArgs: ['rest', start.toUtc().toIso8601String(),
-        end.toUtc().toIso8601String(), from, until],
+      whereArgs: ['rest', LocalTimeBoundary.sqliteSecondBoundary(start),
+        LocalTimeBoundary.sqliteSecondBoundary(end), from, until],
       orderBy: 'started_at DESC, id DESC',
     );
     final records = <ActualRest>[];
