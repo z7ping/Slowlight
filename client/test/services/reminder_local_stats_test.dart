@@ -50,6 +50,59 @@ void main() {
     });
   }
 
+  test('actual rest facts exclude plans, skips, work, zero duration and incomplete sessions', () async {
+    final db = await LocalDb().database;
+    final day = DateTime(2026, 8, 21);
+    final next = DateTime(2026, 8, 22);
+    Future<void> add(DateTime start, int seconds, {String type = 'rest',
+        bool skipped = false, bool active = false, bool corrupt = false}) async {
+      await db.insert('reminder_sessions', {
+        'type': type, 'started_at': start.toIso8601String(),
+        'ended_at': active ? null : corrupt ? 'invalid' :
+            start.add(Duration(seconds: seconds)).toIso8601String(),
+        'duration_seconds': seconds, 'skipped': skipped ? 1 : 0,
+        'synced': 0, 'created_at': start.toIso8601String(),
+      });
+    }
+    await add(day.add(const Duration(hours: 8)), 20);
+    await add(next.subtract(const Duration(seconds: 10)), 75);
+    await add(day, 60, type: 'work');
+    await add(day, 30, skipped: true);
+    await add(day, 0);
+    await add(day, 60, active: true);
+    await add(next, 60);
+    await add(day, 60, corrupt: true);
+    final result = await reminderLocal.actualRests(day, next);
+    expect(result.complete, isFalse);
+    expect(result.rows.map((r) => r.seconds), [75, 20]);
+    expect(result.rows.first.durationLabel, '1 分钟 15 秒');
+    expect(result.rows.last.durationLabel, '20 秒');
+    final following = await reminderLocal.actualRests(next, DateTime(2026, 8, 23));
+    expect(following.complete, isTrue);
+    expect(following.rows.single.seconds, 60);
+  });
+
+  test('actual-rest refresh revision changes only after a completed rest write', () async {
+    final db = await LocalDb().database;
+    final before = reminderLocal.actualRestRevision.value;
+    Future<void> start() async {
+      final started = DateTime.now().subtract(const Duration(seconds: 10));
+      await db.insert('reminder_sessions', {
+        'type': 'rest', 'started_at': started.toIso8601String(),
+        'created_at': started.toIso8601String(), 'synced': 0,
+      });
+    }
+    await start();
+    await reminderLocal.skipRest();
+    await start();
+    await reminderLocal.cancelActiveRest();
+    expect(reminderLocal.actualRestRevision.value, before);
+    await start();
+    await reminderLocal.endRest();
+    await reminderLocal.endRest();
+    expect(reminderLocal.actualRestRevision.value, before + 1);
+  });
+
   test('新安装的提醒模式默认全屏，已有窗口偏好仍可保留', () async {
     final db = await LocalDb().database;
     final columns = await db.rawQuery('PRAGMA table_info(reminder_config)');

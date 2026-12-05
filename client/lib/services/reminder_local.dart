@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
+import '../models/actual_rest.dart';
+import '../utils/local_time_boundary.dart';
 import '../db/local_db.dart';
 
 /// 休息提醒本地数据访问 — 先写本地，再异步同步服务端
@@ -6,6 +9,8 @@ class ReminderLocal {
   static final ReminderLocal _instance = ReminderLocal._();
   factory ReminderLocal() => _instance;
   ReminderLocal._();
+
+  final actualRestRevision = ValueNotifier<int>(0);
 
   // ── 配置 ──
 
@@ -106,16 +111,19 @@ class ReminderLocal {
       final startedAt = DateTime.parse(row['started_at'] as String);
       final duration = skipped ? 0 : now.difference(startedAt).inSeconds;
 
-      await db.update(
+      final updated = await db.update(
         'reminder_sessions',
         {
           'ended_at': now.toIso8601String(),
           'duration_seconds': duration,
           'skipped': skipped ? 1 : 0,
         },
-        where: 'id = ?',
+        where: 'id = ? AND ended_at IS NULL',
         whereArgs: [row['id']],
       );
+      if (updated == 1 && !skipped && duration > 0) {
+        actualRestRevision.value++;
+      }
     } catch (e) {
       // 表不存在时忽略
     }
@@ -300,6 +308,35 @@ class ReminderLocal {
     } catch (e) {
       return 0;
     }
+  }
+
+  /// Read completed, non-skipped rest rows. Storage errors propagate.
+  /// Legacy reminder timestamps are local civil time; preserve start-day
+  /// attribution used by existing reminder history (end exclusive).
+  Future<ActualRestResult> actualRests(DateTime start, DateTime end) async {
+    final from = LocalTimeBoundary.dateKey(start);
+    final until = LocalTimeBoundary.dateKey(end);
+    if (from.compareTo(until) >= 0) throw ArgumentError('Invalid rest range');
+    final db = await LocalDb().database;
+    final rows = await db.query('reminder_sessions',
+      columns: ['id', 'started_at', 'ended_at', 'duration_seconds'],
+      where: 'type = ? AND ended_at IS NOT NULL AND skipped = 0 '
+          'AND duration_seconds > 0 AND started_at >= ? AND started_at < ?',
+      whereArgs: ['rest', from, until],
+      orderBy: 'started_at DESC, id DESC',
+    );
+    final records = <ActualRest>[];
+    var complete = true;
+    for (final row in rows) {
+      final fact = ActualRest.fromLocalRow(row);
+      if (fact == null || fact.startedAt.isBefore(start) ||
+          !fact.startedAt.isBefore(end)) {
+        complete = false;
+      } else {
+        records.add(fact);
+      }
+    }
+    return (rows: records, complete: complete);
   }
 
   // ── 回顾：详细日志 ──

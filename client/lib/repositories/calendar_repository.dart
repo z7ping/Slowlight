@@ -1,6 +1,9 @@
 import 'package:intl/intl.dart';
 
 import '../models/calendar_record.dart';
+import '../models/actual_rest.dart';
+import '../services/reminder_local.dart';
+import '../services/data_mode_manager.dart';
 import '../models/habit.dart';
 import '../models/reflection_entry.dart';
 import '../models/record_draft.dart';
@@ -19,6 +22,7 @@ class CalendarRepository {
   final Future<List<Task>> Function(int year, int month)? _taskLoader;
   final Future<List<Task>> Function()? _completedTaskLoader;
   final Future<RecordLookupResult> Function(String start, String end)? _recordLookup;
+  final Future<ActualRestResult> Function(DateTime start, DateTime end)? _restLookup;
 
   CalendarRepository({
     HabitRepository? habitRepository,
@@ -27,12 +31,14 @@ class CalendarRepository {
     Future<List<Task>> Function(int year, int month)? taskLoader,
     Future<List<Task>> Function()? completedTaskLoader,
     Future<RecordLookupResult> Function(String start, String end)? recordLookup,
+    Future<ActualRestResult> Function(DateTime start, DateTime end)? restLookup,
   })  : _habitRepository = habitRepository ?? HabitRepository(),
         _reflectionRepository = reflectionRepository ?? ReflectionRepository(),
         _sessionRepository = sessionRepository ?? SessionRepository(),
         _taskLoader = taskLoader,
         _completedTaskLoader = completedTaskLoader,
-        _recordLookup = recordLookup;
+        _recordLookup = recordLookup,
+        _restLookup = restLookup;
 
   Future<CalendarMonthData> loadMonth(DateTime month) async {
     final normalized = DateTime(month.year, month.month, 1);
@@ -46,7 +52,14 @@ class CalendarRepository {
       _appendReflections(normalized, records, unavailable),
       if (_recordLookup != null || RecordRepository.available)
         _appendRecords(normalized, records, unavailable),
+      if (_restLookup != null || DataModeManager().isLocal)
+        _appendRests(normalized, records, unavailable),
     ]);
+    // Cloud's legacy reminder sync cannot establish complete account facts.
+    // Do not project unowned device rows into Cloud account history.
+    if (_restLookup == null && !DataModeManager().isLocal && RecordRepository.available) {
+      unavailable.add(CalendarRecordType.rest);
+    }
     records.sort((a, b) {
       final byDate = a.date.compareTo(b.date);
       if (byDate != 0) return byDate;
@@ -327,6 +340,39 @@ class CalendarRepository {
       }
     } catch (_) {
       unavailable.addAll([CalendarRecordType.output, CalendarRecordType.summary]);
+    }
+  }
+
+  Future<void> _appendRests(DateTime month, List<CalendarRecord> target,
+      Set<CalendarRecordType> unavailable) async {
+    try {
+      final end = DateTime(month.year, month.month + 1);
+      final result = await (_restLookup?.call(month, end) ??
+          ReminderLocal().actualRests(month, end));
+      if (_restLookup == null && !DataModeManager().isLocal) {
+        unavailable.add(CalendarRecordType.rest);
+        return;
+      }
+      if (!result.complete) unavailable.add(CalendarRecordType.rest);
+      for (final row in result.rows) {
+        if (!_inMonth(row.startedAt, month)) {
+          unavailable.add(CalendarRecordType.rest);
+          continue;
+        }
+        target.add(CalendarRecord(
+          id: 'rest-${row.id}',
+          type: CalendarRecordType.rest,
+          kind: CalendarRecordKind.actual,
+          date: DateTime(row.startedAt.year, row.startedAt.month, row.startedAt.day),
+          title: '休息 ${row.durationLabel}',
+          timeLabel: DateFormat('HH:mm').format(row.startedAt),
+          description: '本机休息提醒 · ${DateFormat('MM-dd HH:mm:ss').format(row.startedAt)} 至 ${DateFormat('MM-dd HH:mm:ss').format(row.endedAt)}',
+          durationSeconds: row.seconds,
+          completed: true,
+        ));
+      }
+    } catch (_) {
+      unavailable.add(CalendarRecordType.rest);
     }
   }
 
