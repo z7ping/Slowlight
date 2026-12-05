@@ -422,6 +422,99 @@ void main() {
     });
   }
 
+  test('Push 拒绝其他账号凭据，POST PUT DELETE 均保留原队列', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (final operation in ['create', 'update', 'delete']) {
+      final serverId = operation == 'create' ? null : operation == 'update' ? 501 : 502;
+      final id = await db.insert('lists', {
+        'name': operation, 'server_id': serverId,
+        'sync_status': 'pending', 'created_at': now, 'updated_at': now,
+      });
+      await db.insert('sync_queue', {
+        'entity_type': 'lists', 'entity_local_id': id,
+        'entity_server_id': serverId, 'operation': operation,
+        'created_at': now, 'updated_at': now,
+      });
+    }
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch(batchSize: 50);
+    }, () => MockClient((request) async {
+      requests++;
+      return jsonResponse({}, 500);
+    }));
+    expect(requests, 0);
+    expect(await db.query('sync_queue'), hasLength(3));
+    expect(SyncService().lastQueueRun?.failed, 3);
+  });
+
+  test('Push 账号切换后停止发送原队列的剩余操作', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    for (var i = 0; i < 2; i++) {
+      final id = await db.insert('lists', {
+        'name': '待创建 $i', 'sync_status': 'pending',
+        'created_at': now, 'updated_at': now,
+      });
+      await db.insert('sync_queue', {
+        'entity_type': 'lists', 'entity_local_id': id, 'operation': 'create',
+        'created_at': now, 'updated_at': now,
+      });
+    }
+    final prefs = await SharedPreferences.getInstance();
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch(batchSize: 50);
+    }, () => MockClient((request) async {
+      requests++;
+      await prefs.setString('user_data', jsonEncode({
+        'id': cloudUserId + 1, 'username': 'next', 'email': 'next@example.com',
+        'created_at': now,
+      }));
+      setCloudToken(cloudUserId + 1);
+      return jsonResponse({'id': 701, 'name': '原账号清单', 'created_at': now}, 201);
+    }));
+    expect(requests, 1);
+    expect(await db.query('sync_queue'), hasLength(1));
+    expect(SyncService().status, SyncStatusEnum.error);
+  });
+
+  test('无稳定请求标识的旧打卡不自动重放，缺失回执 ID 的打卡不清队列', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final habit = await db.insert('habits', {
+      'name': '阅读', 'server_id': 41, 'created_at': now, 'updated_at': now,
+    });
+    for (final key in [null, '0123456789abcdef0123456789abcdef']) {
+      final id = await db.insert('habit_logs', {
+        'habit_id': habit, 'date': '2026-08-21', 'client_key': key,
+        'created_at': now, 'sync_status': 'pending',
+      });
+      await db.insert('sync_queue', {
+        'entity_type': 'habit_logs', 'entity_local_id': id, 'operation': 'create',
+        'created_at': now, 'updated_at': now,
+      });
+    }
+    var requests = 0;
+    await http.runWithClient(() async {
+      await SyncService().syncBatch(batchSize: 50);
+    }, () => MockClient((request) async {
+      requests++;
+      expect(jsonDecode(request.body)['client_key'],
+          '0123456789abcdef0123456789abcdef');
+      return jsonResponse({'log': {}});
+    }));
+    expect(requests, 1);
+    expect(await db.query('sync_queue'), hasLength(2));
+    expect(SyncService().lastQueueRun?.failed, 2);
+    expect((await db.query('habit_logs')).every((row) => row['sync_status'] == 'pending'), isTrue);
+  });
+
   test('失败重试与清理均不删除未同步记录', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
