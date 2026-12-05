@@ -5,6 +5,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/habit.dart';
+import '../models/record_draft.dart';
+import '../repositories/record_repository.dart';
+import '../widgets/record_dialogs.dart';
 import '../models/reflection_entry.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
@@ -40,6 +43,7 @@ class SearchScreen extends StatefulWidget {
   final ValueChanged<Habit>? onOpenHabit;
   /// Observation targets remain distinct from review responses.
   final ValueChanged<ReflectionEntry>? onOpenReflection;
+  final VoidCallback? onRecordsChanged;
 
   const SearchScreen({
     super.key,
@@ -47,6 +51,7 @@ class SearchScreen extends StatefulWidget {
     this.sourceLoaders,
     this.onOpenHabit,
     this.onOpenReflection,
+    this.onRecordsChanged,
   });
 
   @override
@@ -67,6 +72,9 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Habit> _habits = const [];
   List<ReflectionEntry> _reflections = const [];
   List<TodoList> _lists = const [];
+  List<RecordListItem> _records = const [];
+  int _outputVisible = 20;
+  int _summaryVisible = 20;
   int _taskVisible = 20;
   int _habitVisible = 20;
   int _reflectionVisible = 20;
@@ -119,11 +127,14 @@ class _SearchScreenState extends State<SearchScreen> {
         _tasks = const [];
         _habits = const [];
         _reflections = const [];
+        _records = const [];
         _lists = const [];
         _partialUnavailable = const [];
         _taskVisible = 20;
         _habitVisible = 20;
         _reflectionVisible = 20;
+        _outputVisible = 20;
+        _summaryVisible = 20;
         _loading = false;
       });
       return;
@@ -134,6 +145,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _taskVisible = 20;
         _habitVisible = 20;
         _reflectionVisible = 20;
+        _outputVisible = 20;
+        _summaryVisible = 20;
       }
       _query = query;
       _loading = true;
@@ -141,10 +154,11 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       var unavailable = <String>[];
+      var records = <RecordListItem>[];
       final values = await (widget.dataLoader?.call(query) ??
           _loadSearchData(query, onUnavailable: (sources) {
             unavailable = sources;
-          }));
+          }, onRecords: (rows) { records = rows; }));
       if (!mounted || seq != _searchSeq) return;
       final lower = query.toLowerCase();
       setState(() {
@@ -162,6 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
             .where((entry) => entry.content.toLowerCase().contains(lower))
             .toList(growable: false);
         _lists = values.lists;
+        _records = records;
         _lastConfirmedQuery = query;
         _partialUnavailable = unavailable;
         _loading = false;
@@ -178,6 +193,7 @@ class _SearchScreenState extends State<SearchScreen> {
           _tasks = const [];
           _habits = const [];
           _reflections = const [];
+          _records = const [];
           _lists = const [];
           _partialUnavailable = const [];
         }
@@ -190,6 +206,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<SearchResultData> _loadSearchData(
     String query, {
     required void Function(List<String>) onUnavailable,
+    required void Function(List<RecordListItem>) onRecords,
   }) async {
     final missing = <String>{};
     final sources = widget.sourceLoaders;
@@ -204,6 +221,20 @@ class _SearchScreenState extends State<SearchScreen> {
       final result = await HabitRepository().searchContent(query);
       if (!result.complete) missing.add('习惯（部分）');
       return result.habits;
+    }
+    final recordEnabled = sources == null && RecordRepository.available;
+    Future<List<RecordListItem>> loadRecords() async {
+      if (!recordEnabled) return const [];
+      try {
+        final result = await (await RecordRepository.open()).lookup(query: query);
+        for (final kind in result.incomplete) {
+          missing.add('${recordKindLabel(kind)}（部分）');
+        }
+        return result.rows;
+      } catch (_) {
+        missing.addAll(['成果', '总结']);
+        return const [];
+      }
     }
     final values = await Future.wait<dynamic>([
       (sources?.tasks(query) ?? DataService().searchTasks(query))
@@ -224,16 +255,19 @@ class _SearchScreenState extends State<SearchScreen> {
         missing.add('清单');
         return <TodoList>[];
       }),
+      loadRecords(),
     ]);
-    if (['任务', '习惯', '回顾', '清单']
-        .every(missing.contains)) {
+    if (['任务', '习惯', '回顾', '清单',
+          if (recordEnabled) ...['成果', '总结']].every(missing.contains)) {
       throw StateError('所有搜索来源均未读取成功');
     }
     onUnavailable(
-      ['任务', '习惯', '习惯（部分）', '回顾', '回顾（部分）', '清单']
+      ['任务', '习惯', '习惯（部分）', '成果', '成果（部分）',
+        '总结', '总结（部分）', '回顾', '回顾（部分）', '清单']
           .where(missing.contains)
           .toList(growable: false),
     );
+    onRecords(values[4] as List<RecordListItem>);
     return (
       tasks: values[0] as List<Task>,
       habits: values[1] as List<Habit>,
@@ -311,7 +345,9 @@ class _SearchScreenState extends State<SearchScreen> {
                             controller: _controller,
                             focusNode: _focusNode,
                             onChanged: _changed,
-                            placeholder: '搜索任务、习惯、回顾…',
+                            placeholder: RecordRepository.available
+                                ? '搜索任务、习惯、成果、总结、回顾…'
+                                : '搜索任务、习惯、回顾…',
                             leading: const Icon(LucideIcons.search, size: SlowlightIconSize.lg),
                             trailing:
                                 _controller.text.isEmpty
@@ -412,10 +448,12 @@ class _SearchScreenState extends State<SearchScreen> {
                               ),
                             )
                           else if (_query.isEmpty)
-                            const FxEmptyState(
+                            FxEmptyState(
                               icon: LucideIcons.search,
                               title: '输入关键词开始搜索',
-                              subtitle: '可以查找任务、习惯和你写下的回顾',
+                              subtitle: RecordRepository.available
+                                  ? '可以查找任务、习惯、成果、总结和回顾'
+                                  : '可以查找任务、习惯和你写下的回顾',
                             )
                           else if (_error && _query != _lastConfirmedQuery)
                             FxEmptyState(
@@ -430,7 +468,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             )
                           else if (_tasks.isEmpty &&
                               _habits.isEmpty &&
-                              _reflections.isEmpty)
+                              _reflections.isEmpty && _records.isEmpty)
                             FxEmptyState(
                               icon: LucideIcons.search,
                               title: _error
@@ -447,11 +485,19 @@ class _SearchScreenState extends State<SearchScreen> {
                           else ...[
                             if (_tasks.isNotEmpty) _taskGroup(),
                             if (_tasks.isNotEmpty &&
-                                (_habits.isNotEmpty || _reflections.isNotEmpty))
+                                (_habits.isNotEmpty || _reflections.isNotEmpty || _records.isNotEmpty))
                               const SizedBox(height: 14),
                             if (_habits.isNotEmpty) _habitGroup(),
-                            if (_habits.isNotEmpty && _reflections.isNotEmpty)
+                            if (_habits.isNotEmpty && (_reflections.isNotEmpty || _records.isNotEmpty))
                               const SizedBox(height: 14),
+                            for (final kind in RecordKind.values)
+                              if (_records.any((row) => row.kind == kind)) ...[
+                                _recordGroup(kind),
+                                if (kind == RecordKind.output &&
+                                    _records.any((row) => row.kind == RecordKind.summary) ||
+                                    _reflections.isNotEmpty)
+                                  const SizedBox(height: 14),
+                              ],
                             if (_reflections.isNotEmpty) _reflectionGroup(),
                           ],
                         ],
@@ -624,6 +670,69 @@ class _SearchScreenState extends State<SearchScreen> {
               onPressed: () => setState(() => _habitVisible += 20),
             )
           : null,
+    );
+  }
+
+  Widget _recordGroup(RecordKind kind) {
+    final rows = _records.where((row) => row.kind == kind).toList();
+    final output = kind == RecordKind.output;
+    final visible = output ? _outputVisible : _summaryVisible;
+    final label = recordKindLabel(kind);
+    final partial = _partialUnavailable.contains('$label（部分）');
+    return _group(
+      '$label · ${partial ? '已载入 ' : ''}${rows.length} 条',
+      FxCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        expanded: true,
+        child: Column(children: [
+          for (final row in rows.take(visible))
+            FxInkWell(
+              key: ValueKey('search-${row.kind.name}-${row.id}'),
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+              onTap: () async {
+                final changed = await RecordDialogs.detail(context, row.kind, row.id,
+                    expectedScope: row.scope);
+                if (!mounted || !changed) return;
+                widget.onRecordsChanged?.call();
+                // Use the current input, not an older result's query.
+                _debounce?.cancel();
+                await _search(_controller.text);
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(children: [
+                    const Icon(LucideIcons.fileText, size: SlowlightIconSize.md),
+                    const SizedBox(width: 8),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _highlight(row.title, _query, style: SlowlightTypography.body(context)),
+                        const SizedBox(height: 3),
+                        _highlight([row.typeName, row.sourceName, row.day,
+                          if (row.syncStatus == 'pending') '待同步',
+                          if (row.syncStatus == 'conflict') '待核对',
+                        ].join(' · '), _query,
+                          style: SlowlightTypography.caption(context).copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      ],
+                    )),
+                    const Icon(LucideIcons.chevronRight, size: 16),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      ),
+      more: rows.length > visible ? FxButton(
+        label: '查看更多$label · 剩余 ${rows.length - visible} 条',
+        variant: FxButtonVariant.ghost,
+        size: FxButtonSize.sm,
+        onPressed: () => setState(() {
+          if (output) { _outputVisible += 20; } else { _summaryVisible += 20; }
+        }),
+      ) : null,
     );
   }
 
