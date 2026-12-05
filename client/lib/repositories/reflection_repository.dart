@@ -70,7 +70,7 @@ class ReflectionRepository {
     ReviewWindow? scope,
   }) async {
     final generation=DataModeManager().generation;
-    await _assertScope(scope,generation);
+    if(scope!=null)await _assertScope(scope,generation);
     final normalized = content.trim();
     if (normalized.isEmpty) throw ArgumentError('反思内容不能为空');
     if (tagIds.length > 64 || tagIds.any((id) => id <= 0)) {
@@ -104,16 +104,16 @@ class ReflectionRepository {
         tagIds: uniqueTagIds,
         clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
       );
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       if(scope!=null&&(!_matchesReview(remote,scope)||remote.content!=normalized||remote.id<=0)){
         throw const FormatException('保存回应回执未确认');
       }
       await _cloudCache.cacheRemote([remote],expectedAccountId:scope?.accountId);
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       return remote;
     } catch (error) {
       if (!_isTransientNetworkError(error)) rethrow;
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       final pending = await _cloudCache.createPending(
         content: normalized,
         entryType: type,
@@ -123,7 +123,7 @@ class ReflectionRepository {
         tagIds: uniqueTagIds,
         clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
       );
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       await CloudSyncCoordinator().refreshStandalonePendingCount();
       unawaited(CloudSyncCoordinator().syncNow());
       return pending;
@@ -341,7 +341,7 @@ class ReflectionRepository {
     String? legacyWeekStart,String? legacyWeekEnd,ReviewWindow? scope,
   }) async {
     final generation=DataModeManager().generation;
-    await _assertScope(scope,generation);
+    if(scope!=null)await _assertScope(scope,generation);
     if (questionId.trim().isEmpty) {
       throw ArgumentError.value(questionId, 'questionId');
     }
@@ -351,26 +351,34 @@ class ReflectionRepository {
         legacyWeekStart: legacyWeekStart,
         legacyWeekEnd: legacyWeekEnd,
       );
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       return entry;
     }
-    final remote = await ReflectionApi.recent(
-      limit: 1,
-      questionId: questionId,
-      legacyWeekStart: legacyWeekStart,
-      legacyWeekEnd: legacyWeekEnd,expectedAccountId:scope?.accountId,
-    );
-    await _assertScope(scope,generation);
+    final List<ReflectionEntry> remote;
+    try {
+      remote=await ReflectionApi.recent(
+        limit:1,questionId:questionId,legacyWeekStart:legacyWeekStart,
+        legacyWeekEnd:legacyWeekEnd,expectedAccountId:scope?.accountId);
+    } catch(error){
+      if(scope==null||!_isTransientNetworkError(error))rethrow;
+      await _assertScope(scope,generation);
+      final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:scope.accountId);
+      await _assertScope(scope,generation);
+      // A pending fact can be displayed offline; absence never authorizes a write.
+      if(pending==null)rethrow;
+      return pending;
+    }
+    if(scope!=null)await _assertScope(scope,generation);
     if(scope!=null&&(remote.length>1||remote.any((entry)=>entry.id<=0||!_matchesReview(entry,scope)))){
       throw const FormatException('周期回应身份未确认');
     }
     await _cloudCache.cacheRemote(remote,expectedAccountId:scope?.accountId);
-    await _assertScope(scope,generation);
+    if(scope!=null)await _assertScope(scope,generation);
     if (remote.isNotEmpty) return remote.first;
     // The server returned no confirmed response, but an offline submission
     // can still be pending in the account-scoped cache.
     final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:scope?.accountId);
-    await _assertScope(scope,generation);
+    if(scope!=null)await _assertScope(scope,generation);
     return pending;
   }
 
@@ -418,7 +426,7 @@ class ReflectionRepository {
     final db = await LocalDb().database;
     final now = DateTime.now().toUtc().toIso8601String();
     return db.transaction((txn) async {
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       if(ReflectionApi.periodClientRequestId(questionId)!=null){
         final rows=await txn.query('reflections',where:"deleted_at IS NULL AND entry_type = ? AND question_id = ?",
           whereArgs:[entryType,questionId],orderBy:'created_at DESC, id DESC',limit:1);
@@ -438,7 +446,7 @@ class ReflectionRepository {
           throw StateError('标签不存在，观察记录未保存');
         }
       }
-      await _assertScope(scope,generation);
+      if(scope!=null)await _assertScope(scope,generation);
       final id = await txn.insert('reflections', {
         'entry_type': entryType,
         'question_id': questionId,
