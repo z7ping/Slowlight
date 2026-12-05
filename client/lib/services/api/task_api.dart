@@ -501,7 +501,7 @@ class TaskApi {
         final tasksResponse = await HttpUtil.get(
           Uri.parse('${ApiService.baseUrl}/lists/${list['id']}/tasks'),
           headers: headers,
-      expectedAccountId: expectedAccountId,
+          expectedAccountId: expectedAccountId,
         ).timeout(ApiService.getTimeout);
         if (tasksResponse.statusCode == 200) {
           final List<dynamic> data = json.decode(tasksResponse.body);
