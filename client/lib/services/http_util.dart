@@ -17,21 +17,27 @@ class HttpUtil {
     Object? body,
     Duration? timeout,
     int? expectedAccountId,
-  }) => _perform('POST', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
+    Future<void> Function()? beforeSend,
+  }) => _perform('POST', url, headers: headers, body: body, timeout: timeout,
+      expectedAccountId: expectedAccountId, beforeSend: beforeSend);
 
   static Future<http.Response> put(Uri url, {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
     int? expectedAccountId,
-  }) => _perform('PUT', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
+    Future<void> Function()? beforeSend,
+  }) => _perform('PUT', url, headers: headers, body: body, timeout: timeout,
+      expectedAccountId: expectedAccountId, beforeSend: beforeSend);
 
   static Future<http.Response> delete(Uri url, {
     Map<String, String>? headers,
     Object? body,
     Duration? timeout,
     int? expectedAccountId,
-  }) => _perform('DELETE', url, headers: headers, body: body, timeout: timeout, expectedAccountId: expectedAccountId);
+    Future<void> Function()? beforeSend,
+  }) => _perform('DELETE', url, headers: headers, body: body, timeout: timeout,
+      expectedAccountId: expectedAccountId, beforeSend: beforeSend);
 
   static Future<http.Response> patch(Uri url, {
     Map<String, String>? headers,
@@ -46,13 +52,14 @@ class HttpUtil {
     Object? body,
     Duration? timeout,
     int? expectedAccountId,
+    Future<void> Function()? beforeSend,
   }) async {
     _logRequest(method, url);
     final sw = Stopwatch()..start();
     final limit = timeout ??
         Duration(seconds: method == 'GET' ? 8 : 15);
 
-    Future<http.Response> send(Map<String, String>? authHeaders) {
+    Future<http.Response> send(Map<String, String>? authHeaders) async {
       if(expectedAccountId!=null){
         final bearer=authHeaders?['Authorization']??authHeaders?['authorization'];
         if(bearer==null||!bearer.startsWith('Bearer ')||
@@ -60,6 +67,8 @@ class HttpUtil {
           throw StateError('请求账号已变化');
         }
       }
+      // A queue may require durable evidence before a non-idempotent write.
+      if (beforeSend != null) await beforeSend();
       final request = switch (method) {
         'GET' => http.get(url, headers: authHeaders),
         'POST' => http.post(url, headers: authHeaders, body: body),
