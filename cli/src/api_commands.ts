@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { cliApi } from './cli_session.js';
-import { apiRoutes, stagedRecordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+import { apiRoutes, recordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
 
 type Options = {
   query?: string[];
@@ -140,8 +140,8 @@ export function registerApiCommands(program: Command, routes: readonly ApiRoute[
         throw new Error('请求超时必须为 1 至 600 秒的整数。');
       }
       const path = routePath(route, values) + queryString(options);
-      const staged = stagedRecordRoutes.includes(route);
-      const mode = staged && route.auth === 'business'
+      const recordRoute = recordRoutes.includes(route);
+      const mode = recordRoute && route.auth === 'business'
         ? (process.env.SLOWLIGHT_SESSION_TOKEN?.trim() && !process.env.SLOWLIGHT_TOKEN?.trim() ? 'session' : 'business')
         : sessionInbox || route.auth === 'session' || route.mcpScope?.startsWith('mcp:')
         ? 'session'
