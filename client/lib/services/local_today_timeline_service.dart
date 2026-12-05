@@ -2,10 +2,50 @@ import '../db/local_behavior_event_schema.dart';
 import '../db/local_db.dart';
 import '../db/local_product_core_schema.dart';
 import '../models/today_timeline_item.dart';
+import '../models/review_window.dart';
+import '../models/review_core_facts.dart';
 import '../utils/local_time_boundary.dart';
 
 /// Local Data 直接读取行为事实和第一方观察；不读取全量任务后推测事件。
 class LocalTodayTimelineService {
+  /// Versioned period aggregate from the canonical persisted records.
+  /// In one statement, so counts cannot disagree with each other due to
+  /// interleaved writes; no LIMIT or output-level/event double count.
+  Future<ReviewCoreFacts> getCoreFacts(ReviewWindow window) async {
+    if(window.isCloud)throw StateError('本地回顾不能使用云端范围');
+    await LocalProductCoreSchema.ensureReady();
+    final db=await LocalDb().database;
+    final range=window.utcRange;
+    final rows=await db.rawQuery('''
+      SELECT 'task_completed' AS kind, COUNT(*) AS count, 0 AS duration_seconds
+      FROM tasks
+      WHERE deleted_at IS NULL AND is_completed=1
+        AND completed_at>=? AND completed_at<?
+      UNION ALL
+      SELECT 'habit_checked', COUNT(*), 0
+      FROM habit_logs hl JOIN habits h ON h.id=hl.habit_id
+      WHERE h.deleted_at IS NULL AND hl.date>=? AND hl.date<?
+      UNION ALL
+      SELECT 'session_ended', COUNT(*), COALESCE(SUM(duration_sec),0)
+      FROM work_sessions
+      WHERE session_type='work' AND ended_at IS NOT NULL
+        AND ended_at>=started_at AND duration_sec>0
+        AND ended_at>=? AND ended_at<?
+      UNION ALL
+      SELECT 'observation', COUNT(*), 0
+      FROM reflections
+      WHERE deleted_at IS NULL AND entry_type='observation'
+        AND created_at>=? AND created_at<?
+      UNION ALL
+      SELECT 'reflection', COUNT(*), 0
+      FROM reflections
+      WHERE deleted_at IS NULL AND entry_type='reflection'
+        AND created_at>=? AND created_at<?
+    ''',[range.startUtc,range.endUtc,window.firstDay,window.untilDay,
+      range.startUtc,range.endUtc,range.startUtc,range.endUtc,range.startUtc,range.endUtc]);
+    return ReviewCoreFacts.fromRows(window,rows);
+  }
+
   Future<List<TodayTimelineItem>> getTodayTimeline() async =>
       (await getPeriodTimeline()).items;
 
