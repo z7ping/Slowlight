@@ -91,6 +91,22 @@ class RecordRepository {
 
   Future<Database> _database() async => isLocal ? await LocalDb().database : _cloud!.db;
 
+  /// Period facts are authoritative server IDs in Cloud and SQLite IDs in
+  /// Local. Resolve the exact scope before opening the shared record detail.
+  /// Missing cache mapping is unavailable, never an ID-number fallback.
+  Future<int?> resolveReviewRecordId(RecordKind kind,int id,{required String expectedScope,
+      required bool serverIdentity}) => _read(() async {
+    if(id<=0||scope!=expectedScope||serverIdentity==isLocal) {
+      throw StateError('记录归属或身份命名空间已变化');
+    }
+    final db=await _database();
+    final rows=await db.query(CloudRecordIntentStore.table(kind),columns:['id'],
+        where:serverIdentity?'server_id=? AND deleted_at IS NULL':'id=? AND deleted_at IS NULL',
+        whereArgs:[id],limit:2);
+    if(rows.length>1)throw StateError('记录身份映射异常');
+    return rows.isEmpty?null:rows.single['id'] as int;
+  });
+
   // Record relationships always use local SQLite IDs, never the public
   // TagRepository's server-ID projection in Cloud mode.
   Future<List<ObservationTag>> tagChoices() => _read(() async {
