@@ -65,6 +65,19 @@ void main() {
     final february = await repo.lookup(startDay: '2020-02-01', endDay: '2020-02-29',
         limit: null);
     expect(february.rows.single.title, '外部接入');
+    final reviewFeb = await repo.lookup(startDay:'2020-02-01',endDay:'2020-02-29',
+        intersectSummaries:true,limit:null);
+    expect(reviewFeb.rows.map((r)=>(r.kind,r.id)).toSet(),{
+      (RecordKind.output,february.rows.single.id),
+      (RecordKind.summary,s.localId),
+    });
+    final counts = await repo.reviewCounts('2020-02-01','2020-02-29');
+    expect(counts.outputs,1);
+    expect(counts.summaries,1);
+    expect(await repo.reviewCounts('2020-02-02','2020-02-02'),(outputs:0,summaries:1));
+    expect(await repo.reviewCounts('2020-02-03','2020-02-29'),(outputs:0,summaries:0));
+    expect(await repo.reviewCounts('2020-01-01','2020-01-31'),(outputs:2,summaries:1));
+    await expectLater(repo.lookup(query:'总结',intersectSummaries:true),throwsA(isA<RecordException>()));
     for (final query in ['归档标签', '正文 literal %', '%']) {
       expect((await repo.lookup(query: query)).rows.single.id, one.localId);
     }
