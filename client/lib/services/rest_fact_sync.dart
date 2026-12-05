@@ -131,7 +131,12 @@ class RestFactSync {
           row['rest_started_utc'], row['rest_ended_utc'], wire['duration_seconds']]);
       if (changed != 1) return false;
     }
-    return true;
+    if (!await valid()) return false;
+    final remaining = await db.query('reminder_sessions', columns: ['id'],
+      where: "rest_account_id = ? AND rest_client_key IS NOT NULL "
+          "AND synced = 0 AND type = 'rest' AND ended_at IS NOT NULL "
+          "AND skipped = 0 AND duration_seconds > 0", whereArgs: [accountId], limit: 1);
+    return remaining.isEmpty && await valid();
   }
 
   /// Single-flight, bounded preview upload. Unknown outcomes remain pending;
