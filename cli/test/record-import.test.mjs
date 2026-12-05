@@ -8,7 +8,7 @@ test('record import checks all receipt indices, counts and external identities',
   assert.equal(recordImportInput.safeParse({items:[{...item,source_id:2}]}).success,false);
   assert.equal(recordImportInput.safeParse({items:Array(101).fill(item)}).success,false);
   const receipt={items:[
-    {index:0,status:'created',id:1,source_id:5,external_id:'x',source_revision:1,local_revision:1},
+    {index:0,status:'created',kind:'summary',id:1,source_id:5,external_id:'x',source_revision:1,local_revision:1},
     {index:1,status:'failed',code:'record_conflict',http_status:409,external_id:'y'},
   ],succeeded:1,failed:1,unknown:0,not_attempted:0};
   assert.equal(confirmImportReceipt(receipt,5,input).failed,1);
