@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,56 @@ void main() {
     await databaseFactory.deleteDatabase(databasePath);
     await databaseFactory.deleteDatabase(LocalDb.debugDatabasePathOverride!);
     await DataModeManager().setLocal();
+  });
+
+  test('并发首次访问复用同一个已发布的账号数据库', () async {
+    final cache = CloudCacheDb();
+    final databases = await Future.wait([cache.database, cache.database]);
+    expect(identical(databases[0], databases[1]), isTrue);
+    expect(cache.currentAccountId, userId);
+    expect(p.basename(databases[0].path), 'slowlight_cloud_cache_user_$userId.db');
+  });
+
+  test('打开期间切换账号拒绝旧句柄，后续访问恢复到新账号', () async {
+    final cache = CloudCacheDb();
+    const nextUserId = 43;
+    final nextPath = p.join(p.dirname(databasePath),
+        'slowlight_cloud_cache_user_$nextUserId.db');
+    await databaseFactory.deleteDatabase(nextPath);
+    final opening = Completer<void>();
+    final release = Completer<void>();
+    CloudCacheDb.debugBeforeOpen = (accountId) async {
+      if (accountId == userId) {
+        opening.complete();
+        await release.future;
+      }
+    };
+    try {
+      final oldRequest = cache.database;
+      final rejected = expectLater(oldRequest, throwsStateError);
+      await opening.future;
+      expect(cache.currentAccountId, isNull);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_data', jsonEncode({
+        'id': nextUserId,
+        'username': 'next_cloud_user',
+        'email': 'next@example.com',
+        'created_at': '2026-08-21T00:00:00.000Z',
+      }));
+      final newRequest = cache.database;
+      release.complete();
+      await rejected;
+      final newDb = await newRequest;
+      expect(cache.currentAccountId, nextUserId);
+      expect(newDb.path, nextPath);
+      expect(await newDb.query('sync_queue'), isEmpty);
+      expect(identical(await cache.database, newDb), isTrue);
+    } finally {
+      if (!release.isCompleted) release.complete();
+      CloudCacheDb.debugBeforeOpen = null;
+      await cache.close();
+      await databaseFactory.deleteDatabase(nextPath);
+    }
   });
 
   Future<Set<String>> columns(Database db, String table) async {
