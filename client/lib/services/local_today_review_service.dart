@@ -25,47 +25,50 @@ class LocalTodayReviewService {
     final yesterdayDate = LocalTimeBoundary.dateKey(yesterday);
     final weekAgoDate = LocalTimeBoundary.dateKey(weekAgo);
 
-    final todayCompletedTasks = await _completedTasksForDay(db, today);
-    final taskCompleted = todayCompletedTasks.length;
-    final taskCreated = await _countTasksCreated(db, today);
-    final yesterdayTaskCompleted = await _countTasksCompleted(db, yesterday);
-    final weekAgoTaskCompleted = await _countTasksCompleted(db, weekAgo);
+    // Counts, details, deltas and tag distribution share one SQLite snapshot.
+    // Questions use their existing separate history path outside the read lock.
+    final facts = await db.transaction<Map<String, dynamic>>((txn) async {
+      final todayCompletedTasks = await _completedTasksForDay(txn, today);
+      final taskCompleted = todayCompletedTasks.length;
+      final taskCreated = await _countTasksCreated(txn, today);
+      final yesterdayTaskCompleted = await _countTasksCompleted(txn, yesterday);
+      final weekAgoTaskCompleted = await _countTasksCompleted(txn, weekAgo);
 
-    final habitTotal = await _countActiveHabits(db);
-    final habitChecked = await _countHabitLogs(db, todayDate);
-    final yesterdayHabitChecked = await _countHabitLogs(db, yesterdayDate);
-    final weekAgoHabitChecked = await _countHabitLogs(db, weekAgoDate);
+      final habitTotal = await _countActiveHabits(txn);
+      final habitChecked = await _countHabitLogs(txn, todayDate);
+      final yesterdayHabitChecked = await _countHabitLogs(txn, yesterdayDate);
+      final weekAgoHabitChecked = await _countHabitLogs(txn, weekAgoDate);
 
-    final todayFocus = await _focusForDay(db, today);
-    final yesterdayFocus = await _focusForDay(db, yesterday);
-    final weekAgoFocus = await _focusForDay(db, weekAgo);
-    final questions = await LocalQuestionEngine().generate(db);
+      final todayFocus = await _focusForDay(txn, today);
+      final yesterdayFocus = await _focusForDay(txn, yesterday);
+      final weekAgoFocus = await _focusForDay(txn, weekAgo);
 
-    return {
-      'facts': {
-        'habit_checked': habitChecked,
-        'habit_total': habitTotal,
-        'task_completed': taskCompleted,
-        'task_created': taskCreated,
-        'focus_minutes': todayFocus.minutes,
-        'focus_count': todayFocus.count,
-        'tag_distribution': todayFocus.tagDistribution,
-        'today_completed_tasks': todayCompletedTasks.map(_taskToJson).toList(),
-      },
-      'patterns': {
-        'habit_delta': habitChecked - yesterdayHabitChecked,
-        'task_delta': taskCompleted - yesterdayTaskCompleted,
-        'focus_delta': todayFocus.minutes - yesterdayFocus.minutes,
-        'habit_week_delta': habitChecked - weekAgoHabitChecked,
-        'task_week_delta': taskCompleted - weekAgoTaskCompleted,
-        'focus_week_delta': todayFocus.minutes - weekAgoFocus.minutes,
-      },
-      'questions': questions,
-    };
+      return {
+        'facts': {
+          'habit_checked': habitChecked,
+          'habit_total': habitTotal,
+          'task_completed': taskCompleted,
+          'task_created': taskCreated,
+          'focus_minutes': todayFocus.minutes,
+          'focus_count': todayFocus.count,
+          'tag_distribution': todayFocus.tagDistribution,
+          'today_completed_tasks': todayCompletedTasks.map(_taskToJson).toList(),
+        },
+        'patterns': {
+          'habit_delta': habitChecked - yesterdayHabitChecked,
+          'task_delta': taskCompleted - yesterdayTaskCompleted,
+          'focus_delta': todayFocus.minutes - yesterdayFocus.minutes,
+          'habit_week_delta': habitChecked - weekAgoHabitChecked,
+          'task_week_delta': taskCompleted - weekAgoTaskCompleted,
+          'focus_week_delta': todayFocus.minutes - weekAgoFocus.minutes,
+        },
+      };
+    });
+    return {...facts, 'questions': await LocalQuestionEngine().generate(db)};
   }
 
   Future<List<Map<String, Object?>>> _completedTasksForDay(
-    Database db,
+    DatabaseExecutor db,
     DateTime day,
   ) async {
     final range = LocalTimeBoundary.dayRange(day);
@@ -84,14 +87,14 @@ class LocalTodayReviewService {
     );
   }
 
-  Future<int> _countActiveHabits(Database db) async {
+  Future<int> _countActiveHabits(DatabaseExecutor db) async {
     final rows = await db.rawQuery(
       'SELECT COUNT(*) AS cnt FROM habits WHERE deleted_at IS NULL',
     );
     return _count(rows);
   }
 
-  Future<int> _countHabitLogs(Database db, String date) async {
+  Future<int> _countHabitLogs(DatabaseExecutor db, String date) async {
     final rows = await db.rawQuery(
       '''
       SELECT COUNT(*) AS cnt
@@ -104,7 +107,7 @@ class LocalTodayReviewService {
     return _count(rows);
   }
 
-  Future<int> _countTasksCreated(Database db, DateTime day) async {
+  Future<int> _countTasksCreated(DatabaseExecutor db, DateTime day) async {
     final range = LocalTimeBoundary.dayRange(day);
     final rows = await db.rawQuery(
       '''SELECT COUNT(*) AS cnt FROM tasks
@@ -114,7 +117,7 @@ class LocalTodayReviewService {
     return _count(rows);
   }
 
-  Future<int> _countTasksCompleted(Database db, DateTime day) async {
+  Future<int> _countTasksCompleted(DatabaseExecutor db, DateTime day) async {
     final range = LocalTimeBoundary.dayRange(day);
     final rows = await db.rawQuery(
       '''SELECT COUNT(*) AS cnt FROM tasks
@@ -125,7 +128,7 @@ class LocalTodayReviewService {
     return _count(rows);
   }
 
-  Future<_FocusSnapshot> _focusForDay(Database db, DateTime day) async {
+  Future<_FocusSnapshot> _focusForDay(DatabaseExecutor db, DateTime day) async {
     if (await _tableExists(db, 'behavior_events')) {
       return _focusFromBehaviorEvents(db, day);
     }
@@ -136,7 +139,7 @@ class LocalTodayReviewService {
   }
 
   Future<_FocusSnapshot> _focusFromBehaviorEvents(
-    Database db,
+    DatabaseExecutor db,
     DateTime day,
   ) async {
     final range = LocalTimeBoundary.dayRange(day);
@@ -155,7 +158,7 @@ class LocalTodayReviewService {
   }
 
   Future<_FocusSnapshot> _focusFromWorkSessions(
-    Database db,
+    DatabaseExecutor db,
     DateTime day,
   ) async {
     final range = LocalTimeBoundary.dayRange(day);
@@ -178,7 +181,7 @@ class LocalTodayReviewService {
   }
 
   Future<_FocusSnapshot> _buildFocusSnapshot(
-    Database db,
+    DatabaseExecutor db,
     List<Map<String, Object?>> rows, {
     required int Function(Map<String, Object?> row) durationMinutes,
   }) async {
@@ -222,7 +225,7 @@ class LocalTodayReviewService {
     );
   }
 
-  Future<bool> _tableExists(Database db, String tableName) async {
+  Future<bool> _tableExists(DatabaseExecutor db, String tableName) async {
     final rows = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
       [tableName],

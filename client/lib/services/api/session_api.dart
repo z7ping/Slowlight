@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import '../../repositories/local_session_repository.dart';
 import '../api_service.dart';
+import '../auth_service.dart';
 import '../data_mode_manager.dart';
 import '../http_util.dart';
 
@@ -12,6 +14,34 @@ import '../http_util.dart';
 /// - Cloud → Slowlight Server
 class SessionApi {
   static final LocalSessionRepository _local = LocalSessionRepository();
+
+  // All cloud session operations use the identity captured before acquiring
+  // credentials, including a possible unauthorized-response retry.
+  static Future<http.Response> _request(String path, {String? body,
+      bool write = false}) async {
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    Future<void> verify() async {
+      final user = await AuthService.getUser();
+      if (accountId == null || user?.id != accountId ||
+          !DataModeManager().isCloud ||
+          DataModeManager().generation != generation) {
+        throw StateError('专注账号或数据模式已变化');
+      }
+    }
+    await verify();
+    final headers = await ApiService.authHeaders();
+    await verify();
+    final uri = Uri.parse('${ApiService.baseUrl}$path');
+    final response = write
+        ? await HttpUtil.post(uri, headers: headers, body: body,
+            expectedAccountId: accountId, beforeSend: verify,
+            timeout: ApiService.postTimeout)
+        : await HttpUtil.get(uri, headers: headers,
+            expectedAccountId: accountId, timeout: ApiService.getTimeout);
+    await verify();
+    return response;
+  }
 
   static Future<Map<String, dynamic>> startSession(
     String sessionType, {
@@ -30,7 +60,6 @@ class SessionApi {
       );
     }
 
-    final headers = await ApiService.authHeaders();
     final body = <String, dynamic>{
       'session_type': sessionType,
       'device': device,
@@ -38,11 +67,7 @@ class SessionApi {
     };
     if (taskId != null) body['task_id'] = taskId;
     if (targetMinutes != null) body['target_minutes'] = targetMinutes;
-    final response = await HttpUtil.post(
-      Uri.parse('${ApiService.baseUrl}/sessions/start'),
-      headers: headers,
-      body: json.encode(body),
-    ).timeout(ApiService.postTimeout);
+    final response = await _request('/sessions/start', write: true, body: json.encode(body));
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('开始会话失败');
   }
@@ -62,17 +87,13 @@ class SessionApi {
       );
     }
 
-    final headers = await ApiService.authHeaders();
     final body = <String, dynamic>{};
     if (systemTagId != null) body['system_tag_id'] = systemTagId;
     if (sessionId != null) body['session_id'] = sessionId;
     if (expectedRevision != null) body['expected_revision'] = expectedRevision;
     if (naturallyCompleted) body['naturally_completed'] = true;
-    final response = await HttpUtil.post(
-      Uri.parse('${ApiService.baseUrl}/sessions/end'),
-      headers: headers,
-      body: body.isEmpty ? null : json.encode(body),
-    ).timeout(ApiService.postTimeout);
+    final response = await _request('/sessions/end', write: true,
+        body: body.isEmpty ? null : json.encode(body));
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('结束会话失败');
   }
@@ -87,13 +108,9 @@ class SessionApi {
     if (DataModeManager().isLocal) {
       return pause ? _local.pauseSession(sessionId, revision) : _local.resumeSession(sessionId, revision);
     }
-    final headers = await ApiService.authHeaders();
     final action = pause ? 'pause' : 'resume';
-    final response = await HttpUtil.post(
-      Uri.parse('${ApiService.baseUrl}/sessions/$action'),
-      headers: headers,
-      body: json.encode({'session_id': sessionId, 'expected_revision': revision}),
-    ).timeout(ApiService.postTimeout);
+    final response = await _request('/sessions/$action', write: true,
+        body: json.encode({'session_id': sessionId, 'expected_revision': revision}));
     if (response.statusCode == 200) return json.decode(response.body);
     throw StateError('切换专注状态失败（${response.statusCode}），请刷新会话状态');
   }
@@ -101,11 +118,7 @@ class SessionApi {
   static Future<Map<String, dynamic>> getActiveSession() async {
     if (DataModeManager().isLocal) return _local.getActiveSession();
 
-    final headers = await ApiService.authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('${ApiService.baseUrl}/sessions/active'),
-      headers: headers,
-    ).timeout(ApiService.getTimeout);
+    final response = await _request('/sessions/active');
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('获取活跃会话失败');
   }
@@ -117,11 +130,7 @@ class SessionApi {
       return _local.getSessionStats(period: period);
     }
 
-    final headers = await ApiService.authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('${ApiService.baseUrl}/sessions/stats?period=$period'),
-      headers: headers,
-    ).timeout(ApiService.getTimeout);
+    final response = await _request('/sessions/stats?period=$period');
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('获取统计数据失败');
   }
@@ -129,11 +138,7 @@ class SessionApi {
   static Future<Map<String, dynamic>> getTodaySessionStats() async {
     if (DataModeManager().isLocal) return _local.getTodaySessionStats();
 
-    final headers = await ApiService.authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('${ApiService.baseUrl}/sessions/today'),
-      headers: headers,
-    ).timeout(ApiService.getTimeout);
+    final response = await _request('/sessions/today');
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('获取今日统计失败');
   }
