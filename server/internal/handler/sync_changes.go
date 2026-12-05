@@ -54,7 +54,7 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"record_capabilities": gin.H{
 			"version": 1, "account_id": userID,
 			"record_domain_version": 1, "record_intents_version": 1,
-			"rest_facts_version": 1, "release_ready": false,
+			"rest_facts_version": 1, "rest_history_version": 1, "release_ready": false,
 		}})
 		return
 	}
