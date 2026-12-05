@@ -1096,6 +1096,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         _buildTodayDashboard(),
         _reviewOpened
             ? TodayReviewScreen(
+                periodWorkspace: true,
+                active: showingReview,
+                refreshTick: _dashboardRefreshTick,
+                onRecordsChanged: _refreshRecordSurfaces,
                 focusObservation: _searchFocusObservation,
                 focusRequestId: _searchFocusObservationRequest,
                 onStatsNavigate: _navigateFromStats,
