@@ -191,8 +191,9 @@ class MigrationService {
       _verifyReceiptOwner(result, identity.userId);
       _verifyIdMap(snapshot, result['id_map'], result['created']);
       await _applyIdMap(snapshot, result['id_map'],
-          verifyIdentity: () => _verifyCloudIdentity(identity));
-      await store.succeed(localID, result);
+          verifyIdentity: () => _verifyCloudIdentity(identity),
+          acknowledge: (txn) => store.succeedInTransaction(txn, localID, result,
+              expectedAccountId: identity.userId));
       return result;
     } on MigrationCommitRejected catch (error) {
       await store.fail(localID, error);
@@ -225,8 +226,9 @@ class MigrationService {
     _verifyReceiptOwner(result, identity.userId);
     _verifyIdMap(snapshot, result['id_map'], result['created']);
     await _applyIdMap(snapshot, result['id_map'],
-          verifyIdentity: () => _verifyCloudIdentity(identity));
-    await store.succeed(localReportId, result);
+        verifyIdentity: () => _verifyCloudIdentity(identity),
+        acknowledge: (txn) => store.succeedInTransaction(txn, localReportId, result,
+            expectedAccountId: identity.userId));
     return result;
   }
 
@@ -328,7 +330,8 @@ class MigrationService {
   }
 
   Future<void> _applyIdMap(Map<String, dynamic> snapshot, Object? rawMap,
-      {required Future<void> Function() verifyIdentity}) async {
+      {required Future<void> Function() verifyIdentity,
+      required Future<void> Function(Transaction) acknowledge}) async {
     if (rawMap is! Map) throw StateError('迁移映射缺失');
     final tables = {
       'lists': 'lists',
@@ -343,7 +346,12 @@ class MigrationService {
     final db = await LocalDb().database;
     await db.transaction((txn) async {
       await verifyIdentity();
-      final current = await _readSnapshot(txn, snapshot['source_id'] as String);
+      final prefs = await SharedPreferences.getInstance();
+      final source = prefs.getString('slowlight_migration_source_id');
+      if (source == null || source != snapshot['source_id']) {
+        throw StateError('本机迁移来源已变化，保留回执待人工核对');
+      }
+      final current = await _readSnapshot(txn, source);
       // Never attach a receipt to different local data after the preview.
       final original = Map<String, dynamic>.from(snapshot)
         ..remove('preview_version')..remove('conflict_choices')..remove('conflict_policy');
@@ -367,6 +375,7 @@ class MigrationService {
           }
         }
       }
+      await acknowledge(txn);
       await verifyIdentity();
     });
   }
