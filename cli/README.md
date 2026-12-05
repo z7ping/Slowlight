@@ -135,14 +135,14 @@ env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 
 `src/index.ts` 定义 CLI，`src/api.ts` 负责 HTTP 请求，`src/mcp.ts` 保留三个兼容工具并注册 `src/mcp_routes.ts` 的新增业务工具。用 `npm test` 验证 CLI 输出、授权凭据、写入中断和 stdio 工具协议。服务端新增表通过启动时的数据库迁移创建。
 
-## 成果与总结接入（P2 开发预览，尚未生产开放）
+## 成果与总结接入
 
-本版本准备了 25 条记录/配置路由的 CLI 目录和 6 个受控 MCP 工具，默认不注册；`SLOWLIGHT_RECORDS_PREVIEW=1` 只开启客户端预览目录，不改变服务端发布门禁。正式服务尚未挂载这些路由，不应在生产实例上尝试写入。仅在显式挂载记录路由的隔离联调环境使用。
+服务端已注册 27 条记录、配置及同步回执路由，CLI 默认提供对应命令与 6 个受控 MCP 工具。需要更新至支持这些接口的服务端版本；旧服务器不支持时不要将 404 解释为成功或空数据。
 
-- `api list --json` 预览时列出新增命令；配置与普通写操作使用账户会话，记录来源接入可使用绑定来源的 `SLOWLIGHT_TOKEN`，普通读取按明确 scope。
+- `api list --json`列出新增命令；配置与普通写操作使用账户会话，记录来源接入可使用绑定来源的 `SLOWLIGHT_TOKEN`，普通读取按明确 scope。
 - 账户会话可用 `tokens create <名称> --record-source <来源ID> --scope mcp:records:ingest --json` 签发来源绑定令牌。它不继承账号默认权限，不可管理任务、习惯或其他来源。初始补充另需相应授权。签发时指定真实来源 ID；不自动创建来源。不可把明文令牌输出到公开日志。
 - `records import <来源ID> <文件> --confirm`（文件为 `-` 可读 stdin）读取 UTF-8 JSON 对象 `{"items":[...]}`，最多 100 项、4 MiB。每项包含稳定 external_id、kind、type_id 与该 kind 的源字段；更改已有内容需要 expected_source_revision。来源由命令指定，文件不得包含 source_id/user_id。逐项回执核对索引、来源、kind、外部 ID、版本及计数；部分失败/未知/未执行返回非零退出码并保留结构化回执。不自动分批或重试；大文件由调用方明确拆分。结果未知先以 `api record-sources get-records <来源ID> --query-file <文件>`（查询文件含 external_id）核对。
-- MCP 预览新增 outputs_list/get、summaries_list/get、record_sources_get_records/put_records；来源写入需要 confirm:true，未知结果先核对。批量导入、普通写入、配置及令牌管理不暴露为 MCP 工具。预览目录可见不代表有授权。
+- MCP 新增 outputs_list/get、summaries_list/get、record_sources_get_records/put_records；来源写入需要 confirm:true，未知结果先核对。批量导入、普通写入、配置及令牌管理不暴露为 MCP 工具。工具可见不代表有授权。
 - 本地 Flutter 文件导入由 LocalRecordImportService 解析已选文件字节、准备不可变计划并显式确认后写入本机 SQLite；CLI/MCP 仍为云端客户端，不直接操作本地数据库。文件选择 UI 留待页面融合阶段。
 
-预览开关不会开启生产写入，不是服务器能力探测。同步完成后应同步更新 live route inventory、生成文档与发布说明。
+Flutter 页面入口仍由后续 P3 接入；API/CLI/MCP 代码已注册，实际部署与运行验收由用户执行。
