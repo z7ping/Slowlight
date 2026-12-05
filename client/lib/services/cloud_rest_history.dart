@@ -51,6 +51,7 @@ class CloudRestHistory {
           key is! String || !_key.hasMatch(key) || !keys.add(key) ||
           device is! String || !_device.hasMatch(device) ||
           a == null || b == null || a.isBefore(start) || !a.isBefore(end) ||
+          a.microsecondsSinceEpoch % 1000 != 0 || b.microsecondsSinceEpoch % 1000 != 0 ||
           seconds is! int || seconds <= 0 || seconds > 86400 ||
           b.difference(a).inSeconds != seconds ||
           b.difference(a) > const Duration(hours: 24)) {
@@ -137,6 +138,7 @@ class CloudRestHistory {
       final previous = await cached(db);
       if (previous.isEmpty || !await valid()) rethrow;
       final rows = decode(previous.single['payload'] as String, account, start, end);
+      if (!await valid()) rethrow;
       return (rows:rows, complete:false);
     }
   }
