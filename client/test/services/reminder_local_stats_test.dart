@@ -417,7 +417,7 @@ void main() {
     });
     await old.close();
     final db = await LocalDb().database;
-    expect(await db.getVersion(),25);
+    expect(await db.getVersion(),26);
     final row = (await db.query('reminder_sessions')).single;
     expect(row['rest_account_id'],isNull);
     expect(row['rest_client_key'],isNull);
