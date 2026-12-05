@@ -105,6 +105,8 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
   List<LocalRecordImportOutcome>? _outcomes;
   bool _loading = true, _picking = false, _writing = false;
   bool _attempted = false, _allowPop = false;
+  final Map<int,String> _checks = {};
+  final Set<int> _checking = {};
   bool get _busy => _loading || _picking || _writing;
 
   @override
@@ -197,6 +199,26 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
     });
   }
 
+  Future<void> _inspect(int index) async {
+    final plan = _plan;
+    if (plan == null || _writing || !_attempted || _checking.contains(index)) return;
+    setState(() { _checking.add(index); _checks.remove(index); });
+    try {
+      final result = await _service.inspect(plan, index);
+      if (!mounted) return;
+      setState(() => _checks[index] = switch (result.status) {
+        'found' => '当前存在：${recordKindLabel(result.kind!)} · ID ${result.id} · 来源版本 ${result.sourceRevision}（不代表本次写入已确认）',
+        'deleted' => '当前记录已删除，不自动恢复',
+        'not_found' => '当前未找到该来源外部键（不代表可以盲目重试）',
+        _ => '核对结果未确认',
+      });
+    } catch (_) {
+      if (mounted) setState(() => _checks[index] = '核对未确认，请重试读取。');
+    } finally {
+      if (mounted) setState(() => _checking.remove(index));
+    }
+  }
+
   String _typeName(LocalRecordImportItem item) {
     final matching = (_types[item.kind] ?? const <Map<String,Object?>>[])
         .where((r) => r['id'] == item.draft.typeId);
@@ -272,7 +294,7 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
                       _item(plan.items[i], i, outcomes != null && i < outcomes.length ? outcomes[i] : null),
                     ],
                     if (outcomes?.any((o) => o.status == 'unknown' || o.status == 'not_attempted') == true)
-                      _caption('存在未确认或未执行项。请通过来源、标题、外部 ID 核对，不要直接整批重试。'),
+                      _caption('存在未确认或未执行项。展开对应条目，核对来源外部键，不要直接整批重试。'),
                   ],
                 ],
                 if (_writing) ...[
@@ -331,6 +353,13 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
         if (draft.localNote.isNotEmpty) _caption('本地备注：${draft.localNote}'),
         if (outcome?.recordId != null)
           _caption('本机记录 ID：${outcome!.recordId} · 来源版本：${outcome.sourceRevision}'),
+        if (_attempted && !_writing &&
+            (outcome == null || const ['failed','unknown','not_attempted'].contains(outcome.status))) ...[
+          FxButton(label: _checking.contains(index) ? '核对中…' : '核对现有记录',
+            variant: FxButtonVariant.outline, size: FxButtonSize.sm,
+            onPressed: _checking.contains(index) ? null : () => _inspect(index)),
+          if (_checks[index] != null) _caption(_checks[index]!),
+        ],
       ],
     );
   }
