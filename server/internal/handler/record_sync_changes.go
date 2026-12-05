@@ -2,6 +2,8 @@ package handler
 
 import (
 	"time"
+	"encoding/json"
+	"errors"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -11,6 +13,19 @@ import (
 
 const recordSyncOverlap = 10 * time.Minute
 const recordSyncVersion = 1
+const recordSyncPageSize = 16
+const recordSyncPageBytes = 8 << 20
+var errRecordSyncCapacity = errors.New("record sync page capacity exceeded")
+
+type recordSyncPage struct {
+	Table string `json:"table"`
+	NextAfterID *uint `json:"next_after_id"`
+}
+type recordSyncPageRequest struct {
+	Table string
+	AfterID uint
+	Until *time.Time
+}
 
 type recordSyncLink struct {
 	model.RecordLink
@@ -21,6 +36,7 @@ type recordSyncDomain struct {
 	AccountID uint `json:"account_id"`
 	ServerTime time.Time `json:"server_time"`
 	Full bool `json:"full"`
+	Page *recordSyncPage `json:"page,omitempty"`
 	Types []model.RecordType `json:"record_types"`
 	Sources []model.RecordSource `json:"record_sources"`
 	Outputs []gin.H `json:"output_records"`
@@ -34,6 +50,10 @@ type recordSyncDomain struct {
 // locking serializes the record writers; the overlap and periodic full
 // reconciliation additionally cover delayed legacy commits/backdated imports.
 func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDomain,error){
+	return loadRecordSyncPage(db,userID,since,nil)
+}
+
+func loadRecordSyncPage(db *gorm.DB,userID uint,since *time.Time,page *recordSyncPageRequest)(recordSyncDomain,error){
 	d:=recordSyncDomain{
 		Version:recordSyncVersion,AccountID:userID,Full:since==nil,
 		Types:[]model.RecordType{},Sources:[]model.RecordSource{},
@@ -41,6 +61,13 @@ func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDo
 	}
 	err:=recordTransaction(db,userID,func(tx *gorm.DB,_ *time.Location)error{
 		d.ServerTime=time.Now().UTC().Truncate(time.Microsecond)
+		if page!=nil {
+			if page.Until!=nil {
+				if page.Until.After(d.ServerTime){return errRecordInput}
+				d.ServerTime=*page.Until
+			}
+			d.Page=&recordSyncPage{Table:page.Table}
+		}
 		if since!=nil&&since.After(d.ServerTime){return errRecordInput}
 		window:=func(q *gorm.DB)*gorm.DB{
 			q=q.Where("user_id = ?",userID)
@@ -48,14 +75,34 @@ func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDo
 			// Do not exclude future-dated historical rows permanently.
 			return q
 		}
-		if err:=window(tx.Model(&model.RecordType{})).Order("id").Find(&d.Types).Error;err!=nil{return err}
-		if err:=window(tx.Model(&model.RecordSource{})).Order("id").Find(&d.Sources).Error;err!=nil{return err}
+		pageQuery:=func(q *gorm.DB)*gorm.DB{
+			q=window(q).Order("id")
+			if page!=nil {q=q.Where("id > ?",page.AfterID).Limit(recordSyncPageSize+1)}
+			return q
+		}
+		if page==nil||page.Table=="record_types"{
+			if err:=pageQuery(tx.Model(&model.RecordType{})).Find(&d.Types).Error;err!=nil{return err}
+			if page!=nil&&len(d.Types)>recordSyncPageSize{
+				d.Types=d.Types[:recordSyncPageSize];id:=d.Types[len(d.Types)-1].ID;d.Page.NextAfterID=&id
+			}
+		}
+		if page==nil||page.Table=="record_sources"{
+			if err:=pageQuery(tx.Model(&model.RecordSource{})).Find(&d.Sources).Error;err!=nil{return err}
+			if page!=nil&&len(d.Sources)>recordSyncPageSize{
+				d.Sources=d.Sources[:recordSyncPageSize];id:=d.Sources[len(d.Sources)-1].ID;d.Page.NextAfterID=&id
+			}
+		}
 		for _,kind:=range []string{model.RecordKindOutput,model.RecordKindSummary}{
 			spec,_:=recordSpecFor(kind)
+			if page!=nil&&page.Table!=spec.table{continue}
 			var rows []recordRow
-			if err:=window(tx.Table(spec.table)).Order("id").Find(&rows).Error;err!=nil{return err}
+			if err:=pageQuery(tx.Table(spec.table)).Find(&rows).Error;err!=nil{return err}
+			if page!=nil&&len(rows)>recordSyncPageSize{
+				rows=rows[:recordSyncPageSize];id:=rows[len(rows)-1].ID;d.Page.NextAfterID=&id
+			}
 			if len(rows)==0{continue}
 			ids:=window(tx.Table(spec.table)).Select("id")
+			if page!=nil{ ids=ids.Where("id > ? AND id <= ?",page.AfterID,rows[len(rows)-1].ID) }
 			var tags []struct{RecordID,TagID uint}
 			if err:=tx.Table(spec.tags+" AS l").Select("l.record_id,l.tag_id").Joins("JOIN tags t ON t.id=l.tag_id").
 				Where("l.record_id IN (?) AND t.user_id = ? AND t.deleted_at IS NULL",ids,userID).
@@ -101,5 +148,22 @@ func loadRecordSyncDomain(db *gorm.DB,userID uint,since *time.Time)(recordSyncDo
 		}
 		return nil
 	})
-	return d,err
+	if err!=nil{return recordSyncDomain{},err}
+	if page!=nil {
+		// A small number of very large Markdown/notes can exceed the page
+		// budget. Trim complete owner graphs only, never cut an individual row.
+		for {
+			encoded,e:=json.Marshal(d);if e!=nil{return recordSyncDomain{},e}
+			if len(encoded)<=recordSyncPageBytes{break}
+			var rows *[]gin.H
+			if page.Table=="output_records"{rows=&d.Outputs}else if page.Table=="summary_records"{rows=&d.Summaries}else{return recordSyncDomain{},errRecordSyncCapacity}
+			if len(*rows)<2{return recordSyncDomain{},errRecordSyncCapacity}
+			*rows=(*rows)[:len(*rows)/2]
+			last,ok:=(*rows)[len(*rows)-1]["id"].(uint);if !ok{return recordSyncDomain{},errRecordConflict}
+			d.Page.NextAfterID=&last
+			keys:=d.Keys[:0];for _,key:=range d.Keys{if key.RecordID<=last{keys=append(keys,key)}};d.Keys=keys
+			links:=d.Links[:0];for _,link:=range d.Links{if link.RecordID<=last{links=append(links,link)}};d.Links=links
+		}
+	}
+	return d,nil
 }
