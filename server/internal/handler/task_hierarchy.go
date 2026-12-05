@@ -1,0 +1,211 @@
+package handler
+
+import (
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"slowlight/internal/model"
+)
+
+var errTaskHierarchyConflict = errors.New("invalid or changed task hierarchy")
+
+// The hierarchy path is staged behind the handler's internal cutover switch.
+// No production constructor enables it until migration, every legacy writer,
+// imports and client sync share the same authority. Do not expose a standalone
+// environment switch that can create two independent sources of truth.
+func withTaskHierarchyTx(db *gorm.DB, userID uint, write func(*gorm.DB) error) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id").First(&user, userID).Error; err != nil {
+			return err
+		}
+		return write(tx)
+	})
+}
+
+func loadHierarchyTask(tx *gorm.DB, userID, id uint) (model.Task, error) {
+	var task model.Task
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND id = ?", userID, id).First(&task).Error
+	return task, err
+}
+
+func hierarchyRepeatEnabled(repeat string) bool {
+	return repeat != "" && repeat != "none"
+}
+
+func validateHierarchyList(tx *gorm.DB, userID, listID uint) error {
+	var list model.List
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id").Where("user_id = ? AND id = ?", userID, listID).First(&list).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errTaskHierarchyConflict
+	}
+	return err
+}
+
+func validateHierarchyParent(tx *gorm.DB, task model.Task, parentID *uint) error {
+	if err := validateHierarchyList(tx, task.UserID, task.ListID); err != nil {
+		return err
+	}
+	var children int64
+	if task.ID != 0 {
+		if err := tx.Model(&model.Task{}).
+			Where("user_id = ? AND parent_task_id = ?", task.UserID, task.ID).
+			Count(&children).Error; err != nil {
+			return err
+		}
+	}
+	if hierarchyRepeatEnabled(task.RepeatType) && (parentID != nil || children > 0) {
+		return errTaskHierarchyConflict
+	}
+	if parentID == nil {
+		return nil
+	}
+	if *parentID == 0 || *parentID == task.ID || children > 0 {
+		return errTaskHierarchyConflict
+	}
+	parent, err := loadHierarchyTask(tx, task.UserID, *parentID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errTaskHierarchyConflict
+	}
+	if err != nil {
+		return err
+	}
+	if parent.ParentTaskID != nil || parent.ListID != task.ListID ||
+		hierarchyRepeatEnabled(parent.RepeatType) {
+		return errTaskHierarchyConflict
+	}
+	return nil
+}
+
+// Allocate from the original subtask sequence, not the independent Task ID
+// namespace. A detached or deleted Task retains its alias permanently.
+// During cutover the sequence high-water mark must include old explicit IDs.
+func allocateHierarchyLegacyID(tx *gorm.DB) (uint, error) {
+	for attempts := 0; attempts < 32; attempts++ {
+		var id uint
+		if err := tx.Raw("SELECT nextval(pg_get_serial_sequence('subtasks', 'id'))").Scan(&id).Error; err != nil {
+			return 0, err
+		}
+		var count int64
+		if err := tx.Unscoped().Model(&model.Task{}).
+			Where("legacy_subtask_id = ?", id).Count(&count).Error; err != nil {
+			return 0, err
+		}
+		var oldCount int64
+		if err := tx.Model(&model.Subtask{}).Where("id = ?", id).Count(&oldCount).Error; err != nil {
+			return 0, err
+		}
+		if id != 0 && count == 0 && oldCount == 0 {
+			return id, nil
+		}
+	}
+	return 0, fmt.Errorf("legacy task identity allocation exhausted")
+}
+
+func createHierarchyTask(tx *gorm.DB, task *model.Task, parentID *uint) error {
+	if err := validateHierarchyParent(tx, *task, parentID); err != nil {
+		return err
+	}
+	task.ParentTaskID = parentID
+	task.LegacySubtaskID = nil
+	if parentID != nil {
+		alias, err := allocateHierarchyLegacyID(tx)
+		if err != nil {
+			return err
+		}
+		task.LegacySubtaskID = &alias
+	}
+	return tx.Omit("List", "Tags").Create(task).Error
+}
+
+func sameHierarchyParent(a, b *uint) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+// Updates may contain ordinary Task fields, but the hierarchy identity is
+// resolved only from the explicit parent argument. All relation changes use
+// a compare-and-set expectation to reject stale clients.
+func updateHierarchyTask(tx *gorm.DB, userID, id uint, updates map[string]interface{}, parentProvided bool, parentID, expectedParentID *uint) (model.Task, error) {
+	task, err := loadHierarchyTask(tx, userID, id)
+	if err != nil {
+		return task, err
+	}
+	if parentProvided && !sameHierarchyParent(task.ParentTaskID, expectedParentID) {
+		return task, errTaskHierarchyConflict
+	}
+	next := task
+	if listID, ok := updates["list_id"].(uint); ok {
+		next.ListID = listID
+	}
+	if repeat, ok := updates["repeat_type"].(string); ok {
+		next.RepeatType = repeat
+	}
+	if parentProvided {
+		next.ParentTaskID = parentID
+	}
+	if err := validateHierarchyParent(tx, next, next.ParentTaskID); err != nil {
+		return task, err
+	}
+	if parentProvided && !sameHierarchyParent(task.ParentTaskID, parentID) {
+		updates["parent_task_id"] = parentID
+		if parentID != nil && task.LegacySubtaskID == nil {
+			alias, err := allocateHierarchyLegacyID(tx)
+			if err != nil {
+				return task, err
+			}
+			updates["legacy_subtask_id"] = alias
+		}
+	}
+	if next.ListID != task.ListID {
+		// Every live child is moved with its parent; no completion state or
+		// BehaviorEvent is changed by this bulk metadata update.
+		if err := tx.Model(&model.Task{}).
+			Where("user_id = ? AND parent_task_id = ?", userID, id).
+			Update("list_id", next.ListID).Error; err != nil {
+			return task, err
+		}
+	}
+	if len(updates) > 0 {
+		if err := tx.Model(&task).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
+			return task, err
+		}
+	}
+	return loadHierarchyTask(tx, userID, id)
+}
+
+func deleteHierarchyTask(tx *gorm.DB, userID, id uint) error {
+	task, err := loadHierarchyTask(tx, userID, id)
+	if err != nil {
+		return err
+	}
+	if err := tx.Model(&model.Task{}).
+		Where("user_id = ? AND parent_task_id = ?", userID, task.ID).
+		Update("parent_task_id", nil).Error; err != nil {
+		return err
+	}
+	// Only this Task is deleted; detached children keep their history and alias.
+	return tx.Where("user_id = ? AND id = ?", userID, task.ID).Delete(&model.Task{}).Error
+}
+
+func hierarchyLegacyRows(db *gorm.DB, userID, parentID uint) ([]model.Subtask, error) {
+	var children []model.Task
+	if err := db.Where("user_id = ? AND parent_task_id = ?", userID, parentID).
+		Order("sort_order ASC, created_at ASC, id ASC").Find(&children).Error; err != nil {
+		return nil, err
+	}
+	rows := make([]model.Subtask, 0, len(children))
+	for _, child := range children {
+		view, ok := child.LegacySubtaskView(userID, parentID)
+		if !ok {
+			return nil, fmt.Errorf("missing legacy identity for hierarchy child")
+		}
+		rows = append(rows, view)
+	}
+	return rows, nil
+}
