@@ -150,6 +150,25 @@ void main() {
     expect(await db.query('record_external_keys'), hasLength(1));
   });
 
+  test('external summary source isolation and orphan rejection', () async {
+    final a = (await repo.saveSource(name: 'source A'))['id'] as int;
+    final b = (await repo.saveSource(name: 'source B'))['id'] as int;
+    final draft = RecordDraft(typeId: summaryType, title: 'summary',
+        contentMarkdown: 'text', periodStart: today, periodEnd: today);
+    final first = await repo.upsertExternal(a, 'same', summary, draft);
+    final second = await repo.upsertExternal(b, 'same', summary, draft);
+    expect(first.status, 'created');
+    expect(second.status, 'created');
+    expect(first.record['recorded_at'], isNotNull);
+    expect(first.record['id'], isNot(second.record['id']));
+    await db.delete('record_external_keys',
+        where: 'source_id = ? AND external_id = ?', whereArgs: [a, 'same']);
+    await expectLater(repo.upsertExternal(a, 'same', summary, draft),
+        failure(RecordFailure.conflict));
+    expect(await db.query('summary_records', where: 'source_id = ?', whereArgs: [a]),
+        hasLength(1));
+  });
+
   test('manual create, deduplicated tags, replay, bounded list, revision and restore', () async {
     final row = await repo.createManual(output, 'request-1', draft(tags: [1, 1]));
     final id = row['id'] as int;
