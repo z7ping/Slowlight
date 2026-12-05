@@ -8,6 +8,8 @@ import '../db/local_db.dart';
 import '../db/local_product_core_schema.dart';
 import '../models/dimension.dart';
 import '../models/reflection_entry.dart';
+import '../models/review_window.dart';
+import '../services/auth_service.dart';
 import '../services/api/reflection_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
@@ -29,7 +31,46 @@ class ReflectionRepository {
     String? dimensionKey,
     Map<String, dynamic> context = const {},
     List<int> tagIds = const [],
+  }) => _create(content:content,entryType:entryType,questionId:questionId,
+    dimensionKey:dimensionKey,context:context,tagIds:tagIds);
+
+  static Future<void> _assertScope(ReviewWindow? window,int generation) async {
+    if(window==null)return;
+    final mode=DataModeManager();
+    if(mode.generation!=generation||mode.isCloud!=window.isCloud||!window.calendarCurrent){
+      throw StateError('回顾账号或日历已变化');
+    }
+    if(window.isCloud){
+      final account=await AuthService.captureCloudAccountId();
+      final user=await AuthService.getUser();
+      if(mode.generation!=generation||!mode.isCloud||account!=window.accountId||
+          user?.id!=account||user?.timezone!=window.accountTimezone){
+        throw StateError('回顾账号或日历已变化');
+      }
+    }
+  }
+
+  Future<ReflectionEntry> createForReview(ReviewWindow window,String content) {
+    if(window.includesFuture)throw StateError('未来周期不可保存回应');
+    return _create(content:content,questionId:window.responseQuestionId,scope:window,
+      context:{
+        'source':window.period==ReviewPeriod.week?'weekly_review':'period_review',
+        'period':window.period.name,'period_start':window.firstDay,
+        'period_end':window.naturalLastDay,
+        if(window.period==ReviewPeriod.week)...{
+          'week_start':window.firstDay,'week_end':window.naturalLastDay,
+        },
+      });
+  }
+
+  Future<ReflectionEntry> _create({
+    required String content,
+    String entryType='reflection',String? questionId,String? dimensionKey,
+    Map<String,dynamic> context=const {},List<int> tagIds=const [],
+    ReviewWindow? scope,
   }) async {
+    final generation=DataModeManager().generation;
+    await _assertScope(scope,generation);
     final normalized = content.trim();
     if (normalized.isEmpty) throw ArgumentError('反思内容不能为空');
     if (tagIds.length > 64 || tagIds.any((id) => id <= 0)) {
@@ -49,7 +90,7 @@ class ReflectionRepository {
         questionId: questionId,
         dimensionKey: key,
         context: context,
-        tagIds: uniqueTagIds,
+        tagIds: uniqueTagIds,scope:scope,generation:generation,
       );
     }
 
@@ -61,12 +102,18 @@ class ReflectionRepository {
         dimensionKey: key,
         context: context,
         tagIds: uniqueTagIds,
-        clientRequestId: clientRequestId,
+        clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
       );
-      await _cloudCache.cacheRemote([remote]);
+      await _assertScope(scope,generation);
+      if(scope!=null&&(!_matchesReview(remote,scope)||remote.content!=normalized||remote.id<=0)){
+        throw const FormatException('保存回应回执未确认');
+      }
+      await _cloudCache.cacheRemote([remote],expectedAccountId:scope?.accountId);
+      await _assertScope(scope,generation);
       return remote;
     } catch (error) {
       if (!_isTransientNetworkError(error)) rethrow;
+      await _assertScope(scope,generation);
       final pending = await _cloudCache.createPending(
         content: normalized,
         entryType: type,
@@ -74,8 +121,9 @@ class ReflectionRepository {
         dimensionKey: key,
         context: context,
         tagIds: uniqueTagIds,
-        clientRequestId: clientRequestId,
+        clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
       );
+      await _assertScope(scope,generation);
       await CloudSyncCoordinator().refreshStandalonePendingCount();
       unawaited(CloudSyncCoordinator().syncNow());
       return pending;
@@ -272,28 +320,58 @@ class ReflectionRepository {
     String questionId, {
     String? legacyWeekStart,
     String? legacyWeekEnd,
+  }) => _findPeriodResponse(questionId,legacyWeekStart:legacyWeekStart,legacyWeekEnd:legacyWeekEnd);
+
+  static bool _matchesReview(ReflectionEntry entry,ReviewWindow window)=>
+      entry.entryType=='reflection'&&entry.id!=0&&entry.content.trim().isNotEmpty&&
+      (entry.questionId==window.responseQuestionId||
+       (window.period==ReviewPeriod.week&&(entry.questionId??'').isEmpty&&
+        entry.context['source']=='weekly_review'&&entry.context['week_start']==window.firstDay&&
+        entry.context['week_end']==window.naturalLastDay));
+
+  Future<ReflectionEntry?> findForReview(ReviewWindow window) async {
+    final entry=await _findPeriodResponse(window.responseQuestionId,scope:window,
+      legacyWeekStart:window.period==ReviewPeriod.week?window.firstDay:null,
+      legacyWeekEnd:window.period==ReviewPeriod.week?window.naturalLastDay:null);
+    if(entry!=null&&!_matchesReview(entry,window))throw const FormatException('周期回应身份未确认');
+    return entry;
+  }
+
+  Future<ReflectionEntry?> _findPeriodResponse(String questionId,{
+    String? legacyWeekStart,String? legacyWeekEnd,ReviewWindow? scope,
   }) async {
+    final generation=DataModeManager().generation;
+    await _assertScope(scope,generation);
     if (questionId.trim().isEmpty) {
       throw ArgumentError.value(questionId, 'questionId');
     }
     if (DataModeManager().isLocal) {
-      return _findLocalPeriodResponse(
+      final entry=await _findLocalPeriodResponse(
         questionId,
         legacyWeekStart: legacyWeekStart,
         legacyWeekEnd: legacyWeekEnd,
       );
+      await _assertScope(scope,generation);
+      return entry;
     }
     final remote = await ReflectionApi.recent(
       limit: 1,
       questionId: questionId,
       legacyWeekStart: legacyWeekStart,
-      legacyWeekEnd: legacyWeekEnd,
+      legacyWeekEnd: legacyWeekEnd,expectedAccountId:scope?.accountId,
     );
-    await _cloudCache.cacheRemote(remote);
+    await _assertScope(scope,generation);
+    if(scope!=null&&(remote.length>1||remote.any((entry)=>entry.id<=0||!_matchesReview(entry,scope)))){
+      throw const FormatException('周期回应身份未确认');
+    }
+    await _cloudCache.cacheRemote(remote,expectedAccountId:scope?.accountId);
+    await _assertScope(scope,generation);
     if (remote.isNotEmpty) return remote.first;
     // The server returned no confirmed response, but an offline submission
     // can still be pending in the account-scoped cache.
-    return _cloudCache.pendingByQuestionId(questionId);
+    final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:scope?.accountId);
+    await _assertScope(scope,generation);
+    return pending;
   }
 
   Future<ReflectionEntry?> _findLocalPeriodResponse(
@@ -334,11 +412,22 @@ class ReflectionRepository {
     String? dimensionKey,
     required Map<String, dynamic> context,
     required List<int> tagIds,
+    ReviewWindow? scope,required int generation,
   }) async {
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
     final now = DateTime.now().toUtc().toIso8601String();
     return db.transaction((txn) async {
+      await _assertScope(scope,generation);
+      if(ReflectionApi.periodClientRequestId(questionId)!=null){
+        final rows=await txn.query('reflections',where:"deleted_at IS NULL AND entry_type = ? AND question_id = ?",
+          whereArgs:[entryType,questionId],orderBy:'created_at DESC, id DESC',limit:1);
+        if(rows.isNotEmpty){
+          final found=_fromLocalRow(rows.first);
+          if(found.content!=content)throw StateError('已有周期回应，请先核对');
+          return found;
+        }
+      }
       if (tagIds.isNotEmpty) {
         final placeholders = List.filled(tagIds.length, '?').join(',');
         final matches = await txn.rawQuery(
@@ -349,6 +438,7 @@ class ReflectionRepository {
           throw StateError('标签不存在，观察记录未保存');
         }
       }
+      await _assertScope(scope,generation);
       final id = await txn.insert('reflections', {
         'entry_type': entryType,
         'question_id': questionId,
