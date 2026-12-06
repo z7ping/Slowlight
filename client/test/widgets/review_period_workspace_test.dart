@@ -86,6 +86,8 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('99'),findsNothing);
     expect(find.text('错期事实'),findsNothing);
+    expect(find.text('回看事实，留下自己的理解'),findsNothing);
+    expect(find.byKey(const ValueKey('review.period.refresh')),findsOneWidget);
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });

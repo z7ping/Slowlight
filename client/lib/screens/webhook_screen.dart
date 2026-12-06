@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../brand.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../models/read_state.dart';
@@ -102,7 +101,9 @@ const webhookEvents = [
 ];
 
 class WebhookScreen extends StatefulWidget {
-  const WebhookScreen({super.key});
+  const WebhookScreen({super.key, this.loadWebhooks});
+
+  final Future<List<dynamic>> Function()? loadWebhooks;
 
   @override
   State<WebhookScreen> createState() => _WebhookScreenState();
@@ -130,7 +131,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
     final version = _read.begin('webhooks');
     setState(() {});
     try {
-      final webhooks = await ApiService.getWebhooks();
+      final webhooks = await (widget.loadWebhooks ?? ApiService.getWebhooks)();
       if (!mounted || !_read.accepts(version)) return;
       setState(() => _read.complete(version, webhooks));
     } catch (error) {
@@ -302,8 +303,8 @@ class _WebhookScreenState extends State<WebhookScreen> {
                   : _loadFailed && (!_hasLoaded || _webhooks.isEmpty)
                   ? FxEmptyState(
                       icon: LucideIcons.triangleAlert,
-                      title: '事件回调加载失败',
-                      subtitle: '暂时无法获取现有配置，请检查连接后重试。',
+                      title: _hasLoaded ? '上次无事件回调' : '事件回调加载失败',
+                      subtitle: _hasLoaded ? '刷新失败，当前配置待核对。' : '请检查连接后重试。',
                       action: FxButton(
                         label: '重新加载',
                         variant: FxButtonVariant.secondary,
@@ -317,7 +318,6 @@ class _WebhookScreenState extends State<WebhookScreen> {
                   ? FxEmptyState(
                       icon: LucideIcons.link2,
                       title: '还没有事件回调',
-                      subtitle: '连接 $kBrandDisplayName 到 n8n、Zapier 等外部服务',
                       action: FxButton(label: '添加事件回调',
                         onPressed: _creating ? null : _addWebhook),
                     )
