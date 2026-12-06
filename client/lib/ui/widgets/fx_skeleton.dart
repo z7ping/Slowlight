@@ -257,7 +257,7 @@ class FxSkeletonContent extends StatelessWidget {
                 if (field != 0) const SizedBox(height: SlowlightSpacing.xl),
                 const FxSkeleton(width: 80, height: 10),
                 const SizedBox(height: SlowlightSpacing.xs),
-                const FxSkeleton(height: 36),
+                const FxSkeleton(width: double.infinity, height: 36),
               ],
             ])),
           ],
@@ -296,7 +296,7 @@ class FxSkeletonContent extends StatelessWidget {
   }
 }
 
-/// 首次无缓存读取时使用；既有内容的刷新不得切回这里。
+/// 双端首次无缓存读取时使用；既有内容的刷新不得切回这里。
 /// 保留真实页面头部和导航，只占位实际尚未知的数据区域。
 class FxSkeletonPage extends StatelessWidget {
   const FxSkeletonPage({super.key, required this.kind});
@@ -344,7 +344,7 @@ class FxSkeletonPage extends StatelessWidget {
                   child: const Column(children: [
                     FxSkeleton(width: 120, height: 16),
                     SizedBox(height: SlowlightSpacing.xl),
-                    FxSkeleton(height: 72),
+                    FxSkeleton(width: double.infinity, height: 72),
                   ]),
                 )),
               ]),

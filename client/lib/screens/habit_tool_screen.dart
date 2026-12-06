@@ -1521,10 +1521,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     // A background refresh does not erase the confirmed history. Mark it
     // as being checked until the coalesced post-write read has settled.
     if (loading && logs.isEmpty) {
-      return const SizedBox(
-        height: 28,
-        child: Center(child: FxCircularProgress(strokeWidth: 2)),
-      );
+      return const FxSkeletonGroup(child: FxSkeletonList(
+        kind: FxSkeletonRowKind.timeline, count: 1,
+      ));
     }
     if (logs.isEmpty && error == null) {
       return Text(

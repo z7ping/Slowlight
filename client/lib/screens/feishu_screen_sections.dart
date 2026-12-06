@@ -561,7 +561,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
         _card(
           child:
               _isLoadingCalendars
-                  ? const FxSkeletonGroup(child: FxSkeleton(height: 36))
+                  ? const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36))
                   : !_isConfigured
                   ? _calendarEmpty('请先保存飞书应用配置，再读取日历。')
                   : _calendarReadError != null

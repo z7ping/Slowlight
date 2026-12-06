@@ -170,7 +170,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('首次无记录的日历仍显示内容加载指示器', (tester) async {
+  testWidgets('首次无记录的日历显示结构化骨架，完成后卸载', (tester) async {
     tester.view.physicalSize = const Size(360, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -183,7 +183,10 @@ void main() {
     ));
     await tester.pump();
     expect(find.byType(FxRefresh), findsNothing);
-    expect(find.byType(FxCircularProgress), findsOneWidget);
+    expect(find.byType(FxSkeletonGroup), findsOneWidget);
+    expect(find.byType(FxCircularProgress), findsNothing);
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(find.byType(FxSkeletonContent), findsOneWidget);
     first.complete(CalendarMonthData(
       month: DateTime(2026, 8),
       records: const [],
@@ -191,6 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FxRefresh), findsOneWidget);
     expect(find.byType(FxCircularProgress), findsNothing);
+    expect(find.byType(FxSkeletonGroup), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });

@@ -99,7 +99,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
               future: _reports,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const FxSkeletonGroup(child: FxSkeletonContent(kind: FxSkeletonPageKind.entities));
+                  return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
                 }
                 if (snapshot.hasError) return _errorState();
                 final reports = snapshot.data ?? const [];
