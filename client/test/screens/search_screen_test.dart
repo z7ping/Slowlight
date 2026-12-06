@@ -16,6 +16,23 @@ import 'package:slowlight/screens/search_screen.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('UI-32 搜索初始状态不重复搜索范围', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: SearchScreen(
+        dataLoader: (_) async => (
+          tasks: <Task>[], habits: <Habit>[],
+          reflections: <ReflectionEntry>[], lists: <TodoList>[],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('输入关键词开始搜索'), findsOneWidget);
+    expect(find.text('可以查找任务、习惯、成果、总结和回顾'), findsNothing);
+    expect(find.text('可以查找任务、习惯和你写下的回顾'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P3.3 searches outputs and summaries independently and loads more', (tester) async {
     RecordListItem row(RecordKind kind, int id) => (
       kind: kind, id: id, scope: 'local', title: '记录 $id',
@@ -214,6 +231,8 @@ void main() {
 
     expect(find.text('已读取来源没有匹配结果'), findsOneWidget);
     expect(find.text('没有找到相关内容'), findsNothing);
+    expect(find.text('尝试更短的关键词。'), findsNothing);
+    expect(find.text('重试'), findsOneWidget);
     expect(find.textContaining('部分搜索来源未读取：任务'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -461,6 +480,8 @@ void main() {
     expect(attempts, 2);
     expect(find.text('搜索暂时不可用'), findsNothing);
     expect(find.text('没有找到相关内容'), findsOneWidget);
+    expect(find.text('尝试更短的关键词。'), findsOneWidget);
+    expect(find.text('没有结果也是一种明确答案'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });

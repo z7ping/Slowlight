@@ -465,15 +465,12 @@ class _SearchScreenState extends State<SearchScreen> {
                             FxEmptyState(
                               icon: LucideIcons.search,
                               title: '输入关键词开始搜索',
-                              subtitle: _recordsEnabled
-                                  ? '可以查找任务、习惯、成果、总结和回顾'
-                                  : '可以查找任务、习惯和你写下的回顾',
                             )
                           else if (_error && _query != _lastConfirmedQuery)
                             FxEmptyState(
                               icon: LucideIcons.triangleAlert,
                               title: '搜索暂时不可用',
-                              subtitle: '记录没有丢失，请检查数据服务后重试。',
+                              subtitle: '请检查数据服务后重试。',
                               action: FxButton(
                                 label: '重试搜索',
                                 variant: FxButtonVariant.secondary,
@@ -490,13 +487,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                   : _partialUnavailable.isEmpty
                                       ? '没有找到相关内容'
                                       : '已读取来源没有匹配结果',
-                              subtitle: _loading
-                                  ? '正在核对当前搜索结果'
-                                  : _error
-                                  ? '请重新核对，不能把失败当作本次无记录'
-                                  : _partialUnavailable.isEmpty
-                                      ? '没有结果也是一种明确答案'
-                                      : '其他来源仍待核对，请重试查询',
+                              subtitle: !_loading && !_error && _partialUnavailable.isEmpty
+                                  ? '尝试更短的关键词。'
+                                  : '',
                             )
                           else ...[
                             if (_tasks.isNotEmpty) _taskGroup(),
