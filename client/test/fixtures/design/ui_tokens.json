@@ -3,12 +3,20 @@
     "light": {
       "page": "#FAFAFA",
       "card": "#FFFFFF",
-      "text": "#18181B"
+      "text": "#18181B",
+      "secondaryText": "#52525B",
+      "navigationText": "#3F3F46",
+      "navigationGroup": "#71717A",
+      "navigationSelectedBackground": "#E4E4E7"
     },
     "dark": {
       "page": "#09090B",
       "card": "#111113",
-      "text": "#FAFAFA"
+      "text": "#FAFAFA",
+      "secondaryText": "#A1A1AA",
+      "navigationText": "#D4D4D8",
+      "navigationGroup": "#A1A1AA",
+      "navigationSelectedBackground": "#27272A"
     },
     "defaultAccent": "#3B82F6"
   },

@@ -43,6 +43,47 @@ void main() {
     });
   });
 
+  test('UI-01 文字对比度方案 A：跨配色的亮暗文字语义', () {
+    addTearDown(() => setActivePalette('zinc'));
+    double contrast(Color foreground, Color background) {
+      final a = foreground.computeLuminance();
+      final b = background.computeLuminance();
+      return a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
+    }
+
+    for (final palette in allPalettes) {
+      setActivePalette(palette.name);
+      for (final brightness in Brightness.values) {
+        final light = brightness == Brightness.light;
+        final material = light ? AppTheme.lightTheme() : AppTheme.darkTheme();
+        final shad = light ? shadLightTheme() : shadDarkTheme();
+        final scheme = material.colorScheme;
+        final nav = AppTheme.navigationText(brightness);
+        final group = AppTheme.navigationGroup(brightness);
+        final selectedBg = AppTheme.navigationSelectedBackground(brightness);
+        expectTokens('colors.${light ? 'light' : 'dark'}', {
+          'text': rgb(scheme.onSurface),
+          'secondaryText': rgb(scheme.onSurfaceVariant),
+          'navigationText': rgb(nav),
+          'navigationGroup': rgb(group),
+          'navigationSelectedBackground': rgb(selectedBg),
+        });
+        expect(shad.colorScheme.mutedForeground, scheme.onSurfaceVariant);
+        expect(shad.colorScheme.foreground, scheme.onSurface);
+        expect(material.textTheme.bodyLarge!.color, scheme.onSurface);
+        for (final surface in [
+          scheme.surface,
+          scheme.surfaceContainerLowest,
+        ]) {
+          for (final foreground in [scheme.onSurface, scheme.onSurfaceVariant, nav, group]) {
+            expect(contrast(foreground, surface), greaterThanOrEqualTo(4.5));
+          }
+        }
+        expect(contrast(scheme.onSurface, selectedBg), greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
   test('UI-02/03/08 共享间距、圆角、断点和图标尺度', () {
     expectTokens('spacingDp', {
       'tight': SlowlightSpacing.xs,
