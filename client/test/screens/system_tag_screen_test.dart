@@ -108,6 +108,43 @@ class _TagDelayedUsage extends ObservationTagRepository {
 }
 
 void main() {
+
+  testWidgets('P15 已确认空标签在刷新失败后保留历史空态并可重试', (tester) async {
+    final pending = Completer<List<ObservationTag>>();
+    final repository = _TagReads([
+      () async => <ObservationTag>[],
+      () => pending.future,
+      () async => [_tag(7, '阅读')],
+    ]);
+    final request = ValueNotifier<int>(0);
+    addTearDown(request.dispose);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: SystemTagScreen(
+        repository: repository, createRequest: request,
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有标签'), findsOneWidget);
+    expect(find.text('跨记录分类使用'), findsNothing);
+    final refresh = tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pump();
+    expect(find.text('正在刷新 · 上次标签'), findsOneWidget);
+    expect(find.text('上次没有标签'), findsOneWidget);
+    expect(find.text('还没有标签'), findsNothing);
+    pending.completeError(StateError('offline'));
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(find.text('上次没有标签'), findsOneWidget);
+    expect(find.text('标签刷新未确认，以下仍为上次已载入的标签。'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(repository.calls, 3);
+    expect(find.text('#阅读'), findsOneWidget);
+    expect(find.text('上次没有标签'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X08 标签删除明确展示已核对关联范围，取消保持数据',
       (tester) async {
     final repository = _TagImpactRepo();
