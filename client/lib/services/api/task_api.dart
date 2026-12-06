@@ -82,6 +82,12 @@ class TaskUpdateException implements Exception {
   String toString() => message;
 }
 
+class TaskMissingException implements Exception {
+  const TaskMissingException();
+  @override
+  String toString() => '任务已不存在';
+}
+
 /// 任务相关 API。
 ///
 /// Data Mode 只决定数据来源：Local 直接落 SQLite，Cloud 调 Slowlight Server。
@@ -104,6 +110,7 @@ class TaskApi {
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
     }
+    if (response.statusCode == 404) throw const TaskMissingException();
     throw Exception('获取任务失败');
   }
 
@@ -470,7 +477,7 @@ class TaskApi {
       body: expectedChildIds == null ? null : jsonEncode({'expected_child_ids': expectedChildIds}),
       headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(ApiService.getTimeout);
-    if (response.statusCode != 200) throw Exception('删除失败');
+    if (response.statusCode != 200) throw TaskUpdateException.fromResponse(response);
   }
 
   /// 获取今日任务
