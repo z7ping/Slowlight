@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'sync_remote_api.dart';
+import 'cloud_task_hierarchy_intent.dart';
 
 /// 应用服务端权威增量变化，并维护 Pull 游标。
 ///
@@ -192,6 +193,7 @@ class SyncIncrementalPull {
     }
 
     if (table == 'tasks' && await _hasColumn(db, 'tasks', 'parent_task_id')) {
+      await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
       // A confirmed parent tombstone must not leave live children pointing to
       // a deleted task. Pending child writes require explicit reconciliation.
       final children = await db.query('tasks',

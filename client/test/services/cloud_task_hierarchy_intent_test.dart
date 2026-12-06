@@ -50,7 +50,7 @@ void main() {
         CREATE TABLE tasks (
           id INTEGER PRIMARY KEY, server_id INTEGER UNIQUE, list_id INTEGER,
           parent_task_id INTEGER, repeat_type TEXT DEFAULT 'none',
-          sync_status TEXT DEFAULT 'synced', deleted_at TEXT
+          sort_order INTEGER DEFAULT 0, sync_status TEXT DEFAULT 'synced', deleted_at TEXT
         )
       ''');
       await db.execute('''
@@ -154,6 +154,74 @@ void main() {
     });
     expect((await stale.run()).failed, 1);
     expect(await parent(), isNull);
+    expect(await db.query('sync_intents'), hasLength(1));
+  });
+
+  Future<void> reorderFixture() async {
+    await db.update('tasks', {'parent_task_id': 7, 'sort_order': 4},
+        where: 'id = 9');
+    await db.insert('tasks', {
+      'id': 13, 'server_id': 404, 'list_id': 3, 'parent_task_id': 7,
+      'sort_order': 8,
+    });
+  }
+
+  test('整组排序未知回执只读核对，确认前不修改任何本地排序', () async {
+    await reorderFixture();
+    await db.transaction((txn) =>
+        CloudTaskHierarchyIntent.stageReorder(txn, 7, [13, 9]));
+    await expectLater(CloudTaskHierarchyIntent.requireUnreserved(db, 13),
+        throwsStateError);
+    var ranks = {202: 4, 404: 8};
+    Future<Task> read(int id) async => Task.fromJson({
+      'id': id, 'list_id': 40, 'title': 'parent', 'parent_task_id': null,
+    });
+    Future<List<Task>> siblings(int id) async => [
+      for (final e in ranks.entries) Task.fromJson({
+        'id': e.key, 'list_id': 40, 'title': 'child',
+        'parent_task_id': 101, 'sort_order': e.value,
+      }),
+    ];
+    final lost = CloudTaskHierarchyIntent(db, 1, () async => true,
+        read: read, readSiblings: siblings,
+        writeOrder: (id, expected, ordered, beforeSend) async {
+          expect(id, 101);
+          expect(expected, {202: 4, 404: 8});
+          expect(ordered, [404, 202]);
+          await beforeSend();
+          writes++;
+          ranks = {404: 0, 202: 1};
+          throw TimeoutException('lost rank receipt');
+        });
+    expect((await lost.run()).unknown, 1);
+    expect((await db.query('tasks', where: 'id = 13')).single['sort_order'], 8);
+    expect((await lost.run()).failed, 0);
+    expect(writes, 1);
+    expect((await db.query('tasks', where: 'id = 13')).single['sort_order'], 0);
+    expect((await db.query('tasks', where: 'id = 9')).single['sort_order'], 1);
+    expect(await db.query('sync_intents'), isEmpty);
+  });
+
+  test('整组排序成员变更或重复 ID 阻断发送', () async {
+    await reorderFixture();
+    await expectLater(db.transaction((txn) =>
+        CloudTaskHierarchyIntent.stageReorder(txn, 7, [9, 9])), throwsStateError);
+    await db.transaction((txn) =>
+        CloudTaskHierarchyIntent.stageReorder(txn, 7, [13, 9]));
+    final conflict = CloudTaskHierarchyIntent(db, 1, () async => true,
+        read: (id) async => Task.fromJson({
+          'id': id, 'title': 'parent', 'list_id': 40, 'parent_task_id': null,
+        }),
+        readSiblings: (_) async => [Task.fromJson({
+          'id': 202, 'title': 'child', 'list_id': 40,
+          'parent_task_id': 101, 'sort_order': 4,
+        })],
+        writeOrder: (id, expected, ordered, beforeSend) async {
+          writes++;
+          return {};
+        });
+    expect((await conflict.run()).failed, 1);
+    expect(writes, 0);
     expect(await db.query('sync_intents'), hasLength(1));
   });
 }
