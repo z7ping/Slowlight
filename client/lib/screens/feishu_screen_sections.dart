@@ -560,19 +560,25 @@ extension _FeishuScreenSections on _FeishuScreenState {
         const SizedBox(height: SlowlightSpacing.xs),
         _card(
           child:
-              _isLoadingCalendars
+              _isLoadingCalendars && !_calendarLoaded
                   ? const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36))
                   : !_isConfigured
                   ? _calendarEmpty('请先保存飞书应用配置，再读取日历。')
-                  : _calendarReadError != null
+                  : _calendarReadError != null && !_calendarLoaded
                   ? _calendarEmpty('读取日历失败：$_calendarReadError。请检查权限后刷新。')
                   : !_calendarLoaded
                   ? _calendarEmpty('尚未读取日历列表，请点击刷新。')
                   : _calendars.isEmpty
-                  ? _calendarEmpty('当前没有可用日历，请检查应用权限后刷新。')
+                  ? _calendarEmpty(_isLoadingCalendars ? '正在刷新 · 上次无可用日历'
+                      : _calendarReadError != null ? '刷新失败 · 当前日历未核对，请重试'
+                      : '当前没有可用日历，请检查应用权限后刷新。')
                   : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (_isLoadingCalendars || _calendarReadError != null)
+                        _calendarEmpty(_isLoadingCalendars
+                          ? '正在刷新 · 上次日历列表'
+                          : '读取日历失败：$_calendarReadError。当前显示上次日历，请重试。'),
                       FxSelect<String>(
                         value: _selectedCalendarId,
                         placeholder: '选择飞书日历',
@@ -597,7 +603,8 @@ extension _FeishuScreenSections on _FeishuScreenState {
                           label: _isSyncingCalendar ? '同步中…' : '同步到日历',
                           icon: LucideIcons.calendarCheck,
                           onPressed:
-                              _busyWithFeishu ? null : _syncToCalendar,
+                              _busyWithFeishu || _calendarRead.phase != ReadPhase.ready
+                                  ? null : _syncToCalendar,
                         ),
                       ),
                     ],

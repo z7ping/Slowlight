@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../models/read_state.dart';
 import '../repositories/feishu_integration_repository.dart';
 import '../models/daily_todo_draft.dart';
 import '../services/data_mode_manager.dart';
@@ -37,9 +38,10 @@ class _FeishuScreenState extends State<FeishuScreen> {
   bool _isSyncingAll = false;
   bool _isConnecting = false;
   bool _isSyncingCalendar = false;
-  bool _isLoadingCalendars = false;
-  bool _calendarLoaded = false;
-  String? _calendarReadError;
+  final _calendarRead = ReadState<List<dynamic>>();
+  bool get _isLoadingCalendars => _calendarRead.loading;
+  bool get _calendarLoaded => _calendarRead.confirmed;
+  String? get _calendarReadError => _calendarRead.error?.toString();
   bool _showSecret = false;
   bool _editingConfiguration = false;
   bool _confirmingExit = false;
@@ -47,14 +49,13 @@ class _FeishuScreenState extends State<FeishuScreen> {
   String _savedAppId = '';
   String _savedTableUrl = '';
   String? _loadError;
-  List<dynamic> _calendars = [];
+  List<dynamic> get _calendars => _calendarRead.value ?? const [];
   String? _selectedCalendarId;
   Map<String, dynamic> _tables = {};
   List<Map<String, dynamic>>? _todoSummaries;
   int _todoSummaryVersion = 0;
   int _sourceVersion = 0;
   int _configReadVersion = 0;
-  int _calendarReadVersion = 0;
 
   // Data mode is a source boundary. An earlier Local/Cloud request can still
   // finish after switching; its response must not populate the new mode.
@@ -136,7 +137,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
     final oldDraftPending = _hasConfigurationDraft;
     ++_sourceVersion;
     ++_configReadVersion;
-    ++_calendarReadVersion;
     setState(() {
       // The previous source's write may continue remotely, but must not keep
       // the new source locked or clear its independent busy flags on return.
@@ -151,12 +151,9 @@ class _FeishuScreenState extends State<FeishuScreen> {
       _isImporting = false;
       _isSyncingCalendar = false;
       _isLoading = true;
-      _isLoadingCalendars = false;
-      _calendarLoaded = false;
-      _calendarReadError = null;
+      _calendarRead.reset();
       _loadError = null;
       _isConfigured = false;
-      _calendars = [];
       _selectedCalendarId = null;
       _tables = {};
       _todoSummaries = null;
@@ -259,21 +256,14 @@ class _FeishuScreenState extends State<FeishuScreen> {
   Future<void> _loadCalendars() async {
     if (!_cloud || _isLoadingCalendars) return;
     final source = _sourceVersion;
-    final read = ++_calendarReadVersion;
-    bool current() => _sameSource(source, true) &&
-        read == _calendarReadVersion;
-    setState(() {
-      _isLoadingCalendars = true;
-      _calendarLoaded = false;
-      _calendarReadError = null;
-    });
+    final read = _calendarRead.begin((source, _savedAppId));
+    bool current() => _sameSource(source, true) && _calendarRead.accepts(read);
+    setState(() {});
     try {
       final calendars = await _integration.calendars();
       if (!current()) return;
       setState(() {
-        _calendarLoaded = true;
-        _calendarReadError = null;
-        _calendars = calendars;
+        _calendarRead.complete(read, calendars);
         if (!calendars.any((item) => item['id']?.toString() == _selectedCalendarId)) {
           if (calendars.isEmpty) {
             _selectedCalendarId = null;
@@ -288,10 +278,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
       });
     } catch (error) {
       if (current()) {
-        setState(() => _calendarReadError = error.toString());
+        setState(() => _calendarRead.fail(read, error));
       }
-    } finally {
-      if (current()) setState(() => _isLoadingCalendars = false);
     }
   }
 
@@ -338,12 +326,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
       if (wasCloud) {
         await _readTodoSummary();
         if (!_sameSource(source, wasCloud)) return;
-        ++_calendarReadVersion;
-        setState(() {
-          _calendarLoaded = false;
-          _calendarReadError = null;
-          _isLoadingCalendars = false;
-          _calendars = [];
+            setState(() {
+          _calendarRead.reset();
           _selectedCalendarId = null;
         });
       }
@@ -551,7 +535,8 @@ class _FeishuScreenState extends State<FeishuScreen> {
   }
 
   Future<void> _syncToCalendar() async {
-    if (_busyWithFeishu || !_isConfigured || !_cloud) return;
+    if (_busyWithFeishu || !_isConfigured || !_cloud ||
+        _calendarRead.phase != ReadPhase.ready) return;
     if (_hasPendingCredentialChanges) {
       _showError('应用凭据有未保存修改，请先保存或取消');
       return;
@@ -569,7 +554,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
       confirmText: '确认同步',
     );
     if (confirmed != true || !_sameSource(source, wasCloud) ||
-        _busyWithFeishu) return;
+        _busyWithFeishu || _calendarRead.phase != ReadPhase.ready) return;
     setState(() => _isSyncingCalendar = true);
     try {
       final result = await _integration.syncCalendar(_selectedCalendarId!);
