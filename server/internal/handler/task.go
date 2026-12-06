@@ -279,6 +279,18 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if order, provided := raw["children_order"]; provided {
+		if !h.hierarchyEnabled {
+			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
+			return
+		}
+		if len(raw) != 1 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "整组排序不得同时修改其他属性"})
+			return
+		}
+		h.reorderChildren(c, userID, task.ID, order)
+		return
+	}
 	if !h.hierarchyEnabled {
 		_, parentProvided := raw["parent_task_id"]
 		_, expectedProvided := raw["expected_parent_task_id"]
@@ -494,10 +506,13 @@ func (h *TaskHandler) GetTasksByList(c *gin.Context) {
 	listID := c.Param("id")
 	var tasks []model.Task
 
-	h.DB.Preload("List").Preload("Tags").
+	if err := h.DB.Preload("List").Preload("Tags").
 		Where("list_id = ? AND user_id = ?", listID, userID).
-		Order("sort_order ASC, created_at DESC").
-		Find(&tasks)
+		Order("sort_order ASC, created_at DESC, id ASC").
+		Find(&tasks).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "任务列表读取失败"})
+		return
+	}
 	if err := h.fillSubtaskProgress(tasks); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
 		return
