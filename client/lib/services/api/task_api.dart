@@ -239,6 +239,7 @@ class TaskApi {
     required int listId,
     required String title,
     int? preserveParentTaskId,
+    bool preserveRoot = false,
     int? sortOrder,
     int? expectedSortOrder,
     String? description,
@@ -264,9 +265,10 @@ class TaskApi {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
-    if (preserveParentTaskId != null &&
-        (preserveParentTaskId <= 0 || expectedAccountId == null ||
-            !DataModeManager().isCloud)) {
+    if ((preserveRoot || preserveParentTaskId != null) &&
+        ((preserveParentTaskId != null && preserveParentTaskId <= 0) ||
+            (preserveRoot && preserveParentTaskId != null) ||
+            expectedAccountId == null || !DataModeManager().isCloud)) {
       throw StateError('子任务云端身份尚未确认');
     }
     if ((sortOrder == null) != (expectedSortOrder == null) ||
@@ -305,7 +307,7 @@ class TaskApi {
     }
     final body = <String, dynamic>{
       'list_id': listId,
-      if (preserveParentTaskId != null) ...{
+      if (preserveRoot || preserveParentTaskId != null) ...{
         'parent_task_id': preserveParentTaskId,
         'expected_parent_task_id': preserveParentTaskId,
       },
@@ -341,7 +343,7 @@ class TaskApi {
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {
       final updated = Task.fromJson(json.decode(response.body));
-      if (preserveParentTaskId != null &&
+      if ((preserveRoot || preserveParentTaskId != null) &&
           (updated.id != taskId || !updated.hasHierarchyRelation ||
            updated.parentTaskId != preserveParentTaskId ||
            updated.listId != listId ||
@@ -424,7 +426,12 @@ class TaskApi {
   }
 
   /// 删除任务
-  static Future<void> deleteTask(int taskId, {int? expectedAccountId, Future<void> Function()? beforeSend}) async {
+  static Future<void> deleteTask(int taskId, {int? expectedAccountId,
+      int? expectedParentTaskId, Future<void> Function()? beforeSend}) async {
+    if (expectedParentTaskId != null &&
+        (expectedParentTaskId <= 0 || expectedAccountId == null || !DataModeManager().isCloud)) {
+      throw StateError('子任务删除缺少确认身份');
+    }
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
@@ -435,8 +442,11 @@ class TaskApi {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
+    final uri = Uri.parse('${ApiService.baseUrl}/tasks/$taskId');
     final response = await HttpUtil.delete(
-      Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
+      expectedParentTaskId == null ? uri : uri.replace(queryParameters: {
+        'expected_parent_task_id': expectedParentTaskId.toString(),
+      }),
       headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode != 200) throw Exception('删除失败');

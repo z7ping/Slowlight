@@ -466,6 +466,20 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 func (h *TaskHandler) DeleteTask(c *gin.Context) {
 	userID := c.GetUint("userID")
 	id := c.Param("id")
+	expectedParent, conditional := c.GetQuery("expected_parent_task_id")
+	var parentID uint
+	if conditional {
+		parsed, err := strconv.ParseUint(expectedParent, 10, 64)
+		if err != nil || parsed == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "原父任务身份无效"})
+			return
+		}
+		if !h.hierarchyEnabled {
+			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
+			return
+		}
+		parentID = uint(parsed)
+	}
 
 	if h.hierarchyEnabled {
 		taskID, err := strconv.ParseUint(id, 10, 64)
@@ -474,6 +488,13 @@ func (h *TaskHandler) DeleteTask(c *gin.Context) {
 			return
 		}
 		err = withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			if conditional {
+				current, err := loadHierarchyTask(tx, userID, uint(taskID))
+				if err != nil { return err }
+				if current.ParentTaskID == nil || *current.ParentTaskID != parentID {
+					return errTaskHierarchyConflict
+				}
+			}
 			return deleteHierarchyTask(tx, userID, uint(taskID))
 		})
 		if err != nil {

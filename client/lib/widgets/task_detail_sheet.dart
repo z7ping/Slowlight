@@ -9,6 +9,8 @@ import '../models/todo_list.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../repositories/tag_repository.dart';
 import '../services/data_service.dart';
+import '../services/data_mode_manager.dart';
+import '../screens/pomodoro_screen.dart';
 import '../repositories/task_repository.dart';
 import '../services/api/task_api.dart';
 import '../theme/app_theme.dart';
@@ -1556,7 +1558,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   borderRadius: SlowlightRadius.pill,
                 ),
               if (!widget.isCreating && (!widget.sidePanel ||
-                  (_hierarchyAvailable && (widget.task.parentTaskId != null ||
+                  (_hierarchyAvailable && (!widget.task.isCompleted ||
+                    widget.task.parentTaskId != null ||
                     (!widget.task.isRepeat && (_children?.length ?? widget.task.subtaskCount) == 0))))) ...[
                 const SizedBox(width: 4),
                 FxMenu<String>(
@@ -1568,6 +1571,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                     child: Icon(LucideIcons.ellipsis, size: 20),
                   ),
                   itemBuilder: (context) => [
+                    if (_hierarchyAvailable && !widget.task.isCompleted)
+                      FxMenuItem<String>(value: 'focus', enabled: widget.task.id > 0,
+                        child: const Text('开始专注')),
                     if (_hierarchyAvailable && widget.task.parentTaskId != null)
                       const FxMenuItem<String>(value: 'detach', child: Text('转为普通任务')),
                     if (_hierarchyAvailable && widget.task.parentTaskId == null &&
@@ -1597,6 +1603,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   ],
                   onSelected: (value) {
                     if (value == 'delete') _delete();
+                    if (value == 'focus') _openTaskFocus();
                     if (value == 'attach') _chooseParent();
                     if (value == 'detach') _mutateHierarchy(
                         () => _hierarchyRepo.setParent(widget.task, null), close: true);
@@ -2000,6 +2007,17 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       _reminderAdvanceMinutes = 0;
       _mobileReminderCustom = true;
     });
+  }
+
+  Future<void> _openTaskFocus() async {
+    if (!_canMutateHierarchy() || widget.task.isCompleted || widget.task.id <= 0 ||
+        _childTitle.text.trim().isNotEmpty) return;
+    final generation = DataModeManager().generation;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => PomodoroScreen(
+        initialTask: widget.task, initialTaskGeneration: generation),
+    ));
+    if (mounted && generation == DataModeManager().generation) widget.onChanged();
   }
 
   Future<void> _loadChildren() async {

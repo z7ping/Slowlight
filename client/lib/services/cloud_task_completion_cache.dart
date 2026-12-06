@@ -16,7 +16,9 @@ class CloudTaskCompletionCache {
       final row = await _findTask(txn, publicTaskId);
       final current = (row['is_completed'] as int? ?? 0) == 1;
       return _writeTarget(txn, row,
-          completed: !current, expectedCompleted: current);
+          completed: !current, expectedCompleted: current,
+          expectedCompletedAt: current
+              ? DateTime.tryParse(row['completed_at']?.toString() ?? '') : null);
     });
     await CloudSyncCoordinator().refreshStandalonePendingCount();
     return task;
@@ -28,14 +30,17 @@ class CloudTaskCompletionCache {
     required bool expectedCompleted,
     DateTime? expectedCompletedAt,
   }) async {
-    if (completed == expectedCompleted ||
-        (expectedCompleted && expectedCompletedAt == null)) {
+    if (completed == expectedCompleted) {
       throw ArgumentError('完成状态条件不完整');
     }
     final task = await SyncService().writeCache<Task>((db, _) async {
     final row = await _findTask(db, publicTaskId);
     if (((row['is_completed'] as int? ?? 0) == 1) != expectedCompleted) {
       throw StateError('本地缓存中的任务状态已变化');
+    }
+    if (expectedCompleted && expectedCompletedAt == null &&
+        (row['parent_task_id'] == null || row['completed_at'] != null)) {
+      throw ArgumentError('完成状态条件不完整');
     }
     if (expectedCompleted && expectedCompletedAt != null) {
       final value = DateTime.tryParse(row['completed_at'] as String? ?? '');
@@ -80,7 +85,8 @@ class CloudTaskCompletionCache {
           'sync_status': 'pending',
         },
         where: 'id = ? AND deleted_at IS NULL AND is_completed = ?'
-            '${expectedCompletedAt == null ? '' : ' AND completed_at = ?'}',
+            '${expectedCompletedAt != null ? ' AND completed_at = ?' :
+                expectedCompleted ? ' AND completed_at IS NULL' : ''}',
         whereArgs: [
           localId,
           expectedCompleted ? 1 : 0,
