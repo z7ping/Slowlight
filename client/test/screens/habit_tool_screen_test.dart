@@ -35,6 +35,44 @@ class _PlanOrderHabitRepo extends HabitRepository {
   }
 }
 
+class _OccurrenceHabitRepo extends HabitRepository {
+  bool cancelled = false;
+  int revision = 0;
+  static const date = '2026-12-06';
+  static const key = 'day:$date';
+
+  Map<String, dynamic> get slot => {
+    'date': date,
+    'occurrence_key': key,
+    'cancelled': cancelled,
+    'checked': false,
+    'revision': revision,
+  };
+
+  @override
+  Future<List<Habit>> getAll() async => [
+    Habit(id: 77, userId: 1, name: '阅读排期', frequency: 'daily',
+      createdAt: DateTime(2026, 1, 1), supportsOccurrenceCancellation: true,
+      currentSlotCancelled: cancelled),
+  ];
+
+  @override
+  Future<Map<String, dynamic>> getOccurrences(int habitId, {String? date}) async =>
+      {'slots': [slot], 'cancellations': cancelled ? [slot] : []};
+
+  @override
+  Future<Map<String, dynamic>> setOccurrenceCancellation(int habitId,
+      {required String date, required String key, required bool cancelled,
+        required int revision}) async {
+    expect(habitId, 77);
+    expect(key, _OccurrenceHabitRepo.key);
+    expect(revision, this.revision);
+    this.cancelled = cancelled;
+    this.revision++;
+    return slot;
+  }
+}
+
 class _EmptyHabitRepo extends HabitRepository {
   @override
   Future<List<Habit>> getAll() async => [];
@@ -1214,4 +1252,31 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+
+  testWidgets('排期菜单取消后展示已取消并允许恢复', (tester) async {
+    final repo = _OccurrenceHabitRepo();
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: HabitToolScreen(repository: repo, todayLogCountLoader: () async => 0)),
+    ));
+    await tester.pumpAndSettle();
+    final menu = find.byWidgetPredicate(
+      (widget) => widget is FxMenu<String> && widget.tooltip == '排期操作',
+    );
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消本次排期'));
+    await tester.pumpAndSettle();
+    expect(repo.cancelled, isTrue);
+    expect(find.text('已取消'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('恢复本次排期'));
+    await tester.pumpAndSettle();
+    expect(repo.revision, 2);
+    expect(find.text('已取消'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
 }

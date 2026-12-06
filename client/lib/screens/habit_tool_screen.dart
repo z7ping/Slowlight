@@ -10,6 +10,8 @@ import '../models/habit_schedule_rule.dart';
 import '../repositories/habit_repository.dart';
 import '../repositories/tag_links_repository.dart';
 import '../services/notification_service.dart';
+import '../services/data_mode_manager.dart';
+import '../utils/local_time_boundary.dart';
 import '../services/api/review_api.dart';
 import '../theme/app_theme.dart';
 import '../models/read_state.dart';
@@ -417,6 +419,185 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     }
   }
 
+  HabitRepository get _occurrenceRepository => widget.repository ?? HabitRepository();
+  final Map<int, List<Map<String, dynamic>>> _cancelledHistory = {};
+  final Set<int> _occurrenceReadFailed = {};
+
+  bool _hasConcreteSchedule(Habit habit) => habit.supportsOccurrenceCancellation &&
+      habit.scheduleRule['kind'] != 'goal' &&
+      (habit.scheduleRule.isNotEmpty || habit.frequency == 'daily');
+
+  List<Map<String,dynamic>> _occurrenceRows(Map<String,dynamic> result,String key) =>
+      (result[key] as List).map((row) => Map<String,dynamic>.from(row as Map)).toList();
+
+  Future<void> _loadOccurrenceHistory(Habit habit) async {
+    if (!habit.supportsOccurrenceCancellation) return;
+    final generation = DataModeManager().generation;
+    try {
+      final result = await _occurrenceRepository.getOccurrences(habit.id);
+      if (!mounted || generation != DataModeManager().generation) return;
+      final history = _occurrenceRows(result, 'cancellations');
+      setState(() {
+        _cancelledHistory[habit.id] = history;
+        _occurrenceReadFailed.remove(habit.id);
+      });
+    } catch (_) {
+      if (mounted && generation == DataModeManager().generation) {
+        setState(() => _occurrenceReadFailed.add(habit.id));
+      }
+    }
+  }
+
+  bool _isOccurrenceCancelled(Map<String,dynamic> row) =>
+      row['cancelled'] == true || row['cancelled'] == 1;
+
+  String _occurrenceLabel(Map<String,dynamic> row) {
+    final clock = row['planned_time'] as String?;
+    return clock == null || clock.isEmpty ? '${row['date']}' : '${row['date']} $clock';
+  }
+
+  Future<Map<String,dynamic>?> _chooseOccurrence(String title,
+      List<Map<String,dynamic>> rows, String actionLabel) =>
+      FxDialog.show<Map<String,dynamic>>(
+        context: context, title: title, width: 420,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 330),
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: rows.length,
+            itemBuilder: (ctx, index) => FxListTile(
+              title: Text(_occurrenceLabel(rows[index])),
+              subtitle: Text(rows[index]['source_id'] == null ? actionLabel : '来自飞书 · $actionLabel'),
+              onTap: () => Navigator.of(ctx).pop(rows[index]),
+            ),
+          ),
+        ),
+      );
+
+  Future<void> _rescheduleHabitReminders() async {
+    try {
+      await NotificationService().scheduleHabitReminders();
+    } catch (_) {
+      if (mounted) _message('排期已保存，提醒未更新，请检查通知设置');
+    }
+  }
+
+  Future<void> _changeOccurrence(Habit habit,Map<String,dynamic> row,
+      {required bool cancelled,bool offerUndo=true}) async {
+    final generation = DataModeManager().generation;
+    try {
+      final reply = await _occurrenceRepository.setOccurrenceCancellation(habit.id,
+        date: row['date'] as String, key: row['occurrence_key'] as String,
+        cancelled: cancelled, revision: row['revision'] as int);
+      if (!mounted || generation != DataModeManager().generation) return;
+      if (_isOccurrenceCancelled(reply) != cancelled ||
+          reply['occurrence_key'] != row['occurrence_key'] ||
+          reply['revision'] != (row['revision'] as int) + 1) {
+        throw StateError('排期回执未确认');
+      }
+      await _controller.load();
+      if (_expandedHabitId == habit.id) await _loadOccurrenceHistory(habit);
+      unawaited(_rescheduleHabitReminders());
+      if (!mounted || generation != DataModeManager().generation) return;
+      final cloudToday = !DataModeManager().isLocal && row['date'] == LocalTimeBoundary.dateKey(DateTime.now());
+      FxNotice.show(context,cancelled ? '本次排期已取消' : '本次排期已恢复',
+        description: cloudToday ? '飞书同步结果可在每日 TODO 工作区核对' : null,
+        placement: offerUndo ? FxNoticePlacement.undo : FxNoticePlacement.top,
+        action: offerUndo ? FxButton(label:'撤销', size:FxButtonSize.sm,
+          variant:FxButtonVariant.ghost, onPressed: (){
+            if (!mounted || generation != DataModeManager().generation) return;
+            unawaited(_runHabitAction(habit,() => _changeOccurrence(
+              habit,reply,cancelled:!cancelled,offerUndo:false)));
+          }) : null);
+    } catch (_) {
+      if (!mounted || generation != DataModeManager().generation) return;
+      await _controller.load();
+      if (_expandedHabitId == habit.id) await _loadOccurrenceHistory(habit);
+      _message('排期变更未确认，已请求刷新，请先核对最新状态');
+    }
+  }
+
+  Future<void> _pickOccurrence(Habit habit,{DateTime? date,bool restore=false}) =>
+      _runHabitAction(habit, () async {
+        final generation = DataModeManager().generation;
+        try {
+          final result = await _occurrenceRepository.getOccurrences(habit.id,
+              date:date == null ? null : LocalTimeBoundary.dateKey(date));
+          if (!mounted || generation != DataModeManager().generation) return;
+          final rows = _occurrenceRows(result,'slots').where((row) =>
+              row['checked'] != true && _isOccurrenceCancelled(row) == restore).toList();
+          if (rows.isEmpty) {
+            _message(restore ? '没有可恢复的排期' : '所选日期没有可以取消的排期');
+            return;
+          }
+          final target = rows.length == 1 ? rows.single : await _chooseOccurrence(
+            restore ? '选择要恢复的排期' : '选择要取消的排期', rows, restore ? '恢复本次排期' : '取消本次排期');
+          if (mounted && generation == DataModeManager().generation && target != null) {
+            await _changeOccurrence(habit,target,cancelled:!restore);
+          }
+        } catch (_) {
+          _message('排期读取失败，请刷新后重试');
+        }
+      });
+
+  Future<void> _choosePastCancellation(Habit habit) async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year,now.month,now.day-1);
+    final created = DateTime(habit.createdAt.year,habit.createdAt.month,habit.createdAt.day);
+    if (created.isAfter(yesterday)) {
+      _message('还没有可取消的历史排期');
+      return;
+    }
+    final date = await showFxDatePicker(context:context,initialDate:yesterday,
+      firstDate:created,lastDate:yesterday,title:'选择要取消的排期日期');
+    if (mounted && date != null) await _pickOccurrence(habit,date:date);
+  }
+
+  Widget _occurrenceMenu(Habit habit) => FxMenu<String>(
+    tooltip:'排期操作',
+    enabled: !_pendingHabitActions.contains(habit.id),
+    child:const SizedBox(width:SlowlightControlSize.minTouchTarget,
+      height:SlowlightControlSize.minTouchTarget,child:Icon(LucideIcons.ellipsis,size:20)),
+    itemBuilder: (_) => [
+      if (!habit.checkedToday || habit.canCheckIn == true || habit.currentSlotCancelled)
+        FxMenuItem<String>(value:'today',child:Text(habit.currentSlotCancelled ? '恢复本次排期' : '取消本次排期')),
+      const FxMenuItem<String>(value:'history',child:Text('补记历史取消')),
+    ],
+    onSelected: (value) {
+      if (value == 'today') {
+        unawaited(_pickOccurrence(habit,restore:habit.currentSlotCancelled));
+      } else {
+        unawaited(_choosePastCancellation(habit));
+      }
+    },
+  );
+
+  Widget _occurrenceHistory(Habit habit) {
+    final rows = _cancelledHistory[habit.id] ?? const <Map<String,dynamic>>[];
+    if (rows.isEmpty && !_occurrenceReadFailed.contains(habit.id)) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start,children:[
+      if (rows.isNotEmpty) ...[
+        const SizedBox(height:SlowlightSpacing.md),
+        for (final row in rows.take(2))
+          FxListTile(title:Text(_occurrenceLabel(row)),
+            subtitle:Text(row['source_id'] == null ? '已取消' : '已取消 · 来自飞书'),
+            trailing:FxButton(label:'恢复',size:FxButtonSize.sm,variant:FxButtonVariant.ghost,
+              onPressed:_pendingHabitActions.contains(habit.id) ? null :
+                () => unawaited(_runHabitAction(habit,() => _changeOccurrence(habit,row,cancelled:false))))),
+        if (rows.length > 2)
+          FxButton(label:'查看全部取消记录',variant:FxButtonVariant.link,onPressed:() async {
+            final selected = await _chooseOccurrence('已取消的排期', rows, '恢复本次排期');
+            if (mounted && selected != null) {
+              await _runHabitAction(habit,() => _changeOccurrence(habit,selected,cancelled:false));
+            }
+          }),
+      ],
+      if (_occurrenceReadFailed.contains(habit.id))
+        FxButton(label:'重新读取排期',variant:FxButtonVariant.link,
+          onPressed:() => unawaited(_loadOccurrenceHistory(habit))),
+    ]);
+  }
+
   Future<void> _toggleToday(Habit habit) =>
       _runHabitAction(habit, () => _toggleTodayInternal(habit));
 
@@ -565,7 +746,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     }
     setState(() => _expandedHabitId = habit.id);
     try {
-      await _controller.loadLogs(habit.id);
+      await Future.wait([_controller.loadLogs(habit.id),_loadOccurrenceHistory(habit)]);
     } catch (_) {
       _message('近期记录暂时无法获取，可以稍后重试');
     }
@@ -581,7 +762,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     final all = _controller.habits;
     final visible = all
         .where((habit) => switch (_filter) {
-              1 => !habit.checkedToday,
+              1 => !habit.checkedToday && !habit.currentSlotCancelled,
               2 => habit.checkedToday,
               _ => true,
             })
@@ -821,7 +1002,10 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                       const SizedBox(height: SlowlightSpacing.md),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: _todayButton(habit),
+                        child: Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+                          _todayButton(habit),
+                          if (_hasConcreteSchedule(habit)) _occurrenceMenu(habit),
+                        ]),
                       ),
                     ],
                   );
@@ -834,6 +1018,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                       width: actionWidth,
                       child: _todayButton(habit, expanded: true),
                     ),
+                    if (_hasConcreteSchedule(habit)) _occurrenceMenu(habit),
                   ],
                 );
               },
@@ -915,7 +1100,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                           const SizedBox(height: SlowlightSpacing.md),
                           Row(
                             children: [
-                              Text('最近记录',
+                              Text(habit.supportsOccurrenceCancellation ? '排期与打卡' : '最近记录',
                                   style: SlowlightTypography.fieldLabel(context)),
                               const Spacer(),
                               if (_controller.hasLoadedLogs(habit.id))
@@ -929,6 +1114,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                             ],
                           ),
                           _logs(habit, color),
+                          _occurrenceHistory(habit),
                           const SizedBox(height: SlowlightSpacing.xs),
                         ] else ...[
                         _stats(habit),
@@ -952,10 +1138,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                             Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Text('最近记录',
+                                  Text(habit.supportsOccurrenceCancellation ? '排期与打卡' : '最近记录',
                                       style: SlowlightTypography.fieldLabel(context)),
                                   const SizedBox(height: SlowlightSpacing.md),
                                   _logs(habit, color),
+                          _occurrenceHistory(habit),
                                 ]),
                           ],
                         ),
@@ -1101,10 +1288,14 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
 
   bool _usesTodayCheckbox(Habit habit) =>
       SlowlightPlatformDensity.usesMobileTouchTargets &&
+      !habit.currentSlotCancelled &&
       !habit.allowsMultipleRecordsToday &&
       !(habit.checkedToday && habit.canCheckIn == true);
 
   Widget _todayButton(Habit habit, {bool expanded = false}) {
+    if (habit.currentSlotCancelled) {
+      return const FxChip(label:'已取消');
+    }
     final canAppend = habit.allowsMultipleRecordsToday;
     final pending = _pendingHabitActions.contains(habit.id);
     if (_usesTodayCheckbox(habit)) {
@@ -1413,11 +1604,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           final active = checked.contains(key) ||
               (_sameDay(day, today) && habit.checkedToday);
           return Semantics(
-              label: '${day.month}月${day.day}日${active ? '有记录' : '无记录'}',
+              label: '${day.month}月${day.day}日${active ? '有记录' : habit.cancelledDays.contains(key) ? '已取消' : '无记录'}',
               child: Container(
                 key: ValueKey('habits.week.${habit.id}.$index'),
                 width: 7,
-                height: 7,
+                height: habit.cancelledDays.contains(key) && !active ? 2 : 7,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: active ? scheme.primary : fxSubtleSurface(context),
@@ -1442,7 +1633,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           final key = '${day.year}-${_two(day.month)}-${_two(day.day)}';
           final active = checked.contains(key);
           return Semantics(
-            label: '${day.month}月${day.day}日${active ? '已记录' : '未记录'}',
+            label: '${day.month}月${day.day}日${active ? '已记录' : habit.cancelledDays.contains(key) ? '已取消' : '未记录'}',
             child: Container(
               key: ValueKey('habits.week.${habit.id}.$index'),
               width: target,
@@ -1464,7 +1655,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   const SizedBox(height: SlowlightSpacing.xs),
                   Container(
                     width: 13,
-                    height: 13,
+                    height: habit.cancelledDays.contains(key) && !active ? 2 : 13,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: active ? color : Colors.transparent,

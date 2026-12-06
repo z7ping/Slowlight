@@ -37,6 +37,10 @@ class Habit {
   final int periodCount;
   final int periodTarget;
   final List<String> checkedDays;
+  final List<String> cancelledDays;
+  final List<String> cancelledOccurrenceKeys;
+  final bool currentSlotCancelled;
+  final bool supportsOccurrenceCancellation;
   final DateTime createdAt;
   /// Only populated in search results. Never persisted on the habit itself.
   final String searchNote;
@@ -75,6 +79,10 @@ class Habit {
     this.periodCount = 0,
     this.periodTarget = 0,
     this.checkedDays = const [],
+    this.cancelledDays = const [],
+    this.cancelledOccurrenceKeys = const [],
+    this.currentSlotCancelled = false,
+    this.supportsOccurrenceCancellation = false,
     required this.createdAt,
     this.searchNote = '',
     this.searchNoteAt,
@@ -122,6 +130,10 @@ class Habit {
       periodTarget: json['period_target'] as int? ?? 0,
       checkedToday:
           json['checked_today'] == true || json['checked_today'] == 1,
+      currentSlotCancelled: json['current_slot_cancelled'] == true,
+      supportsOccurrenceCancellation: json['supports_occurrence_cancellation'] == true,
+      cancelledOccurrenceKeys: (json['cancelled_occurrence_keys'] as List?)?.map((value) => value.toString()).toList() ?? const [],
+      cancelledDays: (json['cancelled_days'] as List?)?.map((value) => value.toString()).toList() ?? const [],
       checkedDays: (json['checked_days'] as List?)
               ?.map((value) => value.toString())
               .toList(growable: false) ??

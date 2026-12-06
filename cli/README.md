@@ -50,6 +50,12 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 
 使用 `api tasks list --query include_cancelled=true` 查看含已取消的任务。MCP 对应操作为 `tasks_patch_cancellation`，使用现有任务写权限。
 
+### 取消或恢复单次习惯排期
+
+先用 `api habits get-occurrences <习惯ID>` 读取排期和当前版本，可用 `--query date=YYYY-MM-DD` 指定日期。使用 `api habits put-occurrences <习惯ID> --confirm --body-file <文件>`，传 `date`、`occurrence_key`、`cancelled` 和 `expected_revision`。同次排期已有打卡或版本变化时，服务端拒绝覆盖。
+
+历史飞书取消记录使用账户会话调用 `api habits post-occurrences-import <习惯ID> --confirm --body-file <文件>`。先传 `{"dry_run":true,"items":[{"date":"2026-03-04","source_id":"feishu:原记录标识"}]}` 预览，再用同一批数据切换为执行。按习惯分批，每批最多 200 条，来源标识在账号下唯一，已恢复的记录不会被重放再次取消。
+
 ## 登录 Slowlight
 
 ```powershell

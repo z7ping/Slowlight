@@ -37,7 +37,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 28,
+        version: 29,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -47,13 +47,14 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 28,
+      version: 29,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
   }
 
   Future<void> _onCreate(Database db, int version) async {
+    await _ensureHabitOccurrenceCancellations(db);
     await db.execute('''
       CREATE TABLE lists (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -290,7 +291,22 @@ class LocalDb {
     await TaskHierarchySchema.ensure(db);
   }
 
+  Future<void> _ensureHabitOccurrenceCancellations(Database db) async {
+    await db.execute("""
+      CREATE TABLE IF NOT EXISTS habit_occurrence_cancellations (
+        habit_id INTEGER NOT NULL,
+        occurrence_key TEXT NOT NULL,
+        date TEXT NOT NULL,
+        planned_time TEXT,
+        cancelled INTEGER NOT NULL,
+        revision INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, occurrence_key)
+      )
+    """);
+  }
+
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 29) await _ensureHabitOccurrenceCancellations(db);
     if (oldVersion < 2) {
       await db.execute('''
         CREATE TABLE IF NOT EXISTS reminder_sessions (

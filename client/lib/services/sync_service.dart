@@ -2040,6 +2040,8 @@ class SyncService extends ChangeNotifier {
         'goal_metric': item['goal_metric'] ?? 'events',
         'goal_value': item['goal_value'] ?? 0,
         'goal_history': jsonEncode(item['goal_history'] ?? const []),
+        'cancelled_occurrence_keys': item['supports_occurrence_cancellation'] == true
+            ? jsonEncode(item['cancelled_occurrence_keys'] ?? const []) : null,
         'target_days': item['target_days'] ?? 0,
         'streak_count': item['streak_count'] ?? 0,
         'preferred_period': item['preferred_period'] ?? '',

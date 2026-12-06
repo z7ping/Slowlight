@@ -17,6 +17,7 @@
 | DailyTodoAttempt | `server/internal/model/daily_todo.go` | `ID:uint`<br>`TargetID:uint`<br>`HabitID:uint`<br>`OccurrenceKey:string`<br>`Date:string`<br>`RunToken:string`<br>`ClientToken:string`<br>`Action:string`<br>`OperationJSON:string`<br>`RecordID:string`<br>`State:string` |
 | IntegrationMappingTemplate | `server/internal/model/daily_todo.go` | `ID:uint`<br>`OwnerID:uint`<br>`Provider:string`<br>`Entity:string`<br>`Name:string`<br>`ConfigJSON:string` |
 | HabitGoalRevision | `server/internal/model/habit_goal_revision.go` | `ID:uint`<br>`UserID:uint`<br>`HabitID:uint`<br>`Revision:int`<br>`GoalPeriod:string`<br>`GoalMetric:string`<br>`GoalValue:int`<br>`RecordUnit:string`<br>`RecordType:string`<br>`ScheduleRule:string`<br>`EffectiveAt:time.Time` |
+| HabitOccurrenceCancellation | `server/internal/model/habit_occurrence_cancellation.go` | `ID:uint`<br>`UserID:uint`<br>`HabitID:uint`<br>`Key:string`<br>`Date:string`<br>`PlannedTime:string`<br>`Cancelled:bool`<br>`Revision:int`<br>`SourceID:*string`<br>`UpdatedAt:time.Time` |
 | IntegrationToken | `server/internal/model/integration_token.go` | `ID:uint`<br>`UserID:uint`<br>`User:User`<br>`TokenHash:string`<br>`Name:string`<br>`Scopes:[]string`<br>`RecordSourceID:*uint`<br>`CreatedAt:time.Time`<br>`ExpiresAt:time.Time`<br>`RevokedAt:*time.Time` |
 | InboxWriteReceipt | `server/internal/model/integration_token.go` | `UserID:uint`<br>`User:User`<br>`RequestID:string`<br>`TitleHash:string`<br>`TaskID:uint`<br>`CreatedAt:time.Time` |
 | MigrationReport | `server/internal/model/migration_report.go` | `ID:uint`<br>`UserID:uint`<br>`ConflictPolicy:string`<br>`Status:string`<br>`Fingerprint:string`<br>`Created:string`<br>`SourceID:string`<br>`IDMap:string`<br>`CreatedAt:time.Time` |
@@ -77,6 +78,7 @@
 | ReflectionTag | `server/internal/config/database.go` |
 | Habit | `server/internal/config/database.go` |
 | HabitLog | `server/internal/config/database.go` |
+| HabitOccurrenceCancellation | `server/internal/config/database.go` |
 | HabitGoalRevision | `server/internal/config/database.go` |
 | UserConfig | `server/internal/config/database.go` |
 | DailyTodoTarget | `server/internal/config/database.go` |
@@ -135,6 +137,7 @@
 | ReflectionTag | `server/internal/handler/test_helper.go` |
 | Habit | `server/internal/handler/test_helper.go` |
 | HabitLog | `server/internal/handler/test_helper.go` |
+| HabitOccurrenceCancellation | `server/internal/handler/test_helper.go` |
 | HabitGoalRevision | `server/internal/handler/test_helper.go` |
 | UserConfig | `server/internal/handler/test_helper.go` |
 | DailyTodoTarget | `server/internal/handler/test_helper.go` |
@@ -161,4 +164,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 102 个 Model/位置组合。
+共扫描到 104 个 Model/位置组合。

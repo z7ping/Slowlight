@@ -115,6 +115,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.ReflectionTag{},
 		&model.Habit{},
 		&model.HabitLog{},
+		&model.HabitOccurrenceCancellation{},
         &model.HabitGoalRevision{},
 		&model.UserConfig{},
 		&model.DailyTodoTarget{},
