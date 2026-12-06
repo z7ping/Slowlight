@@ -224,10 +224,7 @@ class _TagPickerState extends State<TagPicker> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const SizedBox(
-        height: 40,
-        child: Center(child: FxCircularProgress()),
-      );
+      return const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36));
     }
 
     if (_loadFailed) {

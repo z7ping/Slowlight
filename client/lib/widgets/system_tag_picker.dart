@@ -81,6 +81,7 @@ class SystemTagPicker extends StatefulWidget {
 class _SystemTagPickerState extends State<SystemTagPicker> {
   List<Map<String, dynamic>> _tags = [];
   bool _loading = true;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -89,6 +90,7 @@ class _SystemTagPickerState extends State<SystemTagPicker> {
   }
 
   Future<void> _loadTags() async {
+    if (mounted) setState(() { _loading = true; _loadFailed = false; });
     try {
       final tags = await ApiService.getSystemTags();
       if (mounted) {
@@ -99,7 +101,7 @@ class _SystemTagPickerState extends State<SystemTagPicker> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() { _loading = false; _loadFailed = true; });
         FxNotice.showContent(
           context,
           const Text('加载标签失败'),
@@ -148,7 +150,12 @@ class _SystemTagPickerState extends State<SystemTagPicker> {
             ),
             const SizedBox(height: 16),
             if (_loading)
-              const Center(child: FxCircularProgress())
+              const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36))
+            else if (_loadFailed)
+              FxEmptyState(
+                title: '标签读取失败',
+                action: FxButton(label: '重试', onPressed: _loadTags),
+              )
             else if (_tags.isEmpty)
               Text('暂无标签', style: SlowlightTypography.body(context))
             else

@@ -82,7 +82,7 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
 
         if(_loading&&rows==null)
           const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),
-            child:Center(child:FxSpinner())),
+            child:FxSkeletonGroup(child:FxSkeletonList(kind:FxSkeletonRowKind.habit,count:2))),
         if(_error!=null) ...[
           Text(rows==null?_error!:'上次配置 · '+_error!,
             style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error)),

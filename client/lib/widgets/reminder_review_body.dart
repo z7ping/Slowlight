@@ -185,7 +185,7 @@ class _LogTabState extends State<_LogTab> {
         Expanded(
           child:
               _loading
-                  ? const Center(child: FxCircularProgress())
+                  ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
                   : _sessions.isEmpty
                   ? FxEmptyState(
                     emoji: '☕',
@@ -316,7 +316,7 @@ class _RangeStatsTabState extends State<_RangeStatsTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
     if (_stats.isEmpty) {
       return const FxEmptyState(
         emoji: '📊',
@@ -473,7 +473,7 @@ class _AnalysisTabState extends State<_AnalysisTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
     final max =
         _hourly.values.isEmpty
             ? 1
