@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
+import '../db/cloud_task_hierarchy_projection.dart';
 import '../models/habit_occurrence.dart';
 import '../models/tag.dart';
 import '../models/task.dart';
@@ -920,6 +921,8 @@ class SyncService extends ChangeNotifier {
     int accountId,
     Future<void> Function() beforeSend,
   ) async {
+    // Do not silently flatten a staged relationship through the old push path.
+    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     if (op == 'delete') {
       if (queuedServerId != null && queuedServerId > 0) {
         await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
@@ -1435,6 +1438,9 @@ class SyncService extends ChangeNotifier {
           where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
       if (rows.isEmpty) return false;
       final local = rows.single;
+      if (entityType == 'tasks') {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, entityLocalId);
+      }
       final sid = local['server_id'] as int?;
       if (sid == null || sid <= 0) return false;
       final queued = await db.query('sync_queue',
@@ -1452,6 +1458,7 @@ class SyncService extends ChangeNotifier {
             await _fetchRemote(db, entityType, sid, local, accountId);
         await _requireQueueScope(db, accountId, generation);
         if (raw == null || raw['id'] != sid) return false;
+        if (entityType == 'tasks' && raw['parent_task_id'] != null) return false;
         remote = await _normalizeRemote(db, entityType, raw);
       }
       final device = await ensureDeviceId();
@@ -1685,12 +1692,38 @@ class SyncService extends ChangeNotifier {
     final items =
         await TaskApi.getAllTasks(requireComplete: true, expectedAccountId: accountId).timeout(const Duration(seconds: 15));
     await requireValid();
+    final hierarchy = CloudTaskHierarchyProjection.validateSnapshot(items);
+    if (hierarchy) {
+      // A relation snapshot must commit together with its task identities.
+      await db.transaction((txn) async {
+        await requireValid();
+        await _pullTaskRows(txn, items, hierarchy: true);
+        await requireValid();
+      });
+    } else {
+      await CloudTaskHierarchyProjection.requireLegacySnapshotSafe(db);
+      await _pullTaskRows(db, items, hierarchy: false);
+    }
+  }
+
+  Future<void> _pullTaskRows(DatabaseExecutor db, List<Task> items,
+      {required bool hierarchy}) async {
     final localIds = <int, int>{};
+    if (hierarchy) {
+      final pendingDeletes = await db.query('tasks', columns: ['id'],
+          where: "sync_status = 'pending_delete'", limit: 1);
+      if (pendingDeletes.isNotEmpty) {
+        throw StateError('任务删除尚未确认，暂不覆盖层级快照');
+      }
+    }
 
     // 第一遍先建立所有 server_id → local id，避免 relatedQuest 前向引用丢失。
     for (final item in items) {
       final listId = await _localId(db, 'lists', item.listId);
-      if (listId == null) continue;
+      if (listId == null) {
+        if (hierarchy) throw StateError('任务清单映射不完整，停止层级拉取');
+        continue;
+      }
       final localId = await _upsert(db, 'tasks', item.id, {
         'list_id': listId,
         'title': item.title,
@@ -1711,6 +1744,7 @@ class SyncService extends ChangeNotifier {
         'mood_after': item.moodAfter,
         'is_milestone': item.isMilestone ? 1 : 0,
         'related_quest_id': null,
+        if (hierarchy) 'sort_order': item.sortOrder,
         'obsidian_link': item.obsidianLink,
         'output_level': item.outputLevel,
         'created_at': item.createdAt.toIso8601String(),
@@ -1721,6 +1755,9 @@ class SyncService extends ChangeNotifier {
     }
 
     // 第二遍补任务关系和 tag many-to-many。
+    if (hierarchy) {
+      await CloudTaskHierarchyProjection.applySnapshot(db, items, localIds);
+    }
     for (final item in items) {
       final localId = localIds[item.id];
       if (localId == null) continue;
@@ -1796,7 +1833,7 @@ class SyncService extends ChangeNotifier {
 
   /// 更新 synced 缓存；pending/conflict 不覆盖；remote-only 插入。
   Future<int?> _upsert(
-    Database db,
+    DatabaseExecutor db,
     String table,
     int serverId,
     Map<String, Object?> values,
@@ -2074,7 +2111,7 @@ class SyncService extends ChangeNotifier {
     return rows.isEmpty ? 0 : (rows.first['server_id'] as int? ?? 0);
   }
 
-  Future<int?> _localId(Database db, String table, Object? serverId) async {
+  Future<int?> _localId(DatabaseExecutor db, String table, Object? serverId) async {
     final id = serverId is int
         ? serverId
         : int.tryParse(serverId?.toString() ?? '');
@@ -2196,6 +2233,7 @@ class SyncService extends ChangeNotifier {
         'mood_after': item.moodAfter,
         'is_milestone': item.isMilestone,
         'related_quest_id': item.relatedQuestId,
+        if (item.hasHierarchyRelation) 'parent_task_id': item.parentTaskId,
         'obsidian_link': item.obsidianLink,
         'output_level': item.outputLevel,
       };

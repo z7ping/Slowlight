@@ -475,6 +475,8 @@ class LocalTaskRepository {
     return Task(
       id: taskId,
       listId: listId ?? 0,
+      parentTaskId: map['parent_task_id'] as int?,
+      sortOrder: map['sort_order'] as int? ?? 0,
       title: map['title'] as String? ?? '',
       description: map['description'] as String?,
       priority: map['priority'] as String? ?? 'none',
