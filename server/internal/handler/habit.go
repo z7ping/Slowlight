@@ -194,59 +194,14 @@ func (h *HabitHandler) CreateHabit(c *gin.Context) {
 		return
 	}
 
-	name := strings.TrimSpace(habitString(payload, "name", ""))
-	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "习惯名称不能为空"})
+	habit, err := h.buildHabitForCreate(userID, payload)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	scheduleJSON, scheduleErr := validateHabitSchedule(payload["schedule_rule"])
-	if scheduleErr != nil {
-		c.JSON(http.StatusBadRequest,gin.H{"error":scheduleErr.Error()})
-		return
-	}
-	recordType := habitString(payload, "record_type", "legacy")
-	if !validHabitRecordType(recordType) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的记录类型"})
-		return
-	}
-	systemTagID, _ := habitUintPtr(payload, "system_tag_id")
-	if systemTagID != nil && !h.ownsSystemTag(userID, *systemTagID) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "观察标签不存在"})
-		return
-	}
-
-	habit := model.Habit{
-		UserID:            userID,
-		Name:              name,
-		Icon:              habitString(payload, "icon", "✅"),
-		Color:             habitString(payload, "color", "#52c41a"),
-		Frequency:         habitString(payload, "frequency", "daily"),
-		ScheduleRule:      scheduleJSON,
-		RecordType:        recordType,
-		RecordUnit:        habitString(payload, "record_unit", "次"),
-		RecordTimeLabel:   habitString(payload, "record_time_label", ""),
-        AllowMultiplePerDay: habitBool(payload, "allow_multiple_per_day", false),
-        GoalPeriod: habitString(payload, "goal_period", "none"),
-        GoalMetric: habitString(payload, "goal_metric", "events"),
-        GoalValue: habitInt(payload, "goal_value", 0),
-		TargetDays:        habitInt(payload, "target_days", 0),
-		PreferredPeriod:   habitString(payload, "preferred_period", ""),
-		SystemTagID:       systemTagID,
-		GenerateTask:      habitBool(payload, "generate_task", false),
-		DurationMin:       habitInt(payload, "duration_min", 0),
-		SpecificTime:      habitString(payload, "specific_time", ""),
-		ShowCheckinDialog: habitBool(payload, "show_checkin_dialog", false),
-		ReminderAt:        habitJSON(payload["reminder_at"], "{}"),
-	}
-	if err := validateHabitGoal(habit.GoalPeriod, habit.GoalMetric, habit.GoalValue); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-        return
-    }
 	if err := h.DB.Transaction(func(tx *gorm.DB) error {
-        if err := tx.Create(&habit).Error; err != nil { return err }
-        return recordHabitGoalRevision(tx, habit)
-    }); err != nil {
+		return persistHabitCreation(tx, &habit)
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建习惯及目标版本失败"})
 		return
 	}
