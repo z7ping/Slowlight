@@ -5,6 +5,13 @@ enum CalendarRecordType { task, habit, focus, reflection, output, summary, rest 
 
 enum CalendarRecordKind { plan, actual }
 
+/// 某一来源不可用的原因。
+///
+/// [readFailed] 表示这次没有读到结果，数据处于未知状态；
+/// [inconsistent] 表示读到了数据，但计划与事实互相矛盾，需按待核对处理。
+/// 两者不得互相冒充：读取失败不能说成待核对，数据冲突也不能说成不可用。
+enum CalendarUnavailableReason { readFailed, inconsistent }
+
 enum CalendarDisplayMode { all, plan, actual }
 
 /// 日历月视图统一展示记录。
@@ -70,13 +77,31 @@ class CalendarRecord {
 class CalendarMonthData {
   final DateTime month;
   final List<CalendarRecord> records;
-  final Set<CalendarRecordType> unavailableTypes;
+
+  /// 不可用来源及其原因，键集合即不可用类型。
+  final Map<CalendarRecordType, Set<CalendarUnavailableReason>>
+      unavailableReasons;
+  final Set<CalendarRecordType> _declaredUnavailableTypes;
 
   const CalendarMonthData({
     required this.month,
     required this.records,
-    this.unavailableTypes = const {},
-  });
+    Set<CalendarRecordType> unavailableTypes = const {},
+    this.unavailableReasons = const {},
+  }) : _declaredUnavailableTypes = unavailableTypes;
+
+  Set<CalendarRecordType> get unavailableTypes => <CalendarRecordType>{
+        ..._declaredUnavailableTypes,
+        ...unavailableReasons.keys,
+      };
+
+  /// 未被标记为不可用的类型没有原因；仅声明类型而未给出原因（旧数据或测试
+  /// 构造）时，按读取失败保守处理。
+  Set<CalendarUnavailableReason> reasonsFor(CalendarRecordType type) {
+    if (!unavailableTypes.contains(type)) return const {};
+    return unavailableReasons[type] ??
+        const {CalendarUnavailableReason.readFailed};
+  }
 }
 
 typedef CalendarMonthLoader = Future<CalendarMonthData> Function(

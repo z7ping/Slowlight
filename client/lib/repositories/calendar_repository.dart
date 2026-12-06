@@ -15,6 +15,13 @@ import 'habit_repository.dart';
 import 'reflection_repository.dart';
 import 'session_repository.dart';
 
+/// 诊断回调：只接收异常类型或稳定 code，不接收原始异常消息、URL 或响应体。
+typedef CalendarDiagnosticSink = void Function(
+  CalendarRecordType type,
+  CalendarUnavailableReason reason,
+  String detail,
+);
+
 /// 聚合日历需要的计划与行为事实；单一来源失败时保留其他来源。
 class CalendarRepository {
   final HabitRepository _habitRepository;
@@ -24,6 +31,7 @@ class CalendarRepository {
   final Future<List<Task>> Function()? _completedTaskLoader;
   final Future<RecordLookupResult> Function(String start, String end)? _recordLookup;
   final Future<ActualRestResult> Function(DateTime start, DateTime end)? _restLookup;
+  final CalendarDiagnosticSink? _onDiagnostic;
 
   CalendarRepository({
     HabitRepository? habitRepository,
@@ -33,18 +41,34 @@ class CalendarRepository {
     Future<List<Task>> Function()? completedTaskLoader,
     Future<RecordLookupResult> Function(String start, String end)? recordLookup,
     Future<ActualRestResult> Function(DateTime start, DateTime end)? restLookup,
+    CalendarDiagnosticSink? onDiagnostic,
   })  : _habitRepository = habitRepository ?? HabitRepository(),
         _reflectionRepository = reflectionRepository ?? ReflectionRepository(),
         _sessionRepository = sessionRepository ?? SessionRepository(),
         _taskLoader = taskLoader,
         _completedTaskLoader = completedTaskLoader,
         _recordLookup = recordLookup,
-        _restLookup = restLookup;
+        _restLookup = restLookup,
+        _onDiagnostic = onDiagnostic;
+
+  void _mark(
+    Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable,
+    CalendarRecordType type,
+    CalendarUnavailableReason reason, {
+    Object? error,
+    String? detail,
+  }) {
+    (unavailable[type] ??= <CalendarUnavailableReason>{}).add(reason);
+    // 日志只保留异常类型或稳定 code：原始 error.toString() 可能含 URL/凭据。
+    final message = detail ?? error?.runtimeType.toString();
+    if (message != null) _onDiagnostic?.call(type, reason, message);
+  }
 
   Future<CalendarMonthData> loadMonth(DateTime month) async {
     final normalized = DateTime(month.year, month.month, 1);
     final records = <CalendarRecord>[];
-    final unavailable = <CalendarRecordType>{};
+    final unavailable =
+        <CalendarRecordType, Set<CalendarUnavailableReason>>{};
 
     await Future.wait([
       _appendTasks(normalized, records, unavailable),
@@ -65,14 +89,14 @@ class CalendarRepository {
     return CalendarMonthData(
       month: normalized,
       records: records,
-      unavailableTypes: unavailable,
+      unavailableReasons: unavailable,
     );
   }
 
   Future<void> _appendTasks(
     DateTime month,
     List<CalendarRecord> target,
-    Set<CalendarRecordType> unavailable,
+    Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable,
   ) async {
     // Keep independent results until both reads settle. Response order
     // must not choose the displayed due date or completion fact.
@@ -86,8 +110,9 @@ class CalendarRepository {
         for (final task in scheduled) {
           plans[task.id] = task;
         }
-      } catch (_) {
-        unavailable.add(CalendarRecordType.task);
+      } catch (error) {
+        _mark(unavailable, CalendarRecordType.task,
+            CalendarUnavailableReason.readFailed, error: error);
       }
     }
 
@@ -98,8 +123,9 @@ class CalendarRepository {
         for (final task in completed) {
           if (task.isCompleted) completions[task.id] = task;
         }
-      } catch (_) {
-        unavailable.add(CalendarRecordType.task);
+      } catch (error) {
+        _mark(unavailable, CalendarRecordType.task,
+            CalendarUnavailableReason.readFailed, error: error);
       }
     }
 
@@ -122,11 +148,14 @@ class CalendarRepository {
           (planned.isCompleted != completed.isCompleted ||
            planned.completedAt != completed.completedAt ||
            planned.dueDate != completed.dueDate)) {
-        unavailable.add(CalendarRecordType.task);
+        _mark(unavailable, CalendarRecordType.task,
+            CalendarUnavailableReason.inconsistent,
+            detail: 'plan_completion_mismatch');
       }
-      if (actual.isCompleted && completedAt == null) {
-        unavailable.add(CalendarRecordType.task);
-      }
+      // 服务端允许历史迁移的已完成任务没有 completed_at（见 CompleteTask 对
+      // legacy 行的处理）。这类记录无法归属到具体月份，跳过其完成事实渲染即可；
+      // 它是已知的合法数据状态，不是两次读取结果矛盾。若把它标记为不可用，
+      // /api/tasks/completed 的全量历史数据会污染每一个月，且重试无法消除提示。
       final completionInMonth =
           completedAt != null && _inMonth(completedAt, month);
       if (due != null && _inMonth(due, month) &&
@@ -173,7 +202,7 @@ class CalendarRepository {
   Future<void> _appendHabits(
     DateTime month,
     List<CalendarRecord> target,
-    Set<CalendarRecordType> unavailable,
+    Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable,
   ) async {
     try {
       final habits = await _habitRepository.getAll();
@@ -210,18 +239,19 @@ class CalendarRepository {
             ));
           }
         } catch (_) {
-          unavailable.add(CalendarRecordType.habit);
+          _mark(unavailable, CalendarRecordType.habit,
+              CalendarUnavailableReason.readFailed);
         }
       }));
     } catch (_) {
-      unavailable.add(CalendarRecordType.habit);
+      _mark(unavailable, CalendarRecordType.habit, CalendarUnavailableReason.readFailed);
     }
   }
 
   Future<void> _appendFocus(
     DateTime month,
     List<CalendarRecord> target,
-    Set<CalendarRecordType> unavailable,
+    Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable,
   ) async {
     try {
       final stats = await _sessionRepository.getSessionStats(period: 'all');
@@ -232,12 +262,12 @@ class CalendarRepository {
         return; // Confirmed no work sessions; Go omits empty daily.
       }
       if (daily is! List) {
-        unavailable.add(CalendarRecordType.focus);
+        _mark(unavailable, CalendarRecordType.focus, CalendarUnavailableReason.readFailed);
         return;
       }
       for (final raw in daily) {
         if (raw is! Map) {
-          unavailable.add(CalendarRecordType.focus);
+          _mark(unavailable, CalendarRecordType.focus, CalendarUnavailableReason.readFailed);
           continue;
         }
         final row = Map<String, dynamic>.from(raw);
@@ -246,7 +276,7 @@ class CalendarRepository {
         final rawCount = row['work_count'];
         if (date == null || rawSeconds is! num || rawCount is! num ||
             rawSeconds < 0 || rawCount < 0) {
-          unavailable.add(CalendarRecordType.focus);
+          _mark(unavailable, CalendarRecordType.focus, CalendarUnavailableReason.readFailed);
           continue;
         }
         final seconds = rawSeconds.toInt();
@@ -266,19 +296,19 @@ class CalendarRepository {
         ));
       }
     } catch (_) {
-      unavailable.add(CalendarRecordType.focus);
+      _mark(unavailable, CalendarRecordType.focus, CalendarUnavailableReason.readFailed);
     }
   }
 
   Future<void> _appendReflections(
     DateTime month,
     List<CalendarRecord> target,
-    Set<CalendarRecordType> unavailable,
+    Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable,
   ) async {
     try {
       final result = await _reflectionRepository.month(month);
       if (!result.complete) {
-        unavailable.add(CalendarRecordType.reflection);
+        _mark(unavailable, CalendarRecordType.reflection, CalendarUnavailableReason.readFailed);
       }
       for (final entry in result.entries) {
         final local = entry.createdAt.toLocal();
@@ -286,7 +316,7 @@ class CalendarRepository {
         target.add(_reflectionRecord(entry, local));
       }
     } catch (_) {
-      unavailable.add(CalendarRecordType.reflection);
+      _mark(unavailable, CalendarRecordType.reflection, CalendarUnavailableReason.readFailed);
     }
   }
 
@@ -307,7 +337,7 @@ class CalendarRepository {
   }
 
   Future<void> _appendRecords(DateTime month, List<CalendarRecord> target,
-      Set<CalendarRecordType> unavailable) async {
+      Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable) async {
     CalendarRecordType type(RecordKind kind) => kind == RecordKind.output
         ? CalendarRecordType.output : CalendarRecordType.summary;
     try {
@@ -315,10 +345,16 @@ class CalendarRepository {
       final end = recordDay(DateTime(month.year, month.month + 1, 0));
       final result = await (_recordLookup?.call(start, end) ??
           (await RecordRepository.open()).lookup(startDay: start, endDay: end, limit: null));
-      unavailable.addAll(result.incomplete.map(type));
+      for (final kind in result.incomplete) {
+        _mark(unavailable, type(kind), CalendarUnavailableReason.readFailed);
+      }
       for (final row in result.rows) {
         final date = DateTime.parse(row.day);
-        if (!_inMonth(date, month)) { unavailable.add(type(row.kind)); continue; }
+        if (!_inMonth(date, month)) {
+          _mark(unavailable, type(row.kind),
+              CalendarUnavailableReason.readFailed);
+          continue;
+        }
         final instant = DateTime.tryParse(row.instant)?.toLocal();
         final knownTime = instant != null && _sameCivilDay(date, instant);
         target.add(CalendarRecord(
@@ -338,12 +374,15 @@ class CalendarRepository {
         ));
       }
     } catch (_) {
-      unavailable.addAll([CalendarRecordType.output, CalendarRecordType.summary]);
+      _mark(unavailable, CalendarRecordType.output,
+          CalendarUnavailableReason.readFailed);
+      _mark(unavailable, CalendarRecordType.summary,
+          CalendarUnavailableReason.readFailed);
     }
   }
 
   Future<void> _appendRests(DateTime month, List<CalendarRecord> target,
-      Set<CalendarRecordType> unavailable) async {
+      Map<CalendarRecordType, Set<CalendarUnavailableReason>> unavailable) async {
     try {
       final end = DateTime(month.year, month.month + 1);
       final generation = DataModeManager().generation;
@@ -351,13 +390,13 @@ class CalendarRepository {
           (DataModeManager().isLocal ? ReminderLocal().actualRests(month, end) :
             CloudRestHistory.load(month, end)));
       if (_restLookup == null && DataModeManager().generation != generation) {
-        unavailable.add(CalendarRecordType.rest);
+        _mark(unavailable, CalendarRecordType.rest, CalendarUnavailableReason.readFailed);
         return;
       }
-      if (!result.complete) unavailable.add(CalendarRecordType.rest);
+      if (!result.complete) _mark(unavailable, CalendarRecordType.rest, CalendarUnavailableReason.readFailed);
       for (final row in result.rows) {
         if (!_inMonth(row.startedAt, month)) {
-          unavailable.add(CalendarRecordType.rest);
+          _mark(unavailable, CalendarRecordType.rest, CalendarUnavailableReason.readFailed);
           continue;
         }
         target.add(CalendarRecord(
@@ -373,7 +412,7 @@ class CalendarRepository {
         ));
       }
     } catch (_) {
-      unavailable.add(CalendarRecordType.rest);
+      _mark(unavailable, CalendarRecordType.rest, CalendarUnavailableReason.readFailed);
     }
   }
 

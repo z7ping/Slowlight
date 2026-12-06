@@ -111,7 +111,7 @@ void main() {
       habitRepository: _NoHabits(),
       reflectionRepository: _NoReflections(),
       sessionRepository: _NoSessions(),
-      taskLoader: (_, _) async => <Task>[],
+      taskLoader: (_, __) async => <Task>[],
       restLookup: (start, end) async {
         expect(start, DateTime(2026, 8));
         expect(end, DateTime(2026, 9));
@@ -136,8 +136,8 @@ void main() {
       habitRepository: _SampleHabit(),
       reflectionRepository: _NoReflections(),
       sessionRepository: _NoSessions(),
-      taskLoader: (_, _) async => <Task>[],
-      restLookup: (_, _) async => throw StateError('rest unavailable'),
+      taskLoader: (_, __) async => <Task>[],
+      restLookup: (_, __) async => throw StateError('rest unavailable'),
     );
     final month = await repo.loadMonth(DateTime(2026, 8));
     expect(month.unavailableTypes, contains(CalendarRecordType.rest));
@@ -149,7 +149,7 @@ void main() {
       habitRepository: _NoHabits(),
       reflectionRepository: _NoReflections(),
       sessionRepository: _NoSessions(),
-      taskLoader: (_, _) async => <Task>[],
+      taskLoader: (_, __) async => <Task>[],
       recordLookup: (start, end) async {
         expect(start, '2026-08-01');
         expect(end, '2026-08-31');
@@ -269,6 +269,10 @@ void main() {
       expect(tasks.singleWhere((r) => r.kind == CalendarRecordKind.plan).date.day, 4);
       expect(tasks.singleWhere((r) => r.kind == CalendarRecordKind.actual).date.day, 7);
       expect(data.unavailableTypes, contains(CalendarRecordType.task));
+      expect(data.reasonsFor(CalendarRecordType.task),
+          contains(CalendarUnavailableReason.inconsistent));
+      expect(data.reasonsFor(CalendarRecordType.task),
+          isNot(contains(CalendarUnavailableReason.readFailed)));
     }
   });
 
@@ -329,5 +333,95 @@ void main() {
     expect(habitRecords.single.description, '真实已读取');
     expect(month.unavailableTypes, contains(CalendarRecordType.habit));
     expect(month.unavailableTypes, isNot(contains(CalendarRecordType.task)));
+  });
+
+  test('任务读取失败记为 readFailed，诊断只记异常类型且保留其他来源', () async {
+    final diagnostics = <String>[];
+    final repo = CalendarRepository(
+      habitRepository: _SampleHabit(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      taskLoader: (_, __) async => throw StateError('getTasksForMonth 失败'),
+      completedTaskLoader: () async => throw StateError('getCompletedTasks 失败'),
+      onDiagnostic: (type, reason, detail) =>
+          diagnostics.add('${type.name}.${reason.name}:$detail'),
+    );
+    final data = await repo.loadMonth(DateTime(2026, 8));
+    expect(data.unavailableTypes, contains(CalendarRecordType.task));
+    expect(data.reasonsFor(CalendarRecordType.task),
+        contains(CalendarUnavailableReason.readFailed));
+    expect(data.reasonsFor(CalendarRecordType.task),
+        isNot(contains(CalendarUnavailableReason.inconsistent)));
+    expect(data.records.where((r) => r.type == CalendarRecordType.habit),
+        isNotEmpty);
+    expect(diagnostics, hasLength(2));
+    expect(diagnostics.every((entry) => entry.contains('StateError')), isTrue);
+    expect(diagnostics.join('\n'), isNot(contains('getTasksForMonth')));
+    expect(diagnostics.join('\n'), isNot(contains('getCompletedTasks')));
+  });
+
+  test('已完成但缺完成时间的历史任务不再误标为数据不一致', () async {
+    // 服务端允许迁移的历史任务只有 is_completed 而无 completed_at；这是合法的
+    // 「完成时间未知」，不是两次读取结果矛盾。日历无法定位其完成事实，跳过即可，
+    // 不能把整个任务类别标为不可用（否则每个月都常驻提示且重试无效）。
+    final diagnostics = <String>[];
+    final task = Task(
+      id: 77, listId: 1, title: '缺时间', priority: 'none',
+      isCompleted: true, dueDate: DateTime(2026, 8, 10),
+      createdAt: DateTime(2026, 8, 1),
+    );
+    final repo = CalendarRepository(
+      habitRepository: _NoHabits(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      taskLoader: (_, __) async => [task],
+      completedTaskLoader: () async => [task],
+      onDiagnostic: (type, reason, detail) => diagnostics.add(detail),
+    );
+    final data = await repo.loadMonth(DateTime(2026, 8));
+    expect(data.unavailableTypes, isNot(contains(CalendarRecordType.task)));
+    expect(data.reasonsFor(CalendarRecordType.task), isEmpty);
+    expect(diagnostics, isEmpty);
+    // 计划记录仍可显示；完成时间未知只影响无法定位的完成事实。
+    expect(
+      data.records.where((r) =>
+          r.type == CalendarRecordType.task &&
+          r.kind == CalendarRecordKind.plan),
+      hasLength(1),
+    );
+    expect(
+      data.records.where((r) =>
+          r.type == CalendarRecordType.task &&
+          r.kind == CalendarRecordKind.actual),
+      isEmpty,
+    );
+  });
+
+  test('全量已完成列表中的往月历史任务不污染当月', () async {
+    final legacy = Task(
+      id: 90, listId: 1, title: '去年迁移任务', priority: 'none',
+      isCompleted: true, dueDate: DateTime(2025, 3, 4),
+      createdAt: DateTime(2025, 3, 1),
+    );
+    final thisMonth = Task(
+      id: 91, listId: 1, title: '本月完成', priority: 'none',
+      isCompleted: true, dueDate: DateTime(2026, 8, 9),
+      completedAt: DateTime(2026, 8, 11, 18),
+      createdAt: DateTime(2026, 8, 1),
+    );
+    final repo = CalendarRepository(
+      habitRepository: _NoHabits(),
+      reflectionRepository: _NoReflections(),
+      sessionRepository: _NoSessions(),
+      // getTasksForMonth 只返回当月排期；getCompletedTasks 是全量。
+      taskLoader: (_, __) async => [thisMonth],
+      completedTaskLoader: () async => [legacy, thisMonth],
+    );
+    final data = await repo.loadMonth(DateTime(2026, 8));
+    expect(data.unavailableTypes, isNot(contains(CalendarRecordType.task)));
+    final tasks = data.records.where((r) => r.type == CalendarRecordType.task);
+    expect(tasks, hasLength(2));
+    expect(tasks.where((r) => r.kind == CalendarRecordKind.actual).single.title,
+        '本月完成');
   });
 }
