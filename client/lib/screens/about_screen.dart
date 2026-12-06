@@ -100,6 +100,7 @@ class _AboutScreenState extends State<AboutScreen> {
               title: '关于所行映我',
               trailing: FxIconButton(
                 icon: LucideIcons.info,
+                key: const ValueKey('about.data.help'),
                 tooltip: '数据说明',
                 onPressed: () => _showDataExplanation(context),
               ),
