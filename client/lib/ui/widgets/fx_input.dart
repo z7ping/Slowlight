@@ -104,7 +104,8 @@ class FxInput extends StatelessWidget {
       focusNode: focusNode,
       style: style ?? SlowlightTypography.control(context),
       inputFormatters: inputFormatters,
-      placeholder: placeholder == null ? null : Text(placeholder!),
+      placeholder: placeholder == null || placeholder!.trim().isEmpty
+          ? null : Text(placeholder!),
       placeholderStyle:
           placeholderStyle ??
           SlowlightTypography.control(
@@ -143,7 +144,7 @@ class FxInput extends StatelessWidget {
         ? _PlainFocusBorder(child: input)
         : input;
 
-    if (label == null && (errorText == null || errorText!.isEmpty)) {
+    if (label == null && (errorText == null || errorText!.trim().isEmpty)) {
       return field;
     }
     final labelStyle = SlowlightTypography.fieldLabel(context)
@@ -157,7 +158,7 @@ class FxInput extends StatelessWidget {
           const SizedBox(height: _labelGap),
         ],
         field,
-        if (errorText != null && errorText!.isNotEmpty) ...[
+        if (errorText != null && errorText!.trim().isNotEmpty) ...[
           const SizedBox(height: SlowlightSpacing.xs),
           Text(
             errorText!,

@@ -91,7 +91,6 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
         ],
         if(rows!=null&&rows.isEmpty&&_error==null&&!_loading)
           const FxEmptyState(icon:LucideIcons.layers,title:'暂无配置',
-            subtitle:'历史记录不会因停用而删除。',
             padding:EdgeInsets.symmetric(vertical:SlowlightSpacing.xl)),
         if(rows!=null&&rows.isNotEmpty)
           ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.46),

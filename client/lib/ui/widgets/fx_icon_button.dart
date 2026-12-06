@@ -149,7 +149,7 @@ class _FxIconButtonState extends State<FxIconButton> {
         ),
     };
 
-    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+    if (widget.tooltip != null && widget.tooltip!.trim().isNotEmpty) {
       return Semantics(
         label: widget.tooltip!,
         child: FxTooltip(message: widget.tooltip!, child: button),
