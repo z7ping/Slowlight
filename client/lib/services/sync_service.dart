@@ -933,8 +933,28 @@ class SyncService extends ChangeNotifier {
     Future<void> Function() beforeSend, {
     String? queuePayload,
   }) async {
-    // Child creates reuse the ordinary queue checkpoint, but require a
-    // confirmed parent identity before any request can be dispatched.
+    final group = CloudTaskHierarchyProjection.decodeRootGroup(queuePayload);
+    if (group != null) {
+      await CloudTaskHierarchyProjection.verifyRootGroup(db, localId, group, deleting: op == 'delete');
+      final remote = await TaskApi.getTask(group['root_server_id'] as int,
+          expectedAccountId: accountId);
+      if (remote.id != group['root_server_id'] || !remote.hasHierarchyRelation ||
+          remote.parentTaskId != null || remote.listId != group['source_list_id']) {
+        throw StateError('云端父任务整组范围已变化');
+      }
+    }
+    // Child creates reuse the ordinary queue checkpoint.
+    if (op == 'delete' && group != null) {
+      await TaskApi.deleteTask(group['root_server_id'] as int,
+          expectedAccountId: accountId,
+          expectedGroupListId: group['source_list_id'] as int,
+          expectedChildIds: CloudTaskHierarchyProjection.groupServerIds(group),
+          beforeSend: () async {
+            await CloudTaskHierarchyProjection.verifyRootGroup(db, localId, group, deleting: true);
+            await beforeSend();
+          }).timeout(const Duration(seconds: 10));
+      return;
+    }
     if (op == 'delete') {
       final data = queuePayload == null ? null : jsonDecode(queuePayload);
       final expectedParent = data is Map ? data['hierarchy_delete_parent'] : null;
@@ -1072,10 +1092,13 @@ class SyncService extends ChangeNotifier {
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
     int? preservedParent;
     final queuedData = queuePayload == null ? null : jsonDecode(queuePayload);
-    final preserveRoot = queuedData is Map && queuedData['hierarchy_root'] == true;
+    final preserveRoot = group != null ||
+        (queuedData is Map && queuedData['hierarchy_root'] == true);
     final rank = CloudTaskHierarchyProjection.decodeRankPayload(queuePayload);
     if (preserveRoot && (parentLocalId != null ||
-        queuedData['list_local_id'] != row['list_id'])) {
+        (group == null && queuedData['list_local_id'] != row['list_id']) ||
+        (group != null && (group['target_list_id'] != listId ||
+            group['root_server_id'] != sid)))) {
       throw StateError('父任务离线修改快照已变化');
     }
     if (rank != null && (parentLocalId == null ||
@@ -1093,6 +1116,10 @@ class SyncService extends ChangeNotifier {
           (rank != null && remote.sortOrder != rank.expected)) {
         throw StateError('云端父子关系已变化或协议未启用，请核对后重试');
       }
+    } else if (group != null) {
+      // Source membership was verified above, and is checked again in the
+      // same server transaction as the move.
+      await CloudTaskHierarchyProjection.verifyRootGroup(db, localId, group, deleting: false);
     } else if (preserveRoot) {
       if (row['server_id'] != sid ||
           !await CloudTaskHierarchyProjection.requireRootMetadataSafe(
@@ -1118,6 +1145,12 @@ class SyncService extends ChangeNotifier {
             fresh['last_modified'] != row['last_modified']) {
           throw StateError('子任务身份或内容已变化，停止旧请求');
         }
+      } else if (group != null) {
+        final fresh = await _row(db, 'tasks', localId);
+        if (fresh['last_modified'] != row['last_modified']) {
+          throw StateError('父任务内容已变化');
+        }
+        await CloudTaskHierarchyProjection.verifyRootGroup(db, localId, group, deleting: false);
       } else if (preserveRoot) {
         final fresh = await _row(db, 'tasks', localId);
         if (fresh['server_id'] != sid ||
@@ -1137,6 +1170,8 @@ class SyncService extends ChangeNotifier {
       taskId: sid,
       preserveParentTaskId: preservedParent,
       preserveRoot: preserveRoot,
+      expectedGroupListId: group?['source_list_id'] as int?,
+      expectedChildIds: group == null ? null : CloudTaskHierarchyProjection.groupServerIds(group),
       sortOrder: rank?.target,
       expectedSortOrder: rank?.expected,
       listId: listId,
@@ -1870,6 +1905,9 @@ class SyncService extends ChangeNotifier {
       {required bool hierarchy}) async {
     final localIds = <int, int>{};
     if (hierarchy) {
+      final groups = await db.query('sync_queue', columns: ['id'],
+          where: "entity_type = 'tasks' AND payload LIKE '%\"hierarchy_group\"%'", limit: 1);
+      if (groups.isNotEmpty) throw StateError('父子任务整组操作尚未确认');
       final pendingDeletes = await db.query('tasks', columns: ['id'],
           where: "sync_status = 'pending_delete'", limit: 1);
       if (pendingDeletes.isNotEmpty) {
