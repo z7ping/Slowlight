@@ -24,6 +24,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	// A single persisted database cutover governs every hierarchy reader and
+	// writer. Never start an old binary against a converted database.
+	hierarchy, err := config.ResolveTaskHierarchy(db, os.Getenv("SLOWLIGHT_TASK_HIERARCHY_CUTOVER") == "1")
+	if err != nil {
+		diagnostics.Logger().With(diagnostics.ErrorAttrs(err)...).Error("任务层级初始化失败", "event.name", "task.hierarchy.init.failed")
+		os.Exit(1)
+	}
 	r := gin.New()
 	r.Use(requestLogging(diagnostics.Logger()), safeRecovery(diagnostics.Logger()))
 	corsOrigins := getCorsOrigins()
@@ -69,9 +76,9 @@ func main() {
 	r.POST("/api/auth/cli/poll", authHandler.PollCLILogin)
 
 	integrationTokens := handler.NewIntegrationTokenHandler(db)
-	taskHandler := handler.NewTaskHandler(db)
+	taskHandler := handler.NewTaskHandler(db, hierarchy)
 	reviewHandler := handler.NewReviewHandler(db)
-	inboxHandler := handler.NewInboxHandler(db)
+	inboxHandler := handler.NewInboxHandler(db, hierarchy)
 	r.GET("/api/tasks/today", integrationTokens.Authorize(handler.ScopeTasksRead), taskHandler.GetTodayTasks)
 	r.GET("/api/review/today", integrationTokens.Authorize(handler.ScopeReviewRead), reviewHandler.GetTodayReview)
 	r.POST("/api/inbox", integrationTokens.Authorize(handler.ScopeInboxWrite), inboxHandler.QuickAdd)
@@ -92,9 +99,9 @@ func main() {
 		api.GET("/undo-receipt", handler.GetDeletionUndoReceipt(db))
 
 		listHandler := handler.NewListHandler(db)
-		subtaskHandler := handler.NewSubtaskHandler(db)
+		subtaskHandler := handler.NewSubtaskHandler(db, hierarchy)
 		sessionHandler := handler.NewSessionHandler(db)
-		tagHandler := handler.NewTagHandler(db)
+		tagHandler := handler.NewTagHandler(db, hierarchy)
 		tagLinksHandler := handler.NewTagLinksHandler(db)
 
 		r.GET("/api/lists", integrationTokens.Authorize("mcp:lists:read"), listHandler.GetLists)
@@ -175,10 +182,10 @@ func main() {
 		r.DELETE("/api/system-tags/:id", integrationTokens.Authorize("mcp:system-tags:delete"), systemTagHandler.DeleteSystemTag)
 		r.POST("/api/system-tags/undo", integrationTokens.Authorize("mcp:system-tags:write"), systemTagHandler.UndoSystemTagDelete)
 
-		syncChangesHandler := handler.NewSyncChangesHandler(db)
+		syncChangesHandler := handler.NewSyncChangesHandler(db, hierarchy)
 		api.GET("/sync/changes", syncChangesHandler.GetChanges)
 
-		migrationHandler := handler.NewMigrationHandler(db)
+		migrationHandler := handler.NewMigrationHandler(db, hierarchy)
 		api.POST("/migration/preview", migrationHandler.PreviewMigration)
 		api.POST("/migration/execute", migrationHandler.ExecuteMigration)
 		api.POST("/migration/recover", migrationHandler.RecoverMigration)

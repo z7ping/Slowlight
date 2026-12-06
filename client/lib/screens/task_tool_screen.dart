@@ -219,14 +219,19 @@ class TaskToolScreenState extends State<TaskToolScreen> {
         roots.add(task);
       }
     }
+    for (final siblings in children.values) {
+      siblings.sort((a, b) {
+        final rank = a.sortOrder.compareTo(b.sortOrder);
+        if (rank != 0) return rank;
+        final date = a.createdAt.compareTo(b.createdAt);
+        return date == 0 ? a.id.compareTo(b.id) : date;
+      });
+    }
     return [
       for (final task in roots) ...[
         task,
         if (_expandedTaskIds.contains(task.id))
-          ...(children[task.id] ?? <Task>[])..sort((a, b) {
-            final rank = a.sortOrder.compareTo(b.sortOrder);
-            return rank == 0 ? a.id.compareTo(b.id) : rank;
-          }),
+          ...(children[task.id] ?? const <Task>[]),
       ],
     ];
   }
@@ -1255,9 +1260,23 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 icon: _expandedTaskIds.contains(task.id)
                     ? LucideIcons.chevronUp : LucideIcons.chevronDown,
                 tooltip: _expandedTaskIds.contains(task.id) ? '收起子任务' : '展开子任务',
-                onPressed: () => setState(() {
-                  if (!_expandedTaskIds.add(task.id)) _expandedTaskIds.remove(task.id);
-                }),
+                onPressed: () async {
+                  if (_expandedTaskIds.contains(task.id)) {
+                    setState(() => _expandedTaskIds.remove(task.id));
+                    return;
+                  }
+                  if (!_all.any((t) => t.parentTaskId == task.id)) {
+                    try {
+                      await _dataService.taskRepository.getChildren(task);
+                      if (!mounted) return;
+                      await _load();
+                    } catch (_) {
+                      if (mounted) _message('子任务读取失败，请重试');
+                      return;
+                    }
+                  }
+                  if (mounted) setState(() => _expandedTaskIds.add(task.id));
+                },
               )
             else if (compactMobile)
               Icon(
