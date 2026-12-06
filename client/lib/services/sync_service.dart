@@ -1709,6 +1709,13 @@ class SyncService extends ChangeNotifier {
   Future<void> _pullTaskRows(DatabaseExecutor db, List<Task> items,
       {required bool hierarchy}) async {
     final localIds = <int, int>{};
+    if (hierarchy) {
+      final pendingDeletes = await db.query('tasks', columns: ['id'],
+          where: "sync_status = 'pending_delete'", limit: 1);
+      if (pendingDeletes.isNotEmpty) {
+        throw StateError('任务删除尚未确认，暂不覆盖层级快照');
+      }
+    }
 
     // 第一遍先建立所有 server_id → local id，避免 relatedQuest 前向引用丢失。
     for (final item in items) {
