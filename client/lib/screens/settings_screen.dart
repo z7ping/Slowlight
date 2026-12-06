@@ -1910,7 +1910,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _label('数据模式'),
+        FxSectionHeader(
+          title: '数据模式',
+          trailingWidget: FxIconButton(
+            key: const ValueKey('settings.data.help'),
+            icon: LucideIcons.info,
+            tooltip: '数据模式说明',
+            onPressed: () => FxDialog.show<void>(
+              context: context,
+              title: '数据模式说明',
+              child: const SingleChildScrollView(
+                child: Text(
+                  '本地数据仅保存在此设备。云端数据保留本机离线缓存。\n\n'
+                  '切换模式不会自动上传、下载、合并或删除记录；'
+                  '如需迁移，请使用数据迁移入口。',
+                ),
+              ),
+            ),
+          ),
+        ),
         IgnorePointer(
           ignoring: _switchingMode,
           child: _segmented(
@@ -1924,38 +1942,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('正在切换数据模式…',
               style: SlowlightTypography.caption(context)),
         ],
-        const SizedBox(height: SlowlightSpacing.xl),
-        Text(
-          local
-              ? '当前使用本机数据库，记录仅保存在此设备。'
-              : '当前以云端账号数据为准，本机保留离线缓存。',
-          style: SlowlightTypography.secondary(context).copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: SlowlightSpacing.xl),
-        FxCard(
-          expanded: true,
-          color: theme.colorScheme.surfaceContainerLow,
-          padding: const EdgeInsets.all(SlowlightSpacing.xl),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(LucideIcons.info,
-                  size: SlowlightIconSize.sm,
-                  color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: SlowlightSpacing.md),
-              Expanded(
-                child: Text(
-                  '切换模式不会自动上传、下载、合并或删除记录。',
-                  style: SlowlightTypography.caption(context).copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
         const SizedBox(height: SlowlightSpacing.page),
         if (android) ...[
           _label('迁移与记录'),
@@ -1968,7 +1954,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   density: FxListTileDensity.detailed,
                   leading: const Icon(LucideIcons.arrowLeftRight),
                   title: '数据迁移',
-                  subtitle: '先核对本机记录与冲突，再决定迁移',
                   trailing: const Icon(LucideIcons.chevronRight),
                   onTap: () => MigrationPreviewDialog.show(context),
                 ),
@@ -1977,7 +1962,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   density: FxListTileDensity.detailed,
                   leading: const Icon(LucideIcons.history),
                   title: '迁移历史',
-                  subtitle: '查看时间、处理策略及结果',
                   trailing: const Icon(LucideIcons.chevronRight),
                   onTap: () => MigrationHistoryDialog.show(context),
                 ),
@@ -1987,7 +1971,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ] else ...[
           _settingLine(
             '数据迁移',
-            '先核对本机记录与冲突，再决定迁移',
+            '',
             trailing: FxButton(
               label: '预览迁移',
               variant: FxButtonVariant.outline,
@@ -1997,7 +1981,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           _settingLine(
             '迁移历史',
-            '查看时间、处理策略及结果',
+            '',
             trailing: FxButton(
               label: '查看历史',
               variant: FxButtonVariant.outline,
@@ -2119,10 +2103,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
             FxListTile(
               key: const ValueKey('settings.sync.feishu'),
-              density: FxListTileDensity.detailed,
+              density: FxListTileDensity.standard,
               leading: const Icon(LucideIcons.cloud, size: 20),
               title: '飞书多维表格',
-              subtitle: '连接配置、数据表与分类同步',
               trailing: const Icon(LucideIcons.chevronRight, size: 18),
               onTap: () => Navigator.push(
                 context,
@@ -2131,10 +2114,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FxListTile(
               key: const ValueKey('settings.sync.caldav'),
-              density: FxListTileDensity.detailed,
+              density: FxListTileDensity.standard,
               leading: const Icon(LucideIcons.calendarDays, size: 20),
               title: 'CalDAV 同步',
-              subtitle: '服务器配置、连接测试与任务同步',
               trailing: const Icon(LucideIcons.chevronRight, size: 18),
               onTap: () => Navigator.push(
                 context,
@@ -2143,10 +2125,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             FxListTile(
               key: const ValueKey('settings.sync.webhook'),
-              density: FxListTileDensity.detailed,
+              density: FxListTileDensity.standard,
               leading: const Icon(LucideIcons.link2, size: 20),
               title: '事件回调 Webhook',
-              subtitle: '管理事件通知地址与回调',
               trailing: const Icon(LucideIcons.chevronRight, size: 18),
               onTap: () => Navigator.push(
                 context,
@@ -2364,7 +2345,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _restPanel() {
-    final theme = Theme.of(context);
     if (!_reminderSupported) {
       return Column(
         children: [
@@ -2372,15 +2352,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             '桌面专属',
             '休息提醒只在桌面端采集；移动端仅在回顾中查看同步来的工作/休息事实',
             trailing: _statusChip('只读回顾'),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '查看随处，采集归位。',
-              style: SlowlightTypography.caption(
-                context,
-              ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
           ),
         ],
       );
@@ -2475,13 +2446,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 context,
               ).copyWith(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: SlowlightTypography.caption(
-                context,
-              ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: SlowlightTypography.caption(
+                  context,
+                ).copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
           ],
         );
         return Container(
