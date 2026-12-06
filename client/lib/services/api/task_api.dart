@@ -128,6 +128,8 @@ class TaskApi {
   static Future<Task> createTask({
     required int listId,
     required String title,
+    int? parentTaskId,
+    int? sortOrder,
     String? description,
     String priority = 'none',
     DateTime? dueDate,
@@ -150,6 +152,11 @@ class TaskApi {
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
+    }
+    if (parentTaskId != null &&
+        (parentTaskId <= 0 || expectedAccountId == null ||
+          !DataModeManager().isCloud)) {
+      throw StateError('父任务云端身份尚未确认');
     }
     if (DataModeManager().isLocal) {
       return _localTaskRepo.create(
@@ -182,6 +189,8 @@ class TaskApi {
     }
     final body = <String, dynamic>{
       'list_id': listId,
+      if (parentTaskId != null) 'parent_task_id': parentTaskId,
+      if (sortOrder != null) 'sort_order': sortOrder,
       'title': title,
       'description': description,
       'priority': priority,
@@ -209,7 +218,16 @@ class TaskApi {
       body: json.encode(body),
     ).timeout(const Duration(seconds: 15));
     if (response.statusCode == 201) {
-      return Task.fromJson(json.decode(response.body));
+      final created = Task.fromJson(json.decode(response.body));
+      if (parentTaskId != null &&
+          (created.id <= 0 || !created.hasHierarchyRelation ||
+           created.parentTaskId != parentTaskId ||
+           created.listId != listId)) {
+        // A 201 from a legacy/downgraded server is not proof of hierarchy.
+        // The ordinary queue must retain its sent/unknown checkpoint.
+        throw const FormatException('子任务创建回执关系未确认');
+      }
+      return created;
     }
     throw TaskCreateException.fromResponse(response);
   }

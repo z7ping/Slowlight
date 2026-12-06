@@ -16,6 +16,7 @@ import '../models/todo_list.dart';
 import '../services/auth_service.dart';
 import '../services/sync_service.dart';
 import '../services/cloud_task_hierarchy_intent.dart';
+import '../db/cloud_task_hierarchy_projection.dart';
 
 /// Cloud Data Mode 的离线缓存访问层。
 ///
@@ -224,6 +225,8 @@ class CloudCacheRepository {
   Future<Task> createTask({
     required int listId,
     required String title,
+    int? parentTaskId,
+    int sortOrder = 0,
     String? description,
     String priority = 'none',
     DateTime? dueDate,
@@ -245,6 +248,12 @@ class CloudCacheRepository {
   }) =>
       SyncService().writeCache<Task>((db, deviceId) async {
     final listLocalId = await _localId(db, 'lists', listId);
+    final parentLocalId = parentTaskId == null ? null
+        : await _localId(db, 'tasks', parentTaskId);
+    if (parentLocalId != null) {
+      await CloudTaskHierarchyProjection.validateNewChild(db,
+          parentLocalId, listLocalId, repeatType);
+    }
     final systemTagLocalId = systemTagId == null
         ? null
         : await _localId(db, 'system_tags', systemTagId);
@@ -254,6 +263,8 @@ class CloudCacheRepository {
     final now = _now();
     final localId = await db.insert('tasks', {
       'list_id': listLocalId,
+      'parent_task_id': parentLocalId,
+      'sort_order': sortOrder,
       'title': title,
       'description': description ?? '',
       'priority': priority,
@@ -312,7 +323,7 @@ class CloudCacheRepository {
       SyncService().writeCache<Task>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', taskId);
     final localId = row['id'] as int;
-    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     final serverId = row['server_id'] as int?;
     final listLocalId = await _localId(db, 'lists', listId);
     final systemTagLocalId = systemTagId == null
@@ -366,7 +377,7 @@ class CloudCacheRepository {
       SyncService().writeCache<void>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', publicId);
     final localId = row['id'] as int;
-    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     await db.update(
       'tasks',
       {'deleted_at': _now()},
