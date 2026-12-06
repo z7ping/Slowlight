@@ -17,6 +17,7 @@ import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/services/cloud_sync_coordinator.dart';
 import 'package:slowlight/services/sync_service.dart';
+import 'package:slowlight/services/api_service.dart';
 import 'package:slowlight/services/migration_service.dart';
 import 'package:slowlight/services/cloud_record_capability.dart';
 
@@ -80,6 +81,24 @@ void main() {
     await prefs.setString('user_data', cloudUserJson);
     setCloudToken(cloudUserId);
   }
+
+  test('每日 TODO 拒绝非原账号查询和写入，不发送请求', () async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(ApiService.dailyTodoRequest('workspace',
+          query: {'account_id': '$cloudUserId'}), throwsA(anything));
+      await expectLater(ApiService.dailyTodoRequest('execute',
+          query: {'account_id': '$cloudUserId'}, body: {'target_id': 1}),
+          throwsA(anything));
+    }, () => MockClient((_) async {
+      requests++;
+      return http.Response('{}', 200);
+    }));
+    expect(requests, 0);
+  });
 
   test('Cloud Sync deviceId 会持久化到本地设置', () async {
     await signInCloudUser();
