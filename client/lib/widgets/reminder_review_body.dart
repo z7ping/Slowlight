@@ -190,7 +190,7 @@ class _LogTabState extends State<_LogTab> {
                   ? FxEmptyState(
                     emoji: '☕',
                     title: '当天没有记录',
-                    
+
                   )
                   : ListView.builder(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -322,7 +322,7 @@ class _RangeStatsTabState extends State<_RangeStatsTab> {
       return const FxEmptyState(
         emoji: '📊',
         title: '暂无数据',
-        
+
       );
     }
     final work = _stats.fold<int>(
