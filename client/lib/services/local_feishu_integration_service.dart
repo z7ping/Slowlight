@@ -317,8 +317,15 @@ final _definitions = <_TableDefinition>[
       '子任务表',
       'subtask',
       _fields(['标题', '任务ID', '完成', '排序', 'Slowlight本地ID']),
-      (db) => db.rawQuery('SELECT s.* FROM subtasks s WHERE NOT EXISTS '
-          '(SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)'),
+      (db) => db.rawQuery('''
+        SELECT s.id, s.task_id, s.title, s.is_completed, s.sort_order
+        FROM subtasks s JOIN tasks p ON p.id = s.task_id AND p.deleted_at IS NULL
+        WHERE NOT EXISTS (SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)
+        UNION ALL
+        SELECT t.legacy_subtask_id AS id, t.parent_task_id AS task_id,
+          t.title, t.is_completed, t.sort_order
+        FROM tasks t WHERE t.deleted_at IS NULL AND t.legacy_subtask_id IS NOT NULL
+      '''),
       (row) => _withID(row, {
             '标题': row['title'],
             '任务ID': row['task_id'],

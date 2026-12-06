@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../models/task.dart';
+import '../services/notification_service.dart';
 import 'local_task_repository.dart';
 import '../models/subtask.dart';
 import '../services/cloud_api_service.dart';
@@ -52,6 +55,17 @@ class TaskRepository {
         : CloudApiService().reorderChildren(parent, expected, ordered);
   }
 
+  // Notifications are derived from the confirmed task receipt. Scheduling
+  // failure must never change the outcome of the original Task write.
+  Future<Task> _withReminder(Future<Task> Function() write) async {
+    final generation = DataModeManager().generation;
+    final task = await write();
+    if (_fixedDataSource == null && generation == DataModeManager().generation) {
+      unawaited(NotificationService().refreshTaskReminder(task, generation: generation));
+    }
+    return task;
+  }
+
   Future<List<Task>> getAll() => _dataSource.getAllTasks();
   Future<List<Task>> getTasksByListId(int listId) => _dataSource.getTasks(listId);
   Future<List<Task>> getTodayTasks() => _dataSource.getTodayTasks();
@@ -82,7 +96,7 @@ class TaskRepository {
     String obsidianLink = '',
     String outputLevel = '',
   }) =>
-      _dataSource.createTask(
+      _withReminder(() => _dataSource.createTask(
         listId: listId,
         title: title,
         description: description,
@@ -103,7 +117,7 @@ class TaskRepository {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
-      );
+      ));
 
   Future<Task> updateTask({
     required int taskId,
@@ -128,7 +142,7 @@ class TaskRepository {
     String obsidianLink = '',
     String outputLevel = '',
   }) =>
-      _dataSource.updateTask(
+      _withReminder(() => _dataSource.updateTask(
         taskId: taskId,
         listId: listId,
         title: title,
@@ -150,29 +164,35 @@ class TaskRepository {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
-      );
+      ));
 
-  Future<Task> completeTask(int taskId) => _dataSource.completeTask(taskId);
+  Future<Task> completeTask(int taskId) => _withReminder(() => _dataSource.completeTask(taskId));
   Future<Task> setTaskCompletion(int taskId, {
     required bool completed,
     required bool expectedCompleted,
     DateTime? expectedCompletedAt,
-  }) => _dataSource.setTaskCompletion(
+  }) => _withReminder(() => _dataSource.setTaskCompletion(
     taskId,
     completed: completed,
     expectedCompleted: expectedCompleted,
     expectedCompletedAt: expectedCompletedAt,
-  );
-  Future<Task> postponeTask(int taskId) => _dataSource.postponeTask(taskId);
+  ));
+  Future<Task> postponeTask(int taskId) => _withReminder(() => _dataSource.postponeTask(taskId));
   Future<Task> restorePostponedDueDate(int taskId, {
     required DateTime expectedDueDate,
     DateTime? originalDueDate,
-  }) => _dataSource.restorePostponedDueDate(
+  }) => _withReminder(() => _dataSource.restorePostponedDueDate(
     taskId,
     expectedDueDate: expectedDueDate,
     originalDueDate: originalDueDate,
-  );
-  Future<void> deleteTask(int taskId) => _dataSource.deleteTask(taskId);
+  ));
+  Future<void> deleteTask(int taskId) async {
+    final generation = DataModeManager().generation;
+    await _dataSource.deleteTask(taskId);
+    if (_fixedDataSource == null && generation == DataModeManager().generation) {
+      unawaited(NotificationService().cancelTaskReminder(taskId, generation: generation));
+    }
+  }
 
   Future<List<Subtask>> getSubtasks(int taskId) => _dataSource.getSubtasks(taskId);
   Future<Subtask> createSubtask(int taskId, String title) =>

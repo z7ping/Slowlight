@@ -157,6 +157,15 @@ func updateHierarchyTask(tx *gorm.DB, userID, id uint, updates map[string]interf
 	}
 	if parentProvided && !sameHierarchyParent(task.ParentTaskID, parentID) {
 		updates["parent_task_id"] = parentID
+		if parentID != nil {
+			if _, explicit := updates["sort_order"]; !explicit {
+				var rank int
+				if err := tx.Model(&model.Task{}).
+					Where("user_id = ? AND parent_task_id = ?", userID, *parentID).
+					Select("COALESCE(MAX(sort_order), -1)").Scan(&rank).Error; err != nil { return task, err }
+				updates["sort_order"] = rank + 1
+			}
+		}
 		if parentID != nil && task.LegacySubtaskID == nil {
 			alias, err := allocateHierarchyLegacyID(tx)
 			if err != nil {

@@ -322,7 +322,11 @@ class CloudApiService implements ApiDataSource {
     if (_containsTemporaryId(refs)) return cached();
 
     return _writeThrough(
-      () => TaskApi.updateTask(
+      () async {
+        final account = await _hierarchyAccount();
+        await _cache.requireTaskWriteUnreserved(taskId);
+        return TaskApi.updateTask(
+        expectedAccountId: account,
         taskId: taskId,
         listId: listId,
         title: title,
@@ -344,7 +348,8 @@ class CloudApiService implements ApiDataSource {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
-      ),
+        );
+      },
       cached,
     );
   }
@@ -373,12 +378,16 @@ class CloudApiService implements ApiDataSource {
       );
     }
     return _writeThrough(
-      () => TaskApi.setTaskCompletion(
-        taskId,
+      () async {
+        final account = await _hierarchyAccount();
+        await _cache.requireTaskWriteUnreserved(taskId);
+        return TaskApi.setTaskCompletion(
+        taskId, expectedAccountId: account,
         completed: completed,
         expectedCompleted: expectedCompleted,
         expectedCompletedAt: expectedCompletedAt,
-      ),
+        );
+      },
       () => _completionCache.setTarget(
         taskId,
         completed: completed,
@@ -392,7 +401,11 @@ class CloudApiService implements ApiDataSource {
   Future<void> deleteTask(int taskId) {
     if (taskId < 0) return _cache.deleteTask(taskId);
     return _writeThroughVoid(
-      () => TaskApi.deleteTask(taskId),
+      () async {
+        final account = await _hierarchyAccount();
+        await _cache.requireTaskWriteUnreserved(taskId);
+        await TaskApi.deleteTask(taskId, expectedAccountId: account);
+      },
       () => _cache.deleteTask(taskId),
     );
   }
@@ -468,6 +481,7 @@ class CloudApiService implements ApiDataSource {
       throw StateError('父任务关系无效');
     }
     final account = await _hierarchyAccount();
+    await _cache.requireTaskWriteUnreserved(parent.id);
     final siblings = await getChildren(parent);
     final rank = siblings.fold<int>(-1,
         (max, item) => item.sortOrder > max ? item.sortOrder : max) + 1;
@@ -494,6 +508,9 @@ class CloudApiService implements ApiDataSource {
     if (task.id <= 0 || (target != null && target <= 0)) {
       throw StateError('请先同步任务身份，再转换父子关系');
     }
+    await _cache.requireTaskWriteUnreserved(task.id);
+    if (target != null) await _cache.requireTaskWriteUnreserved(target);
+    if (task.parentTaskId != null) await _cache.requireTaskWriteUnreserved(task.parentTaskId!);
     var queued = false;
     await _writeThroughVoid(() async {
       final current = await TaskApi.getTask(task.id, expectedAccountId: account);
@@ -517,6 +534,10 @@ class CloudApiService implements ApiDataSource {
     final account = await _hierarchyAccount();
     if (parent.id <= 0 || expected.any((t) => t.id <= 0)) {
       throw StateError('请先同步任务身份，再调整整组顺序');
+    }
+    await _cache.requireTaskWriteUnreserved(parent.id);
+    for (final child in expected) {
+      await _cache.requireTaskWriteUnreserved(child.id);
     }
     final ranks = {for (final t in expected) t.id: t.sortOrder};
     var queued = false;
