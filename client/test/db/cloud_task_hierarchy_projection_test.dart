@@ -1,0 +1,113 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import 'package:slowlight/db/cloud_task_hierarchy_projection.dart';
+import 'package:slowlight/models/task.dart';
+
+import '../helpers/isolated_test_db.dart';
+
+void main() {
+  late String path;
+  late Database db;
+  setUpAll(() async {
+    final root = await useIsolatedTestDb('cloud_task_hierarchy');
+    path = p.join(root, 'projection.db');
+  });
+  setUp(() async {
+    db = await openDatabase(path, version: 1, onCreate: (db, _) async {
+      await db.execute('''
+        CREATE TABLE tasks (
+          id INTEGER PRIMARY KEY, server_id INTEGER UNIQUE, list_id INTEGER,
+          parent_task_id INTEGER, sync_status TEXT DEFAULT 'synced',
+          deleted_at TEXT
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE sync_intents (
+          entity_type TEXT, entity_local_id INTEGER, intent TEXT
+        )
+      ''');
+    });
+    await db.insert('tasks', {'id': 7, 'server_id': 101, 'list_id': 3});
+    await db.insert('tasks', {'id': 9, 'server_id': 202, 'list_id': 3});
+    // Deliberately collide a local ID with a different task's remote ID.
+    await db.insert('tasks', {'id': 101, 'list_id': 3, 'sync_status': 'pending'});
+  });
+  tearDown(() async {
+    await db.close();
+    await databaseFactory.deleteDatabase(path);
+  });
+
+  Task wire(int id, int? parent, {int list = 41, bool explicit = true}) =>
+      Task.fromJson({
+        'id': id, 'list_id': list, 'title': '任务$id',
+        if (explicit) 'parent_task_id': parent,
+        'sort_order': 5,
+      });
+
+  final ids = {101: 7, 202: 9};
+
+  test('旧协议缺字段与显式 null 不混淆；拒绝不完整或非法快照', () {
+    expect(CloudTaskHierarchyProjection.validateSnapshot([
+      wire(101, null, explicit: false),
+    ]), isFalse);
+    expect(CloudTaskHierarchyProjection.validateSnapshot([
+      wire(101, null), wire(202, 101),
+    ]), isTrue);
+    expect(wire(101, null).sortOrder, 5);
+    expect(() => CloudTaskHierarchyProjection.validateSnapshot([
+      wire(101, null, explicit: false), wire(202, 101),
+    ]), throwsFormatException);
+    expect(() => CloudTaskHierarchyProjection.validateSnapshot([
+      wire(202, 101),
+    ]), throwsFormatException);
+    expect(() => CloudTaskHierarchyProjection.validateSnapshot([
+      wire(101, 202), wire(202, 101),
+    ]), throwsFormatException);
+    expect(() => CloudTaskHierarchyProjection.validateSnapshot([
+      wire(101, null), wire(202, 101, list: 42),
+    ]), throwsFormatException);
+  });
+
+  test('前向引用映射到本地 ID，重复拉取稳定，显式解绑才清空', () async {
+    final snapshot = [wire(202, 101), wire(101, null)];
+    for (var i = 0; i < 2; i++) {
+      await db.transaction((txn) =>
+          CloudTaskHierarchyProjection.applySnapshot(txn, snapshot, ids));
+    }
+    final child = (await db.query('tasks', where: 'id = 9')).single;
+    expect(child['parent_task_id'], 7);
+    expect((await db.query('tasks', where: 'id = 101')).single['server_id'], isNull);
+    await expectLater(
+        CloudTaskHierarchyProjection.requireLegacySnapshotSafe(db),
+        throwsStateError);
+    await expectLater(
+        CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, 7),
+        throwsStateError);
+    await expectLater(
+        CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, 9),
+        throwsStateError);
+    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, 101);
+    await db.transaction((txn) => CloudTaskHierarchyProjection.applySnapshot(
+        txn, [wire(202, null), wire(101, null)], ids));
+    expect((await db.query('tasks', where: 'id = 9')).single['parent_task_id'], isNull);
+  });
+
+  test('缺失或错误身份、待确认写入不覆盖现有关系，事务失败回滚', () async {
+    final snapshot = [wire(202, 101), wire(101, null)];
+    await expectLater(db.transaction((txn) =>
+        CloudTaskHierarchyProjection.applySnapshot(
+            txn, snapshot, {101: 101, 202: 9})), throwsStateError);
+    await db.insert('sync_intents', {
+      'entity_type': 'tasks', 'entity_local_id': 9, 'intent': 'completion',
+    });
+    await expectLater(db.transaction((txn) async {
+      await txn.update('tasks', {'list_id': 4}, where: 'id IN (7, 9)');
+      await CloudTaskHierarchyProjection.applySnapshot(txn, snapshot, ids);
+    }), throwsStateError);
+    final row = (await db.query('tasks', where: 'id = 9')).single;
+    expect(row['list_id'], 3);
+    expect(row['parent_task_id'], isNull);
+    expect(await db.query('sync_intents'), hasLength(1));
+  });
+}
