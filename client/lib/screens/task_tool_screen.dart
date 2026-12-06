@@ -78,6 +78,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     final bTags = b.tags.map((tag) => tag.id).toList()..sort();
     return a.id == b.id &&
         a.listId == b.listId && a.title == b.title &&
+        a.parentTaskId == b.parentTaskId &&
         a.description == b.description && a.priority == b.priority &&
         a.dueDate == b.dueDate && a.dueTime == b.dueTime &&
         a.repeatType == b.repeatType &&
@@ -204,7 +205,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   List<Task> get _visible => switch (_segment) {
-    1 => _all,
+    1 => _all.where((task) => task.parentTaskId == null ||
+        !_all.any((parent) => parent.id == task.parentTaskId)).toList(),
     2 => _completed,
     _ => _today,
   };
@@ -1088,6 +1090,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     }
     final meta = <String>[
       if ((listName ?? '').trim().isNotEmpty) listName!,
+      if (task.subtaskCount > 0) '${task.completedSubtask}/${task.subtaskCount} 子任务',
+      if (task.parentTaskId != null) '子任务',
       if (!task.isCompleted && task.dueDate != null)
         _sameDay(task.dueDate!, DateTime.now())
             ? '今天${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}'
