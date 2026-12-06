@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/task.dart';
@@ -142,6 +144,81 @@ class CloudTaskHierarchyProjection {
     final remoteId = parent['server_id'] as int?;
     if (descendants.isNotEmpty || remoteId == null || remoteId <= 0 ||
         parent['sync_status'] != 'synced') {
+      throw StateError('等待父任务同步确认');
+    }
+    return remoteId;
+  }
+
+  /// Metadata edits do not change parent membership. A pending create may
+  /// be edited only before its first dispatch; an ambiguous write must not
+  /// be overwritten by a new ordinary queue revision.
+  static Future<void> requireChildMetadataSafe(DatabaseExecutor db,
+      int localId, int listLocalId, String repeatType,
+      {required bool forEdit}) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    final child = await _liveTask(db, localId);
+    final parentId = child['parent_task_id'] as int?;
+    if (parentId == null || parentId == localId ||
+        child['list_id'] != listLocalId || _repeats(repeatType) ||
+        child['sync_status'] == 'conflict') {
+      throw StateError('子任务属性修改不能变更父关系、清单或重复规则');
+    }
+    await validateNewChild(db, parentId, listLocalId, repeatType);
+    final descendants = await db.query('tasks', columns: ['id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [localId], limit: 1);
+    if (descendants.isNotEmpty) throw StateError('不支持多级子任务');
+    final queue = await _queue(db, localId);
+    final remoteId = child['server_id'] as int?;
+    if (remoteId == null || remoteId <= 0) {
+      if (!forEdit || queue.length != 1 ||
+          queue.single['operation'] != 'create' ||
+          (queue.single['last_error'] as String? ?? '').isNotEmpty) {
+        throw StateError('子任务创建尚未确认');
+      }
+    } else if (queue.any((row) =>
+        row['operation'] != 'update' ||
+        (forEdit && (row['last_error'] as String? ?? '').isNotEmpty))) {
+      throw StateError('子任务已有待确认修改');
+    }
+  }
+
+  /// Rank changes are explicit queue data, not an accidental side effect
+  /// of editing a title. Repeated unsent edits retain the first known rank.
+  static ({int expected, int target})? decodeRankPayload(String? payload) {
+    if (payload == null) return null;
+    final raw = jsonDecode(payload);
+    if (raw is! Map || !raw.containsKey('hierarchy_rank')) return null;
+    final rank = raw['hierarchy_rank'];
+    if (rank is! Map || rank['expected'] is! int || rank['target'] is! int) {
+      throw const FormatException('子任务排序意图无效');
+    }
+    return (expected: rank['expected'] as int, target: rank['target'] as int);
+  }
+
+  static Future<Map<String, dynamic>?> rankPayloadForEdit(
+      DatabaseExecutor db, int localId, int current, int? target) async {
+    final rows = await _queue(db, localId);
+    if (rows.length > 1) throw StateError('子任务存在重复同步队列');
+    final prior = rows.isEmpty ? null
+        : decodeRankPayload(rows.single['payload'] as String?);
+    if (prior != null && prior.target != current) {
+      throw StateError('子任务排序意图已变化');
+    }
+    final expected = prior?.expected ?? current;
+    final desired = target ?? current;
+    if (expected == desired) return null;
+    return {'hierarchy_rank': {'expected': expected, 'target': desired}};
+  }
+
+  static Future<int> resolveParentForMetadata(
+      DatabaseExecutor db, int localId) async {
+    final child = await _liveTask(db, localId);
+    await requireChildMetadataSafe(db, localId, child['list_id'] as int,
+        child['repeat_type'] as String? ?? 'none', forEdit: false);
+    final parent = await _liveTask(db, child['parent_task_id'] as int);
+    final remoteId = parent['server_id'] as int?;
+    if (remoteId == null || remoteId <= 0) {
       throw StateError('等待父任务同步确认');
     }
     return remoteId;
