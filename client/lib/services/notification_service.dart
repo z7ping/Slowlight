@@ -366,15 +366,18 @@ class NotificationService {
   /// 检查并调度待提醒任务
   Future<void> checkAndScheduleReminders() async {
     try {
-      final tasks = await DataService().getTodayTasks();
+      final generation = DataModeManager().generation;
+      final tasks = await DataService().getAllTasks();
+      if (generation != DataModeManager().generation) return;
       final now = DateTime.now();
 
       for (final task in tasks) {
+        if (generation != DataModeManager().generation) return;
         if (task.reminderAt != null && !task.isCompleted) {
           final advanceMinutes = task.reminderAdvanceMinutes;
-          final actualReminderTime = task.reminderAt!.subtract(
-            Duration(minutes: advanceMinutes),
-          );
+          // The shared task editor already subtracts the advance when
+          // computing reminderAt. It stores the actual notification instant.
+          final actualReminderTime = task.reminderAt!;
 
           if (actualReminderTime.isAfter(now)) {
             final advanceText = advanceMinutes > 0 ? '（提前 ${advanceMinutes}分钟）' : '';
