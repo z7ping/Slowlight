@@ -16,6 +16,9 @@ class ReflectionHistoryCard extends StatefulWidget {
 
 class _ReflectionHistoryCardState extends State<ReflectionHistoryCard> {
   bool _loading = true;
+  bool _hasLoaded = false;
+  bool _loadFailed = false;
+  int _loadVersion = 0;
   List<ReflectionEntry> _items = const [];
 
   @override
@@ -25,16 +28,21 @@ class _ReflectionHistoryCardState extends State<ReflectionHistoryCard> {
   }
 
   Future<void> _load() async {
+    final version = ++_loadVersion;
+    setState(() { _loading = true; _loadFailed = false; });
     try {
       final items = await ReflectionRepository().recent(limit: 5);
-      if (mounted) {
+      if (mounted && version == _loadVersion) {
         setState(() {
           _items = items;
           _loading = false;
+          _hasLoaded = true;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) {
+        setState(() { _loading = false; _loadFailed = true; });
+      }
     }
   }
 
@@ -78,15 +86,12 @@ class _ReflectionHistoryCardState extends State<ReflectionHistoryCard> {
             ],
           ),
           const SizedBox(height: 10),
-          if (_loading)
-            const Center(
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: FxCircularProgress(strokeWidth: 2),
-              ),
-            )
-          else if (_items.isEmpty)
+          if (_loadFailed)
+            FxButton(label: '记录读取失败 · 重试', variant: FxButtonVariant.ghost,
+                size: FxButtonSize.sm, onPressed: _load),
+          if (_loading && !_hasLoaded)
+            const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline, count: 2))
+          else if (_hasLoaded && _items.isEmpty && !_loading && !_loadFailed)
             Text(
               '还没有自己的记录。这里保存的是你的解释，不是系统给你的结论。',
               style: SlowlightTypography.caption(context).copyWith(

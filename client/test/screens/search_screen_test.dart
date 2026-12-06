@@ -359,6 +359,7 @@ void main() {
   testWidgets('X15 同关键词刷新失败保留上次成功结果并标明非实时',
       (tester) async {
     var attempts = 0;
+    final pending = Completer<SearchResultData>();
     final task = Task(
       id: 1, listId: 1, title: '项目排期任务',
       priority: 'none', isCompleted: false, createdAt: DateTime.now(),
@@ -366,7 +367,7 @@ void main() {
     await tester.pumpWidget(buildFxTestHost(
       home: SearchScreen(dataLoader: (query) async {
         attempts++;
-        if (attempts > 1) throw StateError('服务暂不可用');
+        if (attempts > 1) return pending.future;
         return (
           tasks: [task], habits: <Habit>[],
           reflections: <ReflectionEntry>[], lists: <TodoList>[],
@@ -383,6 +384,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     await tester.enterText(search, '排期');
     await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('项目排期任务'), findsOneWidget);
+    expect(find.byType(FxSkeletonGroup), findsNothing);
+    expect(find.text('正在刷新 · 上次结果'), findsOneWidget);
+    pending.completeError(StateError('服务暂不可用'));
     await tester.pumpAndSettle();
     expect(attempts, 2);
     expect(find.text('项目排期任务'), findsOneWidget);

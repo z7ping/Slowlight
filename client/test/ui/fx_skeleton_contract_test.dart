@@ -23,6 +23,21 @@ void main() {
     });
   }
 
+  testWidgets('快速返回在 150ms 内卸载，不遗留骨架动画', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: const Scaffold(body: FxSkeletonPage(kind: FxSkeletonPageKind.search)),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(buildFxTestHost(
+      home: const Scaffold(body: Text('已读取')),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(FxSkeletonGroup), findsNothing);
+    expect(find.text('已读取'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('任务骨架保持真实列表结构，并延迟 150ms 显示', (tester) async {
     await tester.pumpWidget(buildFxTestHost(
       home: const Scaffold(
