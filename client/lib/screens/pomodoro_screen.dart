@@ -833,8 +833,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           children: [
             _settingsLine(
               dialogContext,
-              title: '专注时长',
-              subtitle: '每轮工作分钟数',
+              title: '专注时长（分钟）',
               trailing: Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -879,7 +878,6 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             _settingsLine(
               dialogContext,
               title: '结束音效',
-              subtitle: '铃声提醒本轮结束',
               trailing: FxSwitch(
                 value: soundEnabled,
                 onChanged:
@@ -1057,7 +1055,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   Widget _settingsLine(
     BuildContext dialogContext, {
     required String title,
-    required String subtitle,
+    String subtitle = '',
     required Widget trailing,
   }) {
     final theme = Theme.of(dialogContext);
@@ -1072,13 +1070,15 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: SlowlightTypography.caption(dialogContext).copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: SlowlightTypography.caption(dialogContext).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
+            ],
           ],
         );
         return Container(

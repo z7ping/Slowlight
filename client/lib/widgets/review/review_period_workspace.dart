@@ -675,7 +675,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         _=>'部分休息记录未确认。',
       }),
       if(_rows.isEmpty&&!unknown&&_next==null)
-        const FxEmptyState(icon:LucideIcons.list,title:'没有符合条件的记录',subtitle:'当前周期与筛选已读取完成。',
+        const FxEmptyState(icon:LucideIcons.list,title:'没有符合条件的记录',
           padding:EdgeInsets.symmetric(vertical:SlowlightSpacing.page)),
       if(_timelineFailed)_action('重新加载轨迹',_window==null?()=>_reload(reset:true):()=>_readFirstPage(_epoch,_window!)),
       if(_next!=null)FxButton(key:const ValueKey('review.period.more'),
