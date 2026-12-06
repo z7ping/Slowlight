@@ -309,7 +309,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
             ),
             Expanded(
               child: _isLoading
-                  ? const Center(child: FxCircularProgress())
+                  ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
                   : _loadFailed && !_hasLoaded
                   ? FxEmptyState(
                       icon: LucideIcons.triangleAlert,

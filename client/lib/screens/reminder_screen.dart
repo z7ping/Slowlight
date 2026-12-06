@@ -77,7 +77,7 @@ class _ReminderScreenState extends State<ReminderScreen> {
                                     ),
                                   ),
                                 )
-                              : const Center(child: FxCircularProgress())
+                              : const FxSkeletonPage(kind: FxSkeletonPageKind.rest)
                           : _runtime(),
                     ),
                   ],

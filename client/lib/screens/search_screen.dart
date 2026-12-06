@@ -449,13 +449,17 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
-                          if (_loading)
-                            const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(36),
-                                child: FxCircularProgress(),
-                              ),
-                            )
+                          if (_loading && _controller.text.trim() == _lastConfirmedQuery &&
+                              _lastConfirmedQuery.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: Text('正在刷新 · 上次结果'),
+                            ),
+                          if (_loading && (_controller.text.trim() != _lastConfirmedQuery ||
+                              _lastConfirmedQuery.isEmpty))
+                            const FxSkeletonGroup(child: FxSkeletonContent(
+                              kind: FxSkeletonPageKind.search,
+                            ))
                           else if (_query.isEmpty)
                             FxEmptyState(
                               icon: LucideIcons.search,
@@ -480,12 +484,14 @@ class _SearchScreenState extends State<SearchScreen> {
                               _reflections.isEmpty && _records.isEmpty)
                             FxEmptyState(
                               icon: LucideIcons.search,
-                              title: _error
+                              title: (_error || _loading)
                                   ? '上次查询没有匹配，当前搜索未核对'
                                   : _partialUnavailable.isEmpty
                                       ? '没有找到相关内容'
                                       : '已读取来源没有匹配结果',
-                              subtitle: _error
+                              subtitle: _loading
+                                  ? '正在核对当前搜索结果'
+                                  : _error
                                   ? '请重新核对，不能把失败当作本次无记录'
                                   : _partialUnavailable.isEmpty
                                       ? '没有结果也是一种明确答案'

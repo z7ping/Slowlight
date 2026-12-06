@@ -834,10 +834,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   if (_loadFailed && _hasCurrentMonth)
                     _monthRefreshFailedNotice(),
                   if (_loading && !_hasCurrentMonth)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 60),
-                      child: Center(child: FxCircularProgress()),
-                    )
+                    FxSkeletonGroup(child: FxSkeletonContent(
+                      kind: _viewMode == CalendarViewMode.month
+                          ? FxSkeletonPageKind.calendarMonth
+                          : FxSkeletonPageKind.calendarTime,
+                    ))
                   else if (_loadFailed && !_hasCurrentMonth)
                     FxEmptyState(
                       icon: LucideIcons.triangleAlert,
@@ -875,10 +876,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     ] else ...[
                       // The shared date header is part of the time grid.
                       if (_rangeLoading && !_hasVisibleRange)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 36),
-                          child: Center(child: FxCircularProgress()),
-                        )
+                        const FxSkeletonGroup(child: FxSkeletonContent(
+                          kind: FxSkeletonPageKind.calendarTime,
+                        ))
                       else if (_rangeFailed && !_hasVisibleRange)
                         FxEmptyState(
                           icon: LucideIcons.triangleAlert,
@@ -937,10 +937,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
               child: _rangeLoading && !_hasVisibleRange
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 36),
-                      child: Center(child: FxCircularProgress()),
-                    )
+                  ? const FxSkeletonGroup(child: FxSkeletonContent(
+                          kind: FxSkeletonPageKind.calendarTime,
+                        ))
                   : _rangeFailed && !_hasVisibleRange
                       ? FxEmptyState(
                           icon: LucideIcons.triangleAlert,

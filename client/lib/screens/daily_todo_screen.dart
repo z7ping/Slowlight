@@ -911,7 +911,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           Expanded(child: Center(child: Padding(
             padding: const EdgeInsets.all(SlowlightSpacing.page), child: Text(_error ?? '工作区已失效'))))
         else if (!_loaded)
-          Expanded(child: Center(child: _busy ? const FxCircularProgress() :
+          Expanded(child: Center(child: _busy ? const FxSkeletonPage(kind: FxSkeletonPageKind.configuration) :
               FxEmptyState(icon: LucideIcons.cloudOff, title: '无法读取每日 TODO',
                 subtitle: _error ?? '请检查云端连接',
                 action: FxButton(label: '重新加载', onPressed: _initialize))))

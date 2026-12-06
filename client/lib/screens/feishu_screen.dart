@@ -618,7 +618,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
             Expanded(
               child:
                   _isLoading
-                      ? const Center(child: FxCircularProgress())
+                      ? const FxSkeletonPage(kind: FxSkeletonPageKind.configuration)
                       : _loadError != null
                       ? _buildLoadError()
                       : _buildContent(),
