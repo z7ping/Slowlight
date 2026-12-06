@@ -27,6 +27,47 @@ Task _task() => Task(
 );
 
 void main() {
+
+  testWidgets('P14 已确认空清单在刷新和失败时不能冒充当前空态', (tester) async {
+    final pending = Completer<List<TodoList>>();
+    var calls = 0;
+    final request = ValueNotifier<int>(0);
+    addTearDown(request.dispose);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: ListManageScreen(
+        createRequest: request,
+        listsLoader: () async {
+          calls++;
+          if (calls == 1) return <TodoList>[];
+          if (calls == 2) return pending.future;
+          return [_list()];
+        },
+        tasksLoader: () async => <Task>[],
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有清单'), findsOneWidget);
+    expect(find.text('按用途整理任务'), findsNothing);
+    final refresh = tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pump();
+    expect(find.text('正在刷新 · 上次清单'), findsOneWidget);
+    expect(find.text('上次没有清单'), findsOneWidget);
+    expect(find.text('还没有清单'), findsNothing);
+    pending.completeError(StateError('offline'));
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(find.text('上次没有清单'), findsOneWidget);
+    expect(find.text('清单刷新未确认，继续展示上次已载入的清单。'), findsOneWidget);
+    await tester.tap(find.text('重新加载'));
+    await tester.pumpAndSettle();
+    expect(calls, 3);
+    expect(find.text('客户清单'), findsOneWidget);
+    expect(find.text('任务清单'), findsNothing);
+    expect(find.text('上次没有清单'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P14 任务统计挂起时清单仍可浏览和创建', (tester) async {
     final pending = Completer<List<Task>>();
     await tester.pumpWidget(buildFxTestHost(

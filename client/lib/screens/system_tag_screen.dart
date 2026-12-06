@@ -26,12 +26,11 @@ class SystemTagScreen extends StatefulWidget {
 
 class _SystemTagScreenState extends State<SystemTagScreen> {
   late final ObservationTagRepository _repository;
-  bool _loading = true;
-  bool _hasLoaded = false;
+  final _read = ReadState<List<ObservationTag>>();
   int _loadVersion = 0;
   bool _deletingTag = false;
-  String? _error;
-  List<ObservationTag> _tags = const [];
+  String? get _error => _read.error?.toString();
+  List<ObservationTag> get _tags => _read.value ?? const [];
   Map<int, ObservationTagUsage> _usage = const {};
   bool _usageLoading = false;
   bool _usageFailed = false;
@@ -67,33 +66,22 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
   }
 
   Future<void> _load() async {
-    final version = ++_loadVersion;
-    if (mounted) {
-      setState(() {
-        _loading = !_hasLoaded;
-        _error = null;
-        _usage = const {};
-        _usageLoading = false;
-        _usageFailed = false;
-      });
-    }
+    if (!mounted) return;
+    final version = _read.begin('tags');
+    _loadVersion = version;
+    setState(() {
+      _usage = const {};
+      _usageLoading = false;
+      _usageFailed = false;
+    });
     try {
       final tags = await _repository.getAll();
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _tags = tags;
-        _loading = false;
-        _hasLoaded = true;
-        _error = null;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.complete(version, tags));
       unawaited(_loadUsage(version, tags));
     } catch (e) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        // Preserve previously confirmed tags and their edit controls.
-        _loading = false;
-        _error = e.toString();
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, e));
     }
   }
 
@@ -167,11 +155,10 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (readPhase(confirmed: _hasLoaded, loading: _loading, failed: _error != null,
-        partial: _usageFailed) == ReadPhase.initialLoading) {
+    if (_read.phase == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
     }
-    if (_error != null && !_hasLoaded) return _errorView();
+    if (_read.phase == ReadPhase.failed) return _errorView();
 
     final groups = _groups();
     return FxRefresh(
@@ -191,14 +178,10 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                   if (widget.createRequest != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(children: [
-                        Expanded(child: Text(
-                          '${_tags.length} 个标签',
-                          style: SlowlightTypography.secondary(context),
-                        )),
-                        Text('跨记录分类使用',
-                          style: SlowlightTypography.caption(context)),
-                      ]),
+                      child: Text(
+                        '${_tags.length} 个标签',
+                        style: SlowlightTypography.secondary(context),
+                      ),
                     )
                   else
                     FxActionBar(
@@ -221,7 +204,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                       ),
                     ],
                   ),
-                  if (_error != null) ...[
+                  if (_read.loading || _error != null) ...[
                     FxCard(
                       padding: const EdgeInsets.all(12),
                       expanded: true,
@@ -229,7 +212,9 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              '标签刷新未确认，以下仍为上次已载入的标签。',
+                              _read.loading
+                                  ? '正在刷新 · 上次标签'
+                                  : '标签刷新未确认，以下仍为上次已载入的标签。',
                               style: SlowlightTypography.secondary(context),
                             ),
                           ),
@@ -237,7 +222,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                             label: '重试',
                             size: FxButtonSize.sm,
                             variant: FxButtonVariant.ghost,
-                            onPressed: _load,
+                            onPressed: _read.loading ? null : _load,
                           ),
                         ],
                       ),
@@ -270,7 +255,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                   if (_tags.isEmpty)
                     FxEmptyState(
                       icon: LucideIcons.tag,
-                      title: '还没有标签',
+                      title: _read.loading || _error != null ? '上次没有标签' : '还没有标签',
                     )
                   else
                     ...List.generate(groups.length, (index) {
