@@ -51,6 +51,18 @@ TARGETS = (
     "test/screens/p1_review_save_guard_test.dart",
     "test/widgets/rest_overlay_test.dart",
     "test/widgets/review_period_workspace_test.dart",
+    "test/screens/reminder_screen_test.dart",
+    "test/screens/about_screen_test.dart",
+    "test/screens/account_profile_editor_test.dart",
+    "test/screens/diagnostics_screen_test.dart",
+    "test/screens/feishu_flow_direct_entry_test.dart",
+    "test/screens/feishu_screen_test.dart",
+    "test/screens/p1_feishu_sync_feedback_test.dart",
+    "test/screens/p1_first_use_entry_test.dart",
+    "test/screens/p0_data_load_states_test.dart",
+    "test/screens/p0_partial_create_test.dart",
+    "test/screens/ui_recovery_flow_test.dart",
+    "test/screens/task_create_sheet_test.dart",
 )
 
 
