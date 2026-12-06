@@ -200,6 +200,7 @@ class _SearchScreenState extends State<SearchScreen> {
         // the last confirmed rows, but never show a different query's data
         // as the answer to the new keyword.
         if (query != _lastConfirmedQuery) {
+          _lastConfirmedQuery = '';
           _tasks = const [];
           _habits = const [];
           _reflections = const [];
