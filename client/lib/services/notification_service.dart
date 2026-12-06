@@ -115,12 +115,14 @@ class NotificationService {
   }
 
   /// 延迟提醒
-  Future<void> _snooze(int taskId, int minutes) async {
+  Future<void> _snooze(int taskId, int minutes, {String? taskTitle}) async {
     final scheduledTime = DateTime.now().add(Duration(minutes: minutes));
     await scheduleNotification(
-      id: taskId + 100000,
+      // Desktop can reuse the task's timer slot, so cancel(taskId) also
+      // cancels a deferred reminder. Keep Android's existing ID contract.
+      id: _isDesktop ? taskId : taskId + 100000,
       title: '📋 任务提醒（延迟 $minutes 分钟）',
-      body: '稍后提醒的任务',
+      body: taskTitle ?? '稍后提醒的任务',
       scheduledTime: scheduledTime,
       payload: 'task_$taskId',
     );
@@ -134,23 +136,44 @@ class NotificationService {
     String? payload,
   }) async {
     if (_isDesktop) {
+      final taskId = payload != null && payload.startsWith('task_')
+          ? int.tryParse(payload.substring('task_'.length))
+          : null;
+      final canSnooze =
+          defaultTargetPlatform == TargetPlatform.windows && taskId != null;
+      // A new native identifier per Windows task toast prevents callbacks
+      // registered for a previous toast from acting on a later reminder.
       final notification = LocalNotification(
-        identifier: 'task_$id',
+        identifier: canSnooze ? null : 'task_$id',
         title: title,
         body: body,
+        actions: canSnooze
+            ? [
+                LocalNotificationAction(text: '5 分钟后'),
+                LocalNotificationAction(text: '15 分钟后'),
+              ]
+            : null,
       );
-      // 用 closure 捕获 payload（local_notifier 无 payload 字段）
-      final taskPayload = payload;
+      var handled = false;
       notification.onClick = () {
-        if (taskPayload != null && taskPayload.startsWith('task_')) {
-          final taskId = int.tryParse(taskPayload.replaceFirst('task_', ''));
-          if (taskId != null) {
-            pendingTaskId = taskId;
-            onTaskTap?.call(taskId);
-          }
-        }
+        if (handled || taskId == null) return;
+        handled = true;
+        pendingTaskId = taskId;
+        onTaskTap?.call(taskId);
       };
-      notification.show();
+      if (canSnooze && taskId != null) {
+        notification.onClickAction = (index) async {
+          if (handled || (index != 0 && index != 1)) return;
+          handled = true;
+          try {
+            await _snooze(taskId, index == 0 ? 5 : 15, taskTitle: body);
+          } catch (e) {
+            handled = false;
+            debugPrint('[Notification] snooze scheduling failed: ${e.runtimeType}');
+          }
+        };
+      }
+      await notification.show();
     } else {
       const androidDetails = AndroidNotificationDetails(
         _androidChannelId,
@@ -209,9 +232,12 @@ class NotificationService {
       _desktopPending[id] = Timer(delay, () async {
         _desktopPending.remove(id);
         await showNotification(id: id, title: title, body: body, payload: payload);
-        // Windows remains alive for many days; refill future hourly slots.
-        try { await scheduleHabitReminders(); } catch (e) {
-          debugPrint('[Notification] failed to refill habit reminders: ' + e.runtimeType.toString());
+        // Refill habit slots only after a habit notification. Deferring a
+        // task must not requery or reschedule unrelated habit reminders.
+        if (payload != null && payload.startsWith('habit_')) {
+          try { await scheduleHabitReminders(); } catch (e) {
+            debugPrint('[Notification] failed to refill habit reminders: ' + e.runtimeType.toString());
+          }
         }
       });
     } else {
