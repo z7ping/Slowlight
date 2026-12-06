@@ -366,7 +366,7 @@ class TaskTodayTab extends StatelessWidget {
       borderRadius: 18,
       padding: const EdgeInsets.all(18),
       child: Text(
-        '今天还没有完成记录。没有记录也是事实，不需要为了填满回顾而补任务。',
+        '今天暂无完成记录',
         style: theme.textTheme.bodyMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
           height: 1.5,
