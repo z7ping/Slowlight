@@ -73,13 +73,13 @@ class CalendarMonthGrid extends StatelessWidget {
     return Column(
       children: [
         _weekdayHeader(context, compact),
-        if (loading)
-          SizedBox(
-            height: _dates.length / 7 * (compact ? 64 : 136),
-            child: Center(child: FxCircularProgress()),
-          )
-        else
-          GridView.builder(
+        _monthGrid(context, compact, largeText),
+      ],
+    );
+  }
+
+  Widget _monthGrid(BuildContext context, bool compact, bool largeText) {
+    final grid = GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: _dates.length,
@@ -94,12 +94,20 @@ class CalendarMonthGrid extends StatelessWidget {
                 (false, false) => 136.0,
               },
             ),
-            itemBuilder:
-                (context, index) =>
-                    _dayCell(context, _dates[index], compact, largeText),
-          ),
-      ],
-    );
+            itemBuilder: (context, index) => loading
+                ? const Padding(
+                    padding: EdgeInsets.all(3),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FxSkeleton(width: 22, height: 14),
+                        SizedBox(height: SlowlightSpacing.md),
+                        FxSkeleton(height: 10),
+                        SizedBox(height: SlowlightSpacing.xs),
+                        FxSkeleton(height: 10),
+                      ]))
+                : _dayCell(context, _dates[index], compact, largeText),
+          );
+    return loading ? FxSkeletonGroup(child: grid) : grid;
   }
 
   List<DateTime> get _dates {
