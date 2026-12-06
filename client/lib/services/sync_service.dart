@@ -766,7 +766,7 @@ class SyncService extends ChangeNotifier {
       if (debugQueuePush == null) {
         await _requireQueueScope(db, accountId, generation);
         await _syncItem(db, Map<String, dynamic>.from(item), accountId,
-            beforeSend);
+            generation, beforeSend);
       } else {
         await debugQueuePush!(db, item);
       }
@@ -897,7 +897,7 @@ class SyncService extends ChangeNotifier {
   ].every((key) => original[key] == current[key]);
 
   Future<void> _syncItem(Database db, Map<String, dynamic> item,
-      int accountId, Future<void> Function() beforeSend) async {
+      int accountId, int generation, Future<void> Function() beforeSend) async {
     _requireCloudMode();
     final table = item['entity_type'] as String;
     final op = item['operation'] as String;
@@ -905,7 +905,7 @@ class SyncService extends ChangeNotifier {
     final serverId = item['entity_server_id'] as int?;
     switch (table) {
       case 'tasks':
-        return _pushTask(db, op, localId, serverId, accountId, beforeSend);
+        return _pushTask(db, op, localId, serverId, accountId, generation, beforeSend);
       case 'lists':
         return _pushList(db, op, localId, serverId, accountId, beforeSend);
       case 'tags':
@@ -927,6 +927,7 @@ class SyncService extends ChangeNotifier {
     int localId,
     int? queuedServerId,
     int accountId,
+    int generation,
     Future<void> Function() beforeSend,
   ) async {
     // Child creates reuse the ordinary queue checkpoint, but require a
@@ -950,9 +951,10 @@ class SyncService extends ChangeNotifier {
       if (parentLocalId == null) {
         await CloudTaskHierarchyProjection.requireRootCreateSafe(db, localId);
       } else {
-        parentServerId = await CloudTaskHierarchyProjection.resolveParentForCreate(
+        final resolved = await CloudTaskHierarchyProjection.resolveParentForCreate(
             db, localId);
-        final remoteParent = await TaskApi.getTask(parentServerId,
+        parentServerId = resolved;
+        final remoteParent = await TaskApi.getTask(resolved,
             expectedAccountId: accountId);
         if (remoteParent.id != parentServerId ||
             !remoteParent.hasHierarchyRelation ||
@@ -1013,7 +1015,9 @@ class SyncService extends ChangeNotifier {
     if (op == 'create') {
       final remote = await create().timeout(const Duration(seconds: 10));
       if (remote.id <= 0) throw const FormatException('任务创建回执身份无效');
+      await _requireQueueScope(db, accountId, generation);
       await db.transaction((txn) async {
+        await _requireQueueScope(db, accountId, generation);
         final fresh = await txn.query('tasks',
             where: 'id = ?', whereArgs: [localId], limit: 1);
         if (fresh.isEmpty || fresh.single['parent_task_id'] != parentLocalId ||
@@ -1030,6 +1034,7 @@ class SyncService extends ChangeNotifier {
         }
         await txn.update('tasks', {'server_id': remote.id},
             where: 'id = ?', whereArgs: [localId]);
+        await _requireQueueScope(db, accountId, generation);
       });
       return;
     }
