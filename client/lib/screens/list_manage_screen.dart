@@ -756,7 +756,6 @@ class _ListManageScreenState extends State<ListManageScreen> {
                     FxEmptyState(
                       icon: LucideIcons.folder,
                       title: '还没有清单',
-                      subtitle: '用清单把不同方向的任务分开',
                     )
                   else
                     FxCard(
