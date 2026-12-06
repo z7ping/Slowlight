@@ -1392,7 +1392,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                         if (!expanded) ...[
                           const SizedBox(height: 6),
                           Text(
-                            '尚未回应 · 点击展开',
+                            '尚未回应',
                             style: SlowlightTypography.caption(
                               context,
                             ).copyWith(

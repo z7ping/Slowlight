@@ -676,7 +676,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                     const FxEmptyState(
                       icon: LucideIcons.calendarDays,
                       title: '近 30 天还没有任务记录',
-                                      padding: EdgeInsets.symmetric(vertical: 24),
+                      padding: EdgeInsets.symmetric(vertical: 24),
                     ),
                   ],
                   if (hasTaskData && dist.isNotEmpty) ...[

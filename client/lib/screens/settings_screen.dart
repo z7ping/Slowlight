@@ -1923,7 +1923,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Text(
                   '本地数据仅保存在此设备。云端数据保留本机离线缓存。\n\n'
                   '切换模式不会自动上传、下载、合并或删除记录；'
-                  '如需迁移，请使用数据迁移入口。',
+                  '如需迁移，请使用数据迁移入口。\n\n'
+                  '本机迁移记录与云端审计分开保存。',
                 ),
               ),
             ),
@@ -1951,7 +1952,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 FxListTile(
-                  density: FxListTileDensity.detailed,
+                  density: FxListTileDensity.standard,
                   leading: const Icon(LucideIcons.arrowLeftRight),
                   title: '数据迁移',
                   trailing: const Icon(LucideIcons.chevronRight),
@@ -1959,7 +1960,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 FxSeparator.horizontal(height: 1),
                 FxListTile(
-                  density: FxListTileDensity.detailed,
+                  density: FxListTileDensity.standard,
                   leading: const Icon(LucideIcons.history),
                   title: '迁移历史',
                   trailing: const Icon(LucideIcons.chevronRight),
