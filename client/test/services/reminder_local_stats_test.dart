@@ -180,6 +180,7 @@ void main() {
 
   test('v24 historical rest flags are preserved without assigning ownership', () async {
     final old = await openDatabase(dbPath, version:24, onCreate:(db,_) async {
+      await db.execute('CREATE TABLE tasks (id INTEGER PRIMARY KEY)');
       await db.execute('CREATE TABLE reminder_sessions (id INTEGER PRIMARY KEY, '
           'server_id INTEGER, type TEXT, started_at TEXT, ended_at TEXT, '
           'duration_seconds INTEGER, skipped INTEGER, synced INTEGER)');
@@ -190,7 +191,7 @@ void main() {
     });
     await old.close();
     final db = await LocalDb().database;
-    expect(await db.getVersion(),26);
+    expect(await db.getVersion(),29);
     final row = (await db.query('reminder_sessions')).single;
     expect(row['rest_account_id'],isNull);
     expect(row['rest_client_key'],isNull);

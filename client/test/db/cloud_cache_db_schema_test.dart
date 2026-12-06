@@ -155,7 +155,7 @@ void main() {
     expect((await db.query('habit_logs')).single['count_value'], 2);
   });
 
-  test('v4 Cloud Cache 原地升级 v13，保留旧习惯、打卡与待同步队列', () async {
+  test('v4 Cloud Cache 原地升级 v16，保留旧习惯、打卡与待同步队列', () async {
     const now = '2026-10-23T02:43:18.835056Z';
     final oldDb = await openDatabase(
       databasePath,
@@ -211,7 +211,7 @@ void main() {
     await expectRecordColumns(upgraded);
     expect(await columns(upgraded, 'record_sync_state'), containsAll(['cursor','last_full_at']));
     expect(await columns(upgraded, 'cloud_record_links'), containsAll(['record_id','target_server_id','available']));
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 13);
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 16);
     final oldHabit = (await upgraded.query('habits', where: 'id = 7')).single;
     expect(oldHabit['server_id'], 27);
     expect(oldHabit['name'], '喝水');
@@ -257,6 +257,7 @@ void main() {
         await db.execute('''
           CREATE TABLE habit_logs (
             id INTEGER PRIMARY KEY,
+            habit_id INTEGER NOT NULL,
             count_value INTEGER
           )
         ''');
@@ -265,7 +266,7 @@ void main() {
     await oldDb.close();
     final upgraded = await CloudCacheDb().database;
     await expectRecordColumns(upgraded);
-    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 13);
+    expect((await upgraded.rawQuery('PRAGMA user_version')).single.values.single, 16);
   });
 
   test('Local/Cloud 新库保留空层级字段及唯一迁移身份', () async {
@@ -308,7 +309,7 @@ void main() {
     expect((await db.query('tasks')).single['title'], '父任务');
     expect((await db.query('subtasks')).single['is_completed'], 1);
     expect((await db.query('sync_queue')).single['payload'], 'pending');
-    expect(await db.getVersion(), 27);
+    expect(await db.getVersion(), 29);
     await LocalDb().close();
     final reopened = await LocalDb().database;
     expect(await reopened.query('subtasks'), hasLength(1));
