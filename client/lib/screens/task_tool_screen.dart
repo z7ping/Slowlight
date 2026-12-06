@@ -8,6 +8,7 @@ import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../services/data_service.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/task_swipe_row.dart';
@@ -602,7 +603,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && !_hasLoaded) {
+    if (readPhase(confirmed: _hasLoaded, loading: _loading || _refreshingTasks,
+        failed: _loadFailed) == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.tasks);
     }
     if (_loadFailed && !_hasLoaded) {
