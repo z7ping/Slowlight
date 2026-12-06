@@ -283,7 +283,7 @@ class LocalAnalyticsService {
     final range = LocalTimeBoundary.range(localStart, localEnd);
     final rows = await db.rawQuery(
       'SELECT COUNT(*) AS cnt FROM tasks WHERE deleted_at IS NULL '
-      'AND created_at >= ? AND created_at < ?',
+      'AND is_cancelled = 0 AND created_at >= ? AND created_at < ?',
       [range.startUtc, range.endUtc],
     );
     return _count(rows);

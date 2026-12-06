@@ -538,6 +538,7 @@ class MigrationService {
         'description': row['description'],
         'priority': row['priority'],
         'is_completed': row['is_completed'] == 1,
+        if (row['is_cancelled'] == 1) 'is_cancelled': true,
         'sort_order': row['sort_order'],
         'repeat_type': row['repeat_type'],
         'repeat_interval': row['repeat_interval'],

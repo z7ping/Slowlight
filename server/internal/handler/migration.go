@@ -64,6 +64,11 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	for _, task := range decoded.Tasks {
+		if task.IsCancelled && (task.IsCompleted || task.CompletedAt != "") {
+			return errors.New("已取消任务不能携带完成状态或完成时间")
+		}
+	}
 	*s = MigrationSnapshot(decoded)
 	for key := range fields {
 		if strings.EqualFold(key,"record_domain") && s.RecordDomain == nil { return errRecordInput }
@@ -141,6 +146,7 @@ type MigrationTask struct {
 	Description     string `json:"description"`
 	Priority        string `json:"priority"`
 	IsCompleted     bool   `json:"is_completed"`
+	IsCancelled     bool   `json:"is_cancelled,omitempty"`
 	SortOrder       int    `json:"sort_order"`
 	RepeatType      string `json:"repeat_type"`
 	RepeatInterval  int    `json:"repeat_interval"`
@@ -578,7 +584,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			if listID == 0 || strings.TrimSpace(item.Title) == "" {
 				continue
 			}
-			row := model.Task{UserID: userID, ListID: listID, Title: item.Title, Description: item.Description, Priority: item.Priority, IsCompleted: item.IsCompleted, SortOrder: item.SortOrder, RepeatType: item.RepeatType, RepeatInterval: item.RepeatInterval, RepeatDays: item.RepeatDays, TaskType: item.TaskType, MoodBefore: item.MoodBefore, MoodAfter: item.MoodAfter, IsMilestone: item.IsMilestone, ObsidianLink: item.ObsidianLink, OutputLevel: item.OutputLevel}
+			row := model.Task{UserID: userID, ListID: listID, Title: item.Title, Description: item.Description, Priority: item.Priority, IsCompleted: item.IsCompleted, IsCancelled: item.IsCancelled, SortOrder: item.SortOrder, RepeatType: item.RepeatType, RepeatInterval: item.RepeatInterval, RepeatDays: item.RepeatDays, TaskType: item.TaskType, MoodBefore: item.MoodBefore, MoodAfter: item.MoodAfter, IsMilestone: item.IsMilestone, ObsidianLink: item.ObsidianLink, OutputLevel: item.OutputLevel}
 			if err := applyMigrationTaskTimes(&row, item.CreatedAt, item.UpdatedAt); err != nil { return err }
 			row.DueDate = migrationFlexibleTime(item.DueDate)
 			row.ReminderAt = migrationFlexibleTime(item.ReminderAt)

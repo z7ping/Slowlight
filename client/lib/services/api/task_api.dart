@@ -122,7 +122,7 @@ class TaskApi {
     }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.get(
-      Uri.parse('${ApiService.baseUrl}/lists/$listId/tasks'),
+      Uri.parse('${ApiService.baseUrl}/lists/$listId/tasks?include_cancelled=true'),
       headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode == 200) {
@@ -553,6 +553,27 @@ class TaskApi {
     throw Exception('任务完成状态更新失败：${response.statusCode}');
   }
 
+  static Future<Task> setCancellation(Task task) async {
+    final headers = await ApiService.authHeaders();
+    final response = await HttpUtil.patch(
+      Uri.parse('${ApiService.baseUrl}/tasks/${task.id}/cancellation'),
+      headers: headers,
+      body: json.encode({
+        'is_cancelled': !task.isCancelled,
+        'expected_updated_at': task.updatedAt?.toUtc().toIso8601String(),
+      }),
+    ).timeout(ApiService.postTimeout);
+    if (response.statusCode != 200) {
+      throw TaskUpdateException.fromResponse(response);
+    }
+    final updated = Task.fromJson(json.decode(response.body));
+    if (updated.id != task.id || updated.isCompleted ||
+        updated.isCancelled == task.isCancelled || updated.updatedAt == null) {
+      throw StateError('任务状态回执无法确认');
+    }
+    return updated;
+  }
+
   /// 顺延任务
   static Future<Task> postponeTask(int taskId, {int? expectedAccountId}) async {
     if (DataModeManager().isLocal) {
@@ -612,7 +633,7 @@ class TaskApi {
     if (query.trim().isEmpty) return [];
     final headers = await ApiService.authHeaders();
     final uri = Uri.parse('${ApiService.baseUrl}/tasks/search')
-        .replace(queryParameters: {'q': query});
+        .replace(queryParameters: {'q': query, 'include_cancelled': 'true'});
     final response =
         await HttpUtil.get(uri, headers: headers).timeout(ApiService.getTimeout);
     if (response.statusCode == 200) {
@@ -686,7 +707,7 @@ class TaskApi {
     for (final list in lists) {
       try {
         final tasksResponse = await HttpUtil.get(
-          Uri.parse('${ApiService.baseUrl}/lists/${list['id']}/tasks'),
+          Uri.parse('${ApiService.baseUrl}/lists/${list['id']}/tasks?include_cancelled=true'),
           headers: headers,
           expectedAccountId: expectedAccountId,
         ).timeout(ApiService.getTimeout);

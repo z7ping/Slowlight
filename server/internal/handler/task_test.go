@@ -39,6 +39,7 @@ func newTaskRouter(h *TaskHandler, userID uint) *gin.Engine {
 	r.PUT("/tasks/:id", h.UpdateTask)
 	r.DELETE("/tasks/:id", h.DeleteTask)
 	r.PATCH("/tasks/:id/complete", h.CompleteTask)
+	r.PATCH("/tasks/:id/cancellation", h.SetTaskCancellation)
 	r.PATCH("/tasks/:id/postpone", h.PostponeTask)
 	r.GET("/tasks/search", h.SearchTasks)
 	r.GET("/tasks/today", h.GetTodayTasks)
@@ -1453,5 +1454,55 @@ func TestLegacySubtaskMigrationPreflightDoesNotWrite(t *testing.T) {
 	var unchanged model.Subtask
 	if err := db.First(&unchanged, ready.ID).Error; err != nil || !unchanged.IsCompleted {
 		t.Fatal("preflight changed the original completed subtask")
+	}
+}
+
+func TestTaskCancellationPreservesHistoryAndRejectsStaleWrites(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	task := createTestTask(t, db, user.ID, list.ID, "取消测试")
+	if err := db.First(&task, task.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := newTaskRouter(handler, user.ID)
+	path := "/tasks/" + itoa(task.ID)
+	do := func(method, url string, payload interface{}) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, url, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	cancel := map[string]interface{}{"is_cancelled": true, "expected_updated_at": task.UpdatedAt}
+	got := do(http.MethodPatch, path+"/cancellation", cancel)
+	var updated model.Task
+	if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &updated) != nil ||
+		!updated.IsCancelled || updated.IsCompleted || updated.CompletedAt != nil {
+		t.Fatalf("取消回执不符: %d %s", got.Code, got.Body.String())
+	}
+	if got := do(http.MethodPatch, path+"/complete", map[string]bool{
+		"is_completed": true, "expected_completed": false,
+	}); got.Code != http.StatusConflict {
+		t.Fatalf("已取消任务不得完成: %d %s", got.Code, got.Body.String())
+	}
+	for _, tc := range []struct{ url string; count int }{
+		{"/tasks/today", 0}, {"/tasks", 0}, {"/tasks?include_cancelled=true", 1},
+	} {
+		got := do(http.MethodGet, tc.url, nil)
+		var rows []model.Task
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &rows) != nil || len(rows) != tc.count {
+			t.Fatalf("%s 返回不符: %d %s", tc.url, got.Code, got.Body.String())
+		}
+	}
+	restore := map[string]interface{}{"is_cancelled": false, "expected_updated_at": updated.UpdatedAt}
+	if got := do(http.MethodPatch, path+"/cancellation", restore); got.Code != http.StatusOK {
+		t.Fatalf("恢复任务失败: %d %s", got.Code, got.Body.String())
+	}
+	if got := do(http.MethodPatch, path+"/cancellation", cancel); got.Code != http.StatusConflict {
+		t.Fatalf("陈旧请求应拒绝: %d %s", got.Code, got.Body.String())
 	}
 }

@@ -443,3 +443,25 @@ func TestRecordMigrationRejectsMissingTablesAndUnknownVersion(t *testing.T) {
 		if err:=json.Unmarshal([]byte(raw),&snapshot);err==nil{t.Fatalf("accepted %s",raw)}
 	}
 }
+
+func TestCancelledTaskMigration(t *testing.T) {
+	db := setupTestDB(t)
+	tx := beginTx(t, db)
+	user := createTestUser(t, tx)
+	r := migrationRouter(NewMigrationHandler(tx), user.ID)
+	body := []byte(`{"source_id":"cancelled-task-test","lists":[{"id":1,"name":"历史归档"}],"tasks":[{"id":2,"list_id":1,"title":"已取消原始任务","is_cancelled":true}]}`)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/migration/execute", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("迁移失败: %d %s", w.Code, w.Body.String())
+	}
+	var task model.Task
+	if err := tx.Where("user_id = ? AND title = ?", user.ID, "已取消原始任务").First(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !task.IsCancelled || task.IsCompleted || task.CompletedAt != nil {
+		t.Fatalf("迁移后的任务状态错误: %+v", task)
+	}
+}

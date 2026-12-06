@@ -48,6 +48,7 @@ type Task struct {
 	DueDate     *FlexibleTime  `json:"due_date"`
 	DueTime     *string        `json:"due_time" gorm:"size:10"`
 	IsCompleted bool           `json:"is_completed" gorm:"default:false"`
+	IsCancelled bool           `json:"is_cancelled" gorm:"not null;default:false;check:task_cancellation_exclusive,NOT is_cancelled OR NOT is_completed"`
 	CompletedAt *time.Time     `json:"completed_at"`
 	Priority    string         `json:"priority" gorm:"size:20;default:'none'"`
 	SortOrder   int            `json:"sort_order" gorm:"default:0"`

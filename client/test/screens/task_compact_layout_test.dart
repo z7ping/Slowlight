@@ -21,6 +21,7 @@ import '../support/fx_test_host.dart';
 /// Deterministic Cloud-like toggle source for X03 stale Undo verification.
 class _X03ToggleTaskService implements DataService {
   bool completed = false;
+  bool cancelled = false;
   int completedRevision = 0;
   bool failReadAfterWrite = false;
   bool loseCompletionReceipt = false;
@@ -36,6 +37,7 @@ class _X03ToggleTaskService implements DataService {
     title: '撤销状态测试任务',
     priority: 'none',
     isCompleted: completed,
+    isCancelled: cancelled,
     createdAt: DateTime(2026, 11, 8),
     completedAt: completed
         ? DateTime(2026, 11, 8).add(Duration(seconds: completedRevision))
@@ -44,7 +46,7 @@ class _X03ToggleTaskService implements DataService {
   );
 
   @override
-  Future<List<Task>> getTodayTasks() async => [current];
+  Future<List<Task>> getTodayTasks() async => cancelled ? [] : [current];
 
   @override
   Future<List<Task>> getAllTasks() async {
@@ -137,6 +139,35 @@ void main() {
     await DataModeManager().setLocal();
     await LocalDb().database;
   });
+  testWidgets('Android 已取消筛选保留详情入口且不提供完成滑动', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final data = _X03ToggleTaskService()..cancelled = true;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: TaskToolScreen(dataService: data)),
+    ));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('tasks.row.903'));
+    expect(row, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tasks.mobile.filter.3')));
+    await tester.pumpAndSettle();
+    expect(row, findsOneWidget);
+    expect(find.byKey(const ValueKey('tasks.swipe.903')), findsNothing);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('task.detail.complete')), findsNothing);
+    await tester.tap(find.byWidgetPredicate(
+      (widget) => widget is FxMenu<String> && widget.tooltip == '更多操作',
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('恢复待办'), findsOneWidget);
+    await disposeFxTestHost(tester);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('任务完成回执丢失后阻止旧行继续写入', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

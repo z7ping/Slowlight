@@ -7,7 +7,7 @@ extension LocalAnalyticsStats on LocalAnalyticsService {
   Future<Map<String, dynamic>> getTaskStats() async {
     final db = await LocalDb().database;
     final totalRows = await db.rawQuery(
-      'SELECT COUNT(*) AS cnt FROM tasks WHERE deleted_at IS NULL',
+      'SELECT COUNT(*) AS cnt FROM tasks WHERE deleted_at IS NULL AND is_cancelled = 0',
     );
     final completedRows = await db.rawQuery(
       'SELECT COUNT(*) AS cnt FROM tasks WHERE deleted_at IS NULL AND is_completed = 1',
@@ -18,7 +18,7 @@ extension LocalAnalyticsStats on LocalAnalyticsService {
     final priorityRows = await db.rawQuery('''
       SELECT priority, COUNT(*) AS count
       FROM tasks
-      WHERE deleted_at IS NULL AND is_completed = 0
+      WHERE deleted_at IS NULL AND is_completed = 0 AND is_cancelled = 0
       GROUP BY priority
     ''');
     final byListRows = await db.rawQuery('''
@@ -26,7 +26,7 @@ extension LocalAnalyticsStats on LocalAnalyticsService {
              COUNT(t.id) AS total,
              COALESCE(SUM(CASE WHEN t.is_completed = 1 THEN 1 ELSE 0 END), 0) AS completed
       FROM lists l
-      LEFT JOIN tasks t ON t.list_id = l.id AND t.deleted_at IS NULL
+      LEFT JOIN tasks t ON t.list_id = l.id AND t.deleted_at IS NULL AND t.is_cancelled = 0
       WHERE l.deleted_at IS NULL
       GROUP BY l.id, l.name
       ORDER BY l.sort_order

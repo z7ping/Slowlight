@@ -104,7 +104,8 @@ extension TaskFilterSortX on List<Task> {
       if (fs.filterTagId != null &&
           !task.tags.any((t) => t.id == fs.filterTagId)) return false;
       if (fs.filterPriority != null && task.priority != fs.filterPriority) return false;
-      if (fs.filterCompleted != null && task.isCompleted != fs.filterCompleted) return false;
+      if (fs.filterCompleted == false && !task.isPending) return false;
+      if (fs.filterCompleted == true && !task.isCompleted) return false;
       return true;
     }).toList();
 

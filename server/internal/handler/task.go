@@ -162,6 +162,10 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 		return
 	}
 	task, parentID := request.Task, request.ParentTaskID
+	if task.IsCancelled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请通过任务取消接口变更状态"})
+		return
+	}
 	if !h.hierarchyEnabled && parentID != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
 		return
@@ -212,6 +216,10 @@ func (h *TaskHandler) GetTasks(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var tasks []model.Task
 	query := h.DB.Preload("List").Preload("Tags").Where("user_id = ?", userID)
+
+	if c.Query("include_cancelled") != "true" || c.Query("is_completed") == "false" {
+		query = query.Where("is_cancelled = false")
+	}
 
 	// 按清单筛选
 	if listID := c.Query("list_id"); listID != "" {
@@ -281,6 +289,10 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 	var raw map[string]json.RawMessage
 	if err := c.ShouldBindJSON(&raw); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if _, provided := raw["is_cancelled"]; provided {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请通过任务取消接口变更状态"})
 		return
 	}
 	if order, provided := raw["children_order"]; provided {
@@ -358,7 +370,7 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			return
 		}
 		result := h.DB.Model(&model.Task{}).
-			Where("id = ? AND user_id = ? AND due_date = ? AND is_completed = ?",
+			Where("id = ? AND user_id = ? AND due_date = ? AND is_completed = ? AND is_cancelled = false",
 				task.ID, userID, task.DueDate.Time, false).
 			Update("due_date", updateData.DueDate)
 		if result.Error != nil {
@@ -461,8 +473,19 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 		}
 	} else {
 		if len(updates) > 0 {
-			if err := h.DB.Model(&task).Updates(updates).Error; err != nil {
+			result := h.DB.Model(&task)
+			_, completionProvided := updates["is_completed"]
+			_, completionTimeProvided := updates["completed_at"]
+			if completionProvided || completionTimeProvided {
+				result = result.Where("is_cancelled = false")
+			}
+			result = result.Updates(updates)
+			if err := result.Error; err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if result.RowsAffected != 1 {
+				c.JSON(http.StatusConflict, gin.H{"error": "任务状态已变化，请刷新后重试"})
 				return
 			}
 		}
@@ -568,7 +591,7 @@ func (h *TaskHandler) GetTasksByList(c *gin.Context) {
 	var tasks []model.Task
 
 	if err := h.DB.Preload("List").Preload("Tags").
-		Where("list_id = ? AND user_id = ?", listID, userID).
+		Where("list_id = ? AND user_id = ? AND (is_cancelled = false OR ?)", listID, userID, c.Query("include_cancelled") == "true").
 		Order("sort_order ASC, created_at DESC, id ASC").
 		Find(&tasks).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "任务列表读取失败"})
@@ -595,7 +618,7 @@ func (h *TaskHandler) GetTodayTasks(c *gin.Context) {
 	// 返回今日任务 + 无日期任务 + 延期未完成任务
 	// 排序：今日已完成 → 今日未完成 → 无日期/延期未完成
 	h.DB.Preload("List").Preload("Tags").
-		Where("user_id = ? AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = false))",
+		Where("user_id = ? AND is_cancelled = false AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = false))",
 			userID, today, today).
 		Order(gorm.Expr(
 			"CASE WHEN due_date IS NULL THEN 1 "+
@@ -628,9 +651,15 @@ func (h *TaskHandler) PostponeTask(c *gin.Context) {
 	loc := model.UserLocation(user.Timezone)
 	tomorrow := time.Now().In(loc).AddDate(0, 0, 1).Format("2006-01-02")
 
-	h.DB.Model(&task).Updates(map[string]interface{}{
-		"due_date": tomorrow,
-	})
+	result := h.DB.Model(&task).Where("is_cancelled = false").Update("due_date", tomorrow)
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "任务顺延失败"})
+		return
+	}
+	if result.RowsAffected != 1 {
+		c.JSON(http.StatusConflict, gin.H{"error": "已取消任务须先恢复待办"})
+		return
+	}
 	h.DB.Preload("List").Preload("Tags").First(&task, task.ID)
 	h.fillSubtaskProgress([]model.Task{task})
 	h.writeTaskJSON(c, http.StatusOK, task)
@@ -753,7 +782,7 @@ func (h *TaskHandler) applyTaskCompletion(tx *gorm.DB, task *model.Task, userID 
 	// committing. Include completed_at to reject an old undo after a new
 	// completion cycle, even when both observed is_completed == true.
 	query := tx.Model(&model.Task{}).
-		Where("id = ? AND user_id = ? AND is_completed = ?", task.ID, userID, expected)
+		Where("id = ? AND user_id = ? AND is_completed = ? AND is_cancelled = false", task.ID, userID, expected)
 	if task.CompletedAt != nil {
 		query = query.Where("completed_at = ?", *task.CompletedAt)
 	} else {
@@ -892,7 +921,7 @@ func (h *TaskHandler) SearchTasks(c *gin.Context) {
 	searchPattern := "%" + q + "%"
 
 	h.DB.Preload("List").Preload("Tags").
-		Where("user_id = ? AND (title ILIKE ? OR description ILIKE ?)", userID, searchPattern, searchPattern).
+		Where("user_id = ? AND (is_cancelled = false OR ?) AND (title ILIKE ? OR description ILIKE ?)", userID, c.Query("include_cancelled") == "true", searchPattern, searchPattern).
 		Order("created_at DESC").
 		Find(&tasks)
 
@@ -908,7 +937,7 @@ func (h *TaskHandler) GetStats(c *gin.Context) {
 	userID := c.GetUint("userID")
 
 	var total, completed int64
-	h.DB.Model(&model.Task{}).Where("user_id = ?", userID).Count(&total)
+	h.DB.Model(&model.Task{}).Where("user_id = ? AND is_cancelled = false", userID).Count(&total)
 	h.DB.Model(&model.Task{}).Where("user_id = ? AND is_completed = true", userID).Count(&completed)
 
 	// 按优先级统计
@@ -918,7 +947,7 @@ func (h *TaskHandler) GetStats(c *gin.Context) {
 	}
 	h.DB.Model(&model.Task{}).
 		Select("priority, count(*) as count").
-		Where("user_id = ? AND is_completed = false", userID).
+		Where("user_id = ? AND is_completed = false AND is_cancelled = false", userID).
 		Group("priority").
 		Scan(&priorityStats)
 
@@ -935,7 +964,7 @@ func (h *TaskHandler) GetStats(c *gin.Context) {
 			SUM(CASE WHEN t.is_completed THEN 1 ELSE 0 END) as completed
 		FROM tasks t
 		JOIN lists l ON t.list_id = l.id
-		WHERE t.user_id = ?
+		WHERE t.user_id = ? AND t.is_cancelled = false
 		GROUP BY t.list_id, l.name
 	`, userID).Scan(&listStats)
 
