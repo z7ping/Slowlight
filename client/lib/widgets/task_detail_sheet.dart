@@ -648,7 +648,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                     foregroundColor: widget.task.isCompleted
                         ? AppTheme.success
                         : theme.colorScheme.onSurfaceVariant,
-                    onPressed: _saving || _writeResultUnknown || widget.isCreating
+                    onPressed: _saving || _hierarchyBusy || _hierarchyPending ||
+                        widget.writeBlocked || _writeResultUnknown || widget.isCreating
                         ? null
                         : _mobileToggleCompleted,
                   ),
@@ -1016,7 +1017,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       _ => 320.0,
     };
     return FxMenu<String>(
-      enabled: !_saving,
+      enabled: !_saving && !_hierarchyBusy && !_hierarchyPending &&
+          !_writeResultUnknown && !widget.writeBlocked &&
+          !(field == 'list' && widget.task.parentTaskId != null) &&
+          !(field == 'repeat' && (widget.task.parentTaskId != null ||
+              (_children?.length ?? widget.task.subtaskCount) > 0)),
       tooltip: quick ? '$label：$value' : null,
       // Quick properties open above their icon so the keyboard cannot mask
       // the anchored selection. FxMenu caps the list to available headroom.
@@ -1475,6 +1480,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
 
   Widget _mobileInlineAction() {
     final canSave = !widget.writeBlocked && !_saving && !_writeResultUnknown &&
+        !_hierarchyBusy && !_hierarchyPending && _childTitle.text.trim().isEmpty &&
         (widget.isCreating ? _mobileTitleNonEmpty : _mobileDirty);
     return FxIconButton(
       key: const ValueKey('task.detail.primaryAction'),
@@ -1597,6 +1603,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   },
                 ),
               ],
+              if (widget.parentTitle == null)
               FxIconButton(
                 tooltip: '关闭',
                 onPressed: _saving || _hierarchyBusy
@@ -1647,7 +1654,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               .map((list) => FxChoiceChip(
                     label: '${list.icon} ${list.name}',
                     selected: _listId == list.id,
-                    onTap: _saving ? null : () => setState(() => _listId = list.id),
+                    onTap: _saving || _hierarchyBusy || _hierarchyPending ||
+                        widget.task.parentTaskId != null
+                        ? null : () => setState(() => _listId = list.id),
                   ))
               .toList(growable: false),
         ),
@@ -1772,7 +1781,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         Expanded(
           child: FxSelect<String>(
             value: _repeatType,
-            enabled: !_saving,
+            enabled: !_saving && !_hierarchyBusy && !_hierarchyPending &&
+                widget.task.parentTaskId == null &&
+                (_children?.length ?? widget.task.subtaskCount) == 0,
             options: options,
             onChanged: (value) => setState(() {
               _repeatType = value ?? 'none';
@@ -1909,15 +1920,17 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   label: '删除',
                   icon: LucideIcons.trash2,
                   variant: FxButtonVariant.ghost,
-                  onPressed: widget.writeBlocked || _saving || _writeResultUnknown || widget.isCreating
-                      ? null : _delete,
+                  onPressed: widget.writeBlocked || _saving || _hierarchyBusy ||
+                      _hierarchyPending || _writeResultUnknown || widget.isCreating ? null : _delete,
                 ),
                 actions: [
                   FxButton(
                     label: _writeResultUnknown
                         ? '结果待核对'
                         : _saving ? '保存中…' : '保存修改',
-                    onPressed: widget.writeBlocked || _saving || _writeResultUnknown ? null : _save,
+                    onPressed: widget.writeBlocked || _saving || _hierarchyBusy ||
+                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty
+                        ? null : _save,
                   ),
                 ],
               )
@@ -1927,7 +1940,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   label: _writeResultUnknown
                       ? '结果待核对'
                       : _saving ? '保存中…' : '保存修改',
-                  onPressed: widget.writeBlocked || _saving || _writeResultUnknown ? null : _save,
+                  onPressed: widget.writeBlocked || _saving || _hierarchyBusy ||
+                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty
+                        ? null : _save,
                 ),
               ),
       ),
@@ -2028,7 +2043,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       setState(() { _hierarchyBusy = false; _hierarchyFailed = false; });
       widget.onChanged();
       if (close && mounted) _close();
-      else if (clearDraft && mounted) _childFocus.requestFocus();
+      else if (clearDraft && mounted) _restoreChildFocus();
     } on TaskHierarchyPending {
       if (!mounted) return;
       setState(() { _hierarchyBusy = false; _hierarchyPending = true; });
@@ -2039,6 +2054,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       setState(() { _hierarchyBusy = false; _hierarchyFailed = true; _writeResultUnknown = true; });
       FxNotice.showContent(context, const Text('子任务操作未确认，请关闭并刷新核对，避免重复提交'));
     }
+  }
+
+  void _restoreChildFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _children != null && _hierarchyWritable) {
+        _childFocus.requestFocus();
+      }
+    });
   }
 
   Future<void> _addChild() async {
@@ -2104,7 +2127,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         ]),
         if (_hierarchyBusy)
           Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
-            child: Text('正在读取子任务…', style: textStyle)),
+            child: Text(children == null ? '正在读取子任务…' : '正在处理…', style: textStyle)),
         if (_hierarchyFailed)
           FxButton(label: '重新读取', variant: FxButtonVariant.ghost,
               size: FxButtonSize.sm, onPressed: _hierarchyBusy ? null : _loadChildren),
@@ -2134,7 +2157,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             label: '添加子任务', variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
             onPressed: writable ? () async {
               await _loadChildren();
-              if (mounted && _children != null) _childFocus.requestFocus();
+              if (mounted && _children != null) _restoreChildFocus();
             } : null)),
         if (_parentChoices != null)
           Row(children: [

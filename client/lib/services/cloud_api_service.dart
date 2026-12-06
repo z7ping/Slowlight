@@ -467,8 +467,12 @@ class CloudApiService implements ApiDataSource {
     final siblings = await getChildren(parent);
     final rank = siblings.fold<int>(-1,
         (max, item) => item.sortOrder > max ? item.sortOrder : max) + 1;
-    Future<Task> cached() => _cache.createTask(listId: parent.listId,
-        title: title, parentTaskId: parent.id, sortOrder: rank);
+    Future<Task> cached() async {
+      final created = await _cache.createTask(listId: parent.listId,
+          title: title, parentTaskId: parent.id, sortOrder: rank);
+      _refreshCacheSoon();
+      return created;
+    }
     if (parent.id < 0 || parent.listId < 0) return cached();
     return _writeThrough(() async {
       final confirmed = await TaskApi.getTask(parent.id, expectedAccountId: account);
