@@ -833,7 +833,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     _partialDataNotice(),
                   if (_loadFailed && _hasCurrentMonth)
                     _monthRefreshFailedNotice(),
-                  if (_loading && !_hasCurrentMonth)
+                  if (_loading && !_hasCurrentMonth) ...[
                     if (_viewMode == CalendarViewMode.month)
                       CalendarMonthGrid(
                         focusedMonth: _focused,
@@ -846,8 +846,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         onOpenRecord: _openRecord,
                         onShowMore: _showMore,
                       )
-                    else _timeLoadingSkeleton()
-                  else if (_loadFailed && !_hasCurrentMonth)
+                    else _timeLoadingSkeleton(),
+                  ] else if (_loadFailed && !_hasCurrentMonth)
                     FxEmptyState(
                       icon: LucideIcons.triangleAlert,
                       title: '当前月份读取失败',

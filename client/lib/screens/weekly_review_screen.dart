@@ -776,7 +776,10 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
                       title: '这一周还没有行为记录',
                       padding: EdgeInsets.symmetric(vertical: 24),
                     )
-                  else if (_hasBehaviorData)
+                  else if (!_hasBehaviorData)
+                    Text('本周行为记录尚未核实',
+                      style: SlowlightTypography.caption(context))
+                  else
                     LayoutBuilder(
                       builder: (context, constraints) {
                         final wide = constraints.maxWidth >= 700;
@@ -863,7 +866,8 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
   bool get _behaviorSourcesConfirmed =>
       _trendRead.phase == ReadPhase.ready &&
       _periodTimeline != null && !_periodTimelineFailed &&
-      !_reviewRefreshing &&
+      !_periodTimeline!.hasMore &&
+      !_reviewRefreshing && _refreshError == null &&
       const ['habit_checked', 'task_completed', 'focus_minutes']
           .every((key) => _review[key] is num);
 

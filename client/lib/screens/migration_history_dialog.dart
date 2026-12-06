@@ -459,7 +459,8 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                 icon: LucideIcons.refreshCw,
                 variant: FxButtonVariant.outline,
                 size: FxButtonSize.sm,
-                onPressed: _retryingId == null ? () => _retry(report) : null,
+                onPressed: _retryingId == null && _read.phase == ReadPhase.ready
+                    ? () => _retry(report) : null,
               ),
             ),
           ],
@@ -518,8 +519,8 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
   }
 
   Future<void> _retry(Map<String, dynamic> report) async {
-     final id = (report['id'] as num?)?.toInt();
-    if (id == null) return;
+    final id = (report['id'] as num?)?.toInt();
+    if (id == null || _read.phase != ReadPhase.ready || _retryingId != null) return;
     setState(() => _retryingId = id);
     try {
       await MigrationService().recoverReport(id);

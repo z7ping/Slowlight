@@ -318,7 +318,8 @@ class FxSkeletonPage extends StatelessWidget {
                 : QuadrantLayout.singleCardHeight(scale);
         return FxSkeletonGroup(child: GridView.builder(
           key: const ValueKey('skeleton.quadrant'),
-          padding: EdgeInsets.fromLTRB(pad, pad, pad, desktop ? pad : QuadrantLayout.mobileBottomRoom),
+          padding: EdgeInsets.fromLTRB(pad, pad, pad, desktop ? pad
+              : grid ? QuadrantLayout.mobileBottomRoom : 80),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: grid ? 2 : 1, crossAxisSpacing: gap,
             mainAxisSpacing: gap, mainAxisExtent: height,
@@ -326,11 +327,14 @@ class FxSkeletonPage extends StatelessWidget {
           itemCount: 4,
           itemBuilder: (context, index) => FxCard(
             padding: const EdgeInsets.all(SlowlightSpacing.md),
-            child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              FxSkeleton(width: 92, height: 14),
-              SizedBox(height: SlowlightSpacing.md),
-              FxSkeletonList(kind: FxSkeletonRowKind.task, count: 2),
-            ]),
+            child: const SingleChildScrollView(
+              physics: NeverScrollableScrollPhysics(),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                FxSkeleton(width: 92, height: 14),
+                SizedBox(height: SlowlightSpacing.md),
+                FxSkeletonList(kind: FxSkeletonRowKind.task, count: 2),
+              ]),
+            ),
           ),
         ));
       });
