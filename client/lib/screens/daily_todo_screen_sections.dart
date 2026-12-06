@@ -391,7 +391,6 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       _flat(FxExpansionTile(
         key: const ValueKey('daily-todo-mapping-advanced'),
         title: const Text('高级设置'),
-        subtitle: const Text('字段 ID、JSON 和模板管理'),
         children: [
           _caption('按 ID 保存；名称仅供展示。通用模板按名称建议，专属模板不回退。'),
           _gap(),
