@@ -3,6 +3,7 @@ import '../models/habit_log.dart';
 import 'local_habit_repository.dart';
 import '../utils/habit_record_key.dart';
 import '../services/cloud_api_service.dart';
+import '../services/api_service.dart';
 import '../services/data_mode_manager.dart';
 import '../services/data_source.dart';
 import '../services/local_api_service.dart';
@@ -18,6 +19,19 @@ class HabitRepository {
 
   ApiDataSource get _dataSource => _fixedDataSource ??
       (DataModeManager().isLocal ? LocalApiService() : CloudApiService());
+
+  Future<Map<String,dynamic>> getOccurrences(int habitId, {String? date}) =>
+      DataModeManager().isLocal
+          ? LocalHabitRepository().getOccurrences(habitId, date: date)
+          : ApiService.getHabitOccurrences(habitId, date: date);
+
+  Future<Map<String,dynamic>> setOccurrenceCancellation(int habitId,
+      {required String date, required String key, required bool cancelled, required int revision}) =>
+      DataModeManager().isLocal
+          ? LocalHabitRepository().setOccurrenceCancellation(habitId, date:date,
+            key:key,cancelled:cancelled,revision:revision)
+          : ApiService.setHabitOccurrenceCancellation(habitId, date:date,
+            key:key,cancelled:cancelled,revision:revision);
 
   Future<List<Habit>> getAll() async {
     final values = await _dataSource.getHabits();

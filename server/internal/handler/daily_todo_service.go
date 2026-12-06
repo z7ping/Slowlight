@@ -117,14 +117,14 @@ func(s DailyTodoService) prepare(ctx context.Context,target model.DailyTodoTarge
 		// Only a known schedule (or an actual historical fact) supplies a clock.
 		clock:=slot.PlannedTime;if o.historical(){clock=slot.ActualTime}
 		if clock!=""{at,e:=time.ParseInLocation("2006-01-02 15:04",slot.Date+" "+clock,loc);if e!=nil{return p,diagnostics.Failure("invalid_schedule_clock","每日 TODO 排期时间无效",nil)};date=at}
-		state:=integration.DailyTodoPending;if slot.Completed{state=integration.DailyTodoCompleted}
+		state:=integration.DailyTodoPending;if slot.Completed{state=integration.DailyTodoCompleted}else if slot.Cancelled{state=integration.DailyTodoCancelled}
 		fields:=map[string]any{m.TitleField:slot.Title,m.DateField:date.UnixMilli(),m.StatusField:states[state]}
 		if slot.HasPlan{
 			if p.config.TimeField!=""{fields[p.config.TimeField]=slot.PlannedTime}
 			if p.config.DurationField!=""{fields[p.config.DurationField]=slot.DurationMin}
 			if p.config.CategoryField!=""{fields[p.config.CategoryField]=enabled[slot.Key.HabitID].Category}
 		}
-		input.Desired=append(input.Desired,integration.DailyTodoOccurrence{Key:slot.Key,Date:slot.Date,Title:slot.Title,State:state,Fields:fields,Historical:o.historical()})
+		input.Desired=append(input.Desired,integration.DailyTodoOccurrence{Key:slot.Key,Date:slot.Date,Title:slot.Title,State:state,Fields:fields,Historical:o.historical(),RestoreConfirmed:slot.RestoreConfirmed})
 		dates[slot.Key]=slot.Date
 		titles[slot.Key]=slot.Title
 	}

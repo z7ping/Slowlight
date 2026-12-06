@@ -584,6 +584,11 @@ class CloudCacheRepository {
       final goal = HabitGoalProgress.current(Map<String, dynamic>.from(row), goalRows);
       final rule = HabitOccurrence.rule(row['schedule_rule'],
         legacyFrequency:row['frequency']?.toString() ?? 'daily');
+      final cancelledKeys = _jsonList(row['cancelled_occurrence_keys'])
+          .map((key) => key.toString()).toSet();
+      final cancelledDays = cancelledKeys.where((key) => key.startsWith('day:'))
+          .map((key) => key.substring(4)).toList();
+      var currentCancelled = cancelledKeys.contains('day:$today');
       bool? canCheckIn;
       String? offScheduleDate;
       int count = 0, target = 0;
@@ -591,6 +596,7 @@ class CloudCacheRepository {
         try {
           final occurrence = HabitOccurrence.calculate(rule, DateTime.now(),
             requestKey:'event:probe-availability');
+          currentCancelled = currentCancelled || cancelledKeys.contains(occurrence.key);
           if (occurrence.periodStart != null) {
             count = logs.where((log) {
               final d=log['date']?.toString() ?? '';
@@ -645,7 +651,11 @@ class CloudCacheRepository {
         'specific_time': row['specific_time'] ?? '',
         'reminder_at': _jsonMap(row['reminder_at']),
         'checked_today': days.contains(today),
-        if (canCheckIn != null) 'can_check_in': canCheckIn,
+        'supports_occurrence_cancellation': row['cancelled_occurrence_keys'] != null,
+        'current_slot_cancelled':currentCancelled,
+        'cancelled_days':cancelledDays,
+        'cancelled_occurrence_keys':cancelledKeys.toList(),
+        if (currentCancelled || canCheckIn != null) 'can_check_in': !currentCancelled && (canCheckIn ?? false),
         if (offScheduleDate != null) 'off_schedule_date': offScheduleDate,
         'period_count':count,
         'period_target':target,

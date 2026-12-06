@@ -66,6 +66,7 @@ const bodySchemas: Record<string, z.ZodType> = {
   habits_update: partial(habitFields),
   habits_post_checkin: z.strictObject({ ...optional({ ...logFields, date, occurrence_key: nonempty, confirmed_off_schedule_date: date }), client_key: z.string().trim().min(16).max(64) }),
   habits_put_logs: partial(logFields),
+  habits_put_occurrences: z.strictObject({ date, occurrence_key: nonempty, cancelled: flag, expected_revision: count }),
   system_tags_create: z.strictObject({ ...optional(systemTagFields), name: nonempty }),
   system_tags_update: partial(systemTagFields),
   system_tags_post_undo: undo,
@@ -87,6 +88,7 @@ const querySchemas: Record<string, z.ZodType> = {
   reminder_get_stats: partial({ period }),
   habits_list: partial({ search: text }),
   habits_get_search: z.strictObject({ search: nonempty }),
+  habits_get_occurrences: partial({ date }),
   habits_get_logs: partial({ month: z.string().regex(/^\d{4}-\d{2}$/).describe('YYYY-MM') }),
   system_tags_delete: z.strictObject({ expected_tasks: count, expected_habits: count, expected_sessions: count, expected_reflections: count, undoable: flag.optional(), undo_token: nonempty.optional() }),
   review_get_today_timeline: partial({ period: text, offset: count, limit: z.int().min(1).max(40) }),
@@ -98,6 +100,7 @@ const querySchemas: Record<string, z.ZodType> = {
 // Response contracts preserve additional server fields while checking the
 // fields needed for subsequent business actions. Go nil slices are valid null.
 const listOf = (schema: z.ZodType) => z.array(schema).nullable();
+const habitCancellation = z.looseObject({ date, occurrence_key: nonempty, cancelled: flag, revision: count });
 const taskResult = z.looseObject({ id, title: text, is_completed: flag });
 const namedResult = z.looseObject({ id, name: text });
 const subtaskResult = z.looseObject({ id, task_id: id, title: text, is_completed: flag });
@@ -137,6 +140,8 @@ const responseSchemas: Record<string, z.ZodType> = {
   reminder_get_stats: reminderStats, reminder_get_today: reminderStats,
   habits_list: listOf(namedResult), habits_get_search: listOf(namedResult), habits_create: namedResult, habits_update: namedResult, habits_delete: message,
   habits_post_checkin: z.looseObject({ log: habitLog, streak_count: count }), habits_delete_checkin: message,
+  habits_get_occurrences: z.looseObject({ slots: z.array(habitCancellation), cancellations: z.array(habitCancellation) }),
+  habits_put_occurrences: habitCancellation,
   habits_get_logs: z.looseObject({ habit: namedResult, logs: listOf(habitLog) }), habits_put_logs: habitLog, habits_delete_logs: message,
   habits_get_streak: z.looseObject({ habit_id: id, streak_count: count }),
   system_tags_list: listOf(namedResult), system_tags_get_usage: z.looseObject({ counts: z.record(z.string(), usage) }),
@@ -173,6 +178,7 @@ const descriptions: Record<string, string> = {
   sessions_post_end: '结束指定会话，须先读取活跃会话 ID 和 revision。',
   sessions_post_pause: '暂停指定会话，须先读取当前 revision。',
   sessions_post_resume: '恢复指定会话，须先读取当前 revision。',
+  habits_put_occurrences: '按明确排期及已读取的版本取消或恢复这一次安排。',
   habits_post_checkin: '记录习惯打卡或补卡；先读取习惯规则，使用稳定 client_key，按记录类型填写时长或次数。',
   habits_delete_checkin: '撤销今日打卡；多条记录优先用 logs 的精确 ID 删除。',
   habits_delete_logs: '按习惯 ID 和日志 ID 精确撤销一条打卡。',

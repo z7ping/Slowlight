@@ -547,6 +547,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       _runHabitAction(habit, detailed: true);
 
   Future<void> _runHabitAction(Habit habit, {required bool detailed}) async {
+    if (habit.currentSlotCancelled) {
+      _message('本次排期已取消，可在习惯详情恢复');
+      return;
+    }
     if (!_pendingHabitActions.add(habit.id)) return;
     setState(() {});
     try {
