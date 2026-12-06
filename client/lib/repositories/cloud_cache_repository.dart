@@ -300,6 +300,7 @@ class CloudCacheRepository {
     required int taskId,
     required int listId,
     required String title,
+    int? sortOrder,
     String? description,
     String priority = 'none',
     DateTime? dueDate,
@@ -322,9 +323,17 @@ class CloudCacheRepository {
       SyncService().writeCache<Task>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', taskId);
     final localId = row['id'] as int;
-    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     final serverId = row['server_id'] as int?;
     final listLocalId = await _localId(db, 'lists', listId);
+    if (row['parent_task_id'] != null) {
+      await CloudTaskHierarchyProjection.requireChildMetadataSafe(
+          db, localId, listLocalId, repeatType, forEdit: true);
+    } else {
+      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      if (sortOrder != null) {
+        throw StateError('该排序入口仅支持子任务');
+      }
+    }
     final systemTagLocalId = systemTagId == null
         ? null
         : await _localId(db, 'system_tags', systemTagId);
@@ -337,6 +346,7 @@ class CloudCacheRepository {
       {
         'list_id': listLocalId,
         'title': title,
+        if (sortOrder != null) 'sort_order': sortOrder,
         'description': description ?? '',
         'priority': priority,
         'due_date': _dateKey(dueDate),

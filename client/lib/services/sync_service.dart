@@ -932,7 +932,7 @@ class SyncService extends ChangeNotifier {
   ) async {
     // Child creates reuse the ordinary queue checkpoint, but require a
     // confirmed parent identity before any request can be dispatched.
-    if (op != 'create') {
+    if (op == 'delete') {
       await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     }
     if (op == 'delete') {
@@ -1041,9 +1041,40 @@ class SyncService extends ChangeNotifier {
 
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
+    int? preservedParent;
+    if (parentLocalId != null) {
+      if (row['server_id'] != sid) throw StateError('子任务身份已变化');
+      final confirmedParent = await CloudTaskHierarchyProjection
+          .resolveParentForMetadata(db, localId);
+      preservedParent = confirmedParent;
+      final remote = await TaskApi.getTask(sid, expectedAccountId: accountId);
+      if (remote.id != sid || !remote.hasHierarchyRelation ||
+          remote.parentTaskId != confirmedParent || remote.listId != listId) {
+        throw StateError('云端父子关系已变化或协议未启用，请核对后重试');
+      }
+    } else {
+      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+    }
+    Future<void> checkUpdateBeforeSend() async {
+      if (preservedParent != null) {
+        final current = await CloudTaskHierarchyProjection
+            .resolveParentForMetadata(db, localId);
+        final fresh = await _row(db, 'tasks', localId);
+        if (current != preservedParent || fresh['server_id'] != sid ||
+            fresh['parent_task_id'] != parentLocalId ||
+            fresh['last_modified'] != row['last_modified']) {
+          throw StateError('子任务身份或内容已变化，停止旧请求');
+        }
+      } else {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      }
+      await beforeSend();
+    }
     await TaskApi.updateTask(
-      expectedAccountId: accountId, beforeSend: beforeSend,
+      expectedAccountId: accountId, beforeSend: checkUpdateBeforeSend,
       taskId: sid,
+      preserveParentTaskId: preservedParent,
+      sortOrder: preservedParent == null ? null : row['sort_order'] as int? ?? 0,
       listId: listId,
       title: row['title'] as String,
       description: row['description'] as String?,
