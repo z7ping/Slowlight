@@ -88,6 +88,16 @@ class _MappingRepository implements FeishuIntegrationRepository {
 }
 
 void main() {
+  test('每日 TODO 执行回执缺字段或非法数量时不能认作确认零值', () {
+    final complete = {
+      'Confirmed': 0, 'Rejected': 0, 'Unknown': 0, 'Unchanged': 1, 'Skipped': 0,
+    };
+    expect(confirmedDailyTodoCounts(complete), complete);
+    expect(confirmedDailyTodoCounts({}), isNull);
+    expect(confirmedDailyTodoCounts({...complete, 'Unknown': -1}), isNull);
+    expect(confirmedDailyTodoCounts({...complete, 'Confirmed': '1'}), isNull);
+  });
+
   setUpAll(() async {
     await useIsolatedTestDb('daily_todo_mapping_preview');
   });
