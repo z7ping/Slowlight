@@ -11,6 +11,7 @@ import '../repositories/habit_repository.dart';
 import '../repositories/reflection_repository.dart';
 import '../services/api/review_api.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../utils/color_utils.dart';
 import '../utils/local_time_boundary.dart';
@@ -602,7 +603,8 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
         onOpenWeekly: () => setState(() => _periodIndex = 1),
       );
     }
-    if (_loading) {
+    if (readPhase(confirmed: _hasConfirmedReview, loading: _loading,
+        failed: _error != null || _refreshError != null) == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     }
     if (_error != null) return _errorView();

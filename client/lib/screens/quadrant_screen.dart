@@ -9,6 +9,7 @@ import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../services/data_service.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../widgets/task_detail_sheet.dart';
 
@@ -135,7 +136,8 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && !_hasLoadedData) {
+    if (readPhase(confirmed: _hasLoadedData, loading: _loading,
+        failed: _initialLoadFailed || _lastRefreshFailed) == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.quadrant);
     }
     if (_initialLoadFailed) {

@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/api/analytics_api.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 
 const _chartColors = [
@@ -36,13 +37,11 @@ class TimeDistributionScreen extends StatefulWidget {
 }
 
 class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
-  bool _loading = true;
-  bool _loadError = false;
-  bool _hasLoaded = false;
-  int _loadVersion = 0;
+  final _read = ReadState<Map<String, dynamic>>();
+  bool get _loadError => _read.error != null;
   int _shownTagCount = 6;
   bool _openingDestination = false;
-  Map<String, dynamic> _data = {};
+  Map<String, dynamic> get _data => _read.value ?? const {};
 
   Future<void> _openDestination(TimeDistributionDestination destination) async {
     final navigate = widget.onNavigate;
@@ -88,14 +87,9 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
   }
 
   Future<void> _loadData() async {
-    final version = ++_loadVersion;
-    if (mounted) {
-      setState(() {
-        // Keep confirmed time-allocation facts visible while refreshing.
-        _loading = !_hasLoaded;
-        _loadError = false;
-      });
-    }
+    if (!mounted) return;
+    final version = _read.begin('time-distribution');
+    setState(() {});
     try {
       final data = await (widget.dataLoader?.call() ??
           AnalyticsApi.getTimeDistribution());
@@ -105,26 +99,18 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
           data['by_day'] is! List) {
         throw const FormatException('时间分配来源未返回完整数据');
       }
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _data = data;
-        _hasLoaded = true;
-        _loading = false;
-        _loadError = false;
-      });
-    } catch (_) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _loading = false;
-        _loadError = true;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.complete(version, data));
+    } catch (error) {
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, error));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && !_hasLoaded) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
-    if (_loadError && !_hasLoaded) {
+    if (_read.phase == ReadPhase.initialLoading) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
+    if (!_read.confirmed) {
       return Center(
         child: FxEmptyState(
           icon: LucideIcons.triangleAlert,

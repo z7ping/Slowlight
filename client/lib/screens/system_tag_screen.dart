@@ -8,6 +8,7 @@ import '../models/observation_tag.dart';
 import '../models/classification_visuals.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../utils/color_utils.dart';
 
@@ -166,7 +167,8 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && !_hasLoaded) {
+    if (readPhase(confirmed: _hasLoaded, loading: _loading, failed: _error != null,
+        partial: _usageFailed) == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
     }
     if (_error != null && !_hasLoaded) return _errorView();
