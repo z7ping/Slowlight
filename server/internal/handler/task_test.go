@@ -1359,10 +1359,28 @@ func TestTaskHierarchyStorageIsNotExposedByLegacyAPI(t *testing.T) {
 	if err := db.Create(&legacy).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Schema can hold a stable mapping, but old JSON cannot enable it.
+	// Disabled hierarchy writes must fail closed rather than create a root.
 	router := newTaskRouter(handler, user.ID)
+	blocked, err := json.Marshal(map[string]interface{}{
+		"title": "blocked child", "list_id": list.ID, "parent_task_id": parent.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedResponse := httptest.NewRecorder()
+	blockedRequest := httptest.NewRequest(http.MethodPost, "/tasks", bytes.NewReader(blocked))
+	blockedRequest.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(blockedResponse, blockedRequest)
+	if blockedResponse.Code != http.StatusConflict {
+		t.Fatalf("disabled hierarchy create status %d: %s", blockedResponse.Code, blockedResponse.Body.String())
+	}
+	var count int64
+	if err := db.Model(&model.Task{}).Where("user_id = ? AND title = ?", user.ID, "blocked child").Count(&count).Error; err != nil || count != 0 {
+		t.Fatal("disabled hierarchy created a flattened task")
+	}
+	// Reserved migration identity is still never writable through legacy JSON.
 	payload, err := json.Marshal(map[string]interface{}{
-		"title": "ordinary", "list_id": list.ID, "parent_task_id": parent.ID,
+		"title": "ordinary", "list_id": list.ID,
 		"legacy_subtask_id": legacy.ID,
 	})
 	if err != nil {

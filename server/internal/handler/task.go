@@ -153,20 +153,17 @@ func (h *TaskHandler) validateTaskReferences(c *gin.Context, userID uint, task *
 // CreateTask 创建任务
 func (h *TaskHandler) CreateTask(c *gin.Context) {
 	userID := c.GetUint("userID")
-	var task model.Task
-	var parentID *uint
-	if h.hierarchyEnabled {
-		var request struct {
-			model.Task
-			ParentTaskID *uint `json:"parent_task_id"`
-		}
-		if err := c.ShouldBindJSON(&request); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "任务创建参数无效"})
-			return
-		}
-		task, parentID = request.Task, request.ParentTaskID
-	} else if err := c.ShouldBindJSON(&task); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var request struct {
+		model.Task
+		ParentTaskID *uint `json:"parent_task_id"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "任务创建参数无效"})
+		return
+	}
+	task, parentID := request.Task, request.ParentTaskID
+	if !h.hierarchyEnabled && parentID != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
 		return
 	}
 	if strings.TrimSpace(task.Title) == "" {
@@ -281,6 +278,14 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 	if err := c.ShouldBindJSON(&raw); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if !h.hierarchyEnabled {
+		_, parentProvided := raw["parent_task_id"]
+		_, expectedProvided := raw["expected_parent_task_id"]
+		if parentProvided || expectedProvided {
+			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
+			return
+		}
 	}
 	payload, err := json.Marshal(raw)
 	if err != nil {
