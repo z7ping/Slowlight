@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/services/cloud_task_hierarchy_intent.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:slowlight/db/cloud_task_hierarchy_projection.dart';
@@ -23,6 +26,11 @@ void main() {
         )
       ''');
       await db.execute('''
+        CREATE TABLE lists (
+          id INTEGER PRIMARY KEY, server_id INTEGER, sync_status TEXT DEFAULT 'synced', deleted_at TEXT
+        )
+      ''');
+      await db.execute('''
         CREATE TABLE sync_intents (
           entity_type TEXT, entity_local_id INTEGER, intent TEXT, value TEXT
         )
@@ -34,6 +42,8 @@ void main() {
         )
       ''');
     });
+    await db.insert('lists', {'id': 3, 'server_id': 41});
+    await db.insert('lists', {'id': 4, 'server_id': 42});
     await db.insert('tasks', {'id': 7, 'server_id': 101, 'list_id': 3});
     await db.insert('tasks', {'id': 9, 'server_id': 202, 'list_id': 3});
     // Deliberately collide a local ID with a different task's remote ID.
@@ -218,5 +228,33 @@ void main() {
         db, 9, 0, 4), isNull);
     await expectLater(CloudTaskHierarchyProjection.rankPayloadForEdit(
         db, 9, 9, 5), throwsStateError);
+  });
+
+  test('整组移动同时保留子身份、原清单快照和队列预留', () async {
+    await db.update('tasks', {'parent_task_id': 7}, where: 'id = 9');
+    final group = (await CloudTaskHierarchyProjection.captureRootGroup(db, 7, 4))!;
+    expect(group['source_list_id'], 41);
+    expect(group['target_list_id'], 42);
+    expect(CloudTaskHierarchyProjection.groupServerIds(group), [202]);
+    await db.update('tasks', {'list_id': 4}, where: 'id IN (7, 9)');
+    await db.insert('sync_queue', {'entity_type': 'tasks', 'entity_local_id': 7,
+      'operation': 'update', 'payload': jsonEncode({'hierarchy_group': group})});
+    await CloudTaskHierarchyProjection.verifyRootGroup(db, 7, group, deleting: false);
+    await expectLater(CloudTaskHierarchyIntent.requireUnreserved(db, 9), throwsStateError);
+    await db.update('tasks', {'list_id': 3}, where: 'id = 9');
+    await expectLater(CloudTaskHierarchyProjection.verifyRootGroup(db, 7, group, deleting: false),
+        throwsStateError);
+  });
+
+  test('整组删除仅将父任务设为墓碑，保留子任务且阻止未确认的后续操作', () async {
+    await db.update('tasks', {'parent_task_id': 7}, where: 'id = 9');
+    final group = (await CloudTaskHierarchyProjection.captureRootGroup(db, 7, null))!;
+    await db.update('tasks', {'deleted_at': '2026-12-06'}, where: 'id = 7');
+    await db.update('tasks', {'parent_task_id': null}, where: 'id = 9');
+    await db.insert('sync_queue', {'entity_type': 'tasks', 'entity_local_id': 7,
+      'operation': 'delete', 'payload': jsonEncode({'hierarchy_group': group})});
+    await CloudTaskHierarchyProjection.verifyRootGroup(db, 7, group, deleting: true);
+    expect((await db.query('tasks', where: 'id = 9')).single['deleted_at'], isNull);
+    await expectLater(CloudTaskHierarchyIntent.requireUnreserved(db, 9), throwsStateError);
   });
 }

@@ -195,6 +195,14 @@ class CloudTaskHierarchyIntent {
     for (final row in rows) {
       if (!await valid()) break;
       attempted++;
+      final pendingValue = _decode(row['value']);
+      // An explicitly reviewed unsent conflict cannot become a new write
+      // because the server happens to return to the old state later.
+      // Sent intents may still reconcile a matching receipt via GET only.
+      if (pendingValue['needs_review'] == true && pendingValue['state'] != 'sent') {
+        failed++;
+        continue;
+      }
       try {
         if (!await _apply(row)) {
           failed++;

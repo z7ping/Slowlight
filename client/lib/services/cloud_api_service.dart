@@ -358,7 +358,11 @@ class CloudApiService implements ApiDataSource {
   Future<Task> completeTask(int taskId) {
     if (taskId < 0) return _completionCache.toggle(taskId);
     return _writeThrough(
-      () => TaskApi.completeTask(taskId),
+      () async {
+        final account = await _hierarchyAccount();
+        await _cache.requireTaskWriteUnreserved(taskId);
+        return TaskApi.completeTask(taskId, expectedAccountId: account);
+      },
       () => _completionCache.toggle(taskId),
     );
   }
@@ -421,7 +425,11 @@ class CloudApiService implements ApiDataSource {
       );
 
   @override
-  Future<Task> postponeTask(int taskId) => TaskApi.postponeTask(taskId);
+  Future<Task> postponeTask(int taskId) async {
+    final account = await _hierarchyAccount();
+    await _cache.requireTaskWriteUnreserved(taskId);
+    return TaskApi.postponeTask(taskId, expectedAccountId: account);
+  }
 
   @override
   Future<Task> restorePostponedDueDate(int taskId, {
@@ -461,7 +469,7 @@ class CloudApiService implements ApiDataSource {
   }
 
   Future<List<Task>> getChildren(Task parent) async {
-    final rows = await getTasks(parent.listId);
+    final rows = await (parent.id < 0 ? _cache.getTasks(parent.listId) : getTasks(parent.listId));
     if (parent.hasHierarchyRelation && rows.isNotEmpty &&
         rows.any((t) => !t.hasHierarchyRelation && t.id > 0)) {
       throw StateError('父子任务读取协议尚未确认');

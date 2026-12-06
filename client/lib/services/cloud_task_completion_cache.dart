@@ -39,7 +39,8 @@ class CloudTaskCompletionCache {
       throw StateError('本地缓存中的任务状态已变化');
     }
     if (expectedCompleted && expectedCompletedAt == null &&
-        (row['parent_task_id'] == null || row['completed_at'] != null)) {
+        ((row['parent_task_id'] == null && row['hierarchy_protocol'] != 1) ||
+            row['completed_at'] != null)) {
       throw ArgumentError('完成状态条件不完整');
     }
     if (expectedCompleted && expectedCompletedAt != null) {

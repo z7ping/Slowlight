@@ -1777,10 +1777,13 @@ class SyncService extends ChangeNotifier {
     await _requireQueueScope(db, accountId, generation);
     if (remote.isNotEmpty && !CloudTaskHierarchyProjection.validateSnapshot(remote)) return false;
     final byRemote = {for (final task in remote) task.id: task};
-    final byServer = {
-      for (final row in before)
-        if (row['server_id'] is int) row['server_id'] as int: row['id'] as int,
-    };
+    final byServer = <int, int>{};
+    for (final row in before) {
+      final sid = row['server_id'];
+      if (sid is! int) continue;
+      if (byServer.containsKey(sid)) return false;
+      byServer[sid] = row['id'] as int;
+    }
     final remoteIds = <int>{};
     var changed = true;
     while (changed) {
