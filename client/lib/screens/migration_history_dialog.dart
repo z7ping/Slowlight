@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../models/read_state.dart';
 import '../repositories/migration_history_repository.dart';
 import '../services/data_mode_manager.dart';
 import '../services/migration_service.dart';
@@ -51,13 +52,54 @@ class MigrationHistoryDialog extends StatefulWidget {
 class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
   final _repository = MigrationHistoryRepository();
   late String _source = DataModeManager().isLocal ? 'local' : 'cloud';
-  late Future<List<Map<String, dynamic>>> _reports = _load();
+  final _read = ReadState<List<Map<String, dynamic>>>();
   int? _retryingId;
 
-  Future<List<Map<String, dynamic>>> _load() =>
-      _source == 'local' ? _repository.local() : _repository.cloud();
+  @override
+  void initState() {
+    super.initState();
+    DataModeManager().addListener(_modeChanged);
+    _reload();
+  }
 
-  void _reload() => setState(() { _reports = _load(); });
+  @override
+  void dispose() {
+    DataModeManager().removeListener(_modeChanged);
+    _read.reset();
+    super.dispose();
+  }
+
+  void _modeChanged() {
+    if (!mounted) return;
+    _source = DataModeManager().isLocal ? 'local' : 'cloud';
+    _read.reset();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    if (!mounted) return;
+    final source = _source;
+    final generation = DataModeManager().generation;
+    final version = _read.begin((source, generation));
+    setState(() {});
+    try {
+      final reports = await (source == 'local' ? _repository.local() : _repository.cloud());
+      if (!mounted || generation != DataModeManager().generation ||
+          !_read.accepts(version)) return;
+      setState(() => _read.complete(version, reports));
+    } catch (error) {
+      if (!mounted || generation != DataModeManager().generation ||
+          !_read.accepts(version)) return;
+      setState(() => _read.fail(version, error));
+    }
+  }
+
+  Widget _readNotice() => Row(children: [
+    Expanded(child: Text(_read.loading ? '正在刷新 · 上次记录'
+        : '刷新失败 · 上次记录', style: SlowlightTypography.caption(context))),
+    if (!_read.loading)
+      FxButton(label: '重试', size: FxButtonSize.sm, onPressed: _reload),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -95,20 +137,22 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                 480,
               ),
             ),
-            child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _reports,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+            child: Builder(
+              builder: (context) {
+                if (_read.phase == ReadPhase.initialLoading) {
                   return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
                 }
-                if (snapshot.hasError) return _errorState();
-                final reports = snapshot.data ?? const [];
-                if (reports.isEmpty) return _emptyState();
-                return ListView.separated(
-                  itemCount: reports.length,
-                  separatorBuilder:
-                      (_, __) => const SizedBox(height: SlowlightSpacing.xs),
-                  itemBuilder: (_, index) => _report(reports[index]),
+                if (!_read.confirmed) return _errorState();
+                final reports = _read.value!;
+                final notice = _read.loading || _read.error != null;
+                if (reports.isEmpty && !notice) return _emptyState();
+                return ListView(
+                  children: [
+                    if (notice) _readNotice(),
+                    for (final report in reports)
+                      Padding(padding: const EdgeInsets.only(bottom: SlowlightSpacing.xs),
+                          child: _report(report)),
+                  ],
                 );
               },
             ),
@@ -161,9 +205,8 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
             padding: const EdgeInsets.symmetric(
               horizontal: SlowlightSpacing.xxxl,
             ),
-            child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _reports,
-              builder: (context, snapshot) {
+            child: Builder(
+              builder: (context) {
                 final slivers = <Widget>[
                   SliverToBoxAdapter(
                     child: Padding(
@@ -204,7 +247,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                     ),
                   ),
                 ];
-                if (snapshot.connectionState != ConnectionState.done) {
+                if (_read.phase == ReadPhase.initialLoading) {
                   slivers.add(
                     const SliverToBoxAdapter(
                       child: Padding(
@@ -213,7 +256,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                       ),
                     ),
                   );
-                } else if (snapshot.hasError) {
+                } else if (!_read.confirmed) {
                   slivers.add(
                     SliverToBoxAdapter(
                       child: FxCard(
@@ -224,8 +267,10 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                     ),
                   );
                 } else {
-                  final reports = snapshot.data ?? const [];
-                  if (reports.isEmpty) {
+                  final reports = _read.value!;
+                  final notice = _read.loading || _read.error != null;
+                  if (notice) slivers.add(SliverToBoxAdapter(child: _readNotice()));
+                  if (reports.isEmpty && !notice) {
                     slivers.add(
                       SliverToBoxAdapter(
                         child: FxCard(
@@ -414,7 +459,8 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                 icon: LucideIcons.refreshCw,
                 variant: FxButtonVariant.outline,
                 size: FxButtonSize.sm,
-                onPressed: _retryingId == null ? () => _retry(report) : null,
+                onPressed: _retryingId == null && _read.phase == ReadPhase.ready
+                    ? () => _retry(report) : null,
               ),
             ),
           ],
@@ -473,8 +519,8 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
   }
 
   Future<void> _retry(Map<String, dynamic> report) async {
-     final id = (report['id'] as num?)?.toInt();
-    if (id == null) return;
+    final id = (report['id'] as num?)?.toInt();
+    if (id == null || _read.phase != ReadPhase.ready || _retryingId != null) return;
     setState(() => _retryingId = id);
     try {
       await MigrationService().recoverReport(id);

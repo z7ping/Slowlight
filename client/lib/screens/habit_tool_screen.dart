@@ -12,6 +12,7 @@ import '../repositories/tag_links_repository.dart';
 import '../services/notification_service.dart';
 import '../services/api/review_api.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../widgets/habit_checkin_flow.dart';
 import '../widgets/habit_heatmap.dart';
@@ -572,7 +573,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
 
   @override
   Widget build(BuildContext context) {
-    if (_controller.loading && !_hasLoadedHabits && _controller.habits.isEmpty) {
+    if (readPhase(confirmed: _hasLoadedHabits || _controller.habits.isNotEmpty,
+        loading: _controller.loading, failed: _controller.error != null)
+        == ReadPhase.initialLoading) {
       return const FxSkeletonPage(kind: FxSkeletonPageKind.habits);
     }
     final all = _controller.habits;

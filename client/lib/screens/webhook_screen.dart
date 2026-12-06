@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../brand.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 
 String? validateWebhookUrl(String input) {
@@ -108,12 +109,12 @@ class WebhookScreen extends StatefulWidget {
 }
 
 class _WebhookScreenState extends State<WebhookScreen> {
-  List<dynamic> _webhooks = const [];
-  bool _isLoading = true;
-  bool _hasLoaded = false;
-  bool _loadFailed = false;
+  final _read = ReadState<List<dynamic>>();
+  List<dynamic> get _webhooks => _read.value ?? const [];
+  bool get _isLoading => _read.phase == ReadPhase.initialLoading;
+  bool get _hasLoaded => _read.confirmed;
+  bool get _loadFailed => _read.error != null;
   bool _creating = false;
-  int _readVersion = 0;
   final Set<int> _deletingIds = <int>{};
   final Set<int> _testingIds = <int>{};
   final Map<int, String> _testResults = <int, String>{};
@@ -125,28 +126,16 @@ class _WebhookScreenState extends State<WebhookScreen> {
   }
 
   Future<void> _loadWebhooks() async {
-    final version = ++_readVersion;
-    if (mounted && !_hasLoaded) {
-      setState(() {
-        _isLoading = true;
-        _loadFailed = false;
-      });
-    }
+    if (!mounted) return;
+    final version = _read.begin('webhooks');
+    setState(() {});
     try {
       final webhooks = await ApiService.getWebhooks();
-      if (!mounted || version != _readVersion) return;
-      setState(() {
-        _webhooks = webhooks;
-        _isLoading = false;
-        _hasLoaded = true;
-        _loadFailed = false;
-      });
-    } catch (_) {
-      if (!mounted || version != _readVersion) return;
-      setState(() {
-        _isLoading = false;
-        _loadFailed = true;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.complete(version, webhooks));
+    } catch (error) {
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, error));
       if (_hasLoaded) _showMsg('事件回调刷新失败，仍显示上次加载的记录');
     }
   }
@@ -321,6 +310,9 @@ class _WebhookScreenState extends State<WebhookScreen> {
                         onPressed: _loadWebhooks,
                       ),
                     )
+                  : _webhooks.isEmpty && _read.loading
+                  ? Center(child: Text('正在刷新 · 上次无事件回调',
+                      style: SlowlightTypography.caption(context)))
                   : _webhooks.isEmpty
                   ? FxEmptyState(
                       icon: LucideIcons.link2,
@@ -342,16 +334,17 @@ class _WebhookScreenState extends State<WebhookScreen> {
     return ListView(
       padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
       children: [
-        if (_loadFailed) ...[
+        if (_read.loading || _loadFailed) ...[
           FxCard(
             padding: const EdgeInsets.all(SlowlightSpacing.xl),
             child: Row(children: [
               const Icon(LucideIcons.triangleAlert, size: SlowlightIconSize.md),
               const SizedBox(width: SlowlightSpacing.md),
-              Expanded(child: Text('刷新失败 · 当前显示上次已载入的回调',
+              Expanded(child: Text(_read.loading ? '正在刷新 · 上次回调'
+                  : '刷新失败 · 当前显示上次已载入的回调',
                 style: SlowlightTypography.caption(context))),
               FxButton(label: '重试', size: FxButtonSize.sm,
-                onPressed: _loadWebhooks),
+                onPressed: _read.loading ? null : _loadWebhooks),
             ]),
           ),
           const SizedBox(height: SlowlightSpacing.xl),

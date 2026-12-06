@@ -9,6 +9,7 @@ import '../models/todo_list.dart';
 import '../services/data_service.dart';
 import '../services/list_delete_undo_service.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../utils/color_utils.dart';
 
@@ -657,7 +658,8 @@ class _ListManageScreenState extends State<ListManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
+    if (readPhase(confirmed: _hasLoaded, loading: _loading, failed: _loadFailed)
+        == ReadPhase.initialLoading) return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
     if (_loadFailed && !_hasLoaded) {
       return Center(
         child: FxEmptyState(

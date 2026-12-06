@@ -71,3 +71,22 @@ abstract final class SlowlightPageInsets {
         side, top ?? SlowlightPageInsets.top(context), side, bottom);
   }
 }
+
+/// Feature geometry shared by the real quadrant board and its loading branch.
+abstract final class QuadrantLayout {
+  static bool useMobileGrid(double width, double textScale) =>
+      width >= 320 && textScale < 1.3;
+  static const desktopPadding = 20.0;
+  static const desktopGap = 12.0;
+  static const mobilePadding = 12.0;
+  static const mobileGap = 9.0;
+  static const mobileBottomRoom = 40.0;
+  static const minimumCardHeight = 205.0;
+  static double mobileCardHeight(BoxConstraints constraints) {
+    if (!constraints.hasBoundedHeight) return minimumCardHeight;
+    return ((constraints.maxHeight - mobilePadding - mobileBottomRoom - mobileGap) / 2)
+        .clamp(minimumCardHeight, double.infinity).toDouble();
+  }
+  static double singleCardHeight(double textScale) =>
+      textScale >= 1.9 ? 332 : textScale >= 1.3 ? 238 : 210;
+}

@@ -90,6 +90,19 @@ class _CalendarRepository implements FeishuIntegrationRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _RefreshCalendarRepository extends _CalendarRepository {
+  final refresh = Completer<List<dynamic>>();
+  @override
+  Future<List<dynamic>> calendars() {
+    if (++calendarReads == 1) {
+      return Future.value([
+        {'id': 'first', 'name': '已确认日历', 'is_primary': true},
+      ]);
+    }
+    return refresh.future;
+  }
+}
+
 void main() {
   setUpAll(() async {
     await useIsolatedTestDb('feishu_screen_mode_switch');
@@ -105,6 +118,30 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('P17 S16 日历同源刷新保留列表且未核对时不允许同步', (tester) async {
+    desktop(tester);
+    await tester.runAsync(() => DataModeManager().setCloud());
+    final fake = _RefreshCalendarRepository();
+    await tester.pumpWidget(buildFxTestHost(home: FeishuScreen(repository: fake)));
+    await tester.pumpAndSettle();
+    final refresh = find.byKey(const ValueKey('feishu.calendar.refresh'));
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FxSelect<String>>(find.byType(FxSelect<String>).last).value, 'first');
+    await tester.tap(refresh);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(tester.widget<FxSelect<String>>(find.byType(FxSelect<String>).last).value, 'first');
+    expect(tester.widget<FxButton>(find.widgetWithText(FxButton, '同步到日历')).onPressed, isNull);
+    expect(find.byType(FxSkeletonGroup), findsNothing);
+    fake.refresh.completeError(StateError('network'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FxSelect<String>>(find.byType(FxSelect<String>).last).value, 'first');
+    expect(tester.widget<FxButton>(find.widgetWithText(FxButton, '同步到日历')).onPressed, isNull);
+    await disposeFxTestHost(tester);
+  });
 
   testWidgets('P17 S16 旧本地配置迟到不能写进云端设置表单', (tester) async {
     desktop(tester);

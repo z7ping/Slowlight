@@ -45,6 +45,39 @@ Map<String, dynamic> _datedWeek(int count, String start, String end) => {
 };
 
 void main() {
+  testWidgets('P11 未确认的辅助读取不出现正常空态，失败后退出骨架', (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final trend = Completer<List<Map<String, dynamic>>>();
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: WeeklyReviewScreen(
+        embedded: true,
+        reflectionRepository: _WeekResponseRepo(),
+        reviewLoader: () async => {
+          ..._datedWeek(0, '2026-11-02', '2026-11-08'),
+          'habit_checked': 0, 'focus_minutes': 0,
+          'habit_last_week': 0, 'task_last_week': 0, 'focus_last_week': 0,
+        },
+        outputStatsLoader: () async => {},
+        dailyTrendLoader: () => trend.future,
+        periodTimelineLoader: () async => const ReviewPeriodTimeline(
+          observationCount: 0, items: [],
+        ),
+      )),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(find.text('这一周还没有行为记录'), findsNothing);
+    expect(find.byType(FxSkeletonGroup), findsWidgets);
+    trend.completeError(StateError('unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('这一周还没有行为记录'), findsNothing);
+    expect(find.text('本周行为记录尚未核实'), findsOneWidget);
+    expect(find.byType(FxSkeletonGroup), findsNothing);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P11 主回顾刷新失败保留旧周数据且不混入新辅助源', (tester) async {
     var reviews = 0;
     var outputs = 0;

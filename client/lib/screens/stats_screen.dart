@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../models/read_state.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import 'stats/stats_snapshot.dart';
@@ -26,10 +27,9 @@ class StatsScreen extends StatefulWidget {
 }
 
 class _StatsScreenState extends State<StatsScreen> {
-  bool _loading = true;
-  String? _error;
-  StatsSnapshot? _snapshot;
-  int _loadVersion = 0;
+  final _read = ReadState<StatsSnapshot>();
+  StatsSnapshot? get _snapshot => _read.value;
+  String? get _error => _read.error?.toString();
   int _periodDays = 7;
 
   @override
@@ -39,25 +39,16 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   Future<void> _load() async {
-    final version = ++_loadVersion;
-    setState(() {
-      _loading = _snapshot == null;
-      _error = null;
-    });
+    final version = _read.begin('statistics');
+    setState(() {});
     try {
       final data = await (widget.snapshotLoader ?? StatsSnapshot.load)();
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _snapshot = data;
-        _loading = false;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.complete(version, data,
+          partial: data.unavailableSources.isNotEmpty));
     } catch (e) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        // A failed refresh cannot erase already-confirmed facts.
-        _error = e.toString();
-        _loading = false;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, e));
     }
   }
 
@@ -65,7 +56,7 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) {
     final body = _snapshot != null
         ? _content(_snapshot!)
-        : _loading
+        : _read.loading
             ? const FxSkeletonPage(kind: FxSkeletonPageKind.stats)
             : _errorView();
     if (widget.embedded || !Navigator.of(context).canPop()) return body;
