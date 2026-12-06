@@ -163,6 +163,21 @@ class ApiService {
     Map<String, String>? query,
   }) async {
     validateCloudEndpoint();
+    final generation = DataModeManager().generation;
+    final owner = (await AuthService.getUser())?.id;
+    final requested = query?['account_id'];
+    if (owner == null || owner <= 0 ||
+        (requested != null && requested != '$owner')) {
+      throw StateError('每日 TODO 原账号未确认');
+    }
+    Future<void> verify() async {
+      final user = await AuthService.getUser();
+      if (!DataModeManager().isCloud ||
+          DataModeManager().generation != generation || user?.id != owner) {
+        throw StateError('每日 TODO 账号或数据模式已变化');
+      }
+    }
+    await verify();
     const reads = {'workspace', 'records'};
     const writes = {
       'inspect', 'config', 'preview', 'execute', 'auto', 'reconcile',
@@ -172,14 +187,17 @@ class ApiService {
       throw ArgumentError('不支持的每日 TODO 操作');
     }
     final uri = Uri.parse('$baseUrl/feishu/daily-todo/$operation')
-        .replace(queryParameters: query);
+        .replace(queryParameters: {...?query, 'account_id': '$owner'});
     final headers = await _authHeaders();
+    await verify();
     final timeout = Duration(seconds: operation == 'execute' ? 250 : 100);
     final response = reads.contains(operation)
-        ? await HttpUtil.get(uri, headers: headers, timeout: timeout)
+        ? await HttpUtil.get(uri, headers: headers, expectedAccountId: owner, timeout: timeout)
         : await HttpUtil.post(uri, headers: headers,
             body: jsonEncode(body ?? const <String, dynamic>{}),
+            expectedAccountId: owner, beforeSend: verify,
             timeout: timeout);
+    await verify();
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('每日 TODO 响应格式无效');
@@ -1296,8 +1314,11 @@ class ApiService {
 
   static Future<void> deleteWebhook(int id) async {
     final headers = await _authHeaders();
-    await HttpUtil.delete(Uri.parse('$baseUrl/webhooks/$id'), headers: headers)
+    final response = await HttpUtil.delete(Uri.parse('$baseUrl/webhooks/$id'), headers: headers)
         .timeout(_getTimeout);
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw StateError('删除回调结果未确认（HTTP ${response.statusCode}）');
+    }
   }
 
   static Future<Map<String, dynamic>> testWebhook(int id) async {
