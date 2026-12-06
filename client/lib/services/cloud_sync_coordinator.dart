@@ -15,6 +15,7 @@ import 'cloud_record_pull.dart';
 import 'cloud_record_capability.dart';
 import 'rest_fact_sync.dart';
 import 'cloud_record_intent_sync.dart';
+import 'cloud_task_hierarchy_intent.dart';
 import 'data_mode_manager.dart';
 import 'network_retry.dart';
 import 'sync_service.dart';
@@ -399,10 +400,19 @@ class CloudSyncCoordinator {
     failed += reflection.failed;
     networkUnreachable |= reflection.networkUnreachable;
 
-    // Never pull a previous task state over an unapplied completion intent.
+    final hierarchy = CloudTaskHierarchyIntent(db, accountId, () async =>
+        _cache.currentAccountId == accountId && db.isOpen &&
+        await _isRunValid(accountId: accountId, generation: generation,
+            modeGeneration: modeGeneration));
+    final hierarchyRun = await hierarchy.run();
+    attempted += hierarchyRun.attempted;
+    failed += hierarchyRun.failed;
+    networkUnreachable |= hierarchyRun.networkUnreachable;
+
+    // Never pull a previous task state over an unapplied task intent.
     final taskPending = (await db.rawQuery(
       "SELECT 1 FROM sync_intents WHERE entity_type = 'tasks' "
-      "AND intent = 'completion' LIMIT 1",
+      "AND intent IN ('completion', 'hierarchy') LIMIT 1",
     ))
         .isNotEmpty;
     final preflight = taskIntents.isEmpty ? null : sync.lastQueueRun;
@@ -411,6 +421,7 @@ class CloudSyncCoordinator {
       "SELECT COUNT(*) FROM sync_intents WHERE entity_type = 'tasks' "
       "AND intent = 'completion' AND value IN ('0:sent', '1:sent')",
     )) ?? 0;
+    unknown += hierarchyRun.unknown;
     final ordinarySucceeded = canPull && await sync.manualSync(
         expectedAccountId: accountId, expectedGeneration: modeGeneration);
     if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
