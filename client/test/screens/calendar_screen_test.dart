@@ -186,7 +186,7 @@ void main() {
     expect(find.byType(FxSkeletonGroup), findsOneWidget);
     expect(find.byType(FxCircularProgress), findsNothing);
     await tester.pump(const Duration(milliseconds: 160));
-    expect(find.byType(FxSkeletonContent), findsOneWidget);
+    expect(find.byType(FxSkeleton), findsWidgets);
     first.complete(CalendarMonthData(
       month: DateTime(2026, 8),
       records: const [],

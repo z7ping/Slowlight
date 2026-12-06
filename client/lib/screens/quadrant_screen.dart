@@ -160,8 +160,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
         // 窄屏仍沿用 Windows 的 2×2 四格；文字放大导致内容不可读时降一列。
         final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
         final mobileGrid = !desktop &&
-            constraints.maxWidth >= 320 &&
-            textScale < 1.3;
+            QuadrantLayout.useMobileGrid(constraints.maxWidth, textScale);
         final cells = [
           _quadrant(
             '重要 · 紧急',
@@ -193,8 +192,8 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
           ),
         ];
         if (desktop && constraints.hasBoundedHeight) {
-          const padding = 20.0;
-          const gap = 12.0;
+          const padding = QuadrantLayout.desktopPadding;
+          const gap = QuadrantLayout.desktopGap;
           final cellWidth = (constraints.maxWidth - padding * 2 - gap) / 2;
           final cellHeight = (constraints.maxHeight - padding * 2 - gap) / 2;
           return FxRefresh(
@@ -212,16 +211,10 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
         if (mobileGrid) {
           // Same responsive 2x2 viewport fill as product-internal:
           // no fixed 300dp card, no unnecessary top summary.
-          const padding = 12.0;
-          const gap = 9.0;
-          const bottomRoom = 40.0;
-          const minimumCardHeight = 205.0;
-          final cardHeight = constraints.hasBoundedHeight
-              ? math.max(
-                  minimumCardHeight,
-                  (constraints.maxHeight - padding - bottomRoom - gap) / 2,
-                )
-              : minimumCardHeight;
+          const padding = QuadrantLayout.mobilePadding;
+          const gap = QuadrantLayout.mobileGap;
+          const bottomRoom = QuadrantLayout.mobileBottomRoom;
+          final cardHeight = QuadrantLayout.mobileCardHeight(constraints);
           final width = (constraints.maxWidth - padding * 2 - gap) / 2;
           return _mobileBoard(
             FxRefresh(
@@ -241,11 +234,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
         }
         if (!desktop) {
           // Large text keeps four complete cards in one scrolling column.
-          final cardHeight = textScale >= 1.9
-              ? 332.0
-              : textScale >= 1.3
-                  ? 238.0
-                  : 210.0;
+          final cardHeight = QuadrantLayout.singleCardHeight(textScale);
           return _mobileBoard(
             FxRefresh(
               onRefresh: _load,
