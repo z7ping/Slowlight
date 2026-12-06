@@ -634,7 +634,6 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                     FxEmptyState(
                       icon: LucideIcons.repeat,
                       title: '还没有习惯记录',
-                      subtitle: '从一件愿意重复的小事开始。',
                       action: FxButton(
                         label: '创建第一个习惯',
                         icon: LucideIcons.plus,
@@ -646,7 +645,6 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                     FxEmptyState(
                       icon: LucideIcons.listFilter,
                       title: '当前筛选没有习惯',
-                      subtitle: '切换到全部习惯，继续查看记录。',
                       action: FxButton(
                         label: '查看全部习惯',
                         variant: FxButtonVariant.outline,
