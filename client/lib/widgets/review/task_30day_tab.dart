@@ -676,7 +676,6 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                     const FxEmptyState(
                       icon: LucideIcons.calendarDays,
                       title: '近 30 天还没有任务记录',
-                      subtitle: '有记录后，这里会展示完成趋势与任务分布。',
                       padding: EdgeInsets.symmetric(vertical: 24),
                     ),
                   ],

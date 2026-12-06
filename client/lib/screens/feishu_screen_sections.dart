@@ -446,7 +446,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
 
   Widget _operationsHeader() => FxSectionHeader(
     title: '数据同步',
-    trailing: _cloud ? '通过 Slowlight Server' : '从本机 SQLite 单向导出',
+    trailing: _cloud ? '云端同步' : '本机单向导出',
     trailingWidget: FxButton(
       label: _isSyncingAll ? '同步中…' : '同步全部',
       icon: LucideIcons.refreshCw,

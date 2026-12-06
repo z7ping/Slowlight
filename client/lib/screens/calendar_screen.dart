@@ -1151,7 +1151,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (includeDateStrip) _dateStrip(),
-        if (SlowlightPlatformDensity.usesMobileTouchTargets &&
+        if (!partial && SlowlightPlatformDensity.usesMobileTouchTargets &&
             days.every((day) => _rangeCache.containsKey(_monthKey(day))) &&
             days.every((day) => _timelineRecords(day).isEmpty))
           Padding(
@@ -1161,10 +1161,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
             child: Text(
               _displayMode == CalendarDisplayMode.plan
-                  ? '当前日期暂无已排期的计划 · 点击时间格安排任务'
+                  ? '暂无已排期计划'
                   : _displayMode == CalendarDisplayMode.actual
                       ? '当前日期暂无已记录的事项'
-                      : '当前日期暂无事项 · 点击时间格安排任务',
+                      : '当前日期暂无事项',
               textAlign: TextAlign.center,
               style: SlowlightTypography.caption(context).copyWith(
                 color: colors.onSurfaceVariant,

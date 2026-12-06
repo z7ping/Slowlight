@@ -382,7 +382,7 @@ void main() {
     expect(find.text('暂无任务'), findsNWidgets(4));
     expect(find.text('任务分布'), findsNothing);
     expect(find.text('按优先级安排'), findsNothing);
-    expect(find.text('点击象限选中 · 长按任务移动'), findsOneWidget);
+    expect(find.text('点击象限选中 · 长按任务移动'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
