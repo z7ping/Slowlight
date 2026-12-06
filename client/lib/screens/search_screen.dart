@@ -489,7 +489,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                       : '已读取来源没有匹配结果',
                               subtitle: !_loading && !_error && _partialUnavailable.isEmpty
                                   ? '尝试更短的关键词。'
-                                  : null,
+                                  : '',
                             )
                           else ...[
                             if (_tasks.isNotEmpty) _taskGroup(),
