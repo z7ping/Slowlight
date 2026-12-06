@@ -19,9 +19,9 @@ import (
 
 // MigrationHandler 处理 dogfooding 阶段的本地数据合并预览。
 // 预览端点只比较数据，绝不写入用户数据；执行端点将在同一契约下实现。
-type MigrationHandler struct{ DB *gorm.DB }
+type MigrationHandler struct { DB *gorm.DB; hierarchyEnabled bool }
 
-func NewMigrationHandler(db *gorm.DB) *MigrationHandler { return &MigrationHandler{DB: db} }
+func NewMigrationHandler(db *gorm.DB, hierarchy ...bool) *MigrationHandler { return &MigrationHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]} }
 
 type MigrationSnapshot struct {
 	SourceID       string             `json:"source_id"`
@@ -37,6 +37,7 @@ type MigrationSnapshot struct {
 	HabitLogs      []MigrationLog     `json:"habit_logs"`
 	Sessions       []MigrationSession `json:"sessions"`
 	RecordDomain *migrationRecordDomain `json:"record_domain,omitempty"`
+	TaskHierarchy *migrationTaskHierarchy `json:"task_hierarchy,omitempty"`
 }
 // UnmarshalJSON rejects unsupported top-level snapshot fields before preview,
 // execution or receipt lookup. Keep legacy nested row decoding: habit goal
@@ -53,7 +54,7 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	for key := range fields {
 		switch strings.ToLower(key) {
 		case "source_id", "conflict_policy", "conflict_choices", "preview_version",
-			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain":
+			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain", "task_hierarchy":
 		default:
 			return errors.New("unsupported migration snapshot field")
 		}
@@ -68,10 +69,13 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 		if strings.EqualFold(key,"record_domain") && s.RecordDomain == nil { return errRecordInput }
 	}
 	if s.RecordDomain != nil && s.SourceID == "" { return errRecordInput }
+	if err := s.TaskHierarchy.validate(*s); err != nil { return err }
 	return s.RecordDomain.validate(*s)
 }
 
 type MigrationSubtask struct {
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
 	LocalID     uint   `json:"id"`
 	TaskID      uint   `json:"task_id"`
 	Title       string `json:"title"`
@@ -128,6 +132,9 @@ type MigrationGoalRevision struct {
 }
 
 type MigrationTask struct {
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	RelatedQuestID *uint `json:"related_quest_id,omitempty"`
 	LocalID         uint   `json:"id"`
 	ListID          uint   `json:"list_id"`
 	Title           string `json:"title"`
@@ -256,6 +263,10 @@ func (h *MigrationHandler) PreviewMigration(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "迁移数据格式无效"})
 		return
 	}
+	if snapshot.TaskHierarchy != nil && !h.hierarchyEnabled {
+		c.JSON(http.StatusConflict, gin.H{"error": "云端父子任务协议尚未启用，已保留本地数据", "can_execute": false})
+		return
+	}
 	conflicts, collectErr := h.collectMigrationConflicts(userID, snapshot)
 	if collectErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "云端冲突读取失败，请稍后重试"})
@@ -281,6 +292,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 	var snapshot MigrationSnapshot
 	if err := c.ShouldBindJSON(&snapshot); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "迁移数据格式无效"})
+		return
+	}
+	if snapshot.TaskHierarchy != nil && !h.hierarchyEnabled {
+		c.JSON(http.StatusConflict, gin.H{"error": "云端父子任务协议尚未启用，已保留本地数据", "can_execute": false})
 		return
 	}
 	snapshotJSON, err := json.Marshal(snapshot)
@@ -553,12 +568,17 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
             }
 			habitIDs[item.LocalID] = row.ID
 		}
+		if h.hierarchyEnabled {
+			var locked model.User
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, userID).Error; err != nil { return err }
+		}
 		for _, item := range snapshot.Tasks {
 			listID := listIDs[item.ListID]
 			if listID == 0 || strings.TrimSpace(item.Title) == "" {
 				continue
 			}
 			row := model.Task{UserID: userID, ListID: listID, Title: item.Title, Description: item.Description, Priority: item.Priority, IsCompleted: item.IsCompleted, SortOrder: item.SortOrder, RepeatType: item.RepeatType, RepeatInterval: item.RepeatInterval, RepeatDays: item.RepeatDays, TaskType: item.TaskType, MoodBefore: item.MoodBefore, MoodAfter: item.MoodAfter, IsMilestone: item.IsMilestone, ObsidianLink: item.ObsidianLink, OutputLevel: item.OutputLevel}
+			if err := applyMigrationTaskTimes(&row, item.CreatedAt, item.UpdatedAt); err != nil { return err }
 			row.DueDate = migrationFlexibleTime(item.DueDate)
 			row.ReminderAt = migrationFlexibleTime(item.ReminderAt)
 			row.ReminderAdvanceMinutes = item.ReminderAdvance
@@ -597,16 +617,27 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			}
 			taskIDs[item.LocalID] = row.ID
 		}
+		if snapshot.TaskHierarchy != nil {
+			if err := importTaskHierarchy(tx, userID, snapshot, taskIDs, subtaskIDs); err != nil { return err }
+		}
 		for _, item := range snapshot.Subtasks {
 			taskID := taskIDs[item.TaskID]
 			if taskID == 0 || strings.TrimSpace(item.Title) == "" {
 				continue
 			}
-			row := model.Subtask{TaskID: taskID, Title: item.Title, IsCompleted: item.IsCompleted, SortOrder: item.SortOrder}
-			if err := tx.Create(&row).Error; err != nil {
-				return err
+			if h.hierarchyEnabled {
+				parent, err := loadHierarchyTask(tx, userID, taskID)
+				if err != nil { return err }
+				row := model.Task{UserID: userID, ListID: parent.ListID, Title: item.Title,
+					IsCompleted: item.IsCompleted, SortOrder: item.SortOrder, RepeatType: "none"}
+				if err := applyMigrationTaskTimes(&row, item.CreatedAt, item.UpdatedAt); err != nil { return err }
+				if err := createHierarchyTask(tx, &row, &parent.ID); err != nil { return err }
+				subtaskIDs[item.LocalID] = *row.LegacySubtaskID
+			} else {
+				row := model.Subtask{TaskID: taskID, Title: item.Title, IsCompleted: item.IsCompleted, SortOrder: item.SortOrder}
+				if err := tx.Create(&row).Error; err != nil { return err }
+				subtaskIDs[item.LocalID] = row.ID
 			}
-			subtaskIDs[item.LocalID] = row.ID
 		}
 		for _, item := range snapshot.HabitLogs {
 			habitID := habitIDs[item.HabitID]

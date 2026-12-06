@@ -499,9 +499,8 @@ class TaskApi {
       body: json.encode({
         'is_completed': completed,
         'expected_completed': expectedCompleted,
-        if (expectedCompletedAt != null)
-          'expected_completed_at':
-              expectedCompletedAt.toUtc().toIso8601String(),
+        if (expectedCompleted)
+          'expected_completed_at': expectedCompletedAt?.toUtc().toIso8601String(),
       }),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {

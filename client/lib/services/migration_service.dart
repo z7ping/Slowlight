@@ -401,16 +401,18 @@ class MigrationService {
       final tags = await txn.query('tags', orderBy: 'id ASC');
       final systemTags = await txn.query('system_tags', orderBy: 'id ASC');
       final habits = await txn.query('habits', where: 'deleted_at IS NULL', orderBy: 'id ASC');
-      // The legacy import schema has no parent relation or alias namespace.
-      // Do not flatten or double-import converted children as ordinary tasks.
-      final mapped = await txn.query('tasks', columns: ['id'],
-          where: 'parent_task_id IS NOT NULL OR legacy_subtask_id IS NOT NULL',
-          limit: 1);
-      if (mapped.isNotEmpty) {
-        throw StateError('当前迁移协议尚不支持父子任务，请保留本地数据');
-      }
       final tasks = await txn.query('tasks', where: 'deleted_at IS NULL', orderBy: 'id ASC');
-      final subtasks = await txn.query('subtasks', orderBy: 'id ASC');
+      final hierarchy = [
+        for (final row in tasks)
+          if (row['parent_task_id'] != null || row['legacy_subtask_id'] != null)
+            {'task_id': row['id'], 'parent_task_id': row['parent_task_id'],
+             'legacy_subtask_id': row['legacy_subtask_id']},
+      ];
+      final subtasks = await txn.rawQuery('''
+        SELECT s.* FROM subtasks s WHERE NOT EXISTS
+          (SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)
+        ORDER BY s.id ASC
+      ''');
       final taskTags = await txn.query('task_tags', orderBy: 'task_id ASC, tag_id ASC');
       final habitLogs = await txn.query('habit_logs', orderBy: 'id ASC');
       final goalRevisions = await txn.query('habit_goal_revisions',
@@ -432,6 +434,8 @@ class MigrationService {
           goalRevisions.where((revision) => revision['habit_id'] == row['id'])
               .toList(growable: false),
         )).toList(),
+        if (hierarchy.isNotEmpty)
+          'task_hierarchy': {'version': 1, 'links': hierarchy},
         'tasks': tasks
             .map((row) => _task(
                 row,
@@ -439,9 +443,10 @@ class MigrationService {
                     .where((link) => link['task_id'] == row['id'])
                     .map((link) => link['tag_id'])
                     .whereType<int>()
-                    .toList()))
+                    .toList(), hierarchy: hierarchy.isNotEmpty))
             .toList(),
-        'subtasks': subtasks.map(_subtask).toList(),
+        'subtasks': subtasks.map((row) =>
+            _subtask(row, hierarchy: hierarchy.isNotEmpty)).toList(),
         'habit_logs': habitLogs.map(_log).toList(),
         'sessions': sessions.map(_session).toList(),
         if (recordDomain != null) 'record_domain': recordDomain,
@@ -491,7 +496,12 @@ class MigrationService {
         'system_tag_id': row['system_tag_id'],
       };
 
-  Map<String, dynamic> _task(Map<String, Object?> row, List<int> tagIds) => {
+  Map<String, dynamic> _task(Map<String, Object?> row, List<int> tagIds,
+      {bool hierarchy = false}) => {
+        if (hierarchy) ...{
+          'created_at': row['created_at'], 'updated_at': row['updated_at'],
+          'related_quest_id': row['related_quest_id'],
+        },
         'id': row['id'],
         'list_id': row['list_id'],
         'title': row['title'],
@@ -530,7 +540,9 @@ class MigrationService {
         'note': row['note'],
       };
 
-  Map<String, dynamic> _subtask(Map<String, Object?> row) => {
+  Map<String, dynamic> _subtask(Map<String, Object?> row,
+      {bool hierarchy = false}) => {
+        if (hierarchy) ...{'created_at': row['created_at'], 'updated_at': row['updated_at']},
         'id': row['id'],
         'task_id': row['task_id'],
         'title': row['title'],

@@ -55,6 +55,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   bool _createOpen = false;
   int? _revealedTaskId;
   final Set<int> _pendingTaskIds = <int>{};
+  final Set<int> _expandedTaskIds = <int>{};
   final ScrollController _mobileScrollController = ScrollController();
   final Map<int, double> _mobileFilterOffsets = {};
   DataService get _dataService => widget.dataService ?? DataService();
@@ -204,12 +205,31 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     await _loadLists(_loadVersion);
   }
 
-  List<Task> get _visible => switch (_segment) {
-    1 => _all.where((task) => task.parentTaskId == null ||
-        !_all.any((parent) => parent.id == task.parentTaskId)).toList(),
-    2 => _completed,
-    _ => _today,
-  };
+  List<Task> get _visible {
+    if (_segment == 2) return _completed;
+    if (_segment != 1) return _today;
+    final ids = _all.map((task) => task.id).toSet();
+    final children = <int, List<Task>>{};
+    final roots = <Task>[];
+    for (final task in _all) {
+      final parent = task.parentTaskId;
+      if (parent != null && ids.contains(parent)) {
+        children.putIfAbsent(parent, () => []).add(task);
+      } else {
+        roots.add(task);
+      }
+    }
+    return [
+      for (final task in roots) ...[
+        task,
+        if (_expandedTaskIds.contains(task.id))
+          ...(children[task.id] ?? <Task>[])..sort((a, b) {
+            final rank = a.sortOrder.compareTo(b.sortOrder);
+            return rank == 0 ? a.id.compareTo(b.id) : rank;
+          }),
+      ],
+    ];
+  }
 
   Widget _card({required Widget child, EdgeInsetsGeometry? padding}) {
     return FxCard(
@@ -1229,7 +1249,17 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 borderRadius: SlowlightRadius.pill,
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               ),
-            if (compactMobile)
+            if (_segment == 1 && task.hasHierarchyRelation &&
+                task.parentTaskId == null && task.subtaskCount > 0)
+              FxIconButton(
+                icon: _expandedTaskIds.contains(task.id)
+                    ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                tooltip: _expandedTaskIds.contains(task.id) ? '收起子任务' : '展开子任务',
+                onPressed: () => setState(() {
+                  if (!_expandedTaskIds.add(task.id)) _expandedTaskIds.remove(task.id);
+                }),
+              )
+            else if (compactMobile)
               Icon(
                 LucideIcons.chevronRight,
                 size: SlowlightIconSize.sm,
