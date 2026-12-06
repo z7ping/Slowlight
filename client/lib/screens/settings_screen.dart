@@ -231,17 +231,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _aiLoadError = null;
     });
     try {
-      final ai = await (widget.aiConfigLoader?.call() ?? _aiStore.load());
-      final key = widget.aiConfigLoader == null
-          ? await _aiStore.loadApiKey(ai.provider)
+      final snapshot = widget.aiConfigLoader == null
+          ? await _aiStore.loadActiveRequest(includeDisabledKey: true)
           : null;
-      final catalog = widget.aiConfigLoader == null
-          ? await _aiStore.loadCatalog() : null;
+      final ai = snapshot?.config ?? await widget.aiConfigLoader!();
       if (!mounted || version != _aiLoadVersion) return;
       setState(() {
         _ai = ai;
-        _hasKey = key?.isNotEmpty == true;
-        _aiNoActive = catalog != null && catalog.active == null;
+        _hasKey = snapshot?.apiKey.isNotEmpty == true;
+        _aiNoActive = snapshot != null && !snapshot.hasActive;
         _aiKeyChecked = widget.aiConfigLoader == null;
         _loadingAi = false;
       });
