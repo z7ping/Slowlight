@@ -163,4 +163,41 @@ void main() {
         CloudTaskHierarchyProjection.validateNewChild(db, 9, 3, 'none'),
         throwsStateError);
   });
+
+  test('已有子任务属性与排序同步使用父任务远端身份，禁止跨清单和重复', () async {
+    await db.update('tasks', {'parent_task_id': 7}, where: 'id = 9');
+    await CloudTaskHierarchyProjection.requireChildMetadataSafe(
+        db, 9, 3, 'none', forEdit: true);
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 9, 'operation': 'update',
+    });
+    expect(await CloudTaskHierarchyProjection.resolveParentForMetadata(db, 9), 101);
+    for (final target in [(4, 'none'), (3, 'daily')]) {
+      await expectLater(CloudTaskHierarchyProjection.requireChildMetadataSafe(
+          db, 9, target.$1, target.$2, forEdit: true), throwsStateError);
+    }
+    await db.update('sync_queue', {'last_error': '写入已发起，结果尚未确认'},
+        where: 'entity_local_id = 9');
+    await expectLater(CloudTaskHierarchyProjection.requireChildMetadataSafe(
+        db, 9, 3, 'none', forEdit: true), throwsStateError);
+    // The in-flight same-account retry still uses the existing queue CAS.
+    expect(await CloudTaskHierarchyProjection.resolveParentForMetadata(db, 9), 101);
+    await db.update('tasks', {'sync_status': 'conflict'}, where: 'id = 9');
+    await expectLater(
+        CloudTaskHierarchyProjection.resolveParentForMetadata(db, 9),
+        throwsStateError);
+  });
+
+  test('未发出的子任务创建允许修改属性，发送后保留原始回执证据', () async {
+    await db.update('tasks', {'parent_task_id': 7}, where: 'id = 101');
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 101, 'operation': 'create',
+    });
+    await CloudTaskHierarchyProjection.requireChildMetadataSafe(
+        db, 101, 3, 'none', forEdit: true);
+    await db.update('sync_queue', {'last_error': '写入已发起，结果尚未确认'},
+        where: 'entity_local_id = 101');
+    await expectLater(CloudTaskHierarchyProjection.requireChildMetadataSafe(
+        db, 101, 3, 'none', forEdit: true), throwsStateError);
+  });
 }

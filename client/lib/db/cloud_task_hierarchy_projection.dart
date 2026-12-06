@@ -147,6 +147,55 @@ class CloudTaskHierarchyProjection {
     return remoteId;
   }
 
+  /// Metadata edits do not change parent membership. A pending create may
+  /// be edited only before its first dispatch; an ambiguous write must not
+  /// be overwritten by a new ordinary queue revision.
+  static Future<void> requireChildMetadataSafe(DatabaseExecutor db,
+      int localId, int listLocalId, String repeatType,
+      {required bool forEdit}) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    final child = await _liveTask(db, localId);
+    final parentId = child['parent_task_id'] as int?;
+    if (parentId == null || parentId == localId ||
+        child['list_id'] != listLocalId || _repeats(repeatType) ||
+        child['sync_status'] == 'conflict') {
+      throw StateError('子任务属性修改不能变更父关系、清单或重复规则');
+    }
+    await validateNewChild(db, parentId, listLocalId, repeatType);
+    final descendants = await db.query('tasks', columns: ['id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [localId], limit: 1);
+    if (descendants.isNotEmpty) throw StateError('不支持多级子任务');
+    final queue = await _queue(db, localId);
+    final remoteId = child['server_id'] as int?;
+    if (remoteId == null || remoteId <= 0) {
+      if (!forEdit || queue.length != 1 ||
+          queue.single['operation'] != 'create' ||
+          (queue.single['last_error'] as String? ?? '').isNotEmpty) {
+        throw StateError('子任务创建尚未确认');
+      }
+    } else if (queue.any((row) =>
+        row['operation'] != 'update' ||
+        ((row['last_error'] as String? ?? '').isNotEmpty &&
+         (forEdit || !(row['last_error'] as String).startsWith(
+             '写入已发起，结果尚未确认'))))) {
+      throw StateError('子任务已有待确认修改');
+    }
+  }
+
+  static Future<int> resolveParentForMetadata(
+      DatabaseExecutor db, int localId) async {
+    final child = await _liveTask(db, localId);
+    await requireChildMetadataSafe(db, localId, child['list_id'] as int,
+        child['repeat_type'] as String? ?? 'none', forEdit: false);
+    final parent = await _liveTask(db, child['parent_task_id'] as int);
+    final remoteId = parent['server_id'] as int?;
+    if (remoteId == null || remoteId <= 0) {
+      throw StateError('等待父任务同步确认');
+    }
+    return remoteId;
+  }
+
   /// Called inside the same transaction as the first-pass row upsert.
   /// Missing or dirty identities abort instead of silently unlinking a child.
   static Future<void> applySnapshot(DatabaseExecutor db, List<Task> items,
