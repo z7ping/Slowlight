@@ -42,7 +42,6 @@ class _FeishuScreenState extends State<FeishuScreen> {
   String? _calendarReadError;
   bool _showSecret = false;
   bool _editingConfiguration = false;
-  bool _guideExpanded = false;
   bool _confirmingExit = false;
   bool _exitApproved = false;
   String _savedAppId = '';
