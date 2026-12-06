@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
 import '../db/cloud_task_hierarchy_projection.dart';
+import 'cloud_task_hierarchy_intent.dart';
 import '../models/habit_occurrence.dart';
 import '../models/tag.dart';
 import '../models/task.dart';
@@ -935,11 +936,37 @@ class SyncService extends ChangeNotifier {
     // Child creates reuse the ordinary queue checkpoint, but require a
     // confirmed parent identity before any request can be dispatched.
     if (op == 'delete') {
-      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
-    }
-    if (op == 'delete') {
+      final data = queuePayload == null ? null : jsonDecode(queuePayload);
+      final expectedParent = data is Map ? data['hierarchy_delete_parent'] : null;
+      if (expectedParent == null) {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      } else {
+        if (expectedParent is! int || expectedParent <= 0 ||
+            queuedServerId == null || queuedServerId <= 0) {
+          throw StateError('子任务删除快照无效');
+        }
+        final rows = await db.query('tasks', where: 'id = ?', whereArgs: [localId]);
+        final parentLocal = data['hierarchy_delete_parent_local'];
+        if (rows.length != 1 || rows.single['server_id'] != queuedServerId ||
+            rows.single['deleted_at'] == null ||
+            rows.single['parent_task_id'] != parentLocal || parentLocal is! int) {
+          throw StateError('子任务删除快照已变化');
+        }
+        await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+        final parentRows = await db.query('tasks', where: 'id = ? AND deleted_at IS NULL',
+            whereArgs: [parentLocal]);
+        if (parentRows.length != 1 || parentRows.single['server_id'] != expectedParent) {
+          throw StateError('父任务身份已变化');
+        }
+        final remote = await TaskApi.getTask(queuedServerId, expectedAccountId: accountId);
+        if (remote.id != queuedServerId || !remote.hasHierarchyRelation ||
+            remote.parentTaskId != expectedParent) {
+          throw StateError('云端子任务关系已变化，拒绝删除');
+        }
+      }
       if (queuedServerId != null && queuedServerId > 0) {
-        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
+        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId,
+            expectedParentTaskId: expectedParent as int?, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
@@ -1044,7 +1071,13 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
     int? preservedParent;
+    final queuedData = queuePayload == null ? null : jsonDecode(queuePayload);
+    final preserveRoot = queuedData is Map && queuedData['hierarchy_root'] == true;
     final rank = CloudTaskHierarchyProjection.decodeRankPayload(queuePayload);
+    if (preserveRoot && (parentLocalId != null ||
+        queuedData['list_local_id'] != row['list_id'])) {
+      throw StateError('父任务离线修改快照已变化');
+    }
     if (rank != null && (parentLocalId == null ||
         rank.target != row['sort_order'])) {
       throw StateError('子任务排序意图与本地记录不一致');
@@ -1060,6 +1093,18 @@ class SyncService extends ChangeNotifier {
           (rank != null && remote.sortOrder != rank.expected)) {
         throw StateError('云端父子关系已变化或协议未启用，请核对后重试');
       }
+    } else if (preserveRoot) {
+      if (row['server_id'] != sid ||
+          !await CloudTaskHierarchyProjection.requireRootMetadataSafe(
+              db, localId, row['list_id'] as int, row['repeat_type'] as String? ?? 'none',
+              forEdit: false)) {
+        throw StateError('父任务范围已变化');
+      }
+      final remote = await TaskApi.getTask(sid, expectedAccountId: accountId);
+      if (!remote.hasHierarchyRelation || remote.id != sid ||
+          remote.parentTaskId != null || remote.listId != listId || remote.isRepeat) {
+        throw StateError('云端父任务已变化，请刷新核对');
+      }
     } else {
       await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
     }
@@ -1073,6 +1118,15 @@ class SyncService extends ChangeNotifier {
             fresh['last_modified'] != row['last_modified']) {
           throw StateError('子任务身份或内容已变化，停止旧请求');
         }
+      } else if (preserveRoot) {
+        final fresh = await _row(db, 'tasks', localId);
+        if (fresh['server_id'] != sid ||
+            fresh['last_modified'] != row['last_modified'] ||
+            !await CloudTaskHierarchyProjection.requireRootMetadataSafe(
+              db, localId, row['list_id'] as int, row['repeat_type'] as String? ?? 'none',
+              forEdit: false)) {
+          throw StateError('父任务内容已变化，停止旧请求');
+        }
       } else {
         await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
       }
@@ -1082,6 +1136,7 @@ class SyncService extends ChangeNotifier {
       expectedAccountId: accountId, beforeSend: checkUpdateBeforeSend,
       taskId: sid,
       preserveParentTaskId: preservedParent,
+      preserveRoot: preserveRoot,
       sortOrder: rank?.target,
       expectedSortOrder: rank?.expected,
       listId: listId,
