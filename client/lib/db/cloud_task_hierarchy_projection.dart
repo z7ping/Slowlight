@@ -62,6 +62,91 @@ class CloudTaskHierarchyProjection {
     }
   }
 
+  static bool _repeats(Object? value) =>
+      !const [null, '', 'none'].contains(value);
+
+  static Future<Map<String, Object?>> _liveTask(
+      DatabaseExecutor db, int id) async {
+    final rows = await db.query('tasks',
+        where: 'id = ? AND deleted_at IS NULL', whereArgs: [id], limit: 1);
+    if (rows.length != 1) throw StateError('父子任务已不存在');
+    return rows.single;
+  }
+
+  static Future<List<Map<String, Object?>>> _queue(
+      DatabaseExecutor db, int id) => db.query('sync_queue',
+        where: "entity_type = 'tasks' AND entity_local_id = ?",
+        whereArgs: [id]);
+
+  /// The parent may still be an offline root create. Its local ID is durable
+  /// across assignment of a server ID; never use -localId as a remote ID.
+  static Future<void> validateNewChild(DatabaseExecutor db, int parentLocalId,
+      int listLocalId, String repeatType) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, parentLocalId);
+    final parent = await _liveTask(db, parentLocalId);
+    if (parent['parent_task_id'] != null ||
+        parent['list_id'] != listLocalId ||
+        _repeats(parent['repeat_type']) || _repeats(repeatType)) {
+      throw StateError('父子任务须同清单、一级且不重复');
+    }
+    final queue = await _queue(db, parentLocalId);
+    if (parent['server_id'] == null) {
+      if (parent['sync_status'] != 'pending' || queue.length != 1 ||
+          queue.single['operation'] != 'create' ||
+          (queue.single['last_error'] as String? ?? '').isNotEmpty) {
+        throw StateError('父任务创建状态尚未确认');
+      }
+    } else if (parent['sync_status'] != 'synced' || queue.isNotEmpty) {
+      throw StateError('父任务仍有待确认修改');
+    }
+  }
+
+  /// An unsynced root may have queued child creates. Do not deadlock the
+  /// root behind its own dependents. Already-synced children are not allowed
+  /// through the legacy root-create path.
+  static Future<void> requireRootCreateSafe(
+      DatabaseExecutor db, int localId) async {
+    if (!await _hasHierarchyColumns(db)) return;
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    final root = await _liveTask(db, localId);
+    if (root['parent_task_id'] != null) {
+      throw StateError('不能把子任务上传为普通任务');
+    }
+    final children = await db.query('tasks',
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [localId]);
+    for (final child in children) {
+      final queue = await _queue(db, child['id'] as int);
+      if (child['server_id'] != null || child['list_id'] != root['list_id'] ||
+          _repeats(root['repeat_type']) || _repeats(child['repeat_type']) ||
+          queue.length != 1 || queue.single['operation'] != 'create') {
+        throw StateError('父任务存在未确认的子任务依赖');
+      }
+    }
+  }
+
+  static Future<int> resolveParentForCreate(
+      DatabaseExecutor db, int localId) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    final child = await _liveTask(db, localId);
+    final parentLocalId = child['parent_task_id'] as int?;
+    if (parentLocalId == null || parentLocalId == localId) {
+      throw StateError('子任务父关系无效');
+    }
+    await validateNewChild(db, parentLocalId,
+        child['list_id'] as int, child['repeat_type'] as String? ?? 'none');
+    final descendants = await db.query('tasks', columns: ['id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [localId], limit: 1);
+    final parent = await _liveTask(db, parentLocalId);
+    final remoteId = parent['server_id'] as int?;
+    if (descendants.isNotEmpty || remoteId == null || remoteId <= 0 ||
+        parent['sync_status'] != 'synced') {
+      throw StateError('等待父任务同步确认');
+    }
+    return remoteId;
+  }
+
   /// Called inside the same transaction as the first-pass row upsert.
   /// Missing or dirty identities abort instead of silently unlinking a child.
   static Future<void> applySnapshot(DatabaseExecutor db, List<Task> items,

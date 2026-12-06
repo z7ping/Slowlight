@@ -19,12 +19,18 @@ void main() {
         CREATE TABLE tasks (
           id INTEGER PRIMARY KEY, server_id INTEGER UNIQUE, list_id INTEGER,
           parent_task_id INTEGER, sync_status TEXT DEFAULT 'synced',
-          deleted_at TEXT
+          repeat_type TEXT DEFAULT 'none', deleted_at TEXT
         )
       ''');
       await db.execute('''
         CREATE TABLE sync_intents (
-          entity_type TEXT, entity_local_id INTEGER, intent TEXT
+          entity_type TEXT, entity_local_id INTEGER, intent TEXT, value TEXT
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE sync_queue (
+          id INTEGER PRIMARY KEY, entity_type TEXT, entity_local_id INTEGER,
+          operation TEXT, last_error TEXT DEFAULT ''
         )
       ''');
     });
@@ -109,5 +115,52 @@ void main() {
     expect(row['list_id'], 3);
     expect(row['parent_task_id'], isNull);
     expect(await db.query('sync_intents'), hasLength(1));
+  });
+
+  test('离线父子创建：本地身份保持稳定，父任务确认后才允许子任务上传', () async {
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 101, 'operation': 'create',
+    });
+    await CloudTaskHierarchyProjection.validateNewChild(db, 101, 3, 'none');
+    await db.insert('tasks', {
+      'id': 102, 'list_id': 3, 'parent_task_id': 101, 'sync_status': 'pending',
+    });
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 102, 'operation': 'create',
+    });
+    await CloudTaskHierarchyProjection.requireRootCreateSafe(db, 101);
+    await expectLater(
+        CloudTaskHierarchyProjection.resolveParentForCreate(db, 102),
+        throwsStateError);
+    await db.transaction((txn) async {
+      await txn.update('tasks', {'server_id': 901, 'sync_status': 'synced'},
+          where: 'id = 101');
+      await txn.delete('sync_queue', where: 'entity_local_id = 101');
+    });
+    expect(await CloudTaskHierarchyProjection.resolveParentForCreate(db, 102), 901);
+    expect((await db.query('tasks', where: 'id = 102')).single['parent_task_id'], 101);
+    await expectLater(
+        CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, 101),
+        throwsStateError);
+  });
+
+  test('父任务回执未知、跨清单、重复与多级子任务均不可继续创建', () async {
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 101, 'operation': 'create',
+      'last_error': '写入已发起，结果尚未确认',
+    });
+    await expectLater(
+        CloudTaskHierarchyProjection.validateNewChild(db, 101, 3, 'none'),
+        throwsStateError);
+    await expectLater(
+        CloudTaskHierarchyProjection.validateNewChild(db, 7, 4, 'none'),
+        throwsStateError);
+    await expectLater(
+        CloudTaskHierarchyProjection.validateNewChild(db, 7, 3, 'daily'),
+        throwsStateError);
+    await db.update('tasks', {'parent_task_id': 7}, where: 'id = 9');
+    await expectLater(
+        CloudTaskHierarchyProjection.validateNewChild(db, 9, 3, 'none'),
+        throwsStateError);
   });
 }
