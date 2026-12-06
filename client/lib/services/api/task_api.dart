@@ -237,6 +237,9 @@ class TaskApi {
     required int taskId,
     required int listId,
     required String title,
+    int? preserveParentTaskId,
+    int? sortOrder,
+    int? expectedSortOrder,
     String? description,
     String priority = 'none',
     DateTime? dueDate,
@@ -259,6 +262,15 @@ class TaskApi {
   }) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
+    }
+    if (preserveParentTaskId != null &&
+        (preserveParentTaskId <= 0 || expectedAccountId == null ||
+            !DataModeManager().isCloud)) {
+      throw StateError('子任务云端身份尚未确认');
+    }
+    if ((sortOrder == null) != (expectedSortOrder == null) ||
+        (sortOrder != null && preserveParentTaskId == null)) {
+      throw StateError('子任务排序缺少原父任务或原排序值');
     }
     if (DataModeManager().isLocal) {
       return _localTaskRepo.update(
@@ -292,6 +304,14 @@ class TaskApi {
     }
     final body = <String, dynamic>{
       'list_id': listId,
+      if (preserveParentTaskId != null) ...{
+        'parent_task_id': preserveParentTaskId,
+        'expected_parent_task_id': preserveParentTaskId,
+      },
+      if (sortOrder != null) ...{
+        'sort_order': sortOrder,
+        'expected_sort_order': expectedSortOrder,
+      },
       'title': title,
       'description': description,
       'priority': priority,
@@ -319,7 +339,15 @@ class TaskApi {
       body: json.encode(body),
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {
-      return Task.fromJson(json.decode(response.body));
+      final updated = Task.fromJson(json.decode(response.body));
+      if (preserveParentTaskId != null &&
+          (updated.id != taskId || !updated.hasHierarchyRelation ||
+           updated.parentTaskId != preserveParentTaskId ||
+           updated.listId != listId ||
+           (sortOrder != null && updated.sortOrder != sortOrder))) {
+        throw const FormatException('子任务修改回执未确认');
+      }
+      return updated;
     }
     throw TaskUpdateException.fromResponse(response);
   }

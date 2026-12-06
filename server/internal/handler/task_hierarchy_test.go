@@ -247,3 +247,53 @@ func TestHierarchyUnknownHistoricalCompletionUndo(t *testing.T) {
 		t.Fatalf("real completion damaged: %+v %v", current, err)
 	}
 }
+
+func TestHierarchyMetadataAndRankCAS(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	handler.hierarchyEnabled = true
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	child := model.Task{UserID: user.ID, ListID: list.ID, Title: "child", SortOrder: 4}
+	if err := withTaskHierarchyTx(db, user.ID, func(tx *gorm.DB) error {
+		return createHierarchyTask(tx, &child, &parent.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	router := newTaskRouter(handler, user.ID)
+	request := func(fields map[string]interface{}) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPut, "/tasks/"+itoa(child.ID), bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	fields := map[string]interface{}{
+		"parent_task_id": parent.ID, "expected_parent_task_id": parent.ID,
+		"sort_order": 0, "expected_sort_order": 4, "title": "changed",
+	}
+	if w := request(fields); w.Code != http.StatusOK {
+		t.Fatalf("metadata/rank: %d %s", w.Code, w.Body.String())
+	}
+	fields["title"] = "stale edit"
+	fields["sort_order"] = 8
+	if w := request(fields); w.Code != http.StatusConflict {
+		t.Fatalf("stale rank accepted: %d %s", w.Code, w.Body.String())
+	}
+	var current model.Task
+	if err := db.First(&current, child.ID).Error; err != nil || current.SortOrder != 0 ||
+		current.Title != "changed" || current.ParentTaskID == nil || *current.ParentTaskID != parent.ID {
+		t.Fatalf("stale rank changed metadata: %+v %v", current, err)
+	}
+	if w := request(map[string]interface{}{
+		"parent_task_id": parent.ID, "expected_parent_task_id": parent.ID, "title": "metadata only",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("metadata only: %d %s", w.Code, w.Body.String())
+	}
+	if err := db.First(&current, child.ID).Error; err != nil || current.SortOrder != 0 {
+		t.Fatalf("metadata overwrote rank: %+v %v", current, err)
+	}
+}
