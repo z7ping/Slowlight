@@ -196,6 +196,31 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('数据模式帮助默认隐藏并可主动查看', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: const SettingsScreen(initialSection: 'data'),
+    ));
+    await tester.pump();
+    final help = find.byKey(const ValueKey('settings.data.help'));
+    expect(help, findsOneWidget);
+    expect(find.textContaining('切换模式不会自动上传'), findsNothing);
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换模式不会自动上传'), findsOneWidget);
+    Navigator.of(tester.element(
+      find.textContaining('切换模式不会自动上传'),
+    )).pop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换模式不会自动上传'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('宽布局为内部双栏，分类切换不叠加页面路由', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     tester.view.physicalSize = const Size(1250, 850);
