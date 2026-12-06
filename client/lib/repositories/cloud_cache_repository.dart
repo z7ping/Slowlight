@@ -340,6 +340,10 @@ class CloudCacheRepository {
     final relatedLocalId = relatedQuestId == null
         ? null
         : await _localId(db, 'tasks', relatedQuestId);
+    final rankPayload = row['parent_task_id'] != null && serverId != null
+        ? await CloudTaskHierarchyProjection.rankPayloadForEdit(
+            db, localId, row['sort_order'] as int? ?? 0, sortOrder)
+        : null;
     final now = _now();
     await db.update(
       'tasks',
@@ -377,6 +381,7 @@ class CloudCacheRepository {
         entityLocalId: localId,
         entityServerId: serverId,
         operation: 'update',
+        payload: rankPayload,
       );
     }
     return taskByLocalId(db, localId);

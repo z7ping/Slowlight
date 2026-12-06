@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/task.dart';
@@ -176,11 +178,37 @@ class CloudTaskHierarchyProjection {
       }
     } else if (queue.any((row) =>
         row['operation'] != 'update' ||
-        ((row['last_error'] as String? ?? '').isNotEmpty &&
-         (forEdit || !(row['last_error'] as String).startsWith(
-             '写入已发起，结果尚未确认'))))) {
+        (forEdit && (row['last_error'] as String? ?? '').isNotEmpty))) {
       throw StateError('子任务已有待确认修改');
     }
+  }
+
+  /// Rank changes are explicit queue data, not an accidental side effect
+  /// of editing a title. Repeated unsent edits retain the first known rank.
+  static ({int expected, int target})? decodeRankPayload(String? payload) {
+    if (payload == null) return null;
+    final raw = jsonDecode(payload);
+    if (raw is! Map || !raw.containsKey('hierarchy_rank')) return null;
+    final rank = raw['hierarchy_rank'];
+    if (rank is! Map || rank['expected'] is! int || rank['target'] is! int) {
+      throw const FormatException('子任务排序意图无效');
+    }
+    return (expected: rank['expected'] as int, target: rank['target'] as int);
+  }
+
+  static Future<Map<String, dynamic>?> rankPayloadForEdit(
+      DatabaseExecutor db, int localId, int current, int? target) async {
+    final rows = await _queue(db, localId);
+    if (rows.length > 1) throw StateError('子任务存在重复同步队列');
+    final prior = rows.isEmpty ? null
+        : decodeRankPayload(rows.single['payload'] as String?);
+    if (prior != null && prior.target != current) {
+      throw StateError('子任务排序意图已变化');
+    }
+    final expected = prior?.expected ?? current;
+    final desired = target ?? current;
+    if (expected == desired) return null;
+    return {'hierarchy_rank': {'expected': expected, 'target': desired}};
   }
 
   static Future<int> resolveParentForMetadata(

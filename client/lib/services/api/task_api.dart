@@ -239,6 +239,7 @@ class TaskApi {
     required String title,
     int? preserveParentTaskId,
     int? sortOrder,
+    int? expectedSortOrder,
     String? description,
     String priority = 'none',
     DateTime? dueDate,
@@ -267,8 +268,9 @@ class TaskApi {
             !DataModeManager().isCloud)) {
       throw StateError('子任务云端身份尚未确认');
     }
-    if (sortOrder != null && preserveParentTaskId == null) {
-      throw StateError('子任务排序缺少原父任务身份');
+    if ((sortOrder == null) != (expectedSortOrder == null) ||
+        (sortOrder != null && preserveParentTaskId == null)) {
+      throw StateError('子任务排序缺少原父任务或原排序值');
     }
     if (DataModeManager().isLocal) {
       return _localTaskRepo.update(
@@ -306,7 +308,10 @@ class TaskApi {
         'parent_task_id': preserveParentTaskId,
         'expected_parent_task_id': preserveParentTaskId,
       },
-      if (sortOrder != null) 'sort_order': sortOrder,
+      if (sortOrder != null) ...{
+        'sort_order': sortOrder,
+        'expected_sort_order': expectedSortOrder,
+      },
       'title': title,
       'description': description,
       'priority': priority,

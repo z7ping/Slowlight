@@ -905,7 +905,8 @@ class SyncService extends ChangeNotifier {
     final serverId = item['entity_server_id'] as int?;
     switch (table) {
       case 'tasks':
-        return _pushTask(db, op, localId, serverId, accountId, generation, beforeSend);
+        return _pushTask(db, op, localId, serverId, accountId, generation,
+            beforeSend, queuePayload: item['payload'] as String?);
       case 'lists':
         return _pushList(db, op, localId, serverId, accountId, beforeSend);
       case 'tags':
@@ -928,8 +929,9 @@ class SyncService extends ChangeNotifier {
     int? queuedServerId,
     int accountId,
     int generation,
-    Future<void> Function() beforeSend,
-  ) async {
+    Future<void> Function() beforeSend, {
+    String? queuePayload,
+  }) async {
     // Child creates reuse the ordinary queue checkpoint, but require a
     // confirmed parent identity before any request can be dispatched.
     if (op == 'delete') {
@@ -1042,6 +1044,11 @@ class SyncService extends ChangeNotifier {
     final sid = queuedServerId ?? row['server_id'] as int?;
     if (sid == null || sid <= 0) throw StateError('Task has no server id');
     int? preservedParent;
+    final rank = CloudTaskHierarchyProjection.decodeRankPayload(queuePayload);
+    if (rank != null && (parentLocalId == null ||
+        rank.target != row['sort_order'])) {
+      throw StateError('子任务排序意图与本地记录不一致');
+    }
     if (parentLocalId != null) {
       if (row['server_id'] != sid) throw StateError('子任务身份已变化');
       final confirmedParent = await CloudTaskHierarchyProjection
@@ -1049,7 +1056,8 @@ class SyncService extends ChangeNotifier {
       preservedParent = confirmedParent;
       final remote = await TaskApi.getTask(sid, expectedAccountId: accountId);
       if (remote.id != sid || !remote.hasHierarchyRelation ||
-          remote.parentTaskId != confirmedParent || remote.listId != listId) {
+          remote.parentTaskId != confirmedParent || remote.listId != listId ||
+          (rank != null && remote.sortOrder != rank.expected)) {
         throw StateError('云端父子关系已变化或协议未启用，请核对后重试');
       }
     } else {
@@ -1074,7 +1082,8 @@ class SyncService extends ChangeNotifier {
       expectedAccountId: accountId, beforeSend: checkUpdateBeforeSend,
       taskId: sid,
       preserveParentTaskId: preservedParent,
-      sortOrder: preservedParent == null ? null : row['sort_order'] as int? ?? 0,
+      sortOrder: rank?.target,
+      expectedSortOrder: rank?.expected,
       listId: listId,
       title: row['title'] as String,
       description: row['description'] as String?,

@@ -282,7 +282,8 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 	if !h.hierarchyEnabled {
 		_, parentProvided := raw["parent_task_id"]
 		_, expectedProvided := raw["expected_parent_task_id"]
-		if parentProvided || expectedProvided {
+		_, rankProvided := raw["expected_sort_order"]
+		if parentProvided || expectedProvided || rankProvided {
 			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
 			return
 		}
@@ -389,7 +390,29 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "父任务变更须提供原关系与目标关系"})
 			return
 		}
+		var expectedRank *int
+		if rankJSON, provided := raw["expected_sort_order"]; provided {
+			if json.Unmarshal(rankJSON, &expectedRank) != nil || expectedRank == nil ||
+				!parentProvided || parent == nil || !sameHierarchyParent(parent, expected) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "排序变更须提供原排序及不变的父关系"})
+				return
+			}
+			if _, ok := updates["sort_order"]; !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "缺少目标排序"})
+				return
+			}
+		}
 		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			if expectedRank != nil {
+				current, err := loadHierarchyTask(tx, userID, task.ID)
+				if err != nil {
+					return err
+				}
+				if current.SortOrder != *expectedRank ||
+					!sameHierarchyParent(current.ParentTaskID, expected) {
+					return errTaskHierarchyConflict
+				}
+			}
 			var err error
 			task, err = updateHierarchyTask(tx, userID, task.ID, updates, parentProvided, parent, expected)
 			if err != nil {

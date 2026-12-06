@@ -30,7 +30,7 @@ void main() {
       await db.execute('''
         CREATE TABLE sync_queue (
           id INTEGER PRIMARY KEY, entity_type TEXT, entity_local_id INTEGER,
-          operation TEXT, last_error TEXT DEFAULT ''
+          operation TEXT, payload TEXT, last_error TEXT DEFAULT ''
         )
       ''');
     });
@@ -199,5 +199,24 @@ void main() {
         where: 'entity_local_id = 101');
     await expectLater(CloudTaskHierarchyProjection.requireChildMetadataSafe(
         db, 101, 3, 'none', forEdit: true), throwsStateError);
+  });
+
+  test('排序意图保留首次原值，普通属性编辑不引入排序写入', () async {
+    expect(await CloudTaskHierarchyProjection.rankPayloadForEdit(
+        db, 9, 4, null), isNull);
+    final first = await CloudTaskHierarchyProjection.rankPayloadForEdit(db, 9, 4, 0);
+    expect(first, {'hierarchy_rank': {'expected': 4, 'target': 0}});
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': 9, 'operation': 'update',
+      'payload': '{"hierarchy_rank":{"expected":4,"target":0}}',
+    });
+    expect(await CloudTaskHierarchyProjection.rankPayloadForEdit(
+        db, 9, 0, null), first);
+    expect(await CloudTaskHierarchyProjection.rankPayloadForEdit(
+        db, 9, 0, 8), {'hierarchy_rank': {'expected': 4, 'target': 8}});
+    expect(await CloudTaskHierarchyProjection.rankPayloadForEdit(
+        db, 9, 0, 4), isNull);
+    await expectLater(CloudTaskHierarchyProjection.rankPayloadForEdit(
+        db, 9, 9, 5), throwsStateError);
   });
 }
