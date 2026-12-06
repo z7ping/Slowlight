@@ -426,7 +426,12 @@ class TaskApi {
   }
 
   /// 删除任务
-  static Future<void> deleteTask(int taskId, {int? expectedAccountId, Future<void> Function()? beforeSend}) async {
+  static Future<void> deleteTask(int taskId, {int? expectedAccountId,
+      int? expectedParentTaskId, Future<void> Function()? beforeSend}) async {
+    if (expectedParentTaskId != null &&
+        (expectedParentTaskId <= 0 || expectedAccountId == null || !DataModeManager().isCloud)) {
+      throw StateError('子任务删除缺少确认身份');
+    }
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
@@ -437,8 +442,11 @@ class TaskApi {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
+    final uri = Uri.parse('${ApiService.baseUrl}/tasks/$taskId');
     final response = await HttpUtil.delete(
-      Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
+      expectedParentTaskId == null ? uri : uri.replace(queryParameters: {
+        'expected_parent_task_id': expectedParentTaskId.toString(),
+      }),
       headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode != 200) throw Exception('删除失败');

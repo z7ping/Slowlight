@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
 import '../db/cloud_task_hierarchy_projection.dart';
+import 'cloud_task_hierarchy_intent.dart';
 import '../models/habit_occurrence.dart';
 import '../models/tag.dart';
 import '../models/task.dart';
@@ -935,11 +936,37 @@ class SyncService extends ChangeNotifier {
     // Child creates reuse the ordinary queue checkpoint, but require a
     // confirmed parent identity before any request can be dispatched.
     if (op == 'delete') {
-      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
-    }
-    if (op == 'delete') {
+      final data = queuePayload == null ? null : jsonDecode(queuePayload);
+      final expectedParent = data is Map ? data['hierarchy_delete_parent'] : null;
+      if (expectedParent == null) {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      } else {
+        if (expectedParent is! int || expectedParent <= 0 ||
+            queuedServerId == null || queuedServerId <= 0) {
+          throw StateError('子任务删除快照无效');
+        }
+        final rows = await db.query('tasks', where: 'id = ?', whereArgs: [localId]);
+        final parentLocal = data['hierarchy_delete_parent_local'];
+        if (rows.length != 1 || rows.single['server_id'] != queuedServerId ||
+            rows.single['deleted_at'] == null ||
+            rows.single['parent_task_id'] != parentLocal || parentLocal is! int) {
+          throw StateError('子任务删除快照已变化');
+        }
+        await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+        final parentRows = await db.query('tasks', where: 'id = ? AND deleted_at IS NULL',
+            whereArgs: [parentLocal]);
+        if (parentRows.length != 1 || parentRows.single['server_id'] != expectedParent) {
+          throw StateError('父任务身份已变化');
+        }
+        final remote = await TaskApi.getTask(queuedServerId, expectedAccountId: accountId);
+        if (remote.id != queuedServerId || !remote.hasHierarchyRelation ||
+            remote.parentTaskId != expectedParent) {
+          throw StateError('云端子任务关系已变化，拒绝删除');
+        }
+      }
       if (queuedServerId != null && queuedServerId > 0) {
-        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId, beforeSend: beforeSend)
+        await TaskApi.deleteTask(queuedServerId, expectedAccountId: accountId,
+            expectedParentTaskId: expectedParent as int?, beforeSend: beforeSend)
             .timeout(const Duration(seconds: 10));
       }
       return;
