@@ -937,6 +937,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   );
 
   Widget _desktopContent() {
+    final visible = _visible;
     // Master prototype: one open task workspace, not two oversized cards.
     // Keep the existing Fx action bar, lazy list and shared task editor.
     return Padding(
@@ -956,12 +957,12 @@ class TaskToolScreenState extends State<TaskToolScreen> {
               children: [
                 Expanded(
                   flex: 9,
-                  child: _visible.isEmpty
+                  child: visible.isEmpty
                       ? _emptyState()
                       : ListView.builder(
-                          itemCount: _visible.length,
+                          itemCount: visible.length,
                           itemBuilder: (context, index) {
-                            final task = _visible[index];
+                            final task = visible[index];
                             return _taskRow(
                               task,
                               selected: _selectedTask?.id == task.id,

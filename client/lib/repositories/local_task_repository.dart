@@ -554,19 +554,23 @@ class LocalTaskRepository {
 
   Future<Subtask> toggleSubtask(int taskId, int subtaskId) async {
     final db = await _db.database;
-    final mapped = await db.query('tasks', where: 'legacy_subtask_id = ?',
-        whereArgs: [subtaskId], limit: 1);
-    if (mapped.isNotEmpty) {
-      final row = mapped.single;
-      if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
-        throw StateError('子任务关系已变化');
-      }
-      final completed = row['is_completed'] == 1;
-      await setTaskCompletion(row['id'] as int, completed: !completed,
-          expectedCompleted: completed,
-          expectedCompletedAt: DateTime.tryParse(row['completed_at']?.toString() ?? ''));
-    } else {
-      await db.transaction((txn) async {
+    await db.transaction((txn) async {
+      final mapped = await txn.query('tasks', where: 'legacy_subtask_id = ?',
+          whereArgs: [subtaskId], limit: 1);
+      if (mapped.isNotEmpty) {
+        final row = mapped.single;
+        if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
+          throw StateError('子任务关系已变化');
+        }
+        final completed = row['is_completed'] == 1;
+        final now = _nowUtc();
+        final changed = await txn.update('tasks', {
+          'is_completed': completed ? 0 : 1,
+          'completed_at': completed ? null : now, 'updated_at': now,
+        }, where: 'id = ? AND parent_task_id = ? AND deleted_at IS NULL',
+            whereArgs: [row['id'], taskId]);
+        if (changed != 1) throw StateError('子任务状态已变化');
+      } else {
         final rows = await txn.query('subtasks', where: 'id = ? AND task_id = ?',
             whereArgs: [subtaskId, taskId]);
         if (rows.isEmpty) throw StateError('子任务不存在');
@@ -574,25 +578,31 @@ class LocalTaskRepository {
         await txn.update('subtasks', {'is_completed': current['is_completed'] == 1 ? 0 : 1,
           'updated_at': _nowUtc()}, where: 'id = ? AND task_id = ?',
           whereArgs: [subtaskId, taskId]);
-      });
-    }
+      }
+    });
     return (await getSubtasks(taskId)).singleWhere((s) => s.id == subtaskId);
   }
 
   Future<void> deleteSubtask(int taskId, int subtaskId) async {
     final db = await _db.database;
-    final mapped = await db.query('tasks', where: 'legacy_subtask_id = ?',
-        whereArgs: [subtaskId], limit: 1);
-    if (mapped.isNotEmpty) {
-      final row = mapped.single;
-      if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
-        throw StateError('子任务关系已变化');
+    await db.transaction((txn) async {
+      final mapped = await txn.query('tasks', where: 'legacy_subtask_id = ?',
+          whereArgs: [subtaskId], limit: 1);
+      if (mapped.isNotEmpty) {
+        final row = mapped.single;
+        if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
+          throw StateError('子任务关系已变化');
+        }
+        final now = _nowUtc();
+        final changed = await txn.update('tasks', {'deleted_at': now, 'updated_at': now},
+            where: 'id = ? AND parent_task_id = ? AND deleted_at IS NULL',
+            whereArgs: [row['id'], taskId]);
+        if (changed != 1) throw StateError('子任务已变化');
+      } else {
+        await txn.delete('subtasks', where: 'id = ? AND task_id = ?',
+            whereArgs: [subtaskId, taskId]);
       }
-      await delete(row['id'] as int);
-      return;
-    }
-    await db.delete('subtasks', where: 'id = ? AND task_id = ?',
-        whereArgs: [subtaskId, taskId]);
+    });
   }
 
   Future<Map<String, int>> getSubtaskProgress(int taskId) async =>

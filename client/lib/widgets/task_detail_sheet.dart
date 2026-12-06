@@ -2060,70 +2060,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false, itemCount: children.length,
               onReorder: (from, to) => _moveChild(from, to > from ? to - 1 : to),
-              itemBuilder: (context, i) => ConstrainedBox(
-              key: ValueKey('task.child.${children[i].id}'),
-              constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
-              child: Row(children: [
-                if (widget.sidePanel && children.length > 1)
-                  ReorderableDragStartListener(index: i, enabled: writable,
-                    child: const Icon(LucideIcons.gripVertical, size: SlowlightIconSize.sm)),
-                FxCheckbox(value: children[i].isCompleted,
-                  onChanged: writable ? (_) {
-                    final child = children[i];
-                    _mutateHierarchy(() async {
-                      await repo.setTaskCompletion(child.id,
-                          completed: !child.isCompleted, expectedCompleted: child.isCompleted,
-                          expectedCompletedAt: child.completedAt);
-                    });
-                  } : null),
-                const SizedBox(width: SlowlightSpacing.xs),
-                Expanded(child: FxInkWell(onTap: writable ? () {
-                  if (!_canMutateHierarchy() || _childTitle.text.trim().isNotEmpty) return;
-                  setState(() => _nestedTask = children[i]);
-                } : null, child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
-                  child: Text(children[i].title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: textStyle.copyWith(decoration: children[i].isCompleted
-                          ? TextDecoration.lineThrough : null)),
-                ))),
-                FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移',
-                    onPressed: writable && i > 0 ? () => _moveChild(i, i - 1) : null),
-                FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移',
-                    onPressed: writable && i + 1 < children.length ? () => _moveChild(i, i + 1) : null),
-              ]),
-            ),
+              itemBuilder: (context, i) => _hierarchyChildRow(children, i),
             )
           else
             for (var i = 0; i < children.length; i++)
-              ConstrainedBox(
-              key: ValueKey('task.child.${children[i].id}'),
-              constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
-              child: Row(children: [
-                FxCheckbox(value: children[i].isCompleted,
-                  onChanged: writable ? (_) {
-                    final child = children[i];
-                    _mutateHierarchy(() async {
-                      await repo.setTaskCompletion(child.id,
-                          completed: !child.isCompleted, expectedCompleted: child.isCompleted,
-                          expectedCompletedAt: child.completedAt);
-                    });
-                  } : null),
-                const SizedBox(width: SlowlightSpacing.xs),
-                Expanded(child: FxInkWell(onTap: writable ? () {
-                  if (!_canMutateHierarchy() || _childTitle.text.trim().isNotEmpty) return;
-                  setState(() => _nestedTask = children[i]);
-                } : null, child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
-                  child: Text(children[i].title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: textStyle.copyWith(decoration: children[i].isCompleted
-                          ? TextDecoration.lineThrough : null)),
-                ))),
-                FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移',
-                    onPressed: writable && i > 0 ? () => _moveChild(i, i - 1) : null),
-                FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移',
-                    onPressed: writable && i + 1 < children.length ? () => _moveChild(i, i + 1) : null),
-              ]),
-            ),
+              _hierarchyChildRow(children, i),
           Row(children: [
             Expanded(child: FxInput(controller: _childTitle, enabled: writable,
                 placeholder: '添加子任务', style: textStyle,
@@ -2146,6 +2087,44 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                 child: Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
                     child: Text(parent.title, style: textStyle, maxLines: 1,
                         overflow: TextOverflow.ellipsis))),
+      ]),
+    );
+  }
+
+  Widget _hierarchyChildRow(List<Task> children, int i) {
+    final child = children[i];
+    final writable = _hierarchyWritable;
+    final textStyle = SlowlightTypography.componentSecondary(context);
+    return ConstrainedBox(
+      key: ValueKey('task.child.${child.id}'),
+      constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
+      child: Row(children: [
+        if (widget.sidePanel && children.length > 1)
+          ReorderableDragStartListener(index: i, enabled: writable,
+            child: const Icon(LucideIcons.gripVertical, size: SlowlightIconSize.sm)),
+        FxIconButton(
+          icon: child.isCompleted ? LucideIcons.circleCheck : LucideIcons.circle,
+          tooltip: child.isCompleted ? '恢复待办' : '完成子任务',
+          onPressed: writable ? () => _mutateHierarchy(() async {
+            await DataService().taskRepository.setTaskCompletion(child.id,
+                completed: !child.isCompleted, expectedCompleted: child.isCompleted,
+                expectedCompletedAt: child.completedAt);
+          }) : null,
+        ),
+        const SizedBox(width: SlowlightSpacing.xs),
+        Expanded(child: FxInkWell(onTap: writable ? () {
+          if (!_canMutateHierarchy() || _childTitle.text.trim().isNotEmpty) return;
+          setState(() => _nestedTask = child);
+        } : null, child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
+          child: Text(child.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: textStyle.copyWith(decoration: child.isCompleted
+                  ? TextDecoration.lineThrough : null)),
+        ))),
+        FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移',
+            onPressed: writable && i > 0 ? () => _moveChild(i, i - 1) : null),
+        FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移',
+            onPressed: writable && i + 1 < children.length ? () => _moveChild(i, i + 1) : null),
       ]),
     );
   }
