@@ -10,6 +10,7 @@ import '../repositories/reflection_repository.dart';
 import '../services/api/analytics_api.dart';
 import '../services/api/review_api.dart';
 import '../widgets/review/review_timeline_item.dart';
+import '../models/read_state.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 
@@ -55,12 +56,14 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
   bool _generatingAi = false;
   String? _loadError;
   String? _refreshError;
-  bool _outputStatsFailed = false;
-  bool _dailyTrendFailed = false;
+  final _outputRead = ReadState<Map<String, dynamic>>();
+  final _trendRead = ReadState<List<Map<String, dynamic>>>();
+  bool get _outputStatsFailed => _outputRead.error != null;
+  bool get _dailyTrendFailed => _trendRead.error != null;
   String? _aiReport;
   Map<String, dynamic> _review = {};
-  Map<String, dynamic> _outputStats = {};
-  List<Map<String, dynamic>> _dailyTrend = const [];
+  Map<String, dynamic> get _outputStats => _outputRead.value ?? const {};
+  List<Map<String, dynamic>> get _dailyTrend => _trendRead.value ?? const [];
   ReviewPeriodTimeline? _periodTimeline;
   bool _periodTimelineFailed = false;
   bool _periodTimelineLoading = false;
@@ -137,10 +140,8 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
         }
         // The new review starts a fresh evidence cohort. Old trend/output
         // belongs to the previous snapshot and must not be mixed into it.
-        _outputStats = {};
-        _dailyTrend = const [];
-        _outputStatsFailed = false;
-        _dailyTrendFailed = false;
+        _outputRead.reset();
+        _trendRead.reset();
         _periodTimeline = null;
         _periodTimelineFailed = false;
         _periodTimelineLoading = false;
@@ -291,22 +292,22 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
   }
 
   Future<void> _loadOutputStats(int version) async {
+    final revision = _outputRead.begin(version);
     try {
       final stats = await (widget.outputStatsLoader ??
           () => AnalyticsApi.getOutputStats(period: 'week'))();
       if (!mounted || version != _loadVersion) return;
       setState(() {
-        _outputStats = stats;
-        _outputStatsFailed = false;
+        _outputRead.complete(revision, stats);
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || version != _loadVersion) return;
-      // Last confirmed output stats remain available for display.
-      setState(() => _outputStatsFailed = true);
+      setState(() => _outputRead.fail(revision, error));
     }
   }
 
   Future<void> _loadDailyTrend(int version) async {
+    final revision = _trendRead.begin(version);
     try {
       final trend = await (widget.dailyTrendLoader ??
           () => AnalyticsApi.getDailyTrend(days: 7))();
@@ -321,12 +322,11 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
               return day.compareTo(start) >= 0 && day.compareTo(end) <= 0;
             }).toList(growable: false);
       setState(() {
-        _dailyTrend = thisWeek;
-        _dailyTrendFailed = false;
+        _trendRead.complete(revision, thisWeek);
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || version != _loadVersion) return;
-      setState(() => _dailyTrendFailed = true);
+      setState(() => _trendRead.fail(revision, error));
     }
   }
 
@@ -611,8 +611,8 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
         'facts': _review,
         'patterns': {
           'period': 'week',
-          if (!_outputStatsFailed) 'output_stats': _outputStats,
-          if (!_dailyTrendFailed) 'daily_trend': _dailyTrend,
+          if (_outputRead.phase == ReadPhase.ready) 'output_stats': _outputStats,
+          if (_trendRead.phase == ReadPhase.ready) 'daily_trend': _dailyTrend,
         },
       });
       if (!mounted || version != _loadVersion) return;
@@ -768,12 +768,17 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
                     ),
                   ],
                   const SizedBox(height: 14),
-                  if (!_hasBehaviorData)
+                  if (!_hasBehaviorData && _behaviorSourcesPending)
+                    const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline))
+                  else if (!_hasBehaviorData && _behaviorSourcesConfirmed)
                     const FxEmptyState(
                       icon: LucideIcons.chartNoAxesCombined,
                       title: '这一周还没有行为记录',
                       padding: EdgeInsets.symmetric(vertical: 24),
                     )
+                  else if (!_hasBehaviorData)
+                    Text('本周行为记录尚未核实',
+                      style: SlowlightTypography.caption(context))
                   else
                     LayoutBuilder(
                       builder: (context, constraints) {
@@ -852,6 +857,19 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
 
   bool get _hasTimeDistribution =>
       (_review['time_distribution'] as List? ?? const []).isNotEmpty;
+
+  bool get _behaviorSourcesPending =>
+      _trendRead.phase == ReadPhase.unread ||
+      _trendRead.loading ||
+      (_periodTimeline == null && !_periodTimelineFailed);
+
+  bool get _behaviorSourcesConfirmed =>
+      _trendRead.phase == ReadPhase.ready &&
+      _periodTimeline != null && !_periodTimelineFailed &&
+      !_periodTimeline!.hasMore &&
+      !_reviewRefreshing && _refreshError == null &&
+      const ['habit_checked', 'task_completed', 'focus_minutes']
+          .every((key) => _review[key] is num);
 
   bool get _hasBehaviorData {
     const keys = [

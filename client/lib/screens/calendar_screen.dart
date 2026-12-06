@@ -833,13 +833,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     _partialDataNotice(),
                   if (_loadFailed && _hasCurrentMonth)
                     _monthRefreshFailedNotice(),
-                  if (_loading && !_hasCurrentMonth)
-                    FxSkeletonGroup(child: FxSkeletonContent(
-                      kind: _viewMode == CalendarViewMode.month
-                          ? FxSkeletonPageKind.calendarMonth
-                          : FxSkeletonPageKind.calendarTime,
-                    ))
-                  else if (_loadFailed && !_hasCurrentMonth)
+                  if (_loading && !_hasCurrentMonth) ...[
+                    if (_viewMode == CalendarViewMode.month)
+                      CalendarMonthGrid(
+                        focusedMonth: _focused,
+                        selectedDate: _selected,
+                        records: const [],
+                        displayMode: _displayMode,
+                        loading: true,
+                        onSelectDate: _selectDate,
+                        onAddTask: _addTask,
+                        onOpenRecord: _openRecord,
+                        onShowMore: _showMore,
+                      )
+                    else _timeLoadingSkeleton(),
+                  ] else if (_loadFailed && !_hasCurrentMonth)
                     FxEmptyState(
                       icon: LucideIcons.triangleAlert,
                       title: '当前月份读取失败',
@@ -876,9 +884,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     ] else ...[
                       // The shared date header is part of the time grid.
                       if (_rangeLoading && !_hasVisibleRange)
-                        const FxSkeletonGroup(child: FxSkeletonContent(
-                          kind: FxSkeletonPageKind.calendarTime,
-                        ))
+                        _timeLoadingSkeleton()
                       else if (_rangeFailed && !_hasVisibleRange)
                         FxEmptyState(
                           icon: LucideIcons.triangleAlert,
@@ -937,9 +943,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
               child: _rangeLoading && !_hasVisibleRange
-                  ? const FxSkeletonGroup(child: FxSkeletonContent(
-                          kind: FxSkeletonPageKind.calendarTime,
-                        ))
+                  ? _timeLoadingSkeleton()
                   : _rangeFailed && !_hasVisibleRange
                       ? FxEmptyState(
                           icon: LucideIcons.triangleAlert,
@@ -1125,6 +1129,24 @@ class _CalendarScreenState extends State<CalendarScreen> {
       initialDueTime: TimeOfDay(hour: minute ~/ 60, minute: minute % 60),
       onChanged: _refresh,
     );
+  }
+
+  Widget _timeLoadingSkeleton() {
+    final days = _visibleDays();
+    return FxSkeletonGroup(child: Column(
+      children: [
+        for (var hour = 0; hour < 14; hour++)
+          SizedBox(height: _calendarHourHeight, child: Row(children: [
+            const SizedBox(width: _calendarAxisWidth,
+              child: FxSkeleton(width: 28, height: 10)),
+            for (final _ in days)
+              const Expanded(child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 2),
+                child: FxSkeleton(height: 28),
+              )),
+          ])),
+      ],
+    ));
   }
 
   Widget _timeGrid({bool includeDateStrip = true}) {

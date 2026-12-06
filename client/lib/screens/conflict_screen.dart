@@ -5,6 +5,7 @@ import '../models/task.dart';
 import '../services/api/task_api.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import '../models/read_state.dart';
 import '../ui/fx.dart';
 
 /// 同步冲突：明确并排展示“本地版本 / 服务端版本”，再由用户选择。
@@ -34,13 +35,13 @@ class ConflictScreen extends StatefulWidget {
 
 class _ConflictScreenState extends State<ConflictScreen> {
   final _sync = SyncService();
-  List<_ConflictPreview> _conflicts = const [];
-  bool _loading = true;
-  bool _hasLoaded = false;
-  bool _loadFailed = false;
-  int _loadVersion = 0;
+  final _read = ReadState<List<_ConflictPreview>>();
+  List<_ConflictPreview> get _conflicts => _read.value ?? const [];
+  bool get _loading => _read.phase == ReadPhase.initialLoading;
+  bool get _hasLoaded => _read.confirmed;
+  bool get _loadFailed => _read.error != null;
+  bool get _refreshing => _read.loading;
   bool _resolving = false;
-  bool _refreshing = false;
   bool _resolutionNeedsRecheck = false;
 
   @override
@@ -50,24 +51,16 @@ class _ConflictScreenState extends State<ConflictScreen> {
   }
 
   Future<void> _loadConflicts() async {
-    final version = ++_loadVersion;
-    if (mounted) {
-      setState(() {
-        _refreshing = true;
-        if (!_hasLoaded) _loading = true;
-      });
-    }
+    if (!mounted) return;
+    final version = _read.begin('conflicts');
+    setState(() {});
     late final List<Map<String, dynamic>> rows;
     try {
       rows = await (widget.conflictsLoader?.call() ?? _sync.getAllConflicts());
-      if (!mounted || version != _loadVersion) return;
-    } catch (_) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _loading = false;
-        _refreshing = false;
-        _loadFailed = true;
-      });
+      if (!mounted || !_read.accepts(version)) return;
+    } catch (error) {
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, error));
       if (_hasLoaded) {
         FxNotice.showContent(context, const Text('冲突列表刷新失败，仍显示上次读取的记录；重新核对前不能处理'));
       }
@@ -75,7 +68,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
     }
     final previews = <_ConflictPreview>[];
     for (final local in rows) {
-      if (!mounted || version != _loadVersion) return;
+      if (!mounted || !_read.accepts(version)) return;
       final type = local['_entity_type'] as String;
       Map<String, dynamic>? remote;
       final serverId = local['server_id'] as int?;
@@ -96,13 +89,10 @@ class _ConflictScreenState extends State<ConflictScreen> {
         entityType: type, local: local, remote: remote,
       ));
     }
-    if (!mounted || version != _loadVersion) return;
+    if (!mounted || !_read.accepts(version)) return;
     setState(() {
-      _conflicts = previews;
-      _loading = false;
-      _refreshing = false;
-      _hasLoaded = true;
-      _loadFailed = false;
+      _read.complete(version, previews,
+          partial: previews.any((item) => item.remote == null));
       _resolutionNeedsRecheck = false;
     });
   }
@@ -131,7 +121,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
               child:
                   _loading
                       ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
-                      : _loadFailed && !_hasLoaded
+                      : _loadFailed && (!_hasLoaded || _conflicts.isEmpty)
                       ? FxEmptyState(
                         icon: LucideIcons.triangleAlert,
                         title: '同步冲突读取失败',
@@ -142,6 +132,9 @@ class _ConflictScreenState extends State<ConflictScreen> {
                           onPressed: _loadConflicts,
                         ),
                       )
+                      : _conflicts.isEmpty && _refreshing
+                      ? Center(child: Text('正在刷新 · 上次无冲突',
+                          style: SlowlightTypography.caption(context)))
                       : _conflicts.isEmpty
                       ? _empty(theme)
                       : FxRefresh(
