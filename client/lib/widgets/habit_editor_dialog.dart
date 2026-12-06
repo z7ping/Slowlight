@@ -662,14 +662,33 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    widget.habit == null ? '添加习惯' : '编辑习惯',
-                    style: SlowlightTypography.cardTitle(
-                      context,
-                    ).copyWith(fontWeight: FontWeight.w700),
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.habit == null ? '添加习惯' : '编辑习惯',
+                        style: SlowlightTypography.cardTitle(context)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    FxIconButton(
+                      key: const ValueKey('habit-editor-record-help'),
+                      icon: LucideIcons.info,
+                      tooltip: '习惯记录说明',
+                      onPressed: _submitting ? null : () async {
+                        await FxDialog.show<void>(
+                          context: context,
+                          title: '习惯记录说明',
+                          child: const SingleChildScrollView(
+                            child: Text(
+                              '允许一天多次记录：每次新增独立记录，支持逐条撤销。\n\n'
+                              '打卡时记录详情：按记录类型填写详情；计数型始终填写实际次数。',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ),
               FxSeparator.horizontal(
@@ -786,7 +805,6 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           const SizedBox(height: 14),
                           FxSwitch(
                             label: '允许一天多次记录',
-                            description: '每次新增独立记录，支持逐条撤销',
                             value: _allowMultiplePerDay,
                             onChanged: (value) =>
                                 setState(() => _allowMultiplePerDay = value),
@@ -859,7 +877,6 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           const SizedBox(height: 14),
                           FxSwitch(
                             label: '打卡时记录详情',
-                            description: '按记录类型填写详情；计数型始终填写实际次数',
                             value: _showCheckinDialog,
                             onChanged: (value) =>
                                 setState(() => _showCheckinDialog = value),
