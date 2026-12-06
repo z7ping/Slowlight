@@ -1228,7 +1228,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                         ? '今天还没有留下行为记录'
                         : '行为轨迹暂不完整',
                     subtitle: _partialUnavailable.isEmpty
-                        ? '先记录一件真实发生的事，轨迹就会出现在这里。'
+                        ? ''
                         : '部分记录读取失败，请重新加载后核对。',
                     padding: const EdgeInsets.symmetric(vertical: 24),
                   )
