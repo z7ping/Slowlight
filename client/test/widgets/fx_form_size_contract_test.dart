@@ -8,6 +8,33 @@ import '../support/fx_test_host.dart';
 
 void main() {
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('UI-32 $platform 空白字段说明无额外占位且真实错误可见', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(buildFxTestHost(
+        home: const Scaffold(body: Center(child: SizedBox(width: 300,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            FxInput(key: ValueKey('plain'), label: '名称'),
+            FxInput(key: ValueKey('blank'), label: '名称',
+              placeholder: '   ', errorText: '   '),
+            FxInput(key: ValueKey('invalid'), label: '名称',
+              errorText: '名称不能重复'),
+          ]),
+        ))),
+      ));
+      final plain = tester.getSize(find.byKey(const ValueKey('plain'))).height;
+      final blank = tester.getSize(find.byKey(const ValueKey('blank'))).height;
+      final invalid = tester.getSize(find.byKey(const ValueKey('invalid'))).height;
+      expect(blank, closeTo(plain, .1));
+      expect(invalid, greaterThan(plain));
+      expect(find.text('   '), findsNothing);
+      expect(find.text('名称不能重复'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     group('Fx 表单尺寸契约 $platform', () {
       testWidgets('普通输入、带尾部控件输入及下拉框最低高度统一', (tester) async {
         debugDefaultTargetPlatformOverride = platform;

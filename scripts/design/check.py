@@ -79,6 +79,11 @@ REQUIRED_CASES = (
     "P14 已确认空清单在刷新和失败时不能冒充当前空态",
     "P15 已确认空标签在刷新失败后保留历史空态并可重试",
     "Android 空轨迹无重复说明且保留记录观察入口",
+    "Android 360dp 四格等高撑满正文，唯一新建入口且没有顶部摘要",
+    "UI-32 Webhook TargetPlatform.android 实际帮助入口默认隐藏且可打开关闭",
+    "UI-32 Webhook TargetPlatform.windows 实际帮助入口默认隐藏且可打开关闭",
+    "UI-32 TargetPlatform.windows 空白字段说明无额外占位且真实错误可见",
+    "UI-32 TargetPlatform.android 空白字段说明无额外占位且真实错误可见",
 )
 
 
