@@ -66,6 +66,22 @@ TARGETS = (
 )
 
 
+# A successful but incomplete Flutter stream cannot certify UI-32.
+REQUIRED_CASES = (
+    "UI-32 TargetPlatform.android 按需帮助默认关闭、可访问、可开启并返回",
+    "UI-32 TargetPlatform.windows 按需帮助默认关闭、可访问、可开启并返回",
+    "UI-32 Android 紧凑帮助折叠项保留 44dp 点击区",
+    "UI-32 无说明时不保留空白文字节点",
+    "UI-32 空白说明不产生弹窗副标题",
+    "UI-32 空白副标题不占据行空间",
+    "UI-32 空白反馈说明不渲染额外文本",
+    "UI-32 搜索初始状态不重复搜索范围",
+    "P14 已确认空清单在刷新和失败时不能冒充当前空态",
+    "P15 已确认空标签在刷新失败后保留历史空态并可重试",
+    "Android 空轨迹无重复说明且保留记录观察入口",
+)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="可选 JSON 结果路径；建议置于 client/build 下")
@@ -77,6 +93,7 @@ def main() -> int:
         errors.append("未找到 Flutter，请将项目所用 SDK 加入 PATH")
     command = [flutter or "flutter", "test", "--no-pub", "--machine", *TARGETS]
     failures = []
+    passed_cases = set()
     counts = {"通过": 0, "失败": 0, "跳过": 0}
     print("[设计检查] 运行 Fx 契约及核心页面入口回归。", flush=True)
     if errors:
@@ -127,6 +144,8 @@ def main() -> int:
                         print(f"[设计检查] 失败：{test['名称']}", flush=True)
                     elif not event.get("hidden", False):
                         counts["通过"] += 1
+                        if event["testID"] in tests:
+                            passed_cases.add(test["名称"])
             result = process.wait()
             if result == 0 and (not finished or not runner_success):
                 errors.append("Flutter 未返回完整的成功结束事件，不能认定检查通过")
@@ -134,6 +153,11 @@ def main() -> int:
             if result == 0 and (counts["通过"] == 0 or counts["失败"] or counts["跳过"]):
                 errors.append("必需契约测试存在未执行、失败或无有效通过结果")
                 result = 1
+            missing_cases = sorted(set(REQUIRED_CASES) - passed_cases)
+            if missing_cases:
+                errors.append("缺少必需 UI-32 测试通过记录：" + "；".join(missing_cases))
+                if result == 0:
+                    result = 1
         except OSError as error:
             errors.append(str(error))
             print(f"[设计检查] 无法启动 Flutter：{error}", file=sys.stderr)
@@ -155,6 +179,8 @@ def main() -> int:
             "提交": head, "工作区有未提交改动": bool(dirty),
             "检查目标": list(TARGETS), "退出码": result,
             "统计": counts, "失败测试": failures, "启动错误": errors,
+            "UI-32 必需测试": list(REQUIRED_CASES),
+            "UI-32 未确认通过": sorted(set(REQUIRED_CASES) - passed_cases),
             "契约检查": "通过" if result == 0 else "失败或未能执行",
             "整页视觉验收": "未执行", "真实设备验收": "未执行",
             "说明": "测试覆盖共享组件契约与列出的页面入口，整页视觉和真实设备另验。",

@@ -845,22 +845,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   }
 
   Widget _header() {
-    final theme = Theme.of(context);
     return FxActionBar(
       stackBelow: 280,
-      leading: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('习惯', style: SlowlightTypography.pageTitle(context)),
-          const SizedBox(height: SlowlightSpacing.xs),
-          Text(
-            '记录每天的行动，不必追求完美。',
-            style: SlowlightTypography.secondary(context).copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
+      leading: Text('习惯', style: SlowlightTypography.pageTitle(context)),
       actions: [
         _addButton(),
       ],
