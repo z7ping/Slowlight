@@ -176,7 +176,7 @@ func (h *SessionHandler) StartSession(c *gin.Context) {
 	if req.TaskID != nil {
 		var count int64
 		h.DB.Model(&model.Task{}).
-			Where("id = ? AND user_id = ?", *req.TaskID, userID).
+			Where("id = ? AND user_id = ? AND is_cancelled = false", *req.TaskID, userID).
 			Count(&count)
 		if count == 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "关联任务不存在"})

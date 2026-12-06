@@ -115,6 +115,7 @@ class CalendarRepository {
       // owns the fact; preserve available evidence if either read fails.
       final plan = planned ?? completed!;
       final actual = completed ?? planned!;
+      if (actual.isCancelled) continue;
       final due = plan.dueDate;
       final completedAt = actual.isCompleted ? actual.completedAt?.toLocal() : null;
       if (planned != null && completed != null &&

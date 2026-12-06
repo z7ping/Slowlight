@@ -92,4 +92,31 @@ void main() {
       );
     }
   });
+
+  test('已取消任务保留身份、退出待办并支持恢复', () async {
+    await LocalProductCoreSchema.ensureReady();
+    final db = await LocalDb().database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final listId = await db.insert('lists', {
+      'name': '任务',
+      'created_at': now,
+      'updated_at': now,
+    });
+    final repo = LocalTaskRepository();
+    final task = await repo.create(listId: listId, title: '可取消任务');
+    final cancelled = await repo.setCancellation(task);
+    expect(cancelled.id, task.id);
+    expect(cancelled.isCancelled, isTrue);
+    expect(cancelled.isCompleted, isFalse);
+    expect(cancelled.completedAt, isNull);
+    expect(await repo.getTodayTasks(), isEmpty);
+    expect(await repo.getAllActive(), isEmpty);
+    expect((await repo.getAll()).single.id, task.id);
+    await expectLater(repo.complete(task.id), throwsStateError);
+    final restored = await repo.setCancellation(cancelled);
+    expect(restored.id, task.id);
+    expect(restored.isPending, isTrue);
+    expect((await repo.getTodayTasks()).single.id, task.id);
+    await expectLater(repo.setCancellation(task), throwsStateError);
+  });
 }

@@ -72,7 +72,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
       if (!mounted || version != _loadVersion) return;
       setState(() {
         _tasks = values.tasks
-            .where((task) => !task.isCompleted)
+            .where((task) => task.isPending)
             .toList(growable: false);
         _lists = values.lists;
         _loading = false;

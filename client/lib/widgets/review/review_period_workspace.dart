@@ -273,7 +273,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                 controller:state.draft,label:'本期最值得记住的一件事是什么？',
                 placeholder:'写下此刻真实的想法…',maxLines:4,
                 readOnly:state.saving),
-              const SizedBox(height:SlowlightSpacing.sm),
+              const SizedBox(height:SlowlightSpacing.xs),
             ],
             if(state.loading)_quiet('正在核对回应…')
             else if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。')

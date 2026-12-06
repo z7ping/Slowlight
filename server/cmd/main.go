@@ -131,6 +131,7 @@ func main() {
 		r.PUT("/api/tasks/:id", integrationTokens.Authorize("mcp:tasks:write"), taskHandler.UpdateTask)
 		r.DELETE("/api/tasks/:id", integrationTokens.Authorize("mcp:tasks:delete"), taskHandler.DeleteTask)
 		r.PATCH("/api/tasks/:id/complete", integrationTokens.Authorize("mcp:tasks:write"), taskHandler.CompleteTask)
+		r.PATCH("/api/tasks/:id/cancellation", integrationTokens.Authorize("mcp:tasks:write"), taskHandler.SetTaskCancellation)
 		r.PATCH("/api/tasks/:id/postpone", integrationTokens.Authorize("mcp:tasks:write"), taskHandler.PostponeTask)
 		r.GET("/api/tasks/stats", integrationTokens.Authorize("mcp:tasks:read"), taskHandler.GetStatsConsistent)
 

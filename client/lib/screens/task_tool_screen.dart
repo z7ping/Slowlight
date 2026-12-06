@@ -89,6 +89,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
         a.reminderAt == b.reminderAt &&
         a.reminderAdvanceMinutes == b.reminderAdvanceMinutes &&
         a.isCompleted == b.isCompleted &&
+        a.isCancelled == b.isCancelled &&
+        a.updatedAt == b.updatedAt &&
         a.completedAt == b.completedAt &&
         a.systemTagId == b.systemTagId &&
         a.taskType == b.taskType &&
@@ -207,7 +209,10 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     await _loadLists(_loadVersion);
   }
 
+  List<Task> get _cancelled => _all.where((task) => task.isCancelled).toList();
+
   List<Task> get _visible {
+    if (_segment == 3) return _cancelled;
     if (_segment == 2) return _completed;
     if (_segment != 1) return _today;
     final ids = _all.map((task) => task.id).toSet();
@@ -275,7 +280,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   Widget _segments() => FxSegmented(
-    labels: const ['今天', '全部', '已完成'],
+    labels: const ['今天', '全部', '已完成', '已取消'],
     selectedIndex: _segment,
     onChanged: _changeSegment,
     backgroundColor: fxSubtleSurface(context),
@@ -306,6 +311,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   Future<void> _toggle(Task task) async {
+    if (task.isCancelled) return;
     // A previously failed refresh leaves stale completion flags on screen.
     // Do not call the toggle endpoint again until the list is confirmed.
     if (_loadFailed || _refreshingTasks) {
@@ -459,6 +465,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   }
 
   Future<void> _postpone(Task task) async {
+    if (!task.isPending) return;
     if (_loadFailed || _refreshingTasks) {
       _message('任务列表刷新未确认，请先重试刷新再操作');
       return;
@@ -689,11 +696,12 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     final now = DateTime.now();
     const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
     final dateLabel = '${now.month}月${now.day}日 · 星期${weekdays[now.weekday - 1]}';
-    final remaining = _all.where((task) => !task.isCompleted).length;
+    final remaining = _all.where((task) => task.isPending).length;
     final visible = _segment == 0 ? _mobileToday : _visible;
     final title = switch (_segment) {
       1 => '所有任务',
       2 => '已完成',
+      3 => '已取消',
       _ => '今日相关',
     };
     final edge = BorderSide(color: fxBorder(context));
@@ -813,6 +821,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       ('今天', _today.length),
       ('全部', _all.length),
       ('已完成', _completed.length),
+      ('已取消', _cancelled.length),
     ];
     final theme = Theme.of(context);
     return Wrap(
@@ -1033,7 +1042,11 @@ class TaskToolScreenState extends State<TaskToolScreen> {
 
   Widget _emptyState() => FxEmptyState(
     icon: LucideIcons.listTodo,
-    title: _segment == 2 ? '还没有已完成任务' : '这里暂时没有任务',
+    title: switch (_segment) {
+      2 => '还没有已完成任务',
+      3 => '还没有已取消任务',
+      _ => '这里暂时没有任务',
+    },
   );
 
   Widget _desktopEmptyDetail() {
@@ -1072,7 +1085,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs / 2),
-      child: task.isCompleted
+      child: !task.isPending
           ? row
           : TaskSwipeRow(
               key: ValueKey('tasks.swipe.${task.id}'),
@@ -1111,15 +1124,16 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       }
     }
     final meta = <String>[
+      if (task.isCancelled) '已取消',
       if ((listName ?? '').trim().isNotEmpty) listName!,
       if (task.subtaskCount > 0) '${task.completedSubtask}/${task.subtaskCount} 子任务',
       if (task.parentTaskId != null)
         _parentName(task.parentTaskId!) ?? '子任务',
-      if (!task.isCompleted && task.dueDate != null)
+      if (task.isPending && task.dueDate != null)
         _sameDay(task.dueDate!, DateTime.now())
             ? '今天${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}'
             : '${task.dueDate!.month}/${task.dueDate!.day}${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}',
-      if (!task.isCompleted &&
+      if (task.isPending &&
           task.dueDate == null &&
           task.dueTime != null &&
           task.dueTime!.isNotEmpty)
@@ -1178,7 +1192,9 @@ class TaskToolScreenState extends State<TaskToolScreen> {
               ),
               const SizedBox(width: 10),
             ],
-            FxInkWell(
+            if (task.isCancelled)
+              const SizedBox(width: 44, height: 44)
+            else FxInkWell(
               borderRadius: BorderRadius.circular(999),
               onTap: () => _toggle(task),
               child: SizedBox(
@@ -1247,7 +1263,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 ],
               ),
             ),
-            if (!compactMobile && !task.isCompleted && task.taskType == 'ongoing')
+            if (!compactMobile && task.isPending && task.taskType == 'ongoing')
               FxChip(
                 label: '进行中',
                 backgroundColor: activePalette.accent.withValues(alpha: .12),

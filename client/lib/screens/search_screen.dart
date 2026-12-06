@@ -545,6 +545,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _taskRow(Task task) {
     final theme = Theme.of(context);
     final meta = <String>[
+      if (task.isCancelled) '已取消',
       if ((task.list?.name ?? '').trim().isNotEmpty) task.list!.name,
       if (task.dueDate != null)
         '${task.dueDate!.month}/${task.dueDate!.day}${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}',

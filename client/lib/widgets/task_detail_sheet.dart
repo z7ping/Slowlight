@@ -505,9 +505,40 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     });
   }
 
+  Future<void> _changeCancellation() async {
+    final task = widget.task;
+    if (!_hierarchyWritable || widget.isCreating || task.isCompleted) return;
+    if (hasUncommittedWork) {
+      FxNotice.showContent(context, const Text('请先保存修改，再更改任务状态'));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final updated = await DataService().taskRepository.setCancellation(task);
+      widget.onChanged();
+      if (!mounted) return;
+      FxNotice.showContent(context, Text(updated.isCancelled ? '任务已取消' : '已恢复待办'));
+      _close();
+    } on TaskCancellationUnavailable {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      FxNotice.showContent(context, const Text('请联网刷新任务后再更改状态'));
+    } catch (error) {
+      if (!mounted) return;
+      final rejected = error is TaskUpdateException && error.confirmedNotUpdated;
+      setState(() {
+        _saving = false;
+        _writeResultUnknown = !rejected;
+      });
+      FxNotice.showContent(context, Text(rejected
+          ? '状态更新未生效，请刷新任务后重试'
+          : '任务状态结果未确认，请关闭并核对'));
+    }
+  }
+
   Future<void> _mobileToggleCompleted() async {
     if (_saving || _hierarchyBusy || _hierarchyPending || widget.writeBlocked ||
-        _writeResultUnknown || widget.isCreating) return;
+        _writeResultUnknown || widget.isCreating || widget.task.isCancelled) return;
     if (_mobileDirty || _childTitle.text.trim().isNotEmpty) {
       FxNotice.showContent(context, const Text('请先保存修改，再更改任务状态'));
       return;
@@ -636,7 +667,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!widget.isCreating) FxIconButton(
+                  if (!widget.isCreating && !widget.task.isCancelled) FxIconButton(
                     key: const ValueKey('task.detail.complete'),
                     icon: widget.task.isCompleted
                         ? LucideIcons.circleCheck
@@ -1550,6 +1581,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               ),
               if (_hierarchyPending)
                 const FxChip(label: '待同步'),
+              if (widget.task.isCancelled)
+                const FxChip(label: '已取消'),
               if (widget.task.isCompleted)
                 FxChip(
                   label: '已完成',
@@ -1557,7 +1590,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   foregroundColor: activePalette.accent,
                   borderRadius: SlowlightRadius.pill,
                 ),
-              if (!widget.isCreating && (!widget.sidePanel ||
+              if (!widget.isCreating && (!widget.sidePanel || !widget.task.isCompleted ||
                   (_hierarchyAvailable && (!widget.task.isCompleted ||
                     widget.task.parentTaskId != null ||
                     (!widget.task.isRepeat && (_children?.length ?? widget.task.subtaskCount) == 0))))) ...[
@@ -1571,7 +1604,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                     child: Icon(LucideIcons.ellipsis, size: 20),
                   ),
                   itemBuilder: (context) => [
-                    if (_hierarchyAvailable && !widget.task.isCompleted)
+                    if (!widget.task.isCompleted)
+                      FxMenuItem<String>(
+                        value: 'change-cancellation',
+                        child: Text(widget.task.isCancelled ? '恢复待办' : '取消任务'),
+                      ),
+                    if (_hierarchyAvailable && widget.task.isPending)
                       FxMenuItem<String>(value: 'focus', enabled: widget.task.id > 0,
                         child: const Text('开始专注')),
                     if (_hierarchyAvailable && widget.task.parentTaskId != null)
@@ -1602,6 +1640,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                     ),
                   ],
                   onSelected: (value) {
+                    if (value == 'change-cancellation') _changeCancellation();
                     if (value == 'delete') _delete();
                     if (value == 'focus') _openTaskFocus();
                     if (value == 'attach') _chooseParent();
@@ -2010,7 +2049,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _openTaskFocus() async {
-    if (!_canMutateHierarchy() || widget.task.isCompleted || widget.task.id <= 0 ||
+    if (!_canMutateHierarchy() || !widget.task.isPending || widget.task.id <= 0 ||
         _childTitle.text.trim().isNotEmpty) return;
     final generation = DataModeManager().generation;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -2211,6 +2250,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         'urgent' => '紧急',
         _ => child.priority,
       },
+      if (child.isCancelled) '已取消',
       if (child.isCompleted && child.completedAt != null) '已完成 ${_dateLabel(child.completedAt!)}',
       if (child.syncStatus == 'conflict') '同步冲突'
       else if (child.syncStatus != 'synced') '待同步',
@@ -2224,8 +2264,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             child: const Icon(LucideIcons.gripVertical, size: SlowlightIconSize.sm)),
         FxIconButton(
           icon: child.isCompleted ? LucideIcons.circleCheck : LucideIcons.circle,
-          tooltip: child.isCompleted ? '恢复待办' : '完成子任务',
-          onPressed: writable ? () => _mutateHierarchy(() async {
+          tooltip: child.isCancelled ? '已取消' : child.isCompleted ? '恢复待办' : '完成子任务',
+          onPressed: writable && !child.isCancelled ? () => _mutateHierarchy(() async {
             await _hierarchyRepo.setTaskCompletion(child.id,
                 completed: !child.isCompleted, expectedCompleted: child.isCompleted,
                 expectedCompletedAt: child.completedAt);
@@ -2239,7 +2279,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         } : null, child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
+            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
             child: Column(mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(child.title, maxLines: 2, overflow: TextOverflow.ellipsis,

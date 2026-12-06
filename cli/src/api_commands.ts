@@ -55,7 +55,12 @@ function queryString(options: Options): string {
 function guardBusinessWrite(method: string, path: string, body: Record<string, unknown> | undefined): void {
   const data = body ?? {};
   if ((method === 'POST' && path === '/api/tasks') || (method === 'PUT' && path === '/api/tasks/:id')) {
+    if ('is_cancelled' in data) throw new Error('任务取消状态须通过 tasks patch-cancellation 修改。');
     if ('is_completed' in data || 'completed_at' in data) throw new Error('任务完成状态须通过 tasks patch-complete 修改。');
+  }
+  if (path === '/api/tasks/:id/cancellation' &&
+      (typeof data.is_cancelled !== 'boolean' || typeof data.expected_updated_at !== 'string')) {
+    throw new Error('任务取消或恢复须提供目标状态和原更新时间。');
   }
   if (path === '/api/tasks/:id/complete') {
     if (typeof data.is_completed !== 'boolean' || typeof data.expected_completed !== 'boolean' ||

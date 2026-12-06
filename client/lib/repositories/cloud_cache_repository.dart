@@ -197,7 +197,7 @@ class CloudCacheRepository {
     final rows = await db.query(
       'tasks',
       where:
-          'deleted_at IS NULL AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = 0))',
+          'deleted_at IS NULL AND is_cancelled = 0 AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = 0))',
       whereArgs: [date, date],
       orderBy: "CASE WHEN due_date IS NULL THEN 1 "
           "WHEN due_date = '$date' AND is_completed = 1 THEN 0 "
@@ -989,6 +989,7 @@ class CloudCacheRepository {
       dueTime: row['due_time'] as String?,
       isCompleted: (row['is_completed'] as int? ?? 0) == 1,
       completedAt: _instant(row['completed_at']),
+      isCancelled: row['is_cancelled'] == 1,
       repeatType: row['repeat_type'] as String? ?? 'none',
       repeatInterval: row['repeat_interval'] as int? ?? 1,
       repeatDays: row['repeat_days'] as String? ?? '',

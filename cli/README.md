@@ -44,6 +44,12 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 - CLI 覆盖表示能按当前路由调用，不代表服务端尚未开放的集成操作已经启用，也不代表离线 SQLite 或 Flutter 本地功能由 CLI 接管。
 - `npm test` 中的 `test/all-api.test.mjs` 检查路由与命令一一对应、授权分类和重复命令，并用本机 HTTP mock 覆盖请求方法、查询、请求体、拒绝未确认写入及结果未知。新增路由时必须同时更新 `src/routes.ts`。
 
+### 取消任务与恢复待办
+
+先读取任务的 `updated_at`。使用 `api tasks patch-cancellation <id> --confirm --body-file <文件>`，请求体传 `is_cancelled` 与 `expected_updated_at`。取消填 `true`，从已取消恢复待办填 `false`。已完成任务须先撤销完成。旧更新时间会返回冲突，请刷新后再决定。
+
+使用 `api tasks list --query include_cancelled=true` 查看含已取消的任务。MCP 对应操作为 `tasks_patch_cancellation`，使用现有任务写权限。
+
 ## 登录 Slowlight
 
 ```powershell
