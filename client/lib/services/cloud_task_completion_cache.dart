@@ -16,7 +16,9 @@ class CloudTaskCompletionCache {
       final row = await _findTask(txn, publicTaskId);
       final current = (row['is_completed'] as int? ?? 0) == 1;
       return _writeTarget(txn, row,
-          completed: !current, expectedCompleted: current);
+          completed: !current, expectedCompleted: current,
+          expectedCompletedAt: current
+              ? DateTime.tryParse(row['completed_at']?.toString() ?? '') : null);
     });
     await CloudSyncCoordinator().refreshStandalonePendingCount();
     return task;

@@ -239,6 +239,7 @@ class TaskApi {
     required int listId,
     required String title,
     int? preserveParentTaskId,
+    bool preserveRoot = false,
     int? sortOrder,
     int? expectedSortOrder,
     String? description,
@@ -264,9 +265,10 @@ class TaskApi {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
-    if (preserveParentTaskId != null &&
-        (preserveParentTaskId <= 0 || expectedAccountId == null ||
-            !DataModeManager().isCloud)) {
+    if ((preserveRoot || preserveParentTaskId != null) &&
+        ((preserveParentTaskId != null && preserveParentTaskId <= 0) ||
+            (preserveRoot && preserveParentTaskId != null) ||
+            expectedAccountId == null || !DataModeManager().isCloud)) {
       throw StateError('子任务云端身份尚未确认');
     }
     if ((sortOrder == null) != (expectedSortOrder == null) ||
@@ -305,7 +307,7 @@ class TaskApi {
     }
     final body = <String, dynamic>{
       'list_id': listId,
-      if (preserveParentTaskId != null) ...{
+      if (preserveRoot || preserveParentTaskId != null) ...{
         'parent_task_id': preserveParentTaskId,
         'expected_parent_task_id': preserveParentTaskId,
       },
@@ -341,7 +343,7 @@ class TaskApi {
     ).timeout(ApiService.postTimeout);
     if (response.statusCode == 200) {
       final updated = Task.fromJson(json.decode(response.body));
-      if (preserveParentTaskId != null &&
+      if ((preserveRoot || preserveParentTaskId != null) &&
           (updated.id != taskId || !updated.hasHierarchyRelation ||
            updated.parentTaskId != preserveParentTaskId ||
            updated.listId != listId ||
