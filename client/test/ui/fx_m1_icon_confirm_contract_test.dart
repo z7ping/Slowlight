@@ -1,11 +1,62 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/ui/fx.dart';
 
 import '../support/fx_test_host.dart';
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets('UI-32 $platform 按需帮助默认关闭、可访问、可开启并返回',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
+      await tester.pumpWidget(buildFxTestHost(
+        home: Scaffold(
+          body: Center(
+            child: Builder(builder: (context) => FxIconButton(
+              icon: Icons.info_outline,
+              tooltip: '记录帮助',
+              onPressed: () async {
+                await FxDialog.show<void>(
+                  context: context,
+                  title: '记录规则',
+                  showCloseButton: false,
+                  child: FxButton(
+                    label: '关闭帮助',
+                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                  ),
+                );
+              },
+            )),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('记录规则'), findsNothing);
+      expect(find.bySemanticsLabel('记录帮助'), findsOneWidget);
+      final surface = fxIconButtonSurfaceFinder();
+      if (platform == TargetPlatform.android) {
+        final rect = tester.getRect(surface);
+        expect(rect.width, greaterThanOrEqualTo(44));
+        expect(rect.height, greaterThanOrEqualTo(44));
+        await tester.tapAt(Offset(rect.center.dx, rect.bottom - 2));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('记录规则'), findsOneWidget);
+      await tester.tap(find.text('关闭帮助'));
+      await tester.pumpAndSettle();
+      expect(find.text('记录规则'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     for (final variant in FxIconButtonVariant.values) {
       testWidgets('FxIconButton $platform / $variant 使用对应平台的真实按钮尺寸',
