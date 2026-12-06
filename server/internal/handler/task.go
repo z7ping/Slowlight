@@ -238,7 +238,11 @@ func (h *TaskHandler) GetTask(c *gin.Context) {
 	var task model.Task
 
 	if err := h.DB.Preload("List").Preload("Tags").Where("user_id = ?", userID).First(&task, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "任务读取失败"})
+		}
 		return
 	}
 	// Fill the detail and its counters from the same authoritative rows.

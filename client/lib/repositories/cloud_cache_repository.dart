@@ -270,9 +270,12 @@ class CloudCacheRepository {
         ? null
         : await _localId(db, 'tasks', relatedQuestId);
     final now = _now();
+    final protocol = await db.query('tasks', columns: ['id'],
+        where: 'hierarchy_protocol = 1 AND deleted_at IS NULL', limit: 1);
     final localId = await db.insert('tasks', {
       'list_id': listLocalId,
       'parent_task_id': parentLocalId,
+      'hierarchy_protocol': parentLocalId != null || protocol.isNotEmpty ? 1 : 0,
       'sort_order': sortOrder,
       'title': title,
       'description': description ?? '',
@@ -417,6 +420,17 @@ class CloudCacheRepository {
     }
     return taskByLocalId(db, localId);
   });
+
+  /// A connected UI must not bypass reservations created while offline.
+  Future<void> requireTaskWriteUnreserved(int publicId) async {
+    final db = await _db;
+    final rows = await db.query('tasks', columns: ['id'],
+        where: publicId < 0 ? 'id = ?' : 'server_id = ?',
+        whereArgs: [publicId < 0 ? -publicId : publicId], limit: 1);
+    if (rows.isNotEmpty) {
+      await CloudTaskHierarchyIntent.requireUnreserved(db, rows.single['id'] as int);
+    }
+  }
 
   Future<void> stageParentRelation(int publicId, int? targetPublicId, int? expectedPublicId) =>
       SyncService().writeCache<void>((db, _) async {

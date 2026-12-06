@@ -385,6 +385,26 @@ class MigrationService {
           }
         }
       }
+      final aliases = rawMap['hierarchy_aliases'];
+      if (aliases is Map) {
+        for (final mapping in aliases.entries) {
+          final localID = int.tryParse(mapping.key.toString());
+          final serverID = mapping.value;
+          if (localID == null || serverID is! int || serverID <= 0) {
+            throw StateError('历史子任务别名回执无效');
+          }
+          final old = await txn.query('subtasks', columns: ['id', 'server_id'],
+              where: 'id = ?', whereArgs: [localID], limit: 1);
+          // New Task children have an alias but no old source row. Never
+          // invent a source row or replace the local Task alias.
+          if (old.isEmpty) continue;
+          if (old.single['server_id'] != null && old.single['server_id'] != serverID) {
+            throw StateError('历史子任务别名映射已变化');
+          }
+          await txn.update('subtasks', {'server_id': serverID},
+              where: 'id = ?', whereArgs: [localID]);
+        }
+      }
       await acknowledge(txn);
       await verifyIdentity();
     });

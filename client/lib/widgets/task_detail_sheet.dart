@@ -2045,14 +2045,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _mutateHierarchy(Future<void> Function() write,
-      {bool close = false, bool clearDraft = false}) async {
+      {bool close = false, bool clearDraft = false, bool refresh = true}) async {
     if (!_canMutateHierarchy()) return;
     setState(() => _hierarchyBusy = true);
     try {
       await write();
       if (!mounted) return;
       if (clearDraft) _childTitle.clear();
-      if (!close && widget.task.parentTaskId == null) {
+      if (refresh && !close && widget.task.parentTaskId == null) {
         final children = await _hierarchyRepo.getChildren(widget.task);
         if (!mounted) return;
         setState(() => _children = children);
@@ -2087,15 +2087,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     if (title.isEmpty) return;
     await _mutateHierarchy(() async {
       final child = await _hierarchyRepo.createChild(widget.task, title);
-      if (child.syncStatus != 'synced' || child.id < 0) {
-        if (!mounted) return;
-        setState(() {
-          _children = [...?_children, child];
-          _childTitle.clear();
-        });
-        throw const TaskHierarchyPending();
-      }
-    }, clearDraft: true);
+      if (!mounted) return;
+      // The confirmed creation receipt is the row identity. Keep it visible
+      // and retain the input focus even when the new child is queued offline.
+      setState(() => _children = [
+        ...?_children?.where((t) => t.id != child.id),
+        child,
+      ]);
+    }, clearDraft: true, refresh: false);
   }
 
   Future<void> _chooseParent() async {
@@ -2314,8 +2313,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     setState(() => _saving = true);
     try {
+      final Task saved;
       if (widget.isCreating) {
-        await DataService().createTask(
+        saved = await DataService().createTask(
           listId: listId,
           title: title,
           description:
@@ -2333,7 +2333,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           systemTagId: widget.task.systemTagId,
         );
       } else {
-        await DataService().updateTask(
+        saved = await DataService().updateTask(
           localId: widget.task.id,
           serverId: null,
           listId: listId,
@@ -2359,6 +2359,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           obsidianLink: widget.task.obsidianLink,
           outputLevel: widget.task.outputLevel,
         );
+      }
+      if (mounted && saved.syncStatus != 'synced') {
+        FxNotice.showContent(context, const Text('已保存在本机，等待同步'));
       }
       widget.onChanged();
       if (mounted) _close();
@@ -2395,7 +2398,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       confirmText: '删除',
       destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _saving || _hierarchyBusy || _hierarchyPending) return;
+    setState(() => _saving = true);
     final notice = FxNotice.capture(context);
     final task = widget.task;
     try {
@@ -2440,7 +2444,15 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         placement: FxNoticePlacement.undo,
       );
     } catch (e) {
-      notice.showContent(Text('删除失败：$e'));
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _writeResultUnknown = e is! TaskUpdateException || !e.confirmedNotUpdated;
+        });
+      }
+      notice.showContent(Text(e is TaskUpdateException && e.confirmedNotUpdated
+          ? '删除未生效，请刷新核对'
+          : '删除结果未确认，请关闭并核对'));
     }
   }
 
