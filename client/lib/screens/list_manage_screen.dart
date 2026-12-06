@@ -32,14 +32,13 @@ class ListManageScreen extends StatefulWidget {
 }
 
 class _ListManageScreenState extends State<ListManageScreen> {
-  bool _loading = true;
-  bool _hasLoaded = false;
-  bool _loadFailed = false;
+  final _read = ReadState<List<TodoList>>();
+  bool get _loadFailed => _read.error != null;
   bool _taskCountConfirmed = false;
   bool _taskCountLoading = false;
   bool _taskCountFailed = false;
   int _loadVersion = 0;
-  List<TodoList> _lists = const [];
+  List<TodoList> get _lists => _read.value ?? const [];
   List<Task> _tasks = const [];
 
   static const _presetIcons = [
@@ -94,36 +93,29 @@ class _ListManageScreenState extends State<ListManageScreen> {
   }
 
   Future<void> _loadLists() async {
-    final version = ++_loadVersion;
-    if (mounted) {
-      setState(() {
-        // List management is usable independently of task count reporting.
-        _loading = !_hasLoaded;
-        _loadFailed = false;
-      });
-    }
+    if (!mounted) return;
+    final version = _read.begin('lists');
+    _loadVersion = version;
+    setState(() {
+      // The previous auxiliary request belongs to an obsolete list revision.
+      _taskCountLoading = false;
+      _taskCountFailed = !_taskCountConfirmed;
+    });
     try {
       final lists = await (widget.listsLoader?.call() ??
           DataService().getLists());
-      if (!mounted || version != _loadVersion) return;
+      if (!mounted || !_read.accepts(version)) return;
       setState(() {
-        _lists = lists;
-        _loading = false;
-        _hasLoaded = true;
-        _loadFailed = false;
+        _read.complete(version, lists);
         // A new list snapshot requires independently checked task totals.
         _taskCountConfirmed = false;
         _taskCountFailed = false;
         _taskCountLoading = true;
       });
       unawaited(_loadTaskCounts(version));
-    } catch (_) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _loading = false;
-        _loadFailed = true;
-      });
-      // Keep the previously confirmed list rows; never show a false empty.
+    } catch (error) {
+      if (!mounted || !_read.accepts(version)) return;
+      setState(() => _read.fail(version, error));
     }
   }
 
@@ -658,9 +650,8 @@ class _ListManageScreenState extends State<ListManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (readPhase(confirmed: _hasLoaded, loading: _loading, failed: _loadFailed)
-        == ReadPhase.initialLoading) return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
-    if (_loadFailed && !_hasLoaded) {
+    if (_read.phase == ReadPhase.initialLoading) return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
+    if (_read.phase == ReadPhase.failed) {
       return Center(
         child: FxEmptyState(
           icon: LucideIcons.triangleAlert,
@@ -693,14 +684,10 @@ class _ListManageScreenState extends State<ListManageScreen> {
                   if (compact && widget.createRequest != null)
                      Padding(
                        padding: const EdgeInsets.only(bottom: 12),
-                       child: Row(children: [
-                         Expanded(child: Text(
-                           '${_lists.length} 个清单',
-                           style: SlowlightTypography.secondary(context),
-                         )),
-                         Text('按用途整理任务',
-                           style: SlowlightTypography.caption(context)),
-                       ]),
+                       child: Text(
+                         '${_lists.length} 个清单',
+                         style: SlowlightTypography.secondary(context),
+                       ),
                      )
                    else
                      FxActionBar(
@@ -728,7 +715,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                       ),
                     ],
                   ),
-                   if (_loadFailed || _taskCountFailed) ...[
+                   if (_read.loading || _loadFailed || _taskCountFailed) ...[
                     FxCard(
                       padding: const EdgeInsets.all(12),
                       expanded: true,
@@ -736,7 +723,9 @@ class _ListManageScreenState extends State<ListManageScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              _loadFailed
+                              _read.loading
+                                  ? '正在刷新 · 上次清单'
+                                  : _loadFailed
                                   ? '清单刷新未确认，继续展示上次已载入的清单。'
                                   : '任务数量未确认，清单仍可创建和编辑；删除请先重试。',
                               style: SlowlightTypography.secondary(context),
@@ -746,7 +735,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                             label: '重新加载',
                             size: FxButtonSize.sm,
                             variant: FxButtonVariant.ghost,
-                            onPressed: _loadFailed ? _loadLists : _retryTaskCounts,
+                            onPressed: _read.loading ? null : _loadFailed ? _loadLists : _retryTaskCounts,
                           ),
                         ],
                       ),
@@ -757,7 +746,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                   if (_lists.isEmpty)
                     FxEmptyState(
                       icon: LucideIcons.folder,
-                      title: '还没有清单',
+                      title: _read.loading || _loadFailed ? '上次没有清单' : '还没有清单',
                     )
                   else
                     FxCard(
@@ -792,9 +781,9 @@ class _ListManageScreenState extends State<ListManageScreen> {
                             title: list.name,
                             titleTextStyle: (compact ? SlowlightTypography.body(context) :
                               SlowlightTypography.secondary(context)).copyWith(fontWeight: FontWeight.w600),
-                            subtitle: compact
-                                ? (list.isInbox ? '默认收集位置' : '任务清单')
-                                : (list.isInbox ? '默认收集箱' : null),
+                            subtitle: list.isInbox
+                                ? (compact ? '默认收集位置' : '默认收集箱')
+                                : null,
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
