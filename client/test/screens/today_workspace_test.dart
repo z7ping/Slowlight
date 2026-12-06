@@ -804,7 +804,7 @@ void main() {
     expect(find.descendant(of: habitSection, matching: find.text('0/0 已打卡')),
         findsOneWidget);
     expect(find.text('还没有习惯记录'), findsOneWidget);
-    expect(find.text('想开始时，再添加一个习惯。'), findsOneWidget);
+    expect(find.text('想开始时，再添加一个习惯。'), findsNothing);
     await tester.ensureVisible(find.text('添加习惯'));
     await tester.tap(find.text('添加习惯'));
     await tester.pump();
@@ -814,7 +814,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('Android 空轨迹有原型说明与记录观察入口', (tester) async {
+  testWidgets('Android 空轨迹无重复说明且保留记录观察入口', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(360, 800);
@@ -833,7 +833,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('今天还没有留下记录'), findsOneWidget);
-    expect(find.text('先记住一件真实发生的事就好。'), findsOneWidget);
+    expect(find.text('先记住一件真实发生的事就好。'), findsNothing);
     await tester.ensureVisible(find.text('记录观察'));
     await tester.tap(find.text('记录观察'));
     await tester.pump();
