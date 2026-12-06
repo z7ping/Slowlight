@@ -458,10 +458,6 @@ class _WebhookScreenState extends State<WebhookScreen> {
       child: FxExpansionTile(
         leading: Icon(LucideIcons.info, color: AppTheme.primary),
         title: Text('事件说明', style: SlowlightTypography.cardTitle(context)),
-        subtitle: Text(
-          '点击展开查看每个事件的触发时机和用法',
-          style: SlowlightTypography.caption(context),
-        ),
         children: webhookEvents.map(_buildEventGuideTile).toList(),
       ),
     );

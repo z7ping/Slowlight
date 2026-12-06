@@ -333,6 +333,11 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
           children: [
             FxPageHeader(
               title: 'CalDAV 同步',
+              trailing: FxIconButton(
+                icon: LucideIcons.info,
+                tooltip: 'CalDAV 配置说明',
+                onPressed: _showConfigurationHelp,
+              ),
               actionIcon: _configured ? LucideIcons.refreshCw : null,
               actionTooltip: '刷新同步状态',
               onAction: _configured && !_statusLoading ? _loadStatus : null,
@@ -355,8 +360,6 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
                               _configured ? _buildStatusCard() : _buildInitialSummary(),
                               const SizedBox(height: SlowlightSpacing.xl),
                               _buildConfigForm(),
-                              const SizedBox(height: SlowlightSpacing.xl),
-                              _buildInfoCard(),
                               if (_lastError != null) ...[
                                 const SizedBox(height: SlowlightSpacing.xl),
                                 _buildErrorCard(),
@@ -372,7 +375,6 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
   }
 
   Widget _buildInitialSummary() {
-    final theme = Theme.of(context);
     return FxCard(
       padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
       child: Row(
@@ -380,49 +382,26 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
           const Icon(LucideIcons.calendarDays, size: SlowlightIconSize.lg),
           const SizedBox(width: SlowlightSpacing.xl),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('未配置', style: SlowlightTypography.cardTitle(context)),
-                const SizedBox(height: SlowlightSpacing.xs),
-                Text('填写服务器和访问凭据，测试连接后即可保存。',
-                  style: SlowlightTypography.caption(context).copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  )),
-              ],
-            ),
+            child: Text('未配置', style: SlowlightTypography.cardTitle(context)),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildInfoCard() {
-    final theme = Theme.of(context);
-    return FxCard(
-      padding: EdgeInsets.zero,
-      child: FxExpansionTile(
-        leading: const Icon(LucideIcons.info, size: SlowlightIconSize.md),
-        title: Text('如何配置 · 兼容服务与路径说明',
-          style: SlowlightTypography.secondary(context)),
-        children: [
-          Text('1. 获取服务器地址及 CalDAV 账号或访问令牌。\n'
-              '2. 填写任务项目路径，每行一个。\n'
-              '3. 测试连接并确认能查询任务后保存配置。',
-            style: SlowlightTypography.secondary(context)),
-          const SizedBox(height: SlowlightSpacing.md),
-          Text('Vikunja、Nextcloud Tasks、Baïkal、Radicale 等服务的实际兼容范围'
-              '以连接测试和任务查询结果为准。',
-            style: SlowlightTypography.caption(context).copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            )),
-          const SizedBox(height: SlowlightSpacing.md),
-          Text('Vikunja 项目路径一般可从项目设置中复制；'
-              '不同服务路径格式可能不同，请使用服务端提供的地址。',
-            style: SlowlightTypography.caption(context).copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            )),
-        ],
+  Future<void> _showConfigurationHelp() async {
+    await FxDialog.show<void>(
+      context: context,
+      title: 'CalDAV 配置说明',
+      child: const SingleChildScrollView(
+        child: Text(
+          '1. 获取服务器地址及 CalDAV 账号或访问令牌。\n'
+          '2. 填写任务项目路径，每行一个。\n'
+          '3. 测试连接并确认能查询任务后保存配置。\n\n'
+          'Vikunja、Nextcloud Tasks、Baïkal、Radicale 等服务的实际兼容范围'
+          '以连接测试和任务查询结果为准。\n'
+          '不同服务路径格式可能不同，请使用服务端提供的地址。',
+        ),
       ),
     );
   }
