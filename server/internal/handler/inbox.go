@@ -80,7 +80,7 @@ func (h *InboxHandler) GetInbox(c *gin.Context) {
 	var tasks []model.Task
 	h.DB.Preload("List").
 		Preload("Tags").
-		Where("user_id = ? AND list_id = ? AND is_completed = ?", userID, inbox.ID, false).
+		Where("user_id = ? AND list_id = ? AND is_completed = ? AND is_cancelled = false", userID, inbox.ID, false).
 		Order("created_at DESC").
 		Find(&tasks)
 
@@ -204,7 +204,7 @@ func (h *InboxHandler) GetCount(c *gin.Context) {
 	var count int64
 	h.DB.Raw(`
 		SELECT COUNT(*) FROM tasks
-		WHERE user_id = ? AND is_completed = false
+		WHERE user_id = ? AND is_completed = false AND is_cancelled = false
 		AND list_id = (SELECT id FROM lists WHERE user_id = ? AND is_inbox = true AND deleted_at IS NULL LIMIT 1)
 		AND deleted_at IS NULL
 	`, userID, userID).Scan(&count)

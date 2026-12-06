@@ -142,6 +142,13 @@ func updateHierarchyTask(tx *gorm.DB, userID, id uint, updates map[string]interf
 	if parentProvided && !sameHierarchyParent(task.ParentTaskID, expectedParentID) {
 		return task, errTaskHierarchyConflict
 	}
+	if task.IsCancelled {
+		_, completionChanged := updates["is_completed"]
+		_, completionTimeChanged := updates["completed_at"]
+		if completionChanged || completionTimeChanged {
+			return task, errTaskHierarchyConflict
+		}
+	}
 	next := task
 	if listID, ok := updates["list_id"].(uint); ok {
 		next.ListID = listID
@@ -184,8 +191,18 @@ func updateHierarchyTask(tx *gorm.DB, userID, id uint, updates map[string]interf
 		}
 	}
 	if len(updates) > 0 {
-		if err := tx.Model(&task).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
-			return task, err
+		query := tx.Model(&task).Where("user_id = ?", userID)
+		_, completionChanged := updates["is_completed"]
+		_, completionTimeChanged := updates["completed_at"]
+		if completionChanged || completionTimeChanged {
+			query = query.Where("is_cancelled = false")
+		}
+		result := query.Updates(updates)
+		if result.Error != nil {
+			return task, result.Error
+		}
+		if result.RowsAffected != 1 {
+			return task, errTaskHierarchyConflict
 		}
 	}
 	return loadHierarchyTask(tx, userID, id)
@@ -356,6 +373,9 @@ func mutateLegacyHierarchyChild(db *gorm.DB, userID, parentID, alias uint, updat
 		child, err = updateHierarchyTask(tx, userID, child.ID, fields, false, nil, nil)
 		if err != nil {
 			return err
+		}
+		if completionProvided && child.IsCancelled {
+			return errTaskHierarchyConflict
 		}
 		if completionProvided && desired != child.IsCompleted {
 			handler := TaskHandler{DB: tx}

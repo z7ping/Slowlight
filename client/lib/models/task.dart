@@ -8,6 +8,10 @@ class TaskHierarchyPending implements Exception {
   const TaskHierarchyPending();
 }
 
+class TaskCancellationUnavailable implements Exception {
+  const TaskCancellationUnavailable();
+}
+
 class Task {
   final int id;
   final int listId;
@@ -21,6 +25,9 @@ class Task {
   final DateTime? dueDate;
   final String? dueTime;
   final bool isCompleted;
+  final bool isCancelled;
+  final DateTime? updatedAt;
+  bool get isPending => !isCompleted && !isCancelled;
   final DateTime? completedAt;
   final String repeatType;
   final int repeatInterval;
@@ -57,6 +64,8 @@ class Task {
     this.dueDate,
     this.dueTime,
     required this.isCompleted,
+    this.isCancelled = false,
+    this.updatedAt,
     this.completedAt,
     this.repeatType = 'none',
     this.repeatInterval = 1,
@@ -119,6 +128,8 @@ class Task {
       dueTime: json['due_time'],
       isCompleted: json['is_completed'] == true || json['is_completed'] == 1,
       completedAt: instant(json['completed_at']),
+      isCancelled: json['is_cancelled'] == true || json['is_cancelled'] == 1,
+      updatedAt: instant(json['updated_at']),
       repeatType: json['repeat_type'] ?? 'none',
       repeatInterval: json['repeat_interval'] ?? 1,
       repeatDays: json['repeat_days'] ?? '',

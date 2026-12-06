@@ -563,7 +563,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Text(
-                              '${task.title} · ${task.isCompleted ? '已完成' : '未完成'}',
+                              '${task.title} · ${task.isCancelled ? '已取消' : task.isCompleted ? '已完成' : '未完成'}',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: SlowlightTypography.secondary(context),

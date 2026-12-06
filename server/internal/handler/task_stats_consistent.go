@@ -15,7 +15,7 @@ func (h *TaskHandler) GetStatsConsistent(c *gin.Context) {
 	userID := c.GetUint("userID")
 
 	var total, completed int64
-	h.DB.Model(&model.Task{}).Where("user_id = ?", userID).Count(&total)
+	h.DB.Model(&model.Task{}).Where("user_id = ? AND is_cancelled = false", userID).Count(&total)
 	h.DB.Model(&model.Task{}).
 		Where("user_id = ? AND is_completed = true", userID).
 		Count(&completed)
@@ -26,7 +26,7 @@ func (h *TaskHandler) GetStatsConsistent(c *gin.Context) {
 	}
 	h.DB.Model(&model.Task{}).
 		Select("priority, count(*) as count").
-		Where("user_id = ? AND is_completed = false", userID).
+		Where("user_id = ? AND is_completed = false AND is_cancelled = false", userID).
 		Group("priority").
 		Scan(&priorityStats)
 
@@ -44,6 +44,7 @@ func (h *TaskHandler) GetStatsConsistent(c *gin.Context) {
 		JOIN lists l ON t.list_id = l.id
 		WHERE t.user_id = ?
 			AND t.deleted_at IS NULL
+			AND t.is_cancelled = false
 			AND l.deleted_at IS NULL
 		GROUP BY t.list_id, l.name
 	`, userID).Scan(&listStats)

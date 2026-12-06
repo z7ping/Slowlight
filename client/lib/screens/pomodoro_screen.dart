@@ -180,7 +180,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (!mounted || revision != _taskRevision ||
           generation != DataModeManager().generation || requestedScope != currentScope) return;
       setState(() {
-        _todayTasks = tasks.where((task) => !task.isCompleted).toList();
+        _todayTasks = tasks.where((task) => task.isPending).toList();
         if (extra != null && !_todayTasks.any((task) => task.id == extra.id)) {
           _todayTasks.add(extra);
         }
@@ -396,7 +396,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       await _requireSessionScope();
       if (!mounted || generation != DataModeManager().generation || _activeSession) return;
       final matches = tasks.where((task) =>
-          task.id == requested.id && !task.isCompleted && task.id > 0).toList();
+          task.id == requested.id && task.isPending && task.id > 0).toList();
       if (matches.length != 1) {
         _message('任务已完成或不可用，请重新选择关联任务');
         return;

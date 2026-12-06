@@ -2109,6 +2109,7 @@ class SyncService extends ChangeNotifier {
         'due_date': item.dueDate == null ? null : _day(item.dueDate!),
         'due_time': item.dueTime,
         'is_completed': item.isCompleted ? 1 : 0,
+        'is_cancelled': item.isCancelled ? 1 : 0,
         'completed_at': item.completedAt?.toUtc().toIso8601String(),
         'priority': item.priority,
         'repeat_type': item.repeatType,
@@ -2350,6 +2351,7 @@ class SyncService extends ChangeNotifier {
       result['related_quest_id'] =
           await _localId(db, 'tasks', remote['related_quest_id']);
       result['is_completed'] = _boolInt(remote['is_completed']);
+      result['is_cancelled'] = _boolInt(remote['is_cancelled']);
       result['is_milestone'] = _boolInt(remote['is_milestone']);
     } else if (table == 'habits') {
       result['system_tag_id'] =
@@ -2600,6 +2602,7 @@ class SyncService extends ChangeNotifier {
         'due_date': item.dueDate == null ? null : _day(item.dueDate!),
         'due_time': item.dueTime,
         'is_completed': item.isCompleted,
+        'is_cancelled': item.isCancelled,
         'completed_at': item.completedAt?.toUtc().toIso8601String(),
         'priority': item.priority,
         'repeat_type': item.repeatType,

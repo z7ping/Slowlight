@@ -42,7 +42,7 @@ class LocalTaskRepository {
     final rows = await db.query(
       'tasks',
       where:
-          'deleted_at IS NULL AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = 0))',
+          'deleted_at IS NULL AND is_cancelled = 0 AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = 0))',
       whereArgs: [date, date],
       orderBy: "CASE WHEN due_date IS NULL THEN 1 "
           "WHEN due_date = '$date' AND is_completed = 1 THEN 0 "
@@ -56,7 +56,7 @@ class LocalTaskRepository {
     final db = await _db.database;
     final rows = await db.query(
       'tasks',
-      where: 'deleted_at IS NULL AND is_completed = 0',
+      where: 'deleted_at IS NULL AND is_completed = 0 AND is_cancelled = 0',
       orderBy: 'sort_order ASC, created_at ASC',
     );
     return Future.wait(rows.map((row) => _fromMapWithRelations(db, row)));
@@ -295,7 +295,7 @@ class LocalTaskRepository {
         'completed_at': completed ? now : null,
         'updated_at': now,
       },
-      where: 'id = ? AND deleted_at IS NULL AND is_completed = ? AND '
+      where: 'id = ? AND deleted_at IS NULL AND is_cancelled = 0 AND is_completed = ? AND '
           '${expectedCompleted && expectedCompletedAt != null ? 'completed_at = ?' : 'completed_at IS NULL'}'
           '${expectedCompleted && expectedCompletedAt == null ? ' AND legacy_subtask_id IS NOT NULL' : ''}',
       whereArgs: [
@@ -310,15 +310,42 @@ class LocalTaskRepository {
     return result;
   }
 
+  Future<Task> setCancellation(Task task) async {
+    final db = await _db.database;
+    final row = await _liveTask(db, task.id);
+    final rawVersion = row['updated_at'] as String?;
+    final version = rawVersion == null ? null : DateTime.tryParse(rawVersion);
+    if (version == null || task.updatedAt == null ||
+        !version.isAtSameMomentAs(task.updatedAt!)) {
+      throw StateError('任务状态已变化，请刷新后重试');
+    }
+    final affected = await db.update(
+      'tasks',
+      {
+        'is_cancelled': task.isCancelled ? 0 : 1,
+        'completed_at': null,
+        'updated_at': _nowUtc(),
+      },
+      where: 'id = ? AND deleted_at IS NULL AND is_completed = 0 '
+          'AND is_cancelled = ? AND updated_at = ?',
+      whereArgs: [task.id, task.isCancelled ? 1 : 0, rawVersion],
+    );
+    if (affected != 1) throw StateError('任务状态已变化，请刷新后重试');
+    final updated = await getById(task.id);
+    if (updated == null) throw StateError('任务状态保存后不可读取');
+    return updated;
+  }
+
   Future<Task> complete(int id) async {
     final db = await _db.database;
     final now = _nowUtc();
-    await db.update(
+    final affected = await db.update(
       'tasks',
       {'is_completed': 1, 'completed_at': now, 'updated_at': now},
-      where: 'id = ?',
+      where: 'id = ? AND deleted_at IS NULL AND is_cancelled = 0',
       whereArgs: [id],
     );
+    if (affected != 1) throw StateError('任务状态已变化，请刷新后重试');
     final result = await getById(id);
     if (result == null) throw Exception('完成任务失败');
     return result;
@@ -337,7 +364,7 @@ class LocalTaskRepository {
         'due_date': _calendarDate(originalDueDate),
         'updated_at': _nowUtc(),
       },
-      where: 'id = ? AND deleted_at IS NULL AND due_date = ? AND is_completed = 0',
+      where: 'id = ? AND deleted_at IS NULL AND due_date = ? AND is_completed = 0 AND is_cancelled = 0',
       whereArgs: [id, _calendarDate(expectedDueDate)],
     );
     if (affected != 1) {
@@ -352,15 +379,16 @@ class LocalTaskRepository {
     final db = await _db.database;
     final now = DateTime.now();
     final tomorrow = DateTime(now.year, now.month, now.day + 1);
-    await db.update(
+    final affected = await db.update(
       'tasks',
       {
         'due_date': LocalTimeBoundary.dateKey(tomorrow),
         'updated_at': _nowUtc(),
       },
-      where: 'id = ?',
+      where: 'id = ? AND deleted_at IS NULL AND is_cancelled = 0',
       whereArgs: [id],
     );
+    if (affected != 1) throw StateError('任务状态已变化，请刷新后重试');
     final result = await getById(id);
     if (result == null) throw Exception('顺延任务失败');
     return result;
@@ -681,6 +709,8 @@ class LocalTaskRepository {
       dueTime: map['due_time'] as String?,
       isCompleted: (map['is_completed'] as int? ?? 0) == 1,
       completedAt: instant(map['completed_at']),
+      isCancelled: map['is_cancelled'] == 1,
+      updatedAt: instant(map['updated_at']),
       repeatType: map['repeat_type'] as String? ?? 'none',
       repeatInterval: map['repeat_interval'] as int? ?? 1,
       repeatDays: map['repeat_days'] as String? ?? '',

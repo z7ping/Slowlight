@@ -37,7 +37,7 @@ func (h *AnalyticsHandler) GetDailyTrendConsistent(c *gin.Context) {
 
 		var created int64
 		h.DB.Model(&model.Task{}).
-			Where("user_id = ? AND created_at >= ? AND created_at < ?", userID, start, end).
+			Where("user_id = ? AND is_cancelled = false AND created_at >= ? AND created_at < ?", userID, start, end).
 			Count(&created)
 
 		var cohortCompleted int64
