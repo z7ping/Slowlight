@@ -6,6 +6,10 @@ import 'tag.dart';
 class Task {
   final int id;
   final int listId;
+  final int? parentTaskId;
+  // A missing key means a legacy server; explicit null means a root Task.
+  final bool hasHierarchyRelation;
+  final int sortOrder;
   final String title;
   final String? description;
   final String priority;
@@ -39,6 +43,9 @@ class Task {
   Task({
     required this.id,
     required this.listId,
+    this.parentTaskId,
+    this.hasHierarchyRelation = false,
+    this.sortOrder = 0,
     required this.title,
     this.description,
     required this.priority,
@@ -90,9 +97,16 @@ class Task {
       return DateTime(civil.year, civil.month, civil.day);
     }
 
+    final parent = json['parent_task_id'];
+    if (parent != null && (parent is! int || parent <= 0)) {
+      throw const FormatException('无效的服务端父任务 ID');
+    }
     return Task(
       id: json['id'] ?? 0,
       listId: json['list_id'] ?? 0,
+      parentTaskId: parent as int?,
+      hasHierarchyRelation: json.containsKey('parent_task_id'),
+      sortOrder: json['sort_order'] as int? ?? 0,
       title: json['title'] ?? '',
       description: json['description'],
       priority: json['priority'] ?? 'none',
