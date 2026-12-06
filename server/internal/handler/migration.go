@@ -319,6 +319,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 	errChangedSnapshot := errors.New("同一本地数据源已有不同快照的迁移报告；请先核对云端差异，避免重复导入")
 
 	listIDs, tagIDs, systemTagIDs, habitIDs, taskIDs, subtaskIDs, logIDs, sessionIDs := map[uint]uint{}, map[uint]uint{}, map[uint]uint{}, map[uint]uint{}, map[uint]uint{}, map[uint]uint{}, map[uint]uint{}, map[uint]uint{}
+	hierarchyAliasIDs := map[uint]uint{}
 	logCount, sessionCount := 0, 0
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
 		// Lock the account across the lookup and commit so concurrent retries cannot duplicate data.
@@ -618,7 +619,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			taskIDs[item.LocalID] = row.ID
 		}
 		if snapshot.TaskHierarchy != nil {
-			if err := importTaskHierarchy(tx, userID, snapshot, taskIDs, subtaskIDs); err != nil { return err }
+			if err := importTaskHierarchy(tx, userID, snapshot, taskIDs, hierarchyAliasIDs); err != nil { return err }
 		}
 		for _, item := range snapshot.Subtasks {
 			taskID := taskIDs[item.TaskID]
@@ -684,6 +685,12 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 		}
 		created = map[string]int{"lists": len(listIDs), "tags": len(tagIDs), "system_tags": len(systemTagIDs), "habits": len(habitIDs), "tasks": len(taskIDs), "subtasks": len(subtaskIDs), "habit_logs": logCount, "sessions": sessionCount}
 		mapped := gin.H{"lists": listIDs, "tags": tagIDs, "system_tags": systemTagIDs, "habits": habitIDs, "tasks": taskIDs, "subtasks": subtaskIDs, "habit_logs": logIDs, "sessions": sessionIDs}
+		if snapshot.TaskHierarchy != nil {
+			mapped["hierarchy_aliases"] = hierarchyAliasIDs
+			for key, count := range snapshot.Summary() {
+				if actual, ok := created[key]; ok && actual != count { return errTaskHierarchyConflict }
+			}
+		}
 		if snapshot.RecordDomain != nil {
 			// New-domain migration must not commit a partial legacy graph.
 			for key, count := range snapshot.Summary() {
@@ -712,7 +719,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "conflicts": conflicts})
 			return
 		}
-		if errors.Is(err, errRecordConflict) || errors.Is(err, errRecordInput) || errors.Is(err, gorm.ErrDuplicatedKey) {
+		if errors.Is(err, errRecordConflict) || errors.Is(err, errRecordInput) || errors.Is(err, errTaskHierarchyConflict) || errors.Is(err, gorm.ErrDuplicatedKey) {
 			c.JSON(http.StatusConflict, gin.H{"error":"成果或总结迁移身份/关联冲突，原数据未覆盖，请重新核对"})
 			return
 		}

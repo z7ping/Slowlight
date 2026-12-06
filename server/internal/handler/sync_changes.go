@@ -197,13 +197,14 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 			h.fail(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{
+		payload := gin.H{
 			"server_time": response.ServerTime, "lists": response.Lists,
 			"tags": response.Tags, "system_tags": response.SystemTags,
 			"habits": response.Habits, "tasks": taskHandler.taskListResponse(response.Tasks),
 			"habit_logs": response.HabitLogs, "deleted": response.Deleted,
-			"record_domain": response.RecordDomain,
-		})
+		}
+		if response.RecordDomain != nil { payload["record_domain"] = response.RecordDomain }
+		c.JSON(http.StatusOK, payload)
 		return
 	}
 	c.JSON(http.StatusOK, response)

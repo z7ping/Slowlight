@@ -2048,13 +2048,55 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               else { FxNotice.showContent(context, const Text('请先添加或清空子任务输入')); }
             }),
         ]),
-        if (_hierarchyBusy) const LinearProgressIndicator(minHeight: 2),
+        if (_hierarchyBusy)
+          Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+            child: Text('正在读取子任务…', style: textStyle)),
         if (_hierarchyFailed)
           FxButton(label: '重新读取', variant: FxButtonVariant.ghost,
               size: FxButtonSize.sm, onPressed: _hierarchyBusy ? null : _loadChildren),
         if (children != null) ...[
-          for (var i = 0; i < children.length; i++)
-            ConstrainedBox(
+          if (widget.sidePanel && children.length > 1)
+            ReorderableListView.builder(
+              shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false, itemCount: children.length,
+              onReorder: (from, to) => _moveChild(from, to > from ? to - 1 : to),
+              itemBuilder: (context, i) => ConstrainedBox(
+              key: ValueKey('task.child.${children[i].id}'),
+              constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
+              child: Row(children: [
+                if (widget.sidePanel && children.length > 1)
+                  ReorderableDragStartListener(index: i, enabled: writable,
+                    child: const Icon(LucideIcons.gripVertical, size: SlowlightIconSize.sm)),
+                FxCheckbox(value: children[i].isCompleted,
+                  onChanged: writable ? (_) {
+                    final child = children[i];
+                    _mutateHierarchy(() async {
+                      await repo.setTaskCompletion(child.id,
+                          completed: !child.isCompleted, expectedCompleted: child.isCompleted,
+                          expectedCompletedAt: child.completedAt);
+                    });
+                  } : null),
+                const SizedBox(width: SlowlightSpacing.xs),
+                Expanded(child: FxInkWell(onTap: writable ? () {
+                  if (!_canMutateHierarchy() || _childTitle.text.trim().isNotEmpty) return;
+                  setState(() => _nestedTask = children[i]);
+                } : null, child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
+                  child: Text(children[i].title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: textStyle.copyWith(decoration: children[i].isCompleted
+                          ? TextDecoration.lineThrough : null)),
+                ))),
+                FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移',
+                    onPressed: writable && i > 0 ? () => _moveChild(i, i - 1) : null),
+                FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移',
+                    onPressed: writable && i + 1 < children.length ? () => _moveChild(i, i + 1) : null),
+              ]),
+            ),
+            )
+          else
+            for (var i = 0; i < children.length; i++)
+              ConstrainedBox(
+              key: ValueKey('task.child.${children[i].id}'),
               constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
               child: Row(children: [
                 FxCheckbox(value: children[i].isCompleted,
@@ -2110,7 +2152,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
 
   Future<void> _moveChild(int from, int to) async {
     final children = _children;
-    if (children == null) return;
+    if (children == null || from == to || from < 0 || to < 0 ||
+        from >= children.length || to >= children.length) return;
     final ordered = children.map((t) => t.id).toList();
     ordered.insert(to, ordered.removeAt(from));
     await _mutateHierarchy(() => DataService().taskRepository.reorderChildren(
