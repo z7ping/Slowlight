@@ -30,6 +30,39 @@ TARGETS = (
     "test/widgets/habit_editor_sheet_test.dart",
     "test/widgets/habit_editor_v3_recovery_test.dart",
     "test/widgets/task_detail_sheet_test.dart",
+    # Remaining formal page entries and settings subflows (existing tests).
+    "test/screens/login_screen_test.dart",
+    "test/screens/quadrant_screen_test.dart",
+    "test/screens/pomodoro_screen_test.dart",
+    "test/screens/search_screen_test.dart",
+    "test/screens/weekly_review_screen_test.dart",
+    "test/screens/time_distribution_screen_test.dart",
+    "test/screens/list_manage_screen_test.dart",
+    "test/screens/system_tag_screen_test.dart",
+    "test/screens/settings_account_ux_test.dart",
+    "test/screens/settings_logout_s05_test.dart",
+    "test/screens/settings_p17_verification_test.dart",
+    "test/screens/settings_screen_navigation_test.dart",
+    "test/screens/migration_preview_dialog_test.dart",
+    "test/screens/conflict_screen_test.dart",
+    "test/screens/p1_compat_integration_safety_test.dart",
+    "test/screens/caldav_screen_test.dart",
+    "test/screens/webhook_screen_test.dart",
+    "test/screens/p1_review_save_guard_test.dart",
+    "test/widgets/rest_overlay_test.dart",
+    "test/widgets/review_period_workspace_test.dart",
+    "test/screens/reminder_screen_test.dart",
+    "test/screens/about_screen_test.dart",
+    "test/screens/account_profile_editor_test.dart",
+    "test/screens/diagnostics_screen_test.dart",
+    "test/screens/feishu_flow_direct_entry_test.dart",
+    "test/screens/feishu_screen_test.dart",
+    "test/screens/p1_feishu_sync_feedback_test.dart",
+    "test/screens/p1_first_use_entry_test.dart",
+    "test/screens/p0_data_load_states_test.dart",
+    "test/screens/p0_partial_create_test.dart",
+    "test/screens/ui_recovery_flow_test.dart",
+    "test/screens/task_create_sheet_test.dart",
 )
 
 
@@ -86,7 +119,8 @@ def main() -> int:
                 elif kind == "testDone":
                     test = tests.get(event["testID"], {"名称": "未知测试", "错误": []})
                     if event.get("skipped"):
-                        counts["跳过"] += 1
+                        if not event.get("hidden", False):
+                            counts["跳过"] += 1
                     elif event.get("result") != "success":
                         counts["失败"] += 1
                         failures.append(test)
@@ -96,6 +130,9 @@ def main() -> int:
             result = process.wait()
             if result == 0 and (not finished or not runner_success):
                 errors.append("Flutter 未返回完整的成功结束事件，不能认定检查通过")
+                result = 1
+            if result == 0 and (counts["通过"] == 0 or counts["失败"] or counts["跳过"]):
+                errors.append("必需契约测试存在未执行、失败或无有效通过结果")
                 result = 1
         except OSError as error:
             errors.append(str(error))
