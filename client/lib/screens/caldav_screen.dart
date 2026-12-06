@@ -483,8 +483,6 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
               _validatedInput(
                 controller: _passwordController,
                 label: '密码 / 访问令牌',
-                placeholder: _canReusePassword
-                    ? '留空沿用已保存凭据' : null,
                 icon: LucideIcons.lock,
                 obscureText: _obscurePassword,
                 trailing: FxIconButton(
@@ -497,6 +495,11 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
                 validate: (value) => value.isNotEmpty || _canReusePassword
                     ? null : CalDavFormValidation.password(value),
               ),
+              if (_canReusePassword) ...[
+                const SizedBox(height: SlowlightSpacing.xs),
+                Text('服务器地址及用户名不变时，可留空沿用已保存凭据。',
+                  style: SlowlightTypography.caption(context)),
+              ],
               const SizedBox(height: 16),
               _validatedInput(
                 controller: _pathsController,
@@ -513,11 +516,6 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
-              if (_canReusePassword) ...[
-                const SizedBox(height: SlowlightSpacing.xs),
-                Text('服务器地址及用户名不变时，可留空沿用已保存凭据。',
-                  style: SlowlightTypography.caption(context)),
-              ],
               if (_connectionFeedback != null) ...[
                 const SizedBox(height: SlowlightSpacing.xl),
                 Text(_connectionFeedback!,
