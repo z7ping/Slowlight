@@ -56,6 +56,26 @@ class RunnerTests(unittest.TestCase):
         result, _ = self.run_case([], 0)
         self.assertNotEqual(result, 0)
 
+    def test_zero_visible_tests_cannot_pass(self):
+        result, _ = self.run_case([{"type": "done", "success": True}], 0)
+        self.assertNotEqual(result, 0)
+
+    def test_skipped_required_test_cannot_pass(self):
+        result, report = self.run_case([
+            {"type": "testDone", "testID": 1, "result": "success"},
+            {"type": "testDone", "testID": 2, "result": "success", "skipped": True},
+            {"type": "done", "success": True}], 0)
+        self.assertNotEqual(result, 0)
+        self.assertEqual(report["统计"]["跳过"], 1)
+
+    def test_reported_failure_cannot_pass_with_zero_exit(self):
+        result, report = self.run_case([
+            {"type": "testDone", "testID": 1, "result": "success"},
+            {"type": "testDone", "testID": 2, "result": "failure"},
+            {"type": "done", "success": True}], 0)
+        self.assertNotEqual(result, 0)
+        self.assertEqual(report["统计"]["失败"], 1)
+
     def test_missing_sdk_fails_and_produces_report(self):
         result, report = self.run_case([], 0, sdk=None)
         self.assertEqual(result, 2)
