@@ -95,8 +95,26 @@ func (h *HabitHandler) GetHabits(c *gin.Context) {
     for _, log := range windowLogs {
         byHabit[log.HabitID] = append(byHabit[log.HabitID], log)
     }
+    var cancellations []model.HabitOccurrenceCancellation
+    if err := h.DB.Where("user_id = ? AND date >= ? AND date <= ? AND cancelled = ?", userID, now.AddDate(0,0,-42).Format("2006-01-02"), now.AddDate(0,0,366).Format("2006-01-02"),true).Find(&cancellations).Error;err!=nil{
+        c.JSON(http.StatusInternalServerError,gin.H{"error":"读取习惯取消状态失败"})
+        return
+    }
+    cancelledByHabit := make(map[uint]map[string]bool)
+    for _, row := range cancellations {
+        if cancelledByHabit[row.HabitID]==nil {cancelledByHabit[row.HabitID]=make(map[string]bool)}
+        cancelledByHabit[row.HabitID][row.Key]=true
+    }
     for i := range habits {
         habit := &habits[i]
+        habit.SupportsOccurrenceCancellation=true
+        cancelled:=cancelledByHabit[habit.ID]
+        habit.CancelledOccurrenceKeys = make([]string,0,len(cancelled))
+        for key := range cancelled {
+            habit.CancelledOccurrenceKeys=append(habit.CancelledOccurrenceKeys,key)
+            if strings.HasPrefix(key,"day:") && strings.TrimPrefix(key,"day:") >= recentStartStr && strings.TrimPrefix(key,"day:") <= today {habit.CancelledDays=append(habit.CancelledDays,strings.TrimPrefix(key,"day:"))}
+        }
+        habit.CurrentSlotCancelled=cancelled["day:"+today]
         days := make(map[string]bool)
         var current []model.HabitLog
         goalFrom := today
@@ -114,6 +132,7 @@ func (h *HabitHandler) GetHabits(c *gin.Context) {
 			can := false
 			policy, ruleErr := habitRuleOccurrence(rule, now, today, "event:probe-availability", "")
 			if ruleErr == nil {
+				habit.CurrentSlotCancelled = habit.CurrentSlotCancelled || cancelled[policy.Key]
 				if rule.Kind == "goal" {
 					var count int64
 					h.DB.Model(&model.HabitLog{}).Where("habit_id = ? AND date >= ? AND date < ?",
@@ -135,6 +154,11 @@ func (h *HabitHandler) GetHabits(c *gin.Context) {
 				habits[i].OffScheduleDate = today
 			}
 			habits[i].CanCheckIn = &can
+		}
+		if habit.CurrentSlotCancelled {
+			no := false
+			habit.CanCheckIn = &no
+			habit.OffScheduleDate = ""
 		}
     }
 
@@ -544,6 +568,8 @@ func (h *HabitHandler) CheckInHabit(c *gin.Context) {
     }
     // 记录和行为事件必须原子提交，防止重试已存在日志却永远漏掉事件。
     err := h.DB.Transaction(func(tx *gorm.DB) error {
+        if _, err := ownedHabitForOccurrence(tx, userID, habit.ID, true); err != nil { return err }
+        if err := checkOccurrenceNotCancelled(tx, habit.ID, checkDate, "", true); err != nil { return err }
         if err := tx.Create(&log).Error; err != nil { return err }
         habit.StreakCount = habitStreak(tx, habit, loc)
         if err := tx.Model(&habit).Update("streak_count", habit.StreakCount).Error; err != nil {
@@ -560,6 +586,7 @@ func (h *HabitHandler) CheckInHabit(c *gin.Context) {
         }
         return tx.Create(&event).Error
     })
+    if errors.Is(err, errHabitOccurrenceConflict) { occurrenceError(c,err);return }
     if err != nil {
         // 并发提交同一键时，唯一索引使其中一个请求返回同一真实记录。
         if clientKey != "" {
@@ -704,6 +731,7 @@ func (h *HabitHandler) checkInHabitScheduled(c *gin.Context,userID uint,habit mo
             lockedQuery = lockedQuery.Clauses(clause.Locking{Strength: "UPDATE"})
         }
         if err := lockedQuery.First(&locked).Error; err != nil { return err }
+        if err := checkOccurrenceNotCancelled(tx, habit.ID, checkDate, policy.Key, policy.singleRecordDay()); err != nil { return err }
 		var count int64
 		if err := occurrenceLogs(tx).Model(&model.HabitLog{}).Count(&count).Error; err != nil { return err }
 		if count > 0 {
@@ -726,6 +754,7 @@ func (h *HabitHandler) checkInHabitScheduled(c *gin.Context,userID uint,habit mo
 		if err := tx.Create(&event).Error; err != nil { return err }
 		return nil
 	})
+	if errors.Is(writeErr, errHabitOccurrenceConflict) { occurrenceError(c,writeErr);return }
 	if duplicate || writeErr != nil {
 		if occurrenceLogs(h.DB).First(&existingLog).RowsAffected > 0 {
 			c.JSON(http.StatusOK, gin.H{"message": "该时段已打卡", "already_checked": true,
@@ -1117,12 +1146,18 @@ func habitStreak(db *gorm.DB, habit model.Habit, loc *time.Location) int {
         }
         return len(logs)>0
     }
-    if !isMet(cursor) {cursor=cursor.AddDate(0,0,-1)}
+    var cancellations []model.HabitOccurrenceCancellation
+    if err := db.Where("habit_id = ? AND cancelled = ? AND occurrence_key LIKE 'day:%'",habit.ID,true).Find(&cancellations).Error;err!=nil{return 0}
+    skipped := make(map[string]bool,len(cancellations))
+    for _, row := range cancellations { skipped[row.Date] = true }
+    if !skipped[cursor.Format("2006-01-02")] && !isMet(cursor) {cursor=cursor.AddDate(0,0,-1)}
     count:=0
-    for isMet(cursor) {
-        count++
+    for step:=0; step<36500; step++ {
+        if !skipped[cursor.Format("2006-01-02")] {
+            if !isMet(cursor) {break}
+            count++
+        }
         cursor=cursor.AddDate(0,0,-1)
-        if count>=36500 {break}
     }
     return count
 }

@@ -914,6 +914,27 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> getHabitOccurrences(int habitId, {String? date}) async {
+    final headers = await _authHeaders();
+    final uri = Uri.parse('$baseUrl/habits/$habitId/occurrences')
+      .replace(queryParameters: date == null ? null : {'date':date});
+    final response = await HttpUtil.get(uri, headers: headers).timeout(_getTimeout);
+    if (response.statusCode == 200) return jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode == 409) throw StateError('当前习惯没有可确认的具体排期');
+    throw StateError('排期读取失败，请联网后重试');
+  }
+
+  static Future<Map<String, dynamic>> setHabitOccurrenceCancellation(int habitId,
+      {required String date, required String key, required bool cancelled, required int revision}) async {
+    final headers = await _authHeaders();
+    final response = await HttpUtil.put(Uri.parse('$baseUrl/habits/$habitId/occurrences'),
+      headers: headers, body: jsonEncode({'date':date,'occurrence_key':key,
+        'cancelled':cancelled,'expected_revision':revision})).timeout(_postTimeout);
+    if (response.statusCode == 200) return jsonDecode(response.body) as Map<String,dynamic>;
+    if (response.statusCode == 409) throw StateError('排期已变化或已有打卡，请刷新');
+    throw StateError('排期状态保存未确认');
+  }
+
   // 获取打卡记录
   static Future<Map<String, dynamic>> getHabitLogs(int habitId,
       {String? month, int? expectedAccountId}) async {

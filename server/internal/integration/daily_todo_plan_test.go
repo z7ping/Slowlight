@@ -112,3 +112,27 @@ func TestDailyTodoPlanRejectsIncompleteAndUnsafeFields(t *testing.T) {
 		t.Fatal(op)
 	}
 }
+
+func TestDailyTodoExplicitCancellationPreservesSource(t *testing.T) {
+	in := todoFixture()
+	pending := todoDesired(1, "day:2026-12-04", "2026-12-04", "播客", DailyTodoPending)
+	cancelled := todoDesired(1, pending.Key.Occurrence, pending.Date, pending.Title, DailyTodoCancelled)
+	in.Desired = []DailyTodoOccurrence{cancelled}
+	if ops := todoPlan(t, in); len(ops) != 0 {
+		t.Fatal(ops)
+	}
+	in.Rows = []DailyTodoRow{todoRow("rec1", pending)}
+	in.Rows[0].Fields["notes"] = "保留备注"
+	op := todoPlan(t, in)[0]
+	if op.Action != "cancel" || op.RecordID != "rec1" || len(op.Changes) != 1 {
+		t.Fatal(op)
+	}
+	in.Rows[0].State = DailyTodoCompleted
+	if op := todoPlan(t, in)[0]; op.Action != "conflict" {
+		t.Fatal(op)
+	}
+	in.Rows[0] = todoRow("rec1", cancelled)
+	if op := todoPlan(t, in)[0]; op.Action != "bind" || len(op.Changes) != 0 {
+		t.Fatal(op)
+	}
+}

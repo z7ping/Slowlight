@@ -33,6 +33,8 @@ type dailyTodoSlot struct {
 	Date, Title, PlannedTime string
 	DurationMin              int
 	Completed                bool
+	Cancelled                bool
+	RestoreConfirmed         bool
 	Historical               bool
 	HasPlan                  bool
 	ActualTime string

@@ -9,6 +9,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../brand.dart';
 import '../models/task.dart';
 import '../models/habit_schedule_rule.dart';
+import '../models/habit_occurrence.dart';
 import '../models/habit_timezone_policy.dart';
 import '../repositories/habit_repository.dart';
 import 'api_service.dart';
@@ -348,6 +349,11 @@ class NotificationService {
       } else if (rule.reminderMode=='schedule') {
         planned.addAll(rule.nextAfter(now, count:8));
       }
+      final cancelled = habit.cancelledOccurrenceKeys.toSet();
+      planned.removeWhere((at) =>
+          cancelled.contains('day:${HabitScheduleRule.dayKey(at)}') ||
+          (rule.reminderMode == 'schedule' && rule.unit == 'hour' &&
+              cancelled.contains(HabitOccurrence.slotKey(at))));
       for(var i=0;i<planned.length;i++) {
         await scheduleNotification(
           id:_habitNotificationId(habit.id,i),

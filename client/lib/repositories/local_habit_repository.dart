@@ -69,12 +69,18 @@ class LocalHabitRepository {
       }
       return rows.isNotEmpty;
     }
-    if (!await met(cursor)) cursor = cursor.subtract(const Duration(days: 1));
+    final cancellations = await db.query('habit_occurrence_cancellations', columns: ['date'],
+      where: "habit_id = ? AND cancelled = 1 AND occurrence_key LIKE 'day:%'", whereArgs: [habitId]);
+    final skipped = cancellations.map((row) => row['date']).toSet();
+    DateTime previous(DateTime d) => DateTime(d.year,d.month,d.day-1);
+    if (!skipped.contains(_dateStr(cursor)) && !await met(cursor)) cursor = previous(cursor);
     var streak = 0;
-    while (await met(cursor)) {
-      streak++;
-      cursor = cursor.subtract(const Duration(days: 1));
-      if (streak >= 36500) break;
+    for (var step=0;step<36500;step++) {
+      if (!skipped.contains(_dateStr(cursor))) {
+        if (!await met(cursor)) break;
+        streak++;
+      }
+      cursor = previous(cursor);
     }
     return streak;
   }
@@ -144,6 +150,16 @@ class LocalHabitRepository {
       final mutable = Map<String, dynamic>.from(habit);
       final hid = mutable['id'] as int;
       mutable['goal_history'] = await _goalHistory(db, hid);
+      final cancellations = await db.query('habit_occurrence_cancellations',
+        where: 'habit_id = ? AND date >= ? AND date <= ? AND cancelled = 1',
+        whereArgs: [hid, _dateStr(DateTime(now.year,now.month,now.day-42)), _dateStr(DateTime(now.year,now.month,now.day+366))]);
+      final cancelledKeys = cancellations.map((row) => row['occurrence_key']).toSet();
+      mutable['supports_occurrence_cancellation'] = true;
+      mutable['cancelled_occurrence_keys'] = cancelledKeys.toList();
+      mutable['cancelled_days'] = cancellations.where((row) =>
+        (row['occurrence_key'] as String).startsWith('day:') &&
+        (row['date'] as String).compareTo(recentStartStr) >= 0 && (row['date'] as String).compareTo(todayStr) <= 0).map((row) => row['date']).toList();
+      mutable['current_slot_cancelled'] = cancelledKeys.contains('day:$todayStr');
       final todayRows = await db.query(
         'habit_logs',
         where: 'habit_id = ? AND date = ?',
@@ -171,6 +187,9 @@ class LocalHabitRepository {
         try {
           final occurrence = HabitOccurrence.calculate(rule, now,
             requestKey: 'event:probe-availability');
+          if (cancelledKeys.contains(occurrence.key)) {
+            mutable['current_slot_cancelled'] = true;
+          }
           if (occurrence.periodStart != null) {
             final countRows = await db.rawQuery(
               'SELECT COUNT(*) AS total FROM habit_logs WHERE habit_id = ? AND date >= ? AND date < ?',
@@ -194,6 +213,10 @@ class LocalHabitRepository {
           mutable['can_check_in'] = false;
           if (todayRows.isEmpty) mutable['off_schedule_date'] = error.date;
         } catch (_) { mutable['can_check_in'] = false; }
+      }
+      if (mutable['current_slot_cancelled'] == true) {
+        mutable['can_check_in'] = false;
+        mutable.remove('off_schedule_date');
       }
       enriched.add(mutable);
     }
@@ -425,6 +448,7 @@ class LocalHabitRepository {
           where: 'client_key = ?', whereArgs: [effectiveKey], limit: 1);
       if (replay.isNotEmpty) return {'log': replay.first, 'already_checked': true};
       final byDay = event == null || event.singleRecordDay;
+      await _requireOccurrenceActive(tx, habitId, byDay ? 'day:$day' : event!.key);
       final existing = await tx.query('habit_logs',
         where: byDay ? 'habit_id = ? AND date = ?' :
             'habit_id = ? AND occurrence_key = ?',
@@ -539,7 +563,9 @@ class LocalHabitRepository {
     final actualCount = recordType == 'count' ? countValue : null;
     final createdAt = _nowUtc();
 
-    final logId = await db.insert('habit_logs', {
+    final logId = await db.transaction((tx) async {
+      await _requireOccurrenceActive(tx, habitId, 'day:$checkDate');
+      return tx.insert('habit_logs', {
       'habit_id': habitId,
       'date': checkDate,
       'period': actualPeriod,
@@ -549,6 +575,7 @@ class LocalHabitRepository {
       'client_key': effectiveKey,
       'note': note,
       'created_at': createdAt,
+      });
     });
 
     final streakCount = await _calculateCurrentStreak(db, habitId, localNow);
@@ -601,6 +628,133 @@ class LocalHabitRepository {
     await deleteLog(habitId, existing.single['id'] as int);
     final streak = (await getById(habitId))?['streak_count'] ?? 0;
     return {'message': '取消打卡成功', 'streak_count': streak};
+  }
+
+  List<Map<String, dynamic>> _plannedSlots(Map<String, dynamic> habit, DateTime day) {
+    final rule = HabitOccurrence.rule(habit['schedule_rule']);
+    final date = _dateStr(day);
+    final dayKey = 'day:$date';
+    if (rule == null) {
+      if (habit['frequency'] != 'daily' || habit['allow_multiple_per_day'] == 1) {
+        return [];
+      }
+      final created = DateTime.tryParse(habit['created_at']?.toString() ?? '')?.toLocal();
+      if (created == null || date.compareTo(_dateStr(created)) < 0) return [];
+      return [{'date': date, 'occurrence_key': dayKey, 'planned_time': habit['specific_time']}];
+    }
+    if (rule.kind == 'goal') return [];
+    if (rule.unit != 'hour') {
+      try {
+        final slot = HabitOccurrence.calculate(rule, day, date: date);
+        return [{'date': date, 'occurrence_key': slot.key, 'planned_time': rule.anchorTime}];
+      } on HabitCheckinRejected {
+        return [];
+      }
+    }
+    final slots = <String, Map<String, dynamic>>{};
+    final pattern = RegExp(r'^slot:(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$');
+    final start = DateTime(day.year, day.month, day.day);
+    final end = DateTime(day.year, day.month, day.day + 1);
+    for (var probe = start; probe.isBefore(end); probe = probe.add(const Duration(minutes: 1))) {
+      try {
+        final slot = HabitOccurrence.calculate(rule, probe, date: date);
+        final parts = pattern.firstMatch(slot.key);
+        if (parts == null || slots.containsKey(slot.key)) continue;
+        int part(int index) => int.parse(parts.group(index)!);
+        final at = DateTime.utc(part(1), part(2), part(3), part(4), part(5), part(6)).toLocal();
+        if (_dateStr(at) != date) continue;
+        final clock = '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+        slots[slot.key] = {'date': date, 'occurrence_key': slot.key, 'planned_time': clock};
+      } on HabitCheckinRejected {
+        continue;
+      }
+    }
+    return slots.values.toList();
+  }
+
+  Future<bool> _hasOccurrenceLog(DatabaseExecutor db, int habitId, String date, String key) async {
+    final byDay = key == 'day:$date';
+    final rows = await db.query('habit_logs', columns: ['id'],
+      where: byDay ? 'habit_id = ? AND date = ?' : 'habit_id = ? AND occurrence_key = ?',
+      whereArgs: [habitId, byDay ? date : key], limit: 1);
+    return rows.isNotEmpty;
+  }
+
+  Future<void> _requireOccurrenceActive(DatabaseExecutor db, int habitId, String key) async {
+    final rows = await db.query('habit_occurrence_cancellations', columns: ['revision'],
+      where: 'habit_id = ? AND occurrence_key = ? AND cancelled = 1',
+      whereArgs: [habitId, key], limit: 1);
+    if (rows.isNotEmpty) throw const HabitCheckinRejected('本次排期已取消，请先恢复');
+  }
+
+  Future<Map<String, dynamic>> getOccurrences(int habitId, {String? date}) async {
+    HabitLog.validateDate(date);
+    final db = await _db.database;
+    final habit = await getById(habitId);
+    if (habit == null) throw StateError('习惯不存在');
+    final day = date == null ? DateTime.now() : DateTime.parse(date);
+    final rows = await db.query('habit_occurrence_cancellations', where: 'habit_id = ?',
+      whereArgs: [habitId], orderBy: 'date DESC, occurrence_key ASC');
+    final byKey = {for (final row in rows) row['occurrence_key']: row};
+    final slots = <Map<String, dynamic>>[];
+    final planned = _plannedSlots(habit, day);
+    final rule = HabitOccurrence.rule(habit['schedule_rule']);
+    if (date == null && rule?.unit == 'hour') {
+      HabitOccurrence? current;
+      try {
+        current = HabitOccurrence.calculate(rule!, day);
+      } on HabitCheckinRejected {
+        // 当前不在有效时段，保留当天仍可管理的排期。
+      }
+      if (current != null && _dateStr(current.at).compareTo(_dateStr(day)) < 0) {
+        planned.addAll(_plannedSlots(habit, current.at)
+            .where((slot) => slot['occurrence_key'] == current!.key));
+      }
+    }
+    for (final slot in planned) {
+      final key = slot['occurrence_key'] as String;
+      final row = byKey[key];
+      slots.add({...slot, 'checked': await _hasOccurrenceLog(db, habitId, slot['date'] as String, key),
+        'cancelled': row?['cancelled'] == 1, 'revision': row?['revision'] ?? 0});
+    }
+    return {'slots': slots, 'cancellations': rows.where((row) => row['cancelled'] == 1).toList()};
+  }
+
+  Future<Map<String, dynamic>> setOccurrenceCancellation(int habitId,
+      {required String date, required String key, required bool cancelled, required int revision}) async {
+    HabitLog.validateDate(date);
+    final db = await _db.database;
+    return db.transaction((tx) async {
+      final habits = await tx.query('habits', where: 'id = ? AND deleted_at IS NULL',
+        whereArgs: [habitId], limit: 1);
+      if (habits.isEmpty) throw StateError('习惯不存在');
+      final matches = await tx.query('habit_occurrence_cancellations',
+        where: 'habit_id = ? AND occurrence_key = ?', whereArgs: [habitId, key], limit: 1);
+      final row = matches.firstOrNull;
+      if ((row?['revision'] ?? 0) != revision ||
+          (row == null && !cancelled) ||
+          (row != null && (row['date'] != date || (row['cancelled'] == 1) == cancelled))) {
+        throw StateError('排期已变化，请刷新后重试');
+      }
+      Object? clock = row?['planned_time'];
+      if (cancelled) {
+        final slot = _plannedSlots(habits.single, DateTime.parse(date))
+            .where((slot) => slot['occurrence_key'] == key).firstOrNull;
+        if (slot == null) throw StateError('所选日期没有这次排期');
+        clock = slot['planned_time'];
+      }
+      if (cancelled && await _hasOccurrenceLog(tx, habitId, date, key)) {
+        throw StateError('已有打卡记录，请刷新后核对');
+      }
+      final value = <String, dynamic>{'habit_id': habitId, 'occurrence_key': key,
+        'date': date, 'planned_time': clock, 'cancelled': cancelled ? 1 : 0,
+        'revision': revision + 1};
+      await tx.insert('habit_occurrence_cancellations', value,
+        conflictAlgorithm: ConflictAlgorithm.replace);
+      final streak = await _calculateCurrentStreak(tx, habitId, DateTime.now());
+      await tx.update('habits', {'streak_count': streak}, where: 'id = ?', whereArgs: [habitId]);
+      return value;
+    });
   }
 
   Future<Map<String, dynamic>> getLogs(int habitId, {String? month}) async {

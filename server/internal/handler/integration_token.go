@@ -139,6 +139,7 @@ var integrationBodyFields = map[string][]string{
 	"POST /api/sessions/pause": {"session_id", "expected_revision"},
 	"POST /api/sessions/resume": {"session_id", "expected_revision"},
 	"POST /api/habits/:id/checkin": {"date", "note", "duration_min", "count_value", "occurred_at", "period", "client_key", "occurrence_key", "confirmed_off_schedule_date"},
+	"PUT /api/habits/:id/occurrences": {"date", "occurrence_key", "cancelled", "expected_revision"},
 	"POST /api/tags": {"name", "color"},
 	"PUT /api/tags/:id": {"name", "color"},
 	"POST /api/tasks/:id/subtasks": {"title", "is_completed", "sort_order"},

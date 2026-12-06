@@ -1327,8 +1327,9 @@ class _DashboardBodyState extends State<DashboardBody> {
     final theme = Theme.of(context);
     final color = _parseColor(habit.color);
     final pending = widget.pendingHabitIds.contains(habit.id);
-    final canAppend = habit.allowsMultipleRecordsToday ||
-        (habit.checkedToday && habit.canCheckIn == true);
+    final cancelled = habit.currentSlotCancelled;
+    final canAppend = !cancelled && (habit.allowsMultipleRecordsToday ||
+        (habit.checkedToday && habit.canCheckIn == true));
     if (mobile) {
       return Container(
         key: ValueKey('today.habit.${habit.id}'),
@@ -1359,7 +1360,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             Expanded(
               child: FxInkWell(
                 onTap: widget.onViewAllHabits,
-                onLongPress: pending || widget.onHabitLongPress == null
+                onLongPress: pending || cancelled || widget.onHabitLongPress == null
                     ? null
                     : () => widget.onHabitLongPress?.call(habit),
                 child: ConstrainedBox(
@@ -1378,7 +1379,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                             .copyWith(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        habit.frequencyText,
+                        cancelled ? '本次排期已取消' : habit.frequencyText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: SlowlightTypography.caption(context).copyWith(
@@ -1420,14 +1421,16 @@ class _DashboardBodyState extends State<DashboardBody> {
                       : habit.checkedToday && !canAppend
                           ? theme.colorScheme.primary
                           : theme.colorScheme.onSurfaceVariant,
-                  tooltip: pending
+                  tooltip: cancelled
+                      ? '本次排期已取消'
+                      : pending
                       ? '处理中'
                       : canAppend
                       ? '为「${habit.name}」新增一次记录'
                       : habit.checkedToday
                           ? '已记录「${habit.name}」，点击可取消今天的打卡'
                           : '记录「${habit.name}」今天的打卡',
-                  onPressed: pending || widget.onHabitToggle == null
+                  onPressed: pending || cancelled || widget.onHabitToggle == null
                       ? null
                       : () {
                           HapticFeedback.lightImpact();
@@ -1444,7 +1447,7 @@ class _DashboardBodyState extends State<DashboardBody> {
     }
     // The circular action uses the existing V3 callback, not a separate
     // completion toggle. Multi-record habits retain their append behavior.
-    final recordAction = pending || widget.onHabitToggle == null
+    final recordAction = pending || cancelled || widget.onHabitToggle == null
         ? null
         : () => widget.onHabitToggle!.call(habit);
     return Container(
@@ -1494,8 +1497,8 @@ class _DashboardBodyState extends State<DashboardBody> {
                     runSpacing: SlowlightSpacing.xs,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (habit.frequencyText.isNotEmpty)
-                        Text(habit.frequencyText,
+                      if (cancelled || habit.frequencyText.isNotEmpty)
+                        Text(cancelled ? '本次排期已取消' : habit.frequencyText,
                             style: SlowlightTypography.caption(context).copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             )),
@@ -1523,7 +1526,9 @@ class _DashboardBodyState extends State<DashboardBody> {
             foregroundColor: habit.checkedToday && !canAppend
                 ? theme.colorScheme.primary
                 : theme.colorScheme.onSurfaceVariant,
-            tooltip: pending
+            tooltip: cancelled
+                ? '本次排期已取消'
+                : pending
                 ? '处理中'
                 : canAppend
                     ? '为「${habit.name}」新增一次记录'
