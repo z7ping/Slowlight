@@ -605,12 +605,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                 Text('今天还没有留下记录',
                     style: SlowlightTypography.secondary(context)
                         .copyWith(fontWeight: FontWeight.w600)),
-                const SizedBox(height: SlowlightSpacing.xs),
-                Text('先记住一件真实发生的事就好。',
-                    style: SlowlightTypography.caption(context)),
                 if (widget.onWriteObservation != null && !widget.recordsEnabled)
                   FxButton(
-                    label: widget.recordsEnabled?'快速记录':'记录观察',
+                    label: '记录观察',
                     variant: FxButtonVariant.outline,
                     size: FxButtonSize.sm,
                     onPressed: widget.onWriteObservation,
@@ -969,11 +966,6 @@ class _DashboardBodyState extends State<DashboardBody> {
                       Text('今天暂时没有任务',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: SlowlightSpacing.xs),
-                      Text('在右下角添加第一件想做的事。',
-                          style: SlowlightTypography.caption(context).copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          )),
                     ],
                   ),
                 )
@@ -984,14 +976,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('先记下一件想做的事',
+                      Text('今天暂时没有任务',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: SlowlightSpacing.xs),
-                      Text('一个念头、一个小计划，都可以先放在这里。',
-                          style: SlowlightTypography.caption(context).copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          )),
                     ],
                   ),
                 )
@@ -1243,11 +1230,6 @@ class _DashboardBodyState extends State<DashboardBody> {
                       Text('还没有习惯记录',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: SlowlightSpacing.xs),
-                      Text('想开始时，再添加一个习惯。',
-                          style: SlowlightTypography.caption(context).copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          )),
                       if (widget.onCreateHabit != null ||
                           widget.onViewAllHabits != null)
                         FxButton(
@@ -1261,7 +1243,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                   ),
                 )
               : _emptyWithNext(
-                  '找到想坚持的事时，再把它加入习惯。',
+                  '还没有习惯记录',
                   '添加习惯',
                   widget.onCreateHabit ?? widget.onViewAllHabits,
                 )
