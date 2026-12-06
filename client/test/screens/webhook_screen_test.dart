@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/screens/webhook_screen.dart';
 
 import '../support/fx_test_host.dart';
