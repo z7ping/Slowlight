@@ -66,7 +66,7 @@ class TaskTodayTab extends StatelessWidget {
           const SizedBox(height: 12),
           const ReflectionHistoryCard(),
           const SizedBox(height: 18),
-          _sectionLabel(theme, title: '事实', subtitle: '这些只是今天留下的记录，不代表评价。'),
+          _sectionLabel(theme, title: '事实'),
           const SizedBox(height: 8),
           _overviewCard(
             theme,
@@ -84,7 +84,6 @@ class TaskTodayTab extends StatelessWidget {
           _sectionLabel(
             theme,
             title: '补充观察',
-            subtitle: '如果启用了 AI，它只能基于已有事实和你的记录补充视角。',
           ),
           const SizedBox(height: 8),
           AiReviewCard(review: review),
@@ -208,26 +207,12 @@ class TaskTodayTab extends StatelessWidget {
   Widget _sectionLabel(
     ThemeData theme, {
     required String title,
-    required String subtitle,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: SlowlightTypography.captionSize,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+    return Text(
+      title,
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
     );
   }
 

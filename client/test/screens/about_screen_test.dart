@@ -33,6 +33,13 @@ void main() {
     expect(find.text('读取中…'), findsNothing);
     expect(find.text('重试读取版本'), findsOneWidget);
     expect(find.text('所行映我 · Slowlight'), findsOneWidget);
+    expect(find.text('数据说明'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('about.data.help')));
+    await tester.pumpAndSettle();
+    expect(find.text('数据说明'), findsOneWidget);
+    Navigator.of(tester.element(find.text('数据说明'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('数据说明'), findsNothing);
 
     await tester.tap(find.text('重试读取版本'));
     await tester.pumpAndSettle();

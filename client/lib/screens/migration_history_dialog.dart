@@ -39,7 +39,6 @@ class MigrationHistoryDialog extends StatefulWidget {
       context: context,
       width: 720,
       title: '迁移历史',
-      description: '本机留痕与云端审计分开保存，不会跨模式读取。',
       showCloseButton: false,
       child: const MigrationHistoryDialog(),
     );
@@ -200,13 +199,6 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                               label: '当前仅查看本机记录',
                               variant: FxChipVariant.secondary,
                             ),
-                          const SizedBox(height: SlowlightSpacing.md),
-                          Text(
-                            '本机留痕与云端审计分开保存，不会跨模式读取。',
-                            style: SlowlightTypography.caption(context).copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -244,7 +236,6 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                             title: _source == 'local'
                                 ? '还没有本机迁移记录'
                                 : '还没有云端审计记录',
-                            subtitle: '完成一次迁移后，时间、策略与结果会显示在这里。',
                             emojiSize: SlowlightIconSize.xl,
                             padding: const EdgeInsets.symmetric(
                               horizontal: SlowlightSpacing.xxxl,
@@ -344,14 +335,6 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
           Text(
             _source == 'local' ? '还没有本机迁移记录' : '还没有云端审计记录',
             style: SlowlightTypography.cardTitle(context),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '完成一次迁移后，时间、策略与结果会显示在这里。',
-            textAlign: TextAlign.center,
-            style: SlowlightTypography.caption(
-              context,
-            ).copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
         ],
       ),

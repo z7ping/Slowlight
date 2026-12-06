@@ -1372,11 +1372,25 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          question['content']?.toString() ?? '',
-                          style: SlowlightTypography.body(
-                            context,
-                          ).copyWith(fontWeight: FontWeight.w600),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                question['content']?.toString() ?? '',
+                                style: SlowlightTypography.body(context)
+                                    .copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (index != 0)
+                              RotatedBox(
+                                quarterTurns: expanded ? 2 : 0,
+                                child: Icon(
+                                  LucideIcons.chevronDown,
+                                  size: SlowlightIconSize.md,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                         if (!_reflectionsChecked) ...[
                           const SizedBox(height: SlowlightSpacing.xs),
@@ -1392,7 +1406,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                         if (!expanded) ...[
                           const SizedBox(height: 6),
                           Text(
-                            '尚未回应 · 点击展开',
+                            '尚未回应',
                             style: SlowlightTypography.caption(
                               context,
                             ).copyWith(

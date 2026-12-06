@@ -123,7 +123,15 @@ class _AboutScreenState extends State<AboutScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const FxPageHeader(title: '关于所行映我'),
+            FxPageHeader(
+              title: '关于所行映我',
+              trailing: FxIconButton(
+                icon: LucideIcons.info,
+                key: const ValueKey('about.data.help'),
+                tooltip: '数据说明',
+                onPressed: () => _showDataExplanation(context),
+              ),
+            ),
             Expanded(
               child: FutureBuilder<PackageInfo>(
                 future: _packageInfo,
@@ -189,18 +197,6 @@ class _AboutScreenState extends State<AboutScreen> {
                                 '项目主页',
                                 'https://github.com/z7ping/Slowlight',
                               ),
-                              const SizedBox(height: 28),
-                              _dataExplanation(context),
-                              const SizedBox(height: 18),
-                              Text(
-                                '所行映我不是给人打分的教练，而是一面能记住行为和解释的镜子。',
-                                textAlign: TextAlign.center,
-                                style: SlowlightTypography.caption(
-                                  context,
-                                ).copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -216,25 +212,21 @@ class _AboutScreenState extends State<AboutScreen> {
     );
   }
 
-  Widget _dataExplanation(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: .45),
-        borderRadius: BorderRadius.circular(SlowlightRadius.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('数据说明', style: SlowlightTypography.cardTitle(context)),
-          const SizedBox(height: 10),
-          _dataPoint(context, '本地优先', '记录默认保存在本机。'),
-          _dataPoint(context, '云端数据', '登录后可使用服务端数据；切换模式不会自动上传本地模式中的记录。'),
-          _dataPoint(context, 'AI 服务', '启用后，相关内容会发送到你选择的 AI 服务。'),
-          _dataPoint(context, '可控范围', '你可以在设置中调整数据同步和 AI 服务。'),
-        ],
+  Future<void> _showDataExplanation(BuildContext context) async {
+    await FxDialog.show<void>(
+      context: context,
+      title: '数据说明',
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _dataPoint(context, '本地优先', '记录默认保存在本机。'),
+            _dataPoint(context, '云端数据', '登录后可使用服务端数据；切换模式不会自动上传本地模式中的记录。'),
+            _dataPoint(context, 'AI 服务', '启用后，相关内容会发送到你选择的 AI 服务。'),
+            _dataPoint(context, '可控范围', '你可以在设置中调整数据同步和 AI 服务。'),
+          ],
+        ),
       ),
     );
   }
