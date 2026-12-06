@@ -282,6 +282,16 @@ class MigrationService {
         }
       }
     }
+    final hierarchy = snapshot['task_hierarchy'];
+    if (hierarchy is Map) {
+      final links = hierarchy['links'] as List;
+      final aliases = [
+        for (final link in links)
+          if ((link as Map)['legacy_subtask_id'] != null)
+            {'id': link['legacy_subtask_id']},
+      ];
+      requireExactMapping(aliases, rawMap['hierarchy_aliases']);
+    }
     final domain = snapshot['record_domain'];
     if (domain is Map) {
       if (created is! Map) throw StateError('云端未返回成果与总结迁移结果');

@@ -281,6 +281,12 @@ class LocalTaskRepository {
     if (completed == expectedCompleted) {
       throw ArgumentError('完成状态条件不完整');
     }
+    if (expectedCompleted && expectedCompletedAt == null) {
+      final row = await _liveTask(db, id);
+      if (row['legacy_subtask_id'] == null || row['completed_at'] != null) {
+        throw ArgumentError('完成状态条件不完整');
+      }
+    }
     final now = _nowUtc();
     final affected = await db.update(
       'tasks',

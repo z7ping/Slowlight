@@ -78,7 +78,7 @@ func applyMigrationTaskTimes(task *model.Task, created, updated string) error {
 // The import transaction creates all Task identities first (including forward
 // references), then resolves relations and legacy aliases in the target DB.
 func importTaskHierarchy(tx *gorm.DB, userID uint, snapshot MigrationSnapshot,
-	taskIDs, subtaskIDs map[uint]uint) error {
+	taskIDs, hierarchyAliasIDs map[uint]uint) error {
 	for _, link := range snapshot.TaskHierarchy.Links {
 		id := taskIDs[link.TaskID]
 		if id == 0 { return errTaskHierarchyConflict }
@@ -97,7 +97,7 @@ func importTaskHierarchy(tx *gorm.DB, userID uint, snapshot MigrationSnapshot,
 			UpdateColumns(map[string]interface{}{"parent_task_id": parent, "legacy_subtask_id": alias})
 		if result.Error != nil { return result.Error }
 		if result.RowsAffected != 1 { return errTaskHierarchyConflict }
-		if link.LegacySubtaskID != nil { subtaskIDs[*link.LegacySubtaskID] = alias }
+		if link.LegacySubtaskID != nil { hierarchyAliasIDs[*link.LegacySubtaskID] = alias }
 	}
 	for _, item := range snapshot.Tasks {
 		if item.RelatedQuestID == nil { continue }
