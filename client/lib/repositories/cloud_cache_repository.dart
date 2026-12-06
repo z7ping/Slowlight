@@ -429,7 +429,33 @@ class CloudCacheRepository {
       SyncService().writeCache<void>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', publicId);
     final localId = row['id'] as int;
-    await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+    final parentLocalId = row['parent_task_id'] as int?;
+    Map<String, dynamic>? payload;
+    if (parentLocalId == null) {
+      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+    } else {
+      await CloudTaskHierarchyProjection.requireChildMetadataSafe(
+          db, localId, row['list_id'] as int, row['repeat_type'] as String? ?? 'none',
+          forEdit: true);
+      final pending = await db.query('sync_intents', columns: ['intent'],
+          where: "entity_type = 'tasks' AND entity_local_id = ?",
+          whereArgs: [localId], limit: 1);
+      if (pending.isNotEmpty) throw StateError('子任务已有待确认操作');
+      if (row['server_id'] == null) {
+        // requireChildMetadataSafe confirms a single unsent create. Cancel
+        // that create instead of uploading a tombstone with no remote ID.
+        await db.delete('sync_queue',
+            where: "entity_type = 'tasks' AND entity_local_id = ?",
+            whereArgs: [localId]);
+        await db.update('tasks', {'deleted_at': _now(), 'sync_status': 'synced'},
+            where: 'id = ?', whereArgs: [localId]);
+        return;
+      }
+      final parentServerId = await CloudTaskHierarchyProjection
+          .resolveParentForMetadata(db, localId);
+      payload = {'hierarchy_delete_parent': parentServerId,
+        'hierarchy_delete_parent_local': parentLocalId};
+    }
     await db.update(
       'tasks',
       {'deleted_at': _now()},
@@ -441,6 +467,7 @@ class CloudCacheRepository {
       entityLocalId: localId,
       entityServerId: row['server_id'] as int?,
       operation: 'delete',
+      payload: payload,
     );
   });
 
