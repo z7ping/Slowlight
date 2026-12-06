@@ -9,6 +9,7 @@ import '../models/todo_list.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../repositories/tag_repository.dart';
 import '../services/data_service.dart';
+import '../services/data_mode_manager.dart';
 import '../services/api/task_api.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -308,6 +309,18 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   bool _allowMobilePop = false;
   bool _desktopClosePending = false;
   bool _mobileClosePending = false;
+  final _childTitle = TextEditingController();
+  List<Task>? _children;
+  List<Task>? _parentChoices;
+  bool _hierarchyBusy = false;
+  bool _hierarchyFailed = false;
+  Task? _nestedTask;
+  final _nestedKey = GlobalKey<TaskDetailSheetState>();
+  bool get _hierarchyAvailable => !widget.isCreating &&
+      DataModeManager().isLocal && widget.task.hasHierarchyRelation;
+  bool get _hierarchyWritable => !_saving && !_hierarchyBusy &&
+      !_writeResultUnknown && !widget.writeBlocked;
+
 
   @override
   void initState() {
@@ -360,11 +373,25 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   void dispose() {
     _title.dispose();
     _description.dispose();
+    _childTitle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final nested = _nestedTask;
+    if (nested != null) {
+      return TaskDetailSheet(
+        key: _nestedKey, task: nested, lists: widget.lists,
+        sidePanel: widget.sidePanel, writeBlocked: widget.writeBlocked,
+        taskTagsRepository: widget.taskTagsRepository,
+        onChanged: widget.onChanged,
+        onClose: () {
+          setState(() => _nestedTask = null);
+          _loadChildren();
+        },
+      );
+    }
     if (!widget.sidePanel) return _mobileEditor();
     return Column(
       children: [
@@ -393,11 +420,17 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   /// Used by the workspace refresh to preserve an unsubmitted draft even if
   /// a remote refresh no longer contains its original task.
   bool get hasUncommittedWork => _saving || _writeResultUnknown ||
+      _hierarchyBusy || _childTitle.text.trim().isNotEmpty ||
+      (_nestedKey.currentState?.hasUncommittedWork ?? false) ||
       _mobileFormSnapshot() != _initialMobileSnapshot;
 
   /// Desktop side panels share the same full-field snapshot as the mobile editor.
   /// Do not let list selection discard a draft or interrupt an in-flight save.
   Future<bool> confirmLeaveSidePanel() async {
+    if (_hierarchyBusy) return false;
+    if (_nestedTask != null) {
+      return await _nestedKey.currentState?.confirmLeaveSidePanel() ?? false;
+    }
     if (_saving) return false;
     if (_writeResultUnknown) {
       final leave = await FxDialog.confirm(
@@ -409,6 +442,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       return mounted && leave == true;
     }
     if (_mobileFormSnapshot() == _initialMobileSnapshot &&
+        _childTitle.text.trim().isEmpty &&
         !(widget.isCreating && _title.text.trim().isNotEmpty)) return true;
     final discard = await FxDialog.confirm(
       context: context,
@@ -422,6 +456,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _requestDesktopClose() async {
+    if (_nestedTask != null) {
+      await _nestedKey.currentState?._requestDesktopClose();
+      return;
+    }
     if (_desktopClosePending) return;
     _desktopClosePending = true;
     try {
@@ -473,7 +511,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _requestMobileClose({bool backFromSystem = false}) async {
-    if (_saving || _allowMobilePop || _mobileClosePending) return;
+    if (_nestedTask != null) {
+      await _nestedKey.currentState?._requestMobileClose(backFromSystem: backFromSystem);
+      return;
+    }
+    if (_saving || _hierarchyBusy || _allowMobilePop || _mobileClosePending) return;
     // FxSheet already consumed MediaQuery's insets in the form subtree.
     if (backFromSystem && View.of(context).viewInsets.bottom > 0) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -481,7 +523,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     _mobileClosePending = true;
     try {
-      if (_mobileDirty || _writeResultUnknown ||
+      if (_mobileDirty || _writeResultUnknown || _childTitle.text.trim().isNotEmpty ||
           (widget.isCreating && _title.text.trim().isNotEmpty)) {
         final discard = await FxDialog.confirm(
           context: context,
@@ -668,6 +710,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             ],
           ),
         ),
+        if (_hierarchyAvailable) _hierarchySection(),
         const SizedBox(height: SlowlightSpacing.md),
         FxInkWell(
           key: const ValueKey('task.detail.moreSettings'),
@@ -1542,6 +1585,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           style: SlowlightTypography.emphasizedInput(context),
           placeholder: '任务标题',
         ),
+        if (_hierarchyAvailable) _hierarchySection(),
         const SizedBox(height: 8),
         FxInput(
           controller: _description,
@@ -1900,7 +1944,186 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     });
   }
 
+  Future<void> _loadChildren() async {
+    if (!_hierarchyAvailable || _hierarchyBusy || widget.task.parentTaskId != null) return;
+    setState(() { _hierarchyBusy = true; _hierarchyFailed = false; });
+    try {
+      final children = await DataService().taskRepository.getChildren(widget.task.id);
+      if (!mounted) return;
+      setState(() => _children = children);
+      widget.onChanged();
+    } catch (_) {
+      if (mounted) setState(() => _hierarchyFailed = true);
+    } finally {
+      if (mounted) setState(() => _hierarchyBusy = false);
+    }
+  }
+
+  bool _canMutateHierarchy() {
+    if (!_hierarchyWritable) return false;
+    if (_mobileFormSnapshot() != _initialMobileSnapshot) {
+      FxNotice.showContent(context, const Text('请先保存任务修改'));
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _mutateHierarchy(Future<void> Function() write,
+      {bool close = false, bool clearDraft = false}) async {
+    if (!_canMutateHierarchy()) return;
+    setState(() => _hierarchyBusy = true);
+    try {
+      await write();
+      if (!mounted) return;
+      if (clearDraft) _childTitle.clear();
+      if (!close && widget.task.parentTaskId == null) {
+        final children = await DataService().taskRepository.getChildren(widget.task.id);
+        if (!mounted) return;
+        setState(() => _children = children);
+      }
+      if (!mounted) return;
+      setState(() { _hierarchyBusy = false; _hierarchyFailed = false; });
+      widget.onChanged();
+      if (close && mounted) _close();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { _hierarchyBusy = false; _hierarchyFailed = true; });
+      FxNotice.showContent(context, const Text('子任务操作未确认，请刷新核对'));
+    }
+  }
+
+  Future<void> _addChild() async {
+    final title = _childTitle.text.trim();
+    if (title.isEmpty) return;
+    await _mutateHierarchy(() async {
+      await DataService().taskRepository.createChild(widget.task, title);
+    }, clearDraft: true);
+  }
+
+  Future<void> _chooseParent() async {
+    if (!_canMutateHierarchy()) return;
+    setState(() => _hierarchyBusy = true);
+    try {
+      final tasks = await DataService().getTasksByListId(widget.task.listId);
+      if (!mounted) return;
+      setState(() => _parentChoices = tasks.where((t) => t.id != widget.task.id &&
+          t.parentTaskId == null && !t.isRepeat).toList());
+    } catch (_) {
+      if (mounted) FxNotice.showContent(context, const Text('可选父任务读取失败'));
+    } finally {
+      if (mounted) setState(() => _hierarchyBusy = false);
+    }
+  }
+
+  Widget _hierarchySection() {
+    final task = widget.task;
+    final children = _children;
+    final writable = _hierarchyWritable;
+    final repo = DataService().taskRepository;
+    final textStyle = SlowlightTypography.componentSecondary(context);
+    if (task.parentTaskId != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+        child: Row(children: [
+          Expanded(child: Text('子任务', style: textStyle)),
+          FxButton(label: '转为普通任务', size: FxButtonSize.sm,
+            variant: FxButtonVariant.ghost,
+            onPressed: writable ? () => _mutateHierarchy(
+              () => repo.setParent(task.id, null, task.parentTaskId), close: true) : null),
+        ]),
+      );
+    }
+    if (task.isRepeat) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text('子任务 ${children == null
+              ? '${task.completedSubtask}/${task.subtaskCount}'
+              : '${children.where((t) => t.isCompleted).length}/${children.length}'}',
+              style: SlowlightTypography.sectionTitle(context))),
+          FxIconButton(icon: children == null ? LucideIcons.chevronDown : LucideIcons.chevronUp,
+            tooltip: children == null ? '展开子任务' : '收起子任务',
+            onPressed: _hierarchyBusy ? null : () {
+              if (children == null) { _loadChildren(); }
+              else if (_childTitle.text.trim().isEmpty) { setState(() => _children = null); }
+              else { FxNotice.showContent(context, const Text('请先添加或清空子任务输入')); }
+            }),
+        ]),
+        if (_hierarchyBusy) const LinearProgressIndicator(minHeight: 2),
+        if (_hierarchyFailed)
+          FxButton(label: '重新读取', variant: FxButtonVariant.ghost,
+              size: FxButtonSize.sm, onPressed: _hierarchyBusy ? null : _loadChildren),
+        if (children != null) ...[
+          for (var i = 0; i < children.length; i++)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: SlowlightControlSize.minTouchTarget),
+              child: Row(children: [
+                FxCheckbox(value: children[i].isCompleted,
+                  onChanged: writable ? (_) {
+                    final child = children[i];
+                    _mutateHierarchy(() async {
+                      await repo.setTaskCompletion(child.id,
+                          completed: !child.isCompleted, expectedCompleted: child.isCompleted,
+                          expectedCompletedAt: child.completedAt);
+                    });
+                  } : null),
+                const SizedBox(width: SlowlightSpacing.xs),
+                Expanded(child: FxInkWell(onTap: writable ? () {
+                  if (!_canMutateHierarchy() || _childTitle.text.trim().isNotEmpty) return;
+                  setState(() => _nestedTask = children[i]);
+                } : null, child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
+                  child: Text(children[i].title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: textStyle.copyWith(decoration: children[i].isCompleted
+                          ? TextDecoration.lineThrough : null)),
+                ))),
+                FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移',
+                    onPressed: writable && i > 0 ? () => _moveChild(i, i - 1) : null),
+                FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移',
+                    onPressed: writable && i + 1 < children.length ? () => _moveChild(i, i + 1) : null),
+              ]),
+            ),
+          Row(children: [
+            Expanded(child: FxInput(controller: _childTitle, enabled: writable,
+                placeholder: '添加子任务', style: textStyle,
+                onChanged: (_) => setState(() {}))),
+            FxIconButton(icon: LucideIcons.plus, tooltip: '添加子任务',
+                onPressed: writable && _childTitle.text.trim().isNotEmpty ? _addChild : null),
+          ]),
+        ],
+        if ((children?.length ?? task.subtaskCount) == 0)
+          Align(alignment: Alignment.centerLeft, child: FxButton(
+            label: '转为子任务', variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+            onPressed: writable ? _chooseParent : null)),
+        if (_parentChoices != null)
+          if (_parentChoices!.isEmpty)
+            Text('当前清单没有可选父任务', style: textStyle)
+          else
+            for (final parent in _parentChoices!)
+              FxInkWell(onTap: writable ? () => _mutateHierarchy(
+                  () => repo.setParent(task.id, parent.id, null), close: true) : null,
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
+                    child: Text(parent.title, style: textStyle, maxLines: 1,
+                        overflow: TextOverflow.ellipsis))),
+      ]),
+    );
+  }
+
+  Future<void> _moveChild(int from, int to) async {
+    final children = _children;
+    if (children == null) return;
+    final ordered = children.map((t) => t.id).toList();
+    ordered.insert(to, ordered.removeAt(from));
+    await _mutateHierarchy(() => DataService().taskRepository.reorderChildren(
+        widget.task.id, children, ordered));
+  }
+
   Future<void> _save() async {
+    if (_hierarchyBusy || _childTitle.text.trim().isNotEmpty) {
+      FxNotice.showContent(context, const Text('请先完成子任务操作或清空输入'));
+      return;
+    }
     if (widget.writeBlocked) {
       FxNotice.showContent(
         context, const Text('任务已在其他位置变更，当前草稿已保留；请先核对再编辑'),
@@ -1994,11 +2217,13 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _delete() async {
-    if (widget.writeBlocked || _saving || _writeResultUnknown || widget.isCreating) return;
+    if (widget.writeBlocked || _saving || _hierarchyBusy || _writeResultUnknown || widget.isCreating) return;
     final confirmed = await FxDialog.confirm(
       context: context,
       title: '删除任务',
-      content: '确定删除「${widget.task.title}」吗？',
+      content: widget.task.subtaskCount > 0
+          ? '删除「${widget.task.title}」？直属子任务将保留为普通任务。'
+          : '确定删除「${widget.task.title}」吗？',
       confirmText: '删除',
       destructive: true,
     );
@@ -2013,7 +2238,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       notice.clear();
       notice.showContent(
         Text('已删除「${task.title}」'),
-        action: FxNoticeAction(
+        action: task.parentTaskId != null || task.subtaskCount > 0 ? null : FxNoticeAction(
           label: '撤销',
           onPressed: () async {
             try {
