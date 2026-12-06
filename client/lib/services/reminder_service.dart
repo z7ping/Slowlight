@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'dart:io';
 import '../services/api_service.dart';
+import '../services/app_error_logger.dart';
 import '../services/lock_screen.dart';
 import '../services/reminder_local.dart';
 import '../services/data_mode_manager.dart';
@@ -191,7 +192,12 @@ class ReminderService extends ChangeNotifier {
       _startSyncTimer();
       _startStatsTimer();
       autoStartIfNeeded();
-    } catch (e) {
+    } catch (e, stackTrace) {
+      unawaited(AppErrorLogger.instance.write(
+        source: 'reminder_load',
+        error: e,
+        stackTrace: stackTrace,
+      ));
       _loadFailed = true;
       notifyListeners();
     }
