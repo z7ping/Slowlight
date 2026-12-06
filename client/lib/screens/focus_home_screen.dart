@@ -1267,7 +1267,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Row(
                 children: [
-                  Icon(LucideIcons.userRound, size: 20),
+                  Icon(LucideIcons.userRound, size: 20,
+                      color: AppTheme.navigationText(theme.brightness)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1279,7 +1280,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: SlowlightTypography.secondary(context)
-                              .copyWith(fontWeight: FontWeight.w600),
+                              .copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.navigationText(theme.brightness),
+                              ),
                         ),
                         Text(
                           data?['status'] ?? '',
@@ -1496,7 +1500,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                 child: Text(
                   '组织工具',
                   style: SlowlightTypography.caption(context).copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: AppTheme.navigationGroup(theme.brightness),
                   ),
                 ),
               ),
@@ -1505,7 +1509,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                     ? LucideIcons.chevronUp
                     : LucideIcons.chevronDown,
                 size: 18,
-                color: theme.colorScheme.onSurfaceVariant,
+                color: AppTheme.navigationGroup(theme.brightness),
               ),
             ],
           ),
@@ -1580,7 +1584,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         label,
         style: SlowlightTypography.caption(context).copyWith(
           fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          color: AppTheme.navigationGroup(Theme.of(context).brightness),
         ),
       ),
     );
@@ -1593,19 +1597,26 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     bool selected = false,
   }) {
     final theme = Theme.of(context);
-    final accent = activePalette.accent;
+    final foreground = selected
+        ? theme.colorScheme.onSurface
+        : AppTheme.navigationText(theme.brightness);
     return FxListTile(
       minTileHeight: 44,
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 10),
       leading: Icon(icon, size: 18),
-      title: Text(label,
-          style: SlowlightTypography.secondary(context)),
+      title: Text(
+        label,
+        style: SlowlightTypography.secondary(context).copyWith(
+          color: foreground,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
       selected: selected,
-      selectedColor: accent,
-      selectedTileColor: accent.withValues(alpha: .12),
-      iconColor: theme.colorScheme.onSurfaceVariant,
-      textColor: theme.colorScheme.onSurfaceVariant,
+      selectedColor: theme.colorScheme.onSurface,
+      selectedTileColor: AppTheme.navigationSelectedBackground(theme.brightness),
+      iconColor: foreground,
+      textColor: foreground,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(SlowlightRadius.md),
       ),
