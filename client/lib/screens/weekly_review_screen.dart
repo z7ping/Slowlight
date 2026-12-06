@@ -248,7 +248,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
           const FxSectionHeader(title: '本周回应'),
           const SizedBox(height: 10),
           if (_responseLoading)
-            const FxCircularProgress()
+            const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 42))
           else if (_savedResponse != null)
             Text(_savedResponse!.content, style: SlowlightTypography.body(context))
           else ...[
@@ -449,8 +449,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
             ),
           ]
           else if (facts == null)
-            Text('本周轨迹读取中…',
-                style: SlowlightTypography.secondary(context))
+            const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline))
           else if (visible.isEmpty)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,7 +635,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     if (_loadError != null) {
       return Center(
         child: Column(

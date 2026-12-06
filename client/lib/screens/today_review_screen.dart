@@ -603,9 +603,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       );
     }
     if (_loading) {
-      return SlowlightPlatformDensity.usesMobileTouchTargets
-          ? const FxSkeletonPage(kind: FxSkeletonPageKind.review)
-          : const Center(child: FxCircularProgress());
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     }
     if (_error != null) return _errorView();
     return _todayBody();

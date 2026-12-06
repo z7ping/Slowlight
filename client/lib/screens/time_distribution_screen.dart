@@ -123,7 +123,7 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && !_hasLoaded) return const Center(child: FxCircularProgress());
+    if (_loading && !_hasLoaded) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
     if (_loadError && !_hasLoaded) {
       return Center(
         child: FxEmptyState(

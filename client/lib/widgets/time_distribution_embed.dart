@@ -40,7 +40,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: FxCircularProgress(strokeWidth: 2));
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
     }
     final totalMin = (_data['total_min'] as num?)?.toInt() ?? 0;
     final tags =

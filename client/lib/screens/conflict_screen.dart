@@ -130,7 +130,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
             Expanded(
               child:
                   _loading
-                      ? const Center(child: FxCircularProgress())
+                      ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
                       : _loadFailed && !_hasLoaded
                       ? FxEmptyState(
                         icon: LucideIcons.triangleAlert,

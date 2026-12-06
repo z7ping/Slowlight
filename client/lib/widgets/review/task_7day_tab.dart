@@ -52,7 +52,7 @@ class _TaskWeekTabState extends State<TaskWeekTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     if (_error != null) return _buildError();
 
     final summary = Map<String, dynamic>.from(
