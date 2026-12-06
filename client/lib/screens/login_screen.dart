@@ -1023,7 +1023,7 @@ class _LoginScreenState extends State<LoginScreen> {
           enabled: !_isLoading && !_credentialsSavedForCloud,
           textInputAction: TextInputAction.next,
           label: '账号',
-          placeholder: register ? '设置用户名' : '邮箱或用户名',
+          placeholder: register ? null : '邮箱或用户名',
         ),
         if (register) ...[
           const SizedBox(height: SlowlightSpacing.xxxl),
@@ -1033,7 +1033,6 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             label: '邮箱',
-            placeholder: '请输入邮箱',
           ),
         ],
         const SizedBox(height: SlowlightSpacing.xxxl),
@@ -1046,7 +1045,6 @@ class _LoginScreenState extends State<LoginScreen> {
               : TextInputAction.done,
           onSubmitted: register ? null : (_) => _submit(),
           label: '密码',
-          placeholder: '请输入密码',
           enableSuggestions: false,
           autocorrect: false,
           trailing: FxIconButton(

@@ -410,7 +410,7 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
   Widget _validatedInput({
     required TextEditingController controller,
     required String label,
-    required String placeholder,
+    String? placeholder,
     required String? Function(String value) validate,
     IconData? icon,
     Widget? trailing,
@@ -476,7 +476,6 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
               _validatedInput(
                 controller: _usernameController,
                 label: '用户名',
-                placeholder: '输入 CalDAV 用户名',
                 icon: LucideIcons.user,
                 validate: CalDavFormValidation.username,
               ),
@@ -485,7 +484,7 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
                 controller: _passwordController,
                 label: '密码 / 访问令牌',
                 placeholder: _canReusePassword
-                    ? '留空沿用已保存凭据' : '输入密码或访问令牌',
+                    ? '留空沿用已保存凭据' : null,
                 icon: LucideIcons.lock,
                 obscureText: _obscurePassword,
                 trailing: FxIconButton(

@@ -1,7 +1,61 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/screens/webhook_screen.dart';
 
+import '../support/fx_test_host.dart';
+
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets('UI-32 Webhook $platform 实际帮助入口默认隐藏且可打开关闭', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(buildFxTestHost(
+        home: WebhookScreen(loadWebhooks: () async => <dynamic>[]),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('还没有事件回调'), findsOneWidget);
+      expect(find.text('任务完成'), findsNothing);
+      expect(find.textContaining('到 n8n、Zapier'), findsNothing);
+      final help = find.byKey(const ValueKey('webhook.events.help'));
+      final surface = find.descendant(of: help, matching: fxIconButtonSurfaceFinder());
+      expect(surface, findsOneWidget);
+      if (platform == TargetPlatform.android) {
+        final rect = tester.getRect(surface);
+        expect(rect.width, greaterThanOrEqualTo(44));
+        expect(rect.height, greaterThanOrEqualTo(44));
+        await tester.tapAt(Offset(rect.center.dx, rect.bottom - 2));
+      } else {
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final focused = FocusManager.instance.primaryFocus?.context;
+          final element = help.evaluate().single;
+          var insideHelp = focused == element;
+          focused?.visitAncestorElements((ancestor) {
+            if (ancestor == element) {
+              insideHelp = true;
+              return false;
+            }
+            return true;
+          });
+          if (insideHelp) break;
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await tester.pumpAndSettle();
+      expect(fxDialogSurfaceFinder(), findsOneWidget);
+      expect(find.text('任务完成'), findsOneWidget);
+      Navigator.of(tester.element(find.text('任务完成')), rootNavigator: true).pop();
+      await tester.pumpAndSettle();
+      expect(fxDialogSurfaceFinder(), findsNothing);
+      expect(find.text('任务完成'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   test('Webhook URL 必须是 HTTP(S)，支持自托管内网服务器', () {
     expect(validateWebhookUrl(''), isNotNull);
     expect(validateWebhookUrl('ftp://example.org/callback'), isNotNull);
