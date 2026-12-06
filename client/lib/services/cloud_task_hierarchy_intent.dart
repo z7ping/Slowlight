@@ -129,7 +129,10 @@ class CloudTaskHierarchyIntent {
         where: "entity_type = 'tasks' AND intent = ?", whereArgs: [kind], limit: 1);
     if (existing.isNotEmpty) throw StateError('已有待确认父子任务操作');
     final parent = await _confirmedTask(txn, parentLocalId);
-    if (parent['parent_task_id'] != null) throw StateError('父任务关系无效');
+    if (parent['parent_task_id'] != null ||
+        !const [null, '', 'none'].contains(parent['repeat_type'])) {
+      throw StateError('父任务关系无效');
+    }
     final children = await txn.query('tasks',
         where: 'parent_task_id = ? AND deleted_at IS NULL',
         whereArgs: [parentLocalId]);
@@ -150,7 +153,10 @@ class CloudTaskHierarchyIntent {
     final targets = <int>[];
     for (final id in orderedLocalIds) {
       final child = byId[id]!;
-      if (child['list_id'] != parent['list_id']) throw StateError('子任务清单已变化');
+      if (child['list_id'] != parent['list_id'] ||
+          !const [null, '', 'none'].contains(child['repeat_type'])) {
+        throw StateError('子任务清单或重复规则已变化');
+      }
       final remoteId = child['server_id'] as int;
       expected.add({'id': remoteId, 'sort_order': child['sort_order'] as int? ?? 0});
       targets.add(remoteId);
@@ -343,7 +349,8 @@ class CloudTaskHierarchyIntent {
     if (!await current(raw) || tasks.any((t) => !t.hasHierarchyRelation)) return false;
     final siblings = tasks.where((t) => t.parentTaskId == parentServer).toList();
     final remote = {for (final t in siblings) t.id: t.sortOrder};
-    if (remote.length != siblings.length) return false;
+    if (remote.length != siblings.length ||
+        siblings.any((t) => t.listId != parent.listId || t.isRepeat)) return false;
     var receipt = raw;
     if (!same(remote, desired)) {
       if (intent['state'] == 'sent' || !same(remote, expected)) return false;
