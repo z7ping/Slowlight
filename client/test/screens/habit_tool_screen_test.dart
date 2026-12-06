@@ -832,6 +832,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('习惯'), findsOneWidget);
+    expect(find.text('记录每天的行动，不必追求完美。'), findsNothing);
     expect(find.text('0 个习惯 · 今日 0 个有记录'), findsOneWidget);
     expect(find.text('添加习惯'), findsOneWidget);
     expect(find.text('创建第一个习惯'), findsOneWidget);
