@@ -110,6 +110,15 @@ class CloudCacheRepository {
     final row = await _rowByPublicId(db, 'lists', publicId);
     final localId = row['id'] as int;
     if (row['is_inbox'] == 1) throw StateError('默认收集箱不可删除');
+    final groups = await db.query('sync_queue', columns: ['payload'],
+        where: "entity_type = 'tasks' AND payload LIKE '%\"hierarchy_group\"%'");
+    for (final queued in groups) {
+      final group = CloudTaskHierarchyProjection.decodeRootGroup(queued['payload'] as String?);
+      if (group != null && (group['source_list_local_id'] == localId ||
+          group['target_list_local_id'] == localId)) {
+        throw StateError('清单存在待确认的父子任务整组操作');
+      }
+    }
 
     // Cloud cache is not authoritative for remote task membership.
     // Even after a local preview, an offline cascade could silently remove
@@ -261,9 +270,12 @@ class CloudCacheRepository {
         ? null
         : await _localId(db, 'tasks', relatedQuestId);
     final now = _now();
+    final protocol = await db.query('tasks', columns: ['id'],
+        where: 'hierarchy_protocol = 1 AND deleted_at IS NULL', limit: 1);
     final localId = await db.insert('tasks', {
       'list_id': listLocalId,
       'parent_task_id': parentLocalId,
+      'hierarchy_protocol': parentLocalId != null || protocol.isNotEmpty ? 1 : 0,
       'sort_order': sortOrder,
       'title': title,
       'description': description ?? '',
@@ -327,12 +339,25 @@ class CloudCacheRepository {
     final serverId = row['server_id'] as int?;
     final listLocalId = await _localId(db, 'lists', listId);
     var rootWithChildren = false;
+    Map<String, dynamic>? group;
     if (row['parent_task_id'] != null) {
       await CloudTaskHierarchyProjection.requireChildMetadataSafe(
           db, localId, listLocalId, repeatType, forEdit: true);
     } else {
-      rootWithChildren = await CloudTaskHierarchyProjection.requireRootMetadataSafe(
-          db, localId, listLocalId, repeatType, forEdit: true);
+      if (row['list_id'] != listLocalId) {
+        group = await CloudTaskHierarchyProjection.captureRootGroup(db, localId, listLocalId);
+      }
+      if (group != null) {
+        if (!const ['', 'none'].contains(repeatType)) {
+          throw StateError('含子任务的任务暂不支持重复');
+        }
+        rootWithChildren = true;
+        await db.update('tasks', {'list_id': listLocalId, 'updated_at': _now()},
+            where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [localId]);
+      } else {
+        rootWithChildren = await CloudTaskHierarchyProjection.requireRootMetadataSafe(
+            db, localId, listLocalId, repeatType, forEdit: true);
+      }
       if (!rootWithChildren) {
         await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
       }
@@ -387,13 +412,25 @@ class CloudCacheRepository {
         entityLocalId: localId,
         entityServerId: serverId,
         operation: 'update',
-        payload: rootWithChildren
-            ? {'hierarchy_root': true, 'list_local_id': listLocalId}
-            : rankPayload,
+        payload: group != null ? {'hierarchy_group': group}
+            : rootWithChildren
+                ? {'hierarchy_root': true, 'list_local_id': listLocalId}
+                : rankPayload,
       );
     }
     return taskByLocalId(db, localId);
   });
+
+  /// A connected UI must not bypass reservations created while offline.
+  Future<void> requireTaskWriteUnreserved(int publicId) async {
+    final db = await _db;
+    final rows = await db.query('tasks', columns: ['id'],
+        where: publicId < 0 ? 'id = ?' : 'server_id = ?',
+        whereArgs: [publicId < 0 ? -publicId : publicId], limit: 1);
+    if (rows.isNotEmpty) {
+      await CloudTaskHierarchyIntent.requireUnreserved(db, rows.single['id'] as int);
+    }
+  }
 
   Future<void> stageParentRelation(int publicId, int? targetPublicId, int? expectedPublicId) =>
       SyncService().writeCache<void>((db, _) async {
@@ -432,7 +469,14 @@ class CloudCacheRepository {
     final parentLocalId = row['parent_task_id'] as int?;
     Map<String, dynamic>? payload;
     if (parentLocalId == null) {
-      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      final group = await CloudTaskHierarchyProjection.captureRootGroup(db, localId, null);
+      if (group == null) {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      } else {
+        payload = {'hierarchy_group': group};
+        await db.update('tasks', {'parent_task_id': null, 'updated_at': _now()},
+            where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [localId]);
+      }
     } else {
       await CloudTaskHierarchyProjection.requireChildMetadataSafe(
           db, localId, row['list_id'] as int, row['repeat_type'] as String? ?? 'none',
@@ -929,7 +973,8 @@ class CloudCacheRepository {
     return Task(
       id: _publicId(row),
       listId: publicListId ?? 0,
-      hasHierarchyRelation: row['parent_task_id'] != null || total > 0,
+      hasHierarchyRelation: row['hierarchy_protocol'] == 1 ||
+          row['parent_task_id'] != null || total > 0,
       subtaskCount: total,
       completedSubtask: progress['done'] as int,
       parentTaskId:

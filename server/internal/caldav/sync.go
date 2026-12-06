@@ -18,6 +18,7 @@ import (
 	"github.com/emersion/go-webdav"
 	"github.com/emersion/go-webdav/caldav"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrConfigIncomplete 表示用户 CalDAV 配置不完整（缺凭据/路径），
@@ -196,9 +197,29 @@ func syncProject(db *gorm.DB, client *caldav.Client, userID uint, projectPath st
 				result.TasksSkipped++
 				continue
 			}
-			// 更新
+			// Serialize against the Task hierarchy transaction. CalDAV currently
+			// has no parent-aware completion CAS; preserve hierarchy identity
+			// and known completion facts rather than silently overwriting them.
 			task.ID = existing.ID
-			if err := db.Model(&existing).Updates(toUpdateMap(task)).Error; err != nil {
+			if err := db.Transaction(func(tx *gorm.DB) error {
+				var user model.User
+				if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").First(&user,userID).Error; err != nil { return err }
+				var current model.Task
+				if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).
+					Where("id = ? AND user_id = ?", existing.ID,userID).First(&current).Error; err != nil { return err }
+				if current.CalDAVTag != existing.CalDAVTag { return fmt.Errorf("任务同步版本已变化") }
+				var children int64
+				if err := tx.Model(&model.Task{}).Where("user_id = ? AND parent_task_id = ?",userID,current.ID).Count(&children).Error; err != nil { return err }
+				updates := toUpdateMap(task)
+				if current.ParentTaskID != nil || children > 0 || current.LegacySubtaskID != nil {
+					if current.IsCompleted != task.IsCompleted {
+						return fmt.Errorf("父子任务完成状态冲突，请在 Slowlight 核对")
+					}
+					delete(updates,"is_completed")
+					delete(updates,"completed_at")
+				}
+				return tx.Model(&current).Updates(updates).Error
+			}); err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("更新任务失败 [%s]: %v", task.Title, err))
 				continue
 			}

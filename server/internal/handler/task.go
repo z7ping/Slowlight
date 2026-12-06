@@ -238,7 +238,11 @@ func (h *TaskHandler) GetTask(c *gin.Context) {
 	var task model.Task
 
 	if err := h.DB.Preload("List").Preload("Tags").Where("user_id = ?", userID).First(&task, id).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "任务不存在"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "任务读取失败"})
+		}
 		return
 	}
 	// Fill the detail and its counters from the same authoritative rows.
@@ -295,7 +299,9 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 		_, parentProvided := raw["parent_task_id"]
 		_, expectedProvided := raw["expected_parent_task_id"]
 		_, rankProvided := raw["expected_sort_order"]
-		if parentProvided || expectedProvided || rankProvided {
+		_, groupProvided := raw["expected_group_list_id"]
+		_, membersProvided := raw["expected_child_ids"]
+		if parentProvided || expectedProvided || rankProvided || groupProvided || membersProvided {
 			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
 			return
 		}
@@ -402,6 +408,17 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "父任务变更须提供原关系与目标关系"})
 			return
 		}
+		var groupList uint
+		var groupIDs []uint
+		groupJSON, groupProvided := raw["expected_group_list_id"]
+		memberJSON, membersProvided := raw["expected_child_ids"]
+		if groupProvided != membersProvided || (groupProvided &&
+			(!parentProvided || parent != nil || expected != nil ||
+				json.Unmarshal(groupJSON, &groupList) != nil || groupList == 0 ||
+				json.Unmarshal(memberJSON, &groupIDs) != nil || len(groupIDs) == 0)) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "整组操作缺少原清单或子任务范围"})
+			return
+		}
 		var expectedRank *int
 		if rankJSON, provided := raw["expected_sort_order"]; provided {
 			if json.Unmarshal(rankJSON, &expectedRank) != nil || expectedRank == nil ||
@@ -415,6 +432,9 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 			}
 		}
 		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			if groupProvided {
+				if err := validateRootGroup(tx, userID, task.ID, groupList, groupIDs); err != nil { return err }
+			}
 			if expectedRank != nil {
 				current, err := loadHierarchyTask(tx, userID, task.ID)
 				if err != nil {
@@ -467,6 +487,23 @@ func (h *TaskHandler) DeleteTask(c *gin.Context) {
 	userID := c.GetUint("userID")
 	id := c.Param("id")
 	expectedParent, conditional := c.GetQuery("expected_parent_task_id")
+	groupListRaw, groupProvided := c.GetQuery("expected_group_list_id")
+	var groupList uint
+	var groupIDs []uint
+	if groupProvided {
+		parsed, err := strconv.ParseUint(groupListRaw, 10, 64)
+		var body struct { ExpectedChildIDs []uint `json:"expected_child_ids"` }
+		if err != nil || parsed == 0 || conditional ||
+			c.ShouldBindJSON(&body) != nil || len(body.ExpectedChildIDs) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "整组删除范围无效"})
+			return
+		}
+		if !h.hierarchyEnabled {
+			c.JSON(http.StatusConflict, gin.H{"error": "父子任务协议尚未启用"})
+			return
+		}
+		groupList, groupIDs = uint(parsed), body.ExpectedChildIDs
+	}
 	var parentID uint
 	if conditional {
 		parsed, err := strconv.ParseUint(expectedParent, 10, 64)
@@ -488,6 +525,9 @@ func (h *TaskHandler) DeleteTask(c *gin.Context) {
 			return
 		}
 		err = withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			if groupProvided {
+				if err := validateRootGroup(tx, userID, uint(taskID), groupList, groupIDs); err != nil { return err }
+			}
 			if conditional {
 				current, err := loadHierarchyTask(tx, userID, uint(taskID))
 				if err != nil { return err }

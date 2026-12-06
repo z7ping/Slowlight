@@ -82,6 +82,12 @@ class TaskUpdateException implements Exception {
   String toString() => message;
 }
 
+class TaskMissingException implements Exception {
+  const TaskMissingException();
+  @override
+  String toString() => '任务已不存在';
+}
+
 /// 任务相关 API。
 ///
 /// Data Mode 只决定数据来源：Local 直接落 SQLite，Cloud 调 Slowlight Server。
@@ -104,6 +110,7 @@ class TaskApi {
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
     }
+    if (response.statusCode == 404) throw const TaskMissingException();
     throw Exception('获取任务失败');
   }
 
@@ -240,6 +247,8 @@ class TaskApi {
     required String title,
     int? preserveParentTaskId,
     bool preserveRoot = false,
+    int? expectedGroupListId,
+    List<int>? expectedChildIds,
     int? sortOrder,
     int? expectedSortOrder,
     String? description,
@@ -270,6 +279,12 @@ class TaskApi {
             (preserveRoot && preserveParentTaskId != null) ||
             expectedAccountId == null || !DataModeManager().isCloud)) {
       throw StateError('子任务云端身份尚未确认');
+    }
+    if ((expectedGroupListId == null) != (expectedChildIds == null) ||
+        (expectedChildIds != null && (!preserveRoot || expectedChildIds.isEmpty ||
+            expectedChildIds.any((id) => id <= 0) ||
+            expectedChildIds.toSet().length != expectedChildIds.length))) {
+      throw StateError('整组操作缺少原清单或子任务范围');
     }
     if ((sortOrder == null) != (expectedSortOrder == null) ||
         (sortOrder != null && preserveParentTaskId == null)) {
@@ -314,6 +329,10 @@ class TaskApi {
       if (sortOrder != null) ...{
         'sort_order': sortOrder,
         'expected_sort_order': expectedSortOrder,
+      },
+      if (expectedGroupListId != null) ...{
+        'expected_group_list_id': expectedGroupListId,
+        'expected_child_ids': expectedChildIds,
       },
       'title': title,
       'description': description,
@@ -427,7 +446,14 @@ class TaskApi {
 
   /// 删除任务
   static Future<void> deleteTask(int taskId, {int? expectedAccountId,
-      int? expectedParentTaskId, Future<void> Function()? beforeSend}) async {
+      int? expectedParentTaskId, int? expectedGroupListId,
+      List<int>? expectedChildIds, Future<void> Function()? beforeSend}) async {
+    if ((expectedGroupListId == null) != (expectedChildIds == null) ||
+        (expectedChildIds != null && (expectedParentTaskId != null ||
+            expectedAccountId == null || expectedChildIds.isEmpty ||
+            expectedChildIds.any((id) => id <= 0)))) {
+      throw StateError('整组删除缺少确认范围');
+    }
     if (expectedParentTaskId != null &&
         (expectedParentTaskId <= 0 || expectedAccountId == null || !DataModeManager().isCloud)) {
       throw StateError('子任务删除缺少确认身份');
@@ -444,12 +470,14 @@ class TaskApi {
     }
     final uri = Uri.parse('${ApiService.baseUrl}/tasks/$taskId');
     final response = await HttpUtil.delete(
-      expectedParentTaskId == null ? uri : uri.replace(queryParameters: {
-        'expected_parent_task_id': expectedParentTaskId.toString(),
+      uri.replace(queryParameters: {
+        if (expectedParentTaskId != null) 'expected_parent_task_id': expectedParentTaskId.toString(),
+        if (expectedGroupListId != null) 'expected_group_list_id': expectedGroupListId.toString(),
       }),
+      body: expectedChildIds == null ? null : jsonEncode({'expected_child_ids': expectedChildIds}),
       headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(ApiService.getTimeout);
-    if (response.statusCode != 200) throw Exception('删除失败');
+    if (response.statusCode != 200) throw TaskUpdateException.fromResponse(response);
   }
 
   /// 获取今日任务
@@ -468,12 +496,15 @@ class TaskApi {
   }
 
   /// 完成/取消完成任务。云端端点当前是 toggle；本地只用于完成。
-  static Future<Task> completeTask(int taskId) async {
-    if (DataModeManager().isLocal) return _localApi.completeTask(taskId);
+  static Future<Task> completeTask(int taskId, {int? expectedAccountId}) async {
+    if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.completeTask(taskId);
+    }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.patch(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId/complete'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     );
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
@@ -523,12 +554,15 @@ class TaskApi {
   }
 
   /// 顺延任务
-  static Future<Task> postponeTask(int taskId) async {
-    if (DataModeManager().isLocal) return _localApi.postponeTask(taskId);
+  static Future<Task> postponeTask(int taskId, {int? expectedAccountId}) async {
+    if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.postponeTask(taskId);
+    }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.patch(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId/postpone'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     );
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));

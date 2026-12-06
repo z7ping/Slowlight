@@ -127,6 +127,127 @@ class CloudTaskHierarchyProjection {
     }
   }
 
+  // A structural offline operation captures the complete confirmed group,
+  // not a series of independent child updates. The existing queue owns it.
+  static Future<Map<String, dynamic>?> captureRootGroup(DatabaseExecutor db,
+      int rootId, int? targetList) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, rootId);
+    final root = await _liveTask(db, rootId);
+    final children = await db.query('tasks',
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [rootId], orderBy: 'id');
+    if (children.isEmpty) return null;
+    final sourceList = root['list_id'] as int;
+    if (root['parent_task_id'] != null || _repeats(root['repeat_type'])) {
+      throw StateError('父任务身份已变化');
+    }
+    Future<int> confirmedList(int id) async {
+      final rows = await db.query('lists', where: 'id = ? AND deleted_at IS NULL',
+          whereArgs: [id], limit: 1);
+      if (rows.length != 1 || rows.single['sync_status'] != 'synced' ||
+          (rows.single['server_id'] as int? ?? 0) <= 0) {
+        throw StateError('请先同步清单身份');
+      }
+      return rows.single['server_id'] as int;
+    }
+    for (final row in [root, ...children]) {
+      final id = row['id'] as int;
+      await CloudTaskHierarchyIntent.requireUnreserved(db, id);
+      if (row['sync_status'] != 'synced' ||
+          (row['server_id'] as int? ?? 0) <= 0 ||
+          row['list_id'] != sourceList || _repeats(row['repeat_type']) ||
+          (await _queue(db, id)).isNotEmpty ||
+          (await db.query('sync_intents', where: "entity_type = 'tasks' AND entity_local_id = ?",
+              whereArgs: [id], limit: 1)).isNotEmpty) {
+        throw StateError('请先同步父子任务已有修改，再执行整组操作');
+      }
+    }
+    return {
+      'root_server_id': root['server_id'],
+      'source_list_local_id': sourceList,
+      'source_list_id': await confirmedList(sourceList),
+      'target_list_local_id': targetList,
+      'target_list_id': targetList == null ? null : await confirmedList(targetList),
+      'children': [
+        for (final row in children)
+          {'local_id': row['id'], 'server_id': row['server_id']},
+      ],
+    };
+  }
+
+  static Map<String, dynamic>? decodeRootGroup(String? payload) {
+    if (payload == null) return null;
+    final value = jsonDecode(payload);
+    if (value is! Map || !value.containsKey('hierarchy_group')) return null;
+    final group = value['hierarchy_group'];
+    if (group is! Map || group['root_server_id'] is! int ||
+        group['source_list_id'] is! int || group['source_list_local_id'] is! int ||
+        group['children'] is! List || (group['children'] as List).isEmpty ||
+        (group['target_list_id'] == null) != (group['target_list_local_id'] == null)) {
+      throw const FormatException('父子整组操作快照无效');
+    }
+    return Map<String, dynamic>.from(group);
+  }
+
+  static List<int> groupServerIds(Map<String, dynamic> group) =>
+      (group['children'] as List).map((row) => (row as Map)['server_id'] as int).toList();
+
+  static Future<void> verifyRootGroup(DatabaseExecutor db, int rootId,
+      Map<String, dynamic> group, {required bool deleting}) async {
+    final roots = await db.query('tasks', where: 'id = ?', whereArgs: [rootId]);
+    final target = group['target_list_local_id'];
+    final source = group['source_list_local_id'];
+    final expectedList = deleting ? source : target;
+    if (roots.length != 1 || deleting != (target == null)) {
+      throw StateError('整组操作快照已变化');
+    }
+    final root = roots.single;
+    if (root['server_id'] != group['root_server_id'] ||
+        root['parent_task_id'] != null || root['list_id'] != expectedList ||
+        (root['deleted_at'] != null) != deleting || _repeats(root['repeat_type'])) {
+      throw StateError('父任务整组操作快照已变化');
+    }
+    await CloudTaskHierarchyIntent.requireUnreserved(db, rootId, allowGroupOwner: rootId);
+    final children = group['children'] as List;
+    final expectedIds = <int>{};
+    final serverIds = <int>{};
+    for (final entry in children) {
+      final id = (entry as Map)['local_id'] as int;
+      final sid = entry['server_id'] as int;
+      if (id == rootId || sid <= 0 || !expectedIds.add(id) || !serverIds.add(sid)) {
+        throw StateError('整组身份映射无效');
+      }
+      await CloudTaskHierarchyIntent.requireUnreserved(db, id, allowGroupOwner: rootId);
+      final child = await _liveTask(db, id);
+      if (child['server_id'] != sid || child['sync_status'] != 'synced' ||
+          child['list_id'] != expectedList ||
+          child['parent_task_id'] != (deleting ? null : rootId) ||
+          (await _queue(db, id)).isNotEmpty ||
+          (await db.query('sync_intents', where: "entity_type = 'tasks' AND entity_local_id = ?",
+              whereArgs: [id], limit: 1)).isNotEmpty) {
+        throw StateError('子任务整组操作快照已变化');
+      }
+    }
+    final attached = await db.query('tasks', columns: ['id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [rootId]);
+    if (deleting ? attached.isNotEmpty :
+        attached.length != expectedIds.length ||
+            !attached.every((row) => expectedIds.contains(row['id']))) {
+      throw StateError('整组子任务范围已变化');
+    }
+    for (final mapping in [
+      (source, group['source_list_id']),
+      if (!deleting) (target, group['target_list_id']),
+    ]) {
+      final lists = await db.query('lists', where: 'id = ? AND deleted_at IS NULL',
+          whereArgs: [mapping.$1]);
+      if (lists.length != 1 || lists.single['server_id'] != mapping.$2 ||
+          lists.single['sync_status'] != 'synced') {
+        throw StateError('整组操作清单身份已变化');
+      }
+    }
+  }
+
   /// A root with children can change ordinary fields offline without
   /// changing membership or moving its children to a different list.
   static Future<bool> requireRootMetadataSafe(DatabaseExecutor db,
@@ -253,13 +374,15 @@ class CloudTaskHierarchyProjection {
   /// Called inside the same transaction as the first-pass row upsert.
   /// Missing or dirty identities abort instead of silently unlinking a child.
   static Future<void> applySnapshot(DatabaseExecutor db, List<Task> items,
-      Map<int, int> localIds) async {
+      Map<int, int> localIds, {bool conflictRecovery = false}) async {
     if (!validateSnapshot(items)) {
       throw const FormatException('缺少父子任务协议');
     }
     final staged = await db.query('sync_intents', columns: ['entity_local_id'],
         where: "entity_type = 'tasks' AND intent = 'hierarchy'", limit: 1);
-    if (staged.isNotEmpty) throw StateError('父子任务操作尚未确认，暂不覆盖快照');
+    if (staged.isNotEmpty && !conflictRecovery) {
+      throw StateError('父子任务操作尚未确认，暂不覆盖快照');
+    }
     final rows = await db.query('tasks', columns: [
       'id', 'server_id', 'list_id', 'parent_task_id', 'sync_status', 'deleted_at',
     ]);
