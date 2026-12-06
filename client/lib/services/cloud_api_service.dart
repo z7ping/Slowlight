@@ -11,6 +11,8 @@ import '../repositories/cloud_cache_repository.dart';
 import '../repositories/cloud_reference_cache_repository.dart';
 import 'api/task_api.dart';
 import 'api_service.dart';
+import 'auth_service.dart';
+import 'data_mode_manager.dart';
 import 'cloud_sync_coordinator.dart';
 import 'cloud_task_completion_cache.dart';
 import 'data_source.dart';
@@ -439,7 +441,85 @@ class CloudApiService implements ApiDataSource {
   Future<List<Task>> getAllTasks() =>
       _readThrough(TaskApi.getAllTasks, _cache.getAllTasks);
 
-  // Subtask 目前没有纳入 Cloud Cache schema，保持明确的在线能力。
+  Future<int> _hierarchyAccount() async {
+    final user = await AuthService.getUser();
+    if (!DataModeManager().isCloud || user == null) throw StateError('云端账号未确认');
+    return user.id;
+  }
+
+  Future<List<Task>> getChildren(Task parent) async {
+    final rows = await getTasks(parent.listId);
+    final children = rows.where((t) => t.parentTaskId == parent.id).toList();
+    children.sort((a, b) {
+      final rank = a.sortOrder.compareTo(b.sortOrder);
+      if (rank != 0) return rank;
+      final stamp = a.createdAt.compareTo(b.createdAt);
+      return stamp == 0 ? a.id.compareTo(b.id) : stamp;
+    });
+    return children;
+  }
+
+  Future<Task> createChild(Task parent, String title) async {
+    if (!parent.hasHierarchyRelation || parent.isRepeat || parent.parentTaskId != null) {
+      throw StateError('父任务关系无效');
+    }
+    final account = await _hierarchyAccount();
+    final siblings = await getChildren(parent);
+    final rank = siblings.fold<int>(-1,
+        (max, item) => item.sortOrder > max ? item.sortOrder : max) + 1;
+    Future<Task> cached() => _cache.createTask(listId: parent.listId,
+        title: title, parentTaskId: parent.id, sortOrder: rank);
+    if (parent.id < 0 || parent.listId < 0) return cached();
+    return _writeThrough(() async {
+      final confirmed = await TaskApi.getTask(parent.id, expectedAccountId: account);
+      if (!confirmed.hasHierarchyRelation || confirmed.parentTaskId != null ||
+          confirmed.listId != parent.listId || confirmed.isRepeat) {
+        throw StateError('父任务状态已变化');
+      }
+      return TaskApi.createTask(listId: parent.listId, title: title,
+          parentTaskId: parent.id, sortOrder: rank, expectedAccountId: account);
+    }, cached);
+  }
+
+  Future<void> setParent(Task task, int? target) async {
+    final account = await _hierarchyAccount();
+    if (task.id <= 0 || (target != null && target <= 0)) {
+      throw StateError('请先同步任务身份，再转换父子关系');
+    }
+    await _writeThroughVoid(() async {
+      final current = await TaskApi.getTask(task.id, expectedAccountId: account);
+      if (!current.hasHierarchyRelation || current.parentTaskId != task.parentTaskId) {
+        throw StateError('父关系已变化');
+      }
+      final result = await TaskApi.setParentRelation(task.id,
+          parentTaskId: target, expectedParentTaskId: task.parentTaskId,
+          expectedAccountId: account, beforeSend: () async {});
+      if (result.id != task.id || !result.hasHierarchyRelation ||
+          result.parentTaskId != target) throw StateError('父关系回执未确认');
+    }, () => _cache.stageParentRelation(task.id, target, task.parentTaskId));
+  }
+
+  Future<void> reorderChildren(Task parent, List<Task> expected, List<int> ordered) async {
+    final account = await _hierarchyAccount();
+    if (parent.id <= 0 || expected.any((t) => t.id <= 0)) {
+      throw StateError('请先同步任务身份，再调整整组顺序');
+    }
+    final ranks = {for (final t in expected) t.id: t.sortOrder};
+    await _writeThroughVoid(() async {
+      final current = await TaskApi.getTask(parent.id, expectedAccountId: account);
+      if (!current.hasHierarchyRelation || current.parentTaskId != null) {
+        throw StateError('父任务状态已变化');
+      }
+      final result = await TaskApi.reorderChildren(parent.id, expected: ranks,
+          orderedIds: ordered, expectedAccountId: account, beforeSend: () async {});
+      if (result.length != ordered.length ||
+          !List.generate(ordered.length, (i) => result[ordered[i]] == i).every((v) => v)) {
+        throw StateError('整组排序回执未确认');
+      }
+    }, () => _cache.reorderChildren(parent.id, ordered, expected: ranks));
+  }
+
+  // Legacy checklist API remains available for compatible clients.
   @override
   Future<List<Subtask>> getSubtasks(int taskId) => ApiService.getSubtasks(taskId);
   @override

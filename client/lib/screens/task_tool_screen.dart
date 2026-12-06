@@ -55,6 +55,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   bool _createOpen = false;
   int? _revealedTaskId;
   final Set<int> _pendingTaskIds = <int>{};
+  final Set<int> _expandedTaskIds = <int>{};
   final ScrollController _mobileScrollController = ScrollController();
   final Map<int, double> _mobileFilterOffsets = {};
   DataService get _dataService => widget.dataService ?? DataService();
@@ -78,6 +79,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     final bTags = b.tags.map((tag) => tag.id).toList()..sort();
     return a.id == b.id &&
         a.listId == b.listId && a.title == b.title &&
+        a.parentTaskId == b.parentTaskId &&
         a.description == b.description && a.priority == b.priority &&
         a.dueDate == b.dueDate && a.dueTime == b.dueTime &&
         a.repeatType == b.repeatType &&
@@ -203,11 +205,36 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     await _loadLists(_loadVersion);
   }
 
-  List<Task> get _visible => switch (_segment) {
-    1 => _all,
-    2 => _completed,
-    _ => _today,
-  };
+  List<Task> get _visible {
+    if (_segment == 2) return _completed;
+    if (_segment != 1) return _today;
+    final ids = _all.map((task) => task.id).toSet();
+    final children = <int, List<Task>>{};
+    final roots = <Task>[];
+    for (final task in _all) {
+      final parent = task.parentTaskId;
+      if (parent != null && ids.contains(parent)) {
+        children.putIfAbsent(parent, () => []).add(task);
+      } else {
+        roots.add(task);
+      }
+    }
+    for (final siblings in children.values) {
+      siblings.sort((a, b) {
+        final rank = a.sortOrder.compareTo(b.sortOrder);
+        if (rank != 0) return rank;
+        final date = a.createdAt.compareTo(b.createdAt);
+        return date == 0 ? a.id.compareTo(b.id) : date;
+      });
+    }
+    return [
+      for (final task in roots) ...[
+        task,
+        if (_expandedTaskIds.contains(task.id))
+          ...(children[task.id] ?? const <Task>[]),
+      ],
+    ];
+  }
 
   Widget _card({required Widget child, EdgeInsetsGeometry? padding}) {
     return FxCard(
@@ -910,6 +937,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   );
 
   Widget _desktopContent() {
+    final visible = _visible;
     // Master prototype: one open task workspace, not two oversized cards.
     // Keep the existing Fx action bar, lazy list and shared task editor.
     return Padding(
@@ -929,12 +957,12 @@ class TaskToolScreenState extends State<TaskToolScreen> {
               children: [
                 Expanded(
                   flex: 9,
-                  child: _visible.isEmpty
+                  child: visible.isEmpty
                       ? _emptyState()
                       : ListView.builder(
-                          itemCount: _visible.length,
+                          itemCount: visible.length,
                           itemBuilder: (context, index) {
-                            final task = _visible[index];
+                            final task = visible[index];
                             return _taskRow(
                               task,
                               selected: _selectedTask?.id == task.id,
@@ -1088,6 +1116,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     }
     final meta = <String>[
       if ((listName ?? '').trim().isNotEmpty) listName!,
+      if (task.subtaskCount > 0) '${task.completedSubtask}/${task.subtaskCount} 子任务',
+      if (task.parentTaskId != null) '子任务',
       if (!task.isCompleted && task.dueDate != null)
         _sameDay(task.dueDate!, DateTime.now())
             ? '今天${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}'
@@ -1225,7 +1255,31 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 borderRadius: SlowlightRadius.pill,
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               ),
-            if (compactMobile)
+            if (_segment == 1 && task.hasHierarchyRelation &&
+                task.parentTaskId == null && task.subtaskCount > 0)
+              FxIconButton(
+                icon: _expandedTaskIds.contains(task.id)
+                    ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                tooltip: _expandedTaskIds.contains(task.id) ? '收起子任务' : '展开子任务',
+                onPressed: () async {
+                  if (_expandedTaskIds.contains(task.id)) {
+                    setState(() => _expandedTaskIds.remove(task.id));
+                    return;
+                  }
+                  if (!_all.any((t) => t.parentTaskId == task.id)) {
+                    try {
+                      await _dataService.taskRepository.getChildren(task);
+                      if (!mounted) return;
+                      await _load();
+                    } catch (_) {
+                      if (mounted) _message('子任务读取失败，请重试');
+                      return;
+                    }
+                  }
+                  if (mounted) setState(() => _expandedTaskIds.add(task.id));
+                },
+              )
+            else if (compactMobile)
               Icon(
                 LucideIcons.chevronRight,
                 size: SlowlightIconSize.sm,

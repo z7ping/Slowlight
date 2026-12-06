@@ -12,10 +12,11 @@ import (
 
 type TagHandler struct {
 	DB *gorm.DB
+	hierarchyEnabled bool
 }
 
-func NewTagHandler(db *gorm.DB) *TagHandler {
-	return &TagHandler{DB: db}
+func NewTagHandler(db *gorm.DB, hierarchy ...bool) *TagHandler {
+	return &TagHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]}
 }
 
 // GetTags 获取用户所有标签
@@ -123,10 +124,12 @@ func (h *TagHandler) GetTasksByTag(c *gin.Context) {
 		Find(&tasks)
 
 	// 填充子任务进度
-	taskHandler := &TaskHandler{DB: h.DB}
-	taskHandler.FillSubtaskProgress(tasks)
-
-	c.JSON(http.StatusOK, tasks)
+	taskHandler := NewTaskHandler(h.DB, h.hierarchyEnabled)
+	if err := taskHandler.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
+	taskHandler.writeTaskListJSON(c, tasks)
 }
 
 // GetStats 标签使用频率统计

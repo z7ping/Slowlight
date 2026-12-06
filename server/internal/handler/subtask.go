@@ -20,8 +20,8 @@ type SubtaskHandler struct {
 	hierarchyEnabled bool
 }
 
-func NewSubtaskHandler(db *gorm.DB) *SubtaskHandler {
-	return &SubtaskHandler{DB: db}
+func NewSubtaskHandler(db *gorm.DB, hierarchy ...bool) *SubtaskHandler {
+	return &SubtaskHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]}
 }
 
 // verifyTaskOwnership 验证任务是否属于当前用户

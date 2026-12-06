@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:slowlight/db/local_db.dart';
 import 'package:slowlight/db/task_hierarchy_schema.dart';
+import 'package:slowlight/repositories/local_task_repository.dart';
 
 import '../helpers/isolated_test_db.dart';
 
@@ -107,6 +108,44 @@ void main() {
         db.transaction(TaskHierarchySchema.stageLocalMigration),
         throwsStateError);
     expect(await db.query('tasks'), hasLength(3));
+    expect(await db.query('subtasks'), hasLength(2));
+  });
+
+  test('实际 Local 仓库迁移、创建、独立完成、重排、转换与删除保留子任务', () async {
+    final db = await LocalDb().database;
+    final parent = await fixture(db);
+    final repo = LocalTaskRepository();
+    final parentTask = (await repo.getById(parent))!;
+    final children = await repo.getChildren(parent);
+    expect(children, hasLength(2));
+    expect(children.first.isCompleted, isTrue);
+    expect(children.first.completedAt, isNull);
+    expect((await repo.getSubtasks(parent)).length, 2);
+    await repo.setTaskCompletion(children.first.id, completed: false,
+        expectedCompleted: true, expectedCompletedAt: null);
+    final third = await repo.create(listId: parentTask.listId,
+        title: '独立排期', parentTaskId: parent, dueDate: DateTime(2026,12,8),
+        priority: 'important');
+    expect(third.parentTaskId, parent);
+    expect(third.dueDate, DateTime(2026,12,8));
+    expect(third.priority, 'important');
+    final before = await repo.getChildren(parent);
+    final ordered = before.reversed.map((t) => t.id).toList();
+    await repo.reorderChildren(parent, before, ordered);
+    expect((await repo.getChildren(parent)).map((t) => t.id), ordered);
+    await expectLater(repo.reorderChildren(parent, before, ordered), throwsStateError);
+    final done = await repo.setTaskCompletion(third.id,
+        completed: true, expectedCompleted: false);
+    expect(done.completedAt, isNotNull);
+    expect((await repo.getById(parent))!.isCompleted, isFalse);
+    await repo.setParent(third.id, null, parent);
+    expect((await repo.getById(third.id))!.parentTaskId, isNull);
+    await repo.setParent(third.id, parent, null);
+    await repo.delete(parent);
+    expect(await repo.getById(parent), isNull);
+    for (final child in [...children, third]) {
+      expect((await repo.getById(child.id))!.parentTaskId, isNull);
+    }
     expect(await db.query('subtasks'), hasLength(2));
   });
 }

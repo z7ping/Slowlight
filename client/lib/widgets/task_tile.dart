@@ -109,6 +109,9 @@ class TaskTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (task.subtaskCount > 0)
+                    Text('${task.completedSubtask}/${task.subtaskCount}',
+                        style: SlowlightTypography.secondary(context)),
                   // 标签（紧凑显示）
                   if (task.tags.isNotEmpty) ...[
                     const SizedBox(width: 4),

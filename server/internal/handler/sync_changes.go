@@ -15,10 +15,11 @@ import (
 // SyncChangesHandler 为 Cloud Data 离线缓存提供安全的增量变更与删除 tombstone。
 type SyncChangesHandler struct {
 	DB *gorm.DB
+	hierarchyEnabled bool
 }
 
-func NewSyncChangesHandler(db *gorm.DB) *SyncChangesHandler {
-	return &SyncChangesHandler{DB: db}
+func NewSyncChangesHandler(db *gorm.DB, hierarchy ...bool) *SyncChangesHandler {
+	return &SyncChangesHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]}
 }
 
 type SyncChangesResponse struct {
@@ -190,6 +191,22 @@ func (h *SyncChangesHandler) GetChanges(c *gin.Context) {
 	response.Deleted["habit_logs"] = deletedHabitLogs
 
 
+	if h.hierarchyEnabled {
+		taskHandler := NewTaskHandler(h.DB, true)
+		if err := taskHandler.fillSubtaskProgress(response.Tasks); err != nil {
+			h.fail(c, err)
+			return
+		}
+		payload := gin.H{
+			"server_time": response.ServerTime, "lists": response.Lists,
+			"tags": response.Tags, "system_tags": response.SystemTags,
+			"habits": response.Habits, "tasks": taskHandler.taskListResponse(response.Tasks),
+			"habit_logs": response.HabitLogs, "deleted": response.Deleted,
+		}
+		if response.RecordDomain != nil { payload["record_domain"] = response.RecordDomain }
+		c.JSON(http.StatusOK, payload)
+		return
+	}
 	c.JSON(http.StatusOK, response)
 }
 
