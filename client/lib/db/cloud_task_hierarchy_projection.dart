@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../models/task.dart';
+import '../services/cloud_task_hierarchy_intent.dart';
 
 /// Cloud snapshots carry server IDs; SQLite foreign keys must always use
 /// local row IDs. Relation writes remain disabled until the dedicated
@@ -51,6 +52,7 @@ class CloudTaskHierarchyProjection {
   static Future<void> requireLegacyWriteSafe(
       DatabaseExecutor db, int localId) async {
     if (!await _hasHierarchyColumns(db)) return;
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
     final rows = await db.query('tasks', columns: ['id'],
         where: '(id = ? AND parent_task_id IS NOT NULL) OR '
             '(parent_task_id = ? AND deleted_at IS NULL)',
@@ -73,7 +75,7 @@ class CloudTaskHierarchyProjection {
     final byLocal = {for (final row in rows) row['id'] as int: row};
     final completionIntents = await db.query('sync_intents',
         columns: ['entity_local_id'],
-        where: "entity_type = 'tasks' AND intent = 'completion'");
+        where: "entity_type = 'tasks' AND intent IN ('completion', 'hierarchy')");
     final protectedIds = {
       for (final row in completionIntents) row['entity_local_id'] as int,
     };

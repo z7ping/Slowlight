@@ -306,6 +306,36 @@ class TaskApi {
     throw TaskUpdateException.fromResponse(response);
   }
 
+  /// Relation-only CAS. The caller must confirm hierarchy capability with a
+  /// Task read before sending, and retain the exact intent on a lost receipt.
+  static Future<Task> setParentRelation(int taskId, {
+    required int? parentTaskId,
+    required int? expectedParentTaskId,
+    required int expectedAccountId,
+    required Future<void> Function() beforeSend,
+  }) async {
+    if (!DataModeManager().isCloud || taskId <= 0 ||
+        (parentTaskId != null && parentTaskId <= 0) ||
+        (expectedParentTaskId != null && expectedParentTaskId <= 0)) {
+      throw StateError('云端父子任务身份尚未确认');
+    }
+    final headers = await ApiService.authHeaders();
+    final response = await HttpUtil.put(
+      Uri.parse('${ApiService.baseUrl}/tasks/$taskId'),
+      headers: headers,
+      expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
+      body: json.encode({
+        'parent_task_id': parentTaskId,
+        'expected_parent_task_id': expectedParentTaskId,
+      }),
+    ).timeout(ApiService.postTimeout);
+    if (response.statusCode == 200) {
+      return Task.fromJson(json.decode(response.body));
+    }
+    throw TaskUpdateException.fromResponse(response);
+  }
+
   /// 删除任务
   static Future<void> deleteTask(int taskId, {int? expectedAccountId, Future<void> Function()? beforeSend}) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
