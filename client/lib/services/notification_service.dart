@@ -232,9 +232,12 @@ class NotificationService {
       _desktopPending[id] = Timer(delay, () async {
         _desktopPending.remove(id);
         await showNotification(id: id, title: title, body: body, payload: payload);
-        // Windows remains alive for many days; refill future hourly slots.
-        try { await scheduleHabitReminders(); } catch (e) {
-          debugPrint('[Notification] failed to refill habit reminders: ' + e.runtimeType.toString());
+        // Refill habit slots only after a habit notification. Deferring a
+        // task must not requery or reschedule unrelated habit reminders.
+        if (payload != null && payload.startsWith('habit_')) {
+          try { await scheduleHabitReminders(); } catch (e) {
+            debugPrint('[Notification] failed to refill habit reminders: ' + e.runtimeType.toString());
+          }
         }
       });
     } else {
