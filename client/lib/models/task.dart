@@ -3,6 +3,11 @@ import 'tag.dart';
 
 /// Task 仍保持平铺字段作为 API / SQLite 兼容 DTO，
 /// 新业务应通过 Facet 读取不同领域概念，避免继续把所有概念堆在 Task 根上。
+/// A durable hierarchy operation is queued locally, but not confirmed by Cloud.
+class TaskHierarchyPending implements Exception {
+  const TaskHierarchyPending();
+}
+
 class Task {
   final int id;
   final int listId;
