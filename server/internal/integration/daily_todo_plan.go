@@ -145,7 +145,7 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 	seen := make(map[DailyTodoKey]bool)
 	counts := make(map[match]int)
 	for _, d := range in.Desired {
-		if !validTodoKey(d.Key) || seen[d.Key] || !validTodoDate(d.Date) || strings.TrimSpace(d.Title) == "" || (d.State != DailyTodoPending && d.State != DailyTodoCompleted) {
+		if !validTodoKey(d.Key) || seen[d.Key] || !validTodoDate(d.Date) || strings.TrimSpace(d.Title) == "" || (d.State != DailyTodoPending && d.State != DailyTodoCompleted && d.State != DailyTodoCancelled) {
 			return nil, fmt.Errorf("每日 TODO 排期实例无效或重复")
 		}
 		for f := range d.Fields {
@@ -194,6 +194,9 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 			out = append(out, DailyTodoOperation{Key:d.Key, Action:"skip", Reason:"本次手动跳过"})
 			continue
 		}
+		if (d.State == DailyTodoCancelled || d.Historical && d.RestoreConfirmed && d.State == DailyTodoPending) && choice.Create {
+			return nil, fmt.Errorf("取消或恢复历史排期需要对应的飞书原行")
+		}
 		if bound && (choice.Create || choice.RecordID != "" && choice.RecordID != id) {
 			return nil, fmt.Errorf("每日 TODO 不允许迁移已有原行绑定")
 		}
@@ -221,11 +224,12 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 						}
 					}
 					sort.Strings(op.Candidates)
-					op.CanCreate = len(op.Candidates)==0
+					op.CanCreate = len(op.Candidates)==0 && d.State != DailyTodoCancelled
 					out = append(out, op)
 					continue
 				}
 				if len(ids) == 0 {
+					if d.State == DailyTodoCancelled || d.Historical && d.RestoreConfirmed && d.State == DailyTodoPending { continue }
 					out = append(out, DailyTodoOperation{Key: d.Key, Action: "create", Changes: todoChanges(nil, d.Fields)})
 					continue
 				}
@@ -249,6 +253,25 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 			out = append(out, conflict(d.Key, id, "原行状态未知或映射失效"))
 			continue
 		}
+		if d.State == DailyTodoCancelled {
+			if r.State == DailyTodoCompleted {
+				out = append(out, conflict(d.Key, id, "飞书原行已完成，不能覆盖为取消"))
+				continue
+			}
+			reserved[id] = d.Key
+			if r.State == DailyTodoCancelled {
+				action := "unchanged"
+				if !bound { action = "bind" }
+				out = append(out, DailyTodoOperation{Key:d.Key,RecordID:id,Action:action})
+			} else {
+				out = append(out, DailyTodoOperation{Key:d.Key,RecordID:id,Action:"cancel",Changes:todoChanges(r.Fields,map[string]any{in.StatusField:in.StatusValues[DailyTodoCancelled]})})
+			}
+			continue
+		}
+		if d.RestoreConfirmed && r.State == DailyTodoCompleted && d.State != DailyTodoCompleted {
+			out = append(out, conflict(d.Key, id, "飞书原行已完成，不能覆盖为待完成"))
+			continue
+		}
 		if r.State == DailyTodoCancelled && !d.RestoreConfirmed && !(choice.Restore && choice.RecordID == id) {
 			out = append(out, conflict(d.Key, id, "已取消原行需要明确恢复"))
 			continue
@@ -261,7 +284,7 @@ func PlanDailyTodo(in DailyTodoPlanInput) ([]DailyTodoOperation, error) {
 		desired := d.Fields
 		// Historical facts may complete an existing record but must not
 		// rewrite the title, time, duration or classification of a past row.
-		if d.Historical { desired = map[string]any{in.StatusField:d.Fields[in.StatusField]} } else if in.DateField!="" {
+		if d.Historical || d.RestoreConfirmed && r.State == DailyTodoCancelled { desired = map[string]any{in.StatusField:d.Fields[in.StatusField]} } else if in.DateField!="" {
 			// Matching already established equal civil dates. Preserve the
 			// original timestamp (including its time-of-day) on existing rows.
 			desired=make(map[string]any,len(d.Fields))

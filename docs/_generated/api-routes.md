@@ -94,6 +94,9 @@
 | POST | `/api/habits/:id/checkin` |
 | DELETE | `/api/habits/:id/checkin` |
 | GET | `/api/habits/:id/logs` |
+| GET | `/api/habits/:id/occurrences` |
+| PUT | `/api/habits/:id/occurrences` |
+| POST | `/api/habits/:id/occurrences/import` |
 | PUT | `/api/habits/:id/logs/:logId` |
 | DELETE | `/api/habits/:id/logs/:logId` |
 | GET | `/api/habits/:id/streak` |
@@ -183,4 +186,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 176 条路由。
+共 179 条路由。

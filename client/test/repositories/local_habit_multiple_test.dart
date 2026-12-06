@@ -24,6 +24,9 @@ void main() {
         version: 20,
         onCreate: (db, _) async {
           await db.execute('CREATE TABLE habits (id INTEGER PRIMARY KEY, name TEXT)');
+          await db.execute('CREATE TABLE tasks (id INTEGER PRIMARY KEY)');
+          await db.execute(
+              'CREATE TABLE reminder_sessions (id INTEGER PRIMARY KEY, synced INTEGER)');
           // Work sessions already existed in v20 and are migrated to v22.
           await db.execute('''
             CREATE TABLE work_sessions (
@@ -41,6 +44,7 @@ void main() {
         'PRAGMA table_info(habit_goal_revisions)');
     expect(columns.map((row) => row['name']), contains('revision'));
     expect(await upgraded.query('habit_goal_revisions'), isEmpty);
+    expect(await upgraded.query('habit_occurrence_cancellations'), isEmpty);
     expect((await upgraded.query('habits')).single['name'], '旧记录');
   });
 
@@ -239,4 +243,29 @@ void main() {
     expect(ids.first, greaterThan(ids.last));
   });
 
+
+  test('单次排期取消、恢复和打卡互斥', () async {
+    final repo = LocalHabitRepository();
+    final created = await repo.create(name: '阅读');
+    final id = created['id'] as int;
+    final before = await repo.getOccurrences(id);
+    final slot = (before['slots'] as List).single as Map;
+    Future<Map<String, dynamic>> change(bool cancelled, int revision) =>
+        repo.setOccurrenceCancellation(id,
+            date: slot['date'] as String,
+            key: slot['occurrence_key'] as String,
+            cancelled: cancelled,
+            revision: revision);
+
+    expect((await change(true, 0))['revision'], 1);
+    expect((await repo.getOccurrences(id))['cancellations'], hasLength(1));
+    await expectLater(repo.checkIn(id), throwsA(isA<HabitCheckinRejected>()));
+    expect((await repo.getLogs(id))['logs'], isEmpty);
+    expect((await change(false, 1))['revision'], 2);
+    await expectLater(change(true, 0), throwsStateError);
+    await repo.checkIn(id);
+    await expectLater(change(true, 2), throwsStateError);
+    expect((await repo.getOccurrences(id))['cancellations'], isEmpty);
+    expect((await repo.getLogs(id))['logs'], hasLength(1));
+  });
 }

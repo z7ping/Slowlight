@@ -76,7 +76,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 15,
+      version: 16,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -200,6 +200,7 @@ class CloudCacheDb {
         goal_metric TEXT NOT NULL DEFAULT 'events',
         goal_value INTEGER NOT NULL DEFAULT 0,
         goal_history TEXT NOT NULL DEFAULT '[]',
+        cancelled_occurrence_keys TEXT,
         target_days INTEGER DEFAULT 0,
         streak_count INTEGER DEFAULT 0,
         preferred_period TEXT DEFAULT '',
@@ -364,6 +365,9 @@ class CloudCacheDb {
     if (oldVersion < 12) await _ensureRestHistory(db);
     if (oldVersion < 13) await TaskHierarchySchema.ensure(db);
     if (oldVersion < 14) await _ensureHierarchyProtocol(db);
+    if (oldVersion < 16) {
+      await db.execute('ALTER TABLE habits ADD COLUMN cancelled_occurrence_keys TEXT');
+    }
     if (oldVersion < 15) {
       await db.execute('ALTER TABLE tasks ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0');
     }

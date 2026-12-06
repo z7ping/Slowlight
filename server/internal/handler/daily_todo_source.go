@@ -3,10 +3,13 @@ package handler
 import (
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+
+	"slowlight/internal/integration"
 	"slowlight/internal/model"
 )
 
@@ -90,6 +93,15 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 		for _, habit := range habits {
 			byID[habit.ID] = habit
 		}
+		cancellations := make(map[uint]map[string]model.HabitOccurrenceCancellation)
+		{
+			var rows []model.HabitOccurrenceCancellation
+			if err := tx.Where("user_id = ? AND habit_id IN ? AND date >= ? AND date <= ? AND (source_id IS NULL OR revision > 1)",userID,ids,from.Format("2006-01-02"),through.Format("2006-01-02")).Find(&rows).Error; err != nil { return err }
+			for _, row := range rows {
+				if cancellations[row.HabitID]==nil { cancellations[row.HabitID]=make(map[string]model.HabitOccurrenceCancellation) }
+				cancellations[row.HabitID][row.Key]=row
+			}
+		}
 		for _, id := range ids {
 			habit := byID[id]
 			title := titles[id]
@@ -100,6 +112,29 @@ func loadDailyTodoSlots(db *gorm.DB, userID uint, selected []dailyTodoHabitSelec
 			items, err := dailyTodoSlots(source, from, through, today, historical)
 			if err != nil {
 				return fmt.Errorf("每日 TODO 习惯 %d：%w", id, err)
+			}
+			for i := range items {
+				if row, ok := cancellations[id][items[i].Key.Occurrence]; ok {
+					items[i].Cancelled = row.Cancelled && !items[i].Completed
+					items[i].RestoreConfirmed = !row.Cancelled
+					delete(cancellations[id], row.Key)
+				}
+			}
+			if historical {
+				for _, row := range cancellations[id] {
+					item := dailyTodoSlot{Key: integration.DailyTodoKey{HabitID: id, Occurrence: row.Key},
+						Date: row.Date, Title: title, Historical: true, PlannedTime: row.PlannedTime,
+						Cancelled: row.Cancelled, RestoreConfirmed: !row.Cancelled}
+					item.Title, err = dailyTodoTitle(source, item)
+					if err != nil {
+						return err
+					}
+					items = append(items, item)
+				}
+				sort.Slice(items, func(i, j int) bool {
+					if items[i].Date != items[j].Date { return items[i].Date < items[j].Date }
+					return items[i].Key.Occurrence < items[j].Key.Occurrence
+				})
 			}
 			if len(slots)+len(items)>5000{return fmt.Errorf("每日 TODO 预览超过5000个实例，请缩短窗口或减少启用习惯")}
 			slots = append(slots, items...)
