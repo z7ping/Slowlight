@@ -143,6 +143,26 @@ test('集成写入断开时保留请求 ID，手动重试发送原 ID', async co
   assert.equal(seen.length, 2);
 });
 
+test('令牌签发和撤销丢失回执或返回 500 时不盲目重试', async context => {
+  const seen = [];
+  const { command } = await withServer(context, async (req, res) => {
+    for await (const _chunk of req) { /* receive full request */ }
+    seen.push(req.method);
+    if (req.method === 'POST') res.destroy();
+    else res.writeHead(500).end();
+  });
+  const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
+  for (const args of [['tokens', 'create', 'Codex', '--inbox-write', '--json'],
+    ['tokens', 'revoke', '2']]) {
+    await assert.rejects(command(args, env), error => {
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /写入结果未确认/);
+      return true;
+    });
+  }
+  assert.deepEqual(seen, ['POST', 'DELETE']);
+});
+
 test('令牌管理使用独立会话凭据，签发、列表、撤销保持输出契约', async context => {
   const responses = [];
   const record = {
