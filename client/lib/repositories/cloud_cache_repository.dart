@@ -16,6 +16,7 @@ import '../models/todo_list.dart';
 import '../services/auth_service.dart';
 import '../services/sync_service.dart';
 import '../db/cloud_task_hierarchy_projection.dart';
+import '../services/cloud_task_hierarchy_intent.dart';
 
 /// Cloud Data Mode 的离线缓存访问层。
 ///
@@ -385,6 +386,16 @@ class CloudCacheRepository {
       );
     }
     return taskByLocalId(db, localId);
+  });
+
+  Future<void> reorderChildren(int parentPublicId, List<int> orderedPublicIds) =>
+      SyncService().writeCache<void>((db, _) async {
+    final parent = await _localId(db, 'tasks', parentPublicId);
+    final ordered = <int>[];
+    for (final id in orderedPublicIds) {
+      ordered.add(await _localId(db, 'tasks', id));
+    }
+    await CloudTaskHierarchyIntent.stageReorder(db, parent, ordered);
   });
 
   Future<void> deleteTask(int publicId) =>
