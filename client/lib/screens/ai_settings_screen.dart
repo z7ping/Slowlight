@@ -778,7 +778,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                       children: [
                         Expanded(
                           child: _loading
-                              ? const Center(child: FxCircularProgress())
+                              ? const FxSkeletonPage(kind: FxSkeletonPageKind.configuration)
                               : _loadError != null
                                   ? Center(
                                       child: SingleChildScrollView(

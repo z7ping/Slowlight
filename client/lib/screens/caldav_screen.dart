@@ -344,7 +344,7 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
             ),
             Expanded(
               child: _loading
-                  ? const Center(child: FxCircularProgress())
+                  ? const FxSkeletonPage(kind: FxSkeletonPageKind.configuration)
                   : _configReadFailed
                       ? FxEmptyState(
                           icon: LucideIcons.circleAlert,
