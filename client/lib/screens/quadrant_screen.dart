@@ -291,20 +291,6 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
       children: [
         scrollable,
         Positioned(
-          left: 14,
-          right: 76,
-          bottom: 9,
-          child: Text(
-            '点击象限选中 · 长按任务移动',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: SlowlightTypography.caption(context).copyWith(
-              color: colors.onSurfaceVariant,
-              fontSize: SlowlightTypography.resolvedCaptionSize * .88,
-            ),
-          ),
-        ),
-        Positioned(
           right: 16,
           bottom: 16,
           child: Semantics(

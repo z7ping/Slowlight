@@ -269,7 +269,6 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                     FxEmptyState(
                       icon: LucideIcons.tag,
                       title: '还没有标签',
-                      subtitle: '使用标签整理记录，之后可以按标签查看相关内容',
                     )
                   else
                     ...List.generate(groups.length, (index) {
