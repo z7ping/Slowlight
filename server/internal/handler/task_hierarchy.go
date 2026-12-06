@@ -182,6 +182,33 @@ func updateHierarchyTask(tx *gorm.DB, userID, id uint, updates map[string]interf
 	return loadHierarchyTask(tx, userID, id)
 }
 
+// Validate the complete original membership under the same per-account
+// transaction lock used by all hierarchy mutations.
+func validateRootGroup(tx *gorm.DB, userID, id, listID uint, expected []uint) error {
+	root, err := loadHierarchyTask(tx, userID, id)
+	if err != nil { return err }
+	if root.ParentTaskID != nil || root.ListID != listID ||
+		hierarchyRepeatEnabled(root.RepeatType) || len(expected) == 0 {
+		return errTaskHierarchyConflict
+	}
+	var children []model.Task
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND parent_task_id = ?", userID, id).
+		Find(&children).Error; err != nil { return err }
+	if len(children) != len(expected) { return errTaskHierarchyConflict }
+	ids := make(map[uint]bool, len(expected))
+	for _, childID := range expected {
+		if childID == 0 || ids[childID] { return errTaskHierarchyConflict }
+		ids[childID] = true
+	}
+	for _, child := range children {
+		if !ids[child.ID] || child.ListID != listID || hierarchyRepeatEnabled(child.RepeatType) {
+			return errTaskHierarchyConflict
+		}
+	}
+	return nil
+}
+
 func deleteHierarchyTask(tx *gorm.DB, userID, id uint) error {
 	task, err := loadHierarchyTask(tx, userID, id)
 	if err != nil {
