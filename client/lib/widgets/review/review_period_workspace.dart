@@ -547,7 +547,6 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         crossAxisAlignment:WrapCrossAlignment.center,children:[
           Text(w==null?'读取周期范围':w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}',
             style:SlowlightTypography.cardTitle(context)),
-          _quiet('回看事实，留下自己的理解'),
           _action('刷新',_resolving?null:()=>_reload(),key:const ValueKey('review.period.refresh')),
         ]),
       const SizedBox(height:SlowlightSpacing.md),
