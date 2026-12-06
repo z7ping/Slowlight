@@ -108,14 +108,15 @@ class TaskApi {
   }
 
   /// 获取任务列表
-  static Future<List<Task>> getTasks(int listId) async {
+  static Future<List<Task>> getTasks(int listId, {int? expectedAccountId}) async {
     if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
       return _localApi.getTasks(listId);
     }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.get(
       Uri.parse('${ApiService.baseUrl}/lists/$listId/tasks'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     ).timeout(ApiService.getTimeout);
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
@@ -350,6 +351,46 @@ class TaskApi {
       return updated;
     }
     throw TaskUpdateException.fromResponse(response);
+  }
+
+  /// Complete sibling rank CAS; one Task PUT commits the entire group.
+  static Future<Map<int, int>> reorderChildren(int parentId, {
+    required Map<int, int> expected,
+    required List<int> orderedIds,
+    required int expectedAccountId,
+    required Future<void> Function() beforeSend,
+  }) async {
+    if (!DataModeManager().isCloud || parentId <= 0) {
+      throw StateError('父任务云端身份尚未确认');
+    }
+    final headers = await ApiService.authHeaders();
+    final response = await HttpUtil.put(
+      Uri.parse('${ApiService.baseUrl}/tasks/$parentId'),
+      headers: headers, expectedAccountId: expectedAccountId,
+      beforeSend: beforeSend,
+      body: json.encode({'children_order': {
+        'expected': expected.entries.map((e) =>
+            {'id': e.key, 'sort_order': e.value}).toList(),
+        'ordered_ids': orderedIds,
+      }}),
+    ).timeout(ApiService.postTimeout);
+    if (response.statusCode != 200) {
+      throw TaskUpdateException.fromResponse(response);
+    }
+    final body = jsonDecode(response.body);
+    if (body is! Map || body['parent_task_id'] != parentId ||
+        body['children_order'] is! List) {
+      throw const FormatException('整组排序回执未确认');
+    }
+    final ranks = <int, int>{};
+    for (final row in body['children_order'] as List) {
+      if (row is! Map || row['id'] is! int || row['sort_order'] is! int ||
+          ranks.containsKey(row['id'])) {
+        throw const FormatException('整组排序回执无效');
+      }
+      ranks[row['id'] as int] = row['sort_order'] as int;
+    }
+    return ranks;
   }
 
   /// Relation-only CAS. The caller must confirm hierarchy capability with a

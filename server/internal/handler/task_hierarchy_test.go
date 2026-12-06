@@ -297,3 +297,54 @@ func TestHierarchyMetadataAndRankCAS(t *testing.T) {
 		t.Fatalf("metadata overwrote rank: %+v %v", current, err)
 	}
 }
+
+func TestHierarchyWholeSiblingReorderHTTP(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	a := model.Task{UserID: user.ID, ListID: list.ID, Title: "a", SortOrder: 4}
+	b := model.Task{UserID: user.ID, ListID: list.ID, Title: "b", SortOrder: 8}
+	if err := withTaskHierarchyTx(db, user.ID, func(tx *gorm.DB) error {
+		if err := createHierarchyTask(tx, &a, &parent.ID); err != nil {
+			return err
+		}
+		return createHierarchyTask(tx, &b, &parent.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	router := newTaskRouter(handler, user.ID)
+	request := func(order siblingReorder) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]interface{}{"children_order": order})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPut, "/tasks/"+itoa(parent.ID), bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	order := siblingReorder{Expected: []siblingRank{{a.ID, 4}, {b.ID, 8}}, OrderedIDs: []uint{b.ID, a.ID}}
+	if w := request(order); w.Code != http.StatusConflict {
+		t.Fatalf("disabled reorder: %d %s", w.Code, w.Body.String())
+	}
+	handler.hierarchyEnabled = true
+	if w := request(order); w.Code != http.StatusOK {
+		t.Fatalf("reorder: %d %s", w.Code, w.Body.String())
+	}
+	order.OrderedIDs = []uint{a.ID, b.ID}
+	if w := request(order); w.Code != http.StatusConflict {
+		t.Fatalf("stale reorder: %d %s", w.Code, w.Body.String())
+	}
+	var currentA, currentB model.Task
+	if err := db.First(&currentA, a.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&currentB, b.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if currentA.SortOrder != 1 || currentB.SortOrder != 0 ||
+		currentA.Title != a.Title || currentB.Title != b.Title {
+		t.Fatalf("stale reorder changed tasks: %+v %+v", currentA, currentB)
+	}
+}
