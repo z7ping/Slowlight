@@ -588,9 +588,9 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 				row.DueTime = &dueTime
 			}
 			if item.CompletedAt != "" {
-				if completedAt, parseErr := time.Parse(time.RFC3339, item.CompletedAt); parseErr == nil {
-					row.CompletedAt = &completedAt
-				}
+				completedAt, parseErr := time.Parse(time.RFC3339Nano, item.CompletedAt)
+				if parseErr != nil && snapshot.TaskHierarchy != nil { return errTaskHierarchyConflict }
+				if parseErr == nil { row.CompletedAt = &completedAt }
 			}
 			if item.SystemTagID != nil && systemTagIDs[*item.SystemTagID] != 0 {
 				mapped := systemTagIDs[*item.SystemTagID]

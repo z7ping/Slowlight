@@ -7,6 +7,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../brand.dart';
+import '../models/task.dart';
 import '../models/habit_schedule_rule.dart';
 import '../models/habit_timezone_policy.dart';
 import '../repositories/habit_repository.dart';
@@ -364,32 +365,43 @@ class NotificationService {
   }
 
   /// 检查并调度待提醒任务
+  Future<void> cancelTaskReminder(int id, {required int generation}) async {
+    if (kIsWeb || id <= 0 || generation != DataModeManager().generation) return;
+    try {
+      await init();
+      if (generation == DataModeManager().generation) await cancel(id);
+    } catch (e) {
+      debugPrint('[Notification] task cancellation failed: ${e.runtimeType}');
+    }
+  }
+
+  Future<void> refreshTaskReminder(Task task, {required int generation}) async {
+    if (kIsWeb || task.id <= 0 || generation != DataModeManager().generation) return;
+    try {
+      await init();
+      if (generation != DataModeManager().generation) return;
+      final at = task.reminderAt;
+      if (task.isCompleted || at == null || !at.isAfter(DateTime.now())) {
+        await cancel(task.id);
+        return;
+      }
+      final advance = task.reminderAdvanceMinutes;
+      final suffix = advance > 0 ? '（提前 ${advance}分钟）' : '';
+      await scheduleNotification(id: task.id, title: '任务提醒$suffix',
+          body: task.title, scheduledTime: at, payload: 'task_${task.id}');
+    } catch (e) {
+      debugPrint('[Notification] task reminder failed: ${e.runtimeType}');
+    }
+  }
+
   Future<void> checkAndScheduleReminders() async {
     try {
       final generation = DataModeManager().generation;
       final tasks = await DataService().getAllTasks();
       if (generation != DataModeManager().generation) return;
-      final now = DateTime.now();
-
       for (final task in tasks) {
         if (generation != DataModeManager().generation) return;
-        if (task.reminderAt != null && !task.isCompleted) {
-          final advanceMinutes = task.reminderAdvanceMinutes;
-          // The shared task editor already subtracts the advance when
-          // computing reminderAt. It stores the actual notification instant.
-          final actualReminderTime = task.reminderAt!;
-
-          if (actualReminderTime.isAfter(now)) {
-            final advanceText = advanceMinutes > 0 ? '（提前 ${advanceMinutes}分钟）' : '';
-            await scheduleNotification(
-              id: task.id,
-              title: '📋 任务提醒$advanceText',
-              body: task.title,
-              scheduledTime: actualReminderTime,
-              payload: 'task_${task.id}',
-            );
-          }
-        }
+        await refreshTaskReminder(task, generation: generation);
       }
     } catch (e) {
       debugPrint('[Notification] reminder scheduling failed: ${e.runtimeType}');

@@ -55,7 +55,8 @@ void main() {
       ''');
       await db.execute('''
         CREATE TABLE sync_queue (
-          id INTEGER PRIMARY KEY, entity_type TEXT, entity_local_id INTEGER
+          id INTEGER PRIMARY KEY, entity_type TEXT, entity_local_id INTEGER,
+          payload TEXT
         )
       ''');
       await db.execute('''

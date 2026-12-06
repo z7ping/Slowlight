@@ -41,7 +41,18 @@ class CloudTaskHierarchyIntent {
 
   /// Prevent ordinary edits from racing a relationship receipt for the
   /// child or either parent. Unrelated tasks may continue to be edited.
-  static Future<void> requireUnreserved(DatabaseExecutor db, int localId) async {
+  static Future<void> requireUnreserved(DatabaseExecutor db, int localId,
+      {int? allowGroupOwner}) async {
+    final groups = await db.query('sync_queue', columns: ['entity_local_id', 'payload'],
+        where: "entity_type = 'tasks' AND payload LIKE '%\"hierarchy_group\"%'");
+    for (final row in groups) {
+      if (row['entity_local_id'] == allowGroupOwner) continue;
+      final group = (jsonDecode(row['payload'] as String) as Map)['hierarchy_group'] as Map;
+      if (row['entity_local_id'] == localId ||
+          (group['children'] as List).any((child) => (child as Map)['local_id'] == localId)) {
+        throw StateError('父子任务整组操作尚未确认');
+      }
+    }
     final rows = await db.query('sync_intents',
         where: "entity_type = 'tasks' AND intent = ?", whereArgs: [kind]);
     for (final row in rows) {
@@ -103,6 +114,7 @@ class CloudTaskHierarchyIntent {
     final involved = <int>{taskLocalId, if (originalLocal != null) originalLocal,
       if (targetLocalId != null) targetLocalId};
     for (final id in involved) {
+      await requireUnreserved(txn, id);
       final intents = await txn.query('sync_intents',
           where: "entity_type = 'tasks' AND entity_local_id = ?",
           whereArgs: [id], limit: 1);
@@ -143,6 +155,7 @@ class CloudTaskHierarchyIntent {
       throw StateError('子任务范围已变化');
     }
     for (final id in [parentLocalId, ...orderedLocalIds]) {
+      await requireUnreserved(txn, id);
       await _confirmedTask(txn, id);
       final pending = await txn.query('sync_intents',
           where: "entity_type = 'tasks' AND entity_local_id = ?",
@@ -182,11 +195,24 @@ class CloudTaskHierarchyIntent {
     for (final row in rows) {
       if (!await valid()) break;
       attempted++;
+      final pendingValue = _decode(row['value']);
+      // An explicitly reviewed unsent conflict cannot become a new write
+      // because the server happens to return to the old state later.
+      // Sent intents may still reconcile a matching receipt via GET only.
+      if (pendingValue['needs_review'] == true && pendingValue['state'] != 'sent') {
+        failed++;
+        continue;
+      }
       try {
-        if (!await _apply(row)) failed++;
+        if (!await _apply(row)) {
+          failed++;
+          await _markReview(row);
+        }
       } catch (error) {
         failed++;
-        networkUnreachable |= NetworkRetry.isNetworkFailure(error);
+        final network = NetworkRetry.isNetworkFailure(error);
+        networkUnreachable |= network;
+        if (!network) await _markReview(row);
       }
     }
     if (await valid()) {
@@ -198,6 +224,22 @@ class CloudTaskHierarchyIntent {
     }
     return (attempted: attempted, failed: failed, unknown: unknown,
         networkUnreachable: networkUnreachable);
+  }
+
+  Future<void> _markReview(Map<String, Object?> original) async {
+    if (!await valid()) return;
+    final rows = await db.query('sync_intents',
+        where: "entity_type = 'tasks' AND intent = ? AND entity_local_id = ? AND updated_at = ?",
+        whereArgs: [kind, original['entity_local_id'], original['updated_at']], limit: 1);
+    if (rows.isEmpty) return;
+    final row = rows.single;
+    final raw = row['value'] as String;
+    final value = _decode(raw);
+    if (value['needs_review'] == true) return;
+    if (!await valid()) return;
+    await db.update('sync_intents',
+        {'value': jsonEncode({...value, 'needs_review': true})},
+        where: _where, whereArgs: _args(row, raw));
   }
 
   static Map<String, dynamic> _decode(Object? raw) =>

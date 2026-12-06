@@ -76,7 +76,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 13,
+      version: 14,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -263,6 +263,7 @@ class CloudCacheDb {
     await ensureRecordSyncProjection(db);
     await _ensureRestHistory(db);
     await TaskHierarchySchema.ensure(db);
+    await _ensureHierarchyProtocol(db);
 
     await db.execute(
         'CREATE INDEX idx_cloud_tasks_list_id ON tasks(list_id)');
@@ -361,6 +362,14 @@ class CloudCacheDb {
     }
     if (oldVersion < 12) await _ensureRestHistory(db);
     if (oldVersion < 13) await TaskHierarchySchema.ensure(db);
+    if (oldVersion < 14) await _ensureHierarchyProtocol(db);
+  }
+
+  static Future<void> _ensureHierarchyProtocol(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(tasks)');
+    if (!columns.any((c) => c['name'] == 'hierarchy_protocol')) {
+      await db.execute('ALTER TABLE tasks ADD COLUMN hierarchy_protocol INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   // Exact window snapshots, not a second mutable source of truth.
