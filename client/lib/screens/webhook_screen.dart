@@ -310,7 +310,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
             Expanded(
               child: _isLoading
                   ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
-                  : _loadFailed && !_hasLoaded
+                  : _loadFailed && (!_hasLoaded || _webhooks.isEmpty)
                   ? FxEmptyState(
                       icon: LucideIcons.triangleAlert,
                       title: '事件回调加载失败',

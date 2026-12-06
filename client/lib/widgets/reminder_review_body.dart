@@ -106,6 +106,8 @@ class _LogTabState extends State<_LogTab> {
   late String _date;
   List<Map<String, dynamic>> _sessions = const [];
   bool _loading = true;
+  bool _loadFailed = false;
+  int _loadVersion = 0;
 
   @override
   void initState() {
@@ -115,13 +117,20 @@ class _LogTabState extends State<_LogTab> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final sessions = await widget.local.getDateSessions(_date);
-    if (!mounted) return;
-    setState(() {
-      _sessions = sessions;
-      _loading = false;
-    });
+    final version = ++_loadVersion;
+    final date = _date;
+    setState(() { _loading = true; _loadFailed = false; });
+    try {
+      final sessions = await widget.local.getDateSessions(date);
+      if (!mounted || version != _loadVersion) return;
+      setState(() {
+        _sessions = sessions;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _loadVersion) return;
+      setState(() { _loading = false; _loadFailed = true; });
+    }
   }
 
   void _move(int days) {
@@ -186,6 +195,9 @@ class _LogTabState extends State<_LogTab> {
           child:
               _loading
                   ? const FxSkeletonPage(kind: FxSkeletonPageKind.entities)
+                  : _loadFailed
+                  ? FxEmptyState(icon: LucideIcons.triangleAlert, title: '休息日志读取失败',
+                      action: FxButton(label: '重试', onPressed: _load))
                   : _sessions.isEmpty
                   ? FxEmptyState(
                     emoji: '☕',
@@ -290,6 +302,8 @@ class _RangeStatsTab extends StatefulWidget {
 class _RangeStatsTabState extends State<_RangeStatsTab> {
   List<Map<String, dynamic>> _stats = const [];
   bool _loading = true;
+  bool _loadFailed = false;
+  int _loadVersion = 0;
 
   @override
   void initState() {
@@ -298,13 +312,19 @@ class _RangeStatsTabState extends State<_RangeStatsTab> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final stats = await widget.local.getDailyAggregatedStats(days: widget.days);
-    if (!mounted) return;
-    setState(() {
-      _stats = stats;
-      _loading = false;
-    });
+    final version = ++_loadVersion;
+    setState(() { _loading = true; _loadFailed = false; });
+    try {
+      final stats = await widget.local.getDailyAggregatedStats(days: widget.days);
+      if (!mounted || version != _loadVersion) return;
+      setState(() {
+        _stats = stats;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _loadVersion) return;
+      setState(() { _loading = false; _loadFailed = true; });
+    }
   }
 
   String _duration(int seconds) {
@@ -317,6 +337,8 @@ class _RangeStatsTabState extends State<_RangeStatsTab> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
+    if (_loadFailed) return FxEmptyState(icon: LucideIcons.triangleAlert,
+      title: '休息统计读取失败', action: FxButton(label: '重试', onPressed: _load));
     if (_stats.isEmpty) {
       return const FxEmptyState(
         emoji: '📊',
@@ -435,6 +457,8 @@ class _AnalysisTabState extends State<_AnalysisTab> {
   Map<String, dynamic> _weekday = const {};
   Map<String, dynamic> _bests = const {};
   bool _loading = true;
+  bool _loadFailed = false;
+  int _loadVersion = 0;
 
   @override
   void initState() {
@@ -443,18 +467,25 @@ class _AnalysisTabState extends State<_AnalysisTab> {
   }
 
   Future<void> _load() async {
-    final results = await Future.wait([
-      widget.local.getHourlyWorkDistribution(days: 30),
-      widget.local.getWeekdayWeekendComparison(days: 30),
-      widget.local.getPersonalBests(),
-    ]);
-    if (!mounted) return;
-    setState(() {
-      _hourly = results[0] as Map<int, int>;
-      _weekday = results[1] as Map<String, dynamic>;
-      _bests = results[2] as Map<String, dynamic>;
-      _loading = false;
-    });
+    final version = ++_loadVersion;
+    setState(() { _loading = true; _loadFailed = false; });
+    try {
+      final results = await Future.wait([
+        widget.local.getHourlyWorkDistribution(days: 30),
+        widget.local.getWeekdayWeekendComparison(days: 30),
+        widget.local.getPersonalBests(),
+      ]);
+      if (!mounted || version != _loadVersion) return;
+      setState(() {
+        _hourly = results[0] as Map<int, int>;
+        _weekday = results[1] as Map<String, dynamic>;
+        _bests = results[2] as Map<String, dynamic>;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _loadVersion) return;
+      setState(() { _loading = false; _loadFailed = true; });
+    }
   }
 
   String _duration(int seconds) {
@@ -474,6 +505,8 @@ class _AnalysisTabState extends State<_AnalysisTab> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.stats);
+    if (_loadFailed) return FxEmptyState(icon: LucideIcons.triangleAlert,
+      title: '休息统计读取失败', action: FxButton(label: '重试', onPressed: _load));
     final max =
         _hourly.values.isEmpty
             ? 1

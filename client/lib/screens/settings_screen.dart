@@ -1031,13 +1031,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
               trailing: _loadingAccount
-                  ? const FxCircularProgress(
-                      constraints: BoxConstraints.tightFor(
-                        width: 18,
-                        height: 18,
-                      ),
-                      strokeWidth: 2,
-                    )
+                  ? const FxSkeletonGroup(child: FxSkeleton(width: 48, height: 12))
                   : user == null
                       ? FxButton(
                           label: '重新读取',

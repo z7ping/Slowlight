@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/api_service.dart';
 import '../models/observation_tag.dart';
@@ -153,7 +154,9 @@ class _SystemTagPickerState extends State<SystemTagPicker> {
               const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36))
             else if (_loadFailed)
               FxEmptyState(
+                icon: LucideIcons.triangleAlert,
                 title: '标签读取失败',
+                padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
                 action: FxButton(label: '重试', onPressed: _loadTags),
               )
             else if (_tags.isEmpty)
