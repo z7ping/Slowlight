@@ -19,7 +19,7 @@ class FxEmptyState extends StatelessWidget {
     this.emoji,
     this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle = '',
     this.action,
     this.padding = const EdgeInsets.symmetric(vertical: 48),
     this.emojiSize = 30,
@@ -48,15 +48,17 @@ class FxEmptyState extends StatelessWidget {
             textAlign: TextAlign.center,
             style: SlowlightTypography.componentDialogTitle(context),
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: (android
-                    ? SlowlightTypography.secondary(context)
-                    : SlowlightTypography.caption(context))
-                .copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
+          if (subtitle.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: (android
+                      ? SlowlightTypography.secondary(context)
+                      : SlowlightTypography.caption(context))
+                  .copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
           if (action != null) ...[
             const SizedBox(height: 12),
             action!,

@@ -192,6 +192,21 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('UI-32 无说明时不保留空白文字节点', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: const Scaffold(
+        body: FxEmptyState(icon: LucideIcons.listTodo, title: '暂无任务'),
+      ),
+    ));
+    expect(find.text('暂无任务'), findsOneWidget);
+    expect(find.descendant(
+      of: find.byType(FxEmptyState),
+      matching: find.byType(Text),
+    ), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('FxEmptyState 在 360dp + 200% 字体缩放下保持可读', (tester) async {
     await tester.pumpWidget(
       buildFxTestHost(

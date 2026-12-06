@@ -773,7 +773,6 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
                     const FxEmptyState(
                       icon: LucideIcons.chartNoAxesCombined,
                       title: '这一周还没有行为记录',
-                      subtitle: '开始记录后，这里会呈现每一天的变化。',
                       padding: EdgeInsets.symmetric(vertical: 24),
                     )
                   else
