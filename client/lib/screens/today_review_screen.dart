@@ -433,6 +433,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                       ],
                     );
                   }
+                  final description = _periodDescription();
                   final title = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -440,13 +441,15 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                         _periodTitle(),
                         style: SlowlightTypography.pageTitle(context),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _periodDescription(),
-                        style: SlowlightTypography.secondary(context).copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      if (description.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          description,
+                          style: SlowlightTypography.secondary(context).copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   );
                   final compact = constraints.maxWidth < 700;
@@ -571,15 +574,15 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       if (_periodIndex == 0) {
         final day = DateTime.now().weekday;
         const names = ['一', '二', '三', '四', '五', '六', '日'];
-        return '星期${names[day - 1]} · 回看事实，留下自己的理解';
+        return '星期${names[day - 1]}';
       }
-      return '回看事实，留下自己的理解';
+      return '';
     }
     final now = DateTime.now();
     return switch (_periodIndex) {
-      1 => '${_periodDateRange(now, 1)} · 看见一周的节奏与变化',
-      2 => '${_periodDateRange(now, 2)} · 回看长期积累的行为轨迹',
-      _ => '行为留下轨迹，时间让自我显影',
+      1 => _periodDateRange(now, 1),
+      2 => _periodDateRange(now, 2),
+      _ => '',
     };
   }
 
