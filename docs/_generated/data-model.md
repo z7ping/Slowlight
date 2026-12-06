@@ -8,6 +8,7 @@
 
 | Model | 来源 | 字段 |
 |---|---|---|
+| ActionExternalKey | `server/internal/model/action_external_key.go` | `UserID:uint`<br>`SourceID:uint`<br>`ExternalID:string`<br>`Kind:string`<br>`TargetID:uint`<br>`RequestHash:string`<br>`SourceRevision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | AuthRefreshSession | `server/internal/model/auth_refresh_session.go` | `TokenHash:string`<br>`UserID:uint`<br>`Method:string`<br>`ExpiresAt:time.Time`<br>`ProofAt:time.Time` |
 | SystemTag | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`DimensionKey:DimensionKey`<br>`SortOrder:int`<br>`IsDefault:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | BehaviorEvent | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`EventType:string`<br>`EntityType:string`<br>`EntityID:uint`<br>`SystemTagID:*uint`<br>`DurationMin:int`<br>`OccurredAt:time.Time`<br>`Metadata:string`<br>`IsDeleted:bool`<br>`CreatedAt:time.Time` |
@@ -112,6 +113,7 @@
 | HabitTag | `server/internal/config/tag_migration_test.go` |
 | WorkSessionTag | `server/internal/config/tag_migration_test.go` |
 | ReflectionTag | `server/internal/config/tag_migration_test.go` |
+| ActionExternalKey | `server/internal/handler/action_ingest_core_test.go` |
 | CLILoginSession | `server/internal/handler/auth_cli_test.go` |
 | ReminderConfig | `server/internal/handler/reminder.go` |
 | ReminderSession | `server/internal/handler/reminder.go` |
@@ -159,4 +161,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 101 个 Model/位置组合。
+共扫描到 102 个 Model/位置组合。

@@ -179,33 +179,25 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 
 	task.UserID = userID
 
-	// 保存 tag_ids（用于后续设置标签）
-	tagIDs := task.TagIDs
-
+	write := func(tx *gorm.DB) error {
+		return persistTaskCreation(tx, &task, parentID, h.hierarchyEnabled)
+	}
+	var err error
 	if h.hierarchyEnabled {
-		task.ID = 0
-		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
-			if err := createHierarchyTask(tx, &task, parentID); err != nil {
-				return err
-			}
-			return replaceHierarchyTaskTags(tx, task.ID, tagIDs)
-		})
-		if err != nil {
+		err = withTaskHierarchyTx(h.DB, userID, write)
+	} else {
+		err = h.DB.Transaction(write)
+	}
+	if err != nil {
+		if h.hierarchyEnabled {
 			writeHierarchyError(c, err)
 			return
 		}
-	} else if err := h.DB.Create(&task).Error; err != nil {
-		// 只返回明确的写入失败标识，避免泄漏数据库内部信息。
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"code": "task_create_db_error",
 			"error": "任务保存失败，请稍后重试",
 		})
 		return
-	}
-
-	// 设置标签关联
-	if !h.hierarchyEnabled && len(tagIDs) > 0 {
-		h.updateTaskTags(task.ID, tagIDs)
 	}
 
 	h.DB.Preload("List").Preload("Tags").First(&task, task.ID)
