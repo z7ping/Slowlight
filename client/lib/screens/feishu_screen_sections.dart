@@ -318,7 +318,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
               FxInput(
                 controller: _appSecretController,
                 label: '应用密钥',
-                placeholder: _isConfigured ? '重新保存配置时需要填写' : '请输入应用密钥',
+                placeholder: _isConfigured ? '重新保存配置时需要填写' : null,
                 obscureText: !_showSecret,
                 leading: const Icon(LucideIcons.lock, size: 18),
                 trailing: FxIconButton(
