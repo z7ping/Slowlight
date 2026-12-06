@@ -374,13 +374,15 @@ class CloudTaskHierarchyProjection {
   /// Called inside the same transaction as the first-pass row upsert.
   /// Missing or dirty identities abort instead of silently unlinking a child.
   static Future<void> applySnapshot(DatabaseExecutor db, List<Task> items,
-      Map<int, int> localIds) async {
+      Map<int, int> localIds, {bool conflictRecovery = false}) async {
     if (!validateSnapshot(items)) {
       throw const FormatException('缺少父子任务协议');
     }
     final staged = await db.query('sync_intents', columns: ['entity_local_id'],
         where: "entity_type = 'tasks' AND intent = 'hierarchy'", limit: 1);
-    if (staged.isNotEmpty) throw StateError('父子任务操作尚未确认，暂不覆盖快照');
+    if (staged.isNotEmpty && !conflictRecovery) {
+      throw StateError('父子任务操作尚未确认，暂不覆盖快照');
+    }
     final rows = await db.query('tasks', columns: [
       'id', 'server_id', 'list_id', 'parent_task_id', 'sync_status', 'deleted_at',
     ]);

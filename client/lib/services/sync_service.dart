@@ -867,7 +867,10 @@ class SyncService extends ChangeNotifier {
               ? '$_unconfirmedWrite：$errorText' : errorText,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, where: 'id = ?', whereArgs: [item['id']]);
-        if (ambiguous && table != 'habit_logs' && hasStatus) {
+        final hierarchyRejected = table == 'tasks' &&
+            (item['payload'] as String? ?? '').contains('"hierarchy_') &&
+            (confirmedRejection || e is StateError || e is TaskMissingException);
+        if ((ambiguous || hierarchyRejected) && table != 'habit_logs' && hasStatus) {
           await txn.update(table, {'sync_status': 'conflict'},
               where: 'id = ?', whereArgs: [localId]);
         }
@@ -1633,8 +1636,15 @@ class SyncService extends ChangeNotifier {
           where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
       if (rows.isEmpty) return false;
       final local = rows.single;
-      if (entityType == 'tasks') {
-        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, entityLocalId);
+      if (entityType == 'tasks' &&
+          await _hasHierarchyConflict(db, local)) {
+        if (selected != ConflictStrategy.remoteWins) return false;
+        final resolved = await _recoverHierarchyConflict(db, entityLocalId, accountId, generation);
+        if (resolved) {
+          _pendingCount = await _countQueue(db);
+          notifyListeners();
+        }
+        return resolved;
       }
       final sid = local['server_id'] as int?;
       if (sid == null || sid <= 0) return false;
@@ -1653,7 +1663,15 @@ class SyncService extends ChangeNotifier {
             await _fetchRemote(db, entityType, sid, local, accountId);
         await _requireQueueScope(db, accountId, generation);
         if (raw == null || raw['id'] != sid) return false;
-        if (entityType == 'tasks' && raw['parent_task_id'] != null) return false;
+        if (entityType == 'tasks' && raw['parent_task_id'] != null) {
+          if (selected != ConflictStrategy.remoteWins) return false;
+          final resolved = await _recoverHierarchyConflict(db, entityLocalId, accountId, generation);
+          if (resolved) {
+            _pendingCount = await _countQueue(db);
+            notifyListeners();
+          }
+          return resolved;
+        }
         remote = await _normalizeRemote(db, entityType, raw);
       }
       final device = await ensureDeviceId();
@@ -1699,6 +1717,142 @@ class SyncService extends ChangeNotifier {
     }
   }
 
+  Future<bool> _hasHierarchyConflict(DatabaseExecutor db, Map<String, Object?> row) async {
+    if (row['parent_task_id'] != null) return true;
+    final id = row['id'];
+    if ((await db.query('tasks', columns: ['id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [id], limit: 1)).isNotEmpty) return true;
+    if ((await db.query('sync_intents', columns: ['entity_local_id'],
+        where: "entity_type = 'tasks' AND entity_local_id = ? AND intent = 'hierarchy'",
+        whereArgs: [id], limit: 1)).isNotEmpty) return true;
+    final queued = await db.query('sync_queue', columns: ['payload'],
+        where: "entity_type = 'tasks' AND entity_local_id = ?", whereArgs: [id]);
+    return queued.any((q) {
+      final raw = q['payload'] as String?;
+      if (raw == null) return false;
+      final value = jsonDecode(raw);
+      return value is Map && value.keys.any((key) => key.toString().startsWith('hierarchy_'));
+    });
+  }
+
+  // Explicit "use server version" restores the connected hierarchy, never a
+  // single scalar parent field. Preserve unrelated drafts and require an
+  // authoritative 404 before interpreting absence as deletion.
+  Future<bool> _recoverHierarchyConflict(Database db, int selected,
+      int accountId, int generation) async {
+    Future<List<Map<String, Object?>>> localTasks(DatabaseExecutor d) =>
+        d.query('tasks', orderBy: 'id ASC');
+    Future<List<Map<String, Object?>>> queues(DatabaseExecutor d) =>
+        d.query('sync_queue', where: "entity_type = 'tasks'", orderBy: 'id ASC');
+    Future<List<Map<String, Object?>>> intents(DatabaseExecutor d) =>
+        d.query('sync_intents', where: "entity_type = 'tasks'",
+            orderBy: 'entity_local_id ASC, intent ASC');
+    bool same(List<Map<String, Object?>> a, List<Map<String, Object?>> b) =>
+        a.length == b.length && List.generate(a.length, (i) => mapEquals(a[i], b[i])).every((v) => v);
+    final before = await localTasks(db);
+    final beforeQueue = await queues(db);
+    final beforeIntents = await intents(db);
+    final byLocal = {for (final row in before) row['id'] as int: row};
+    final chosen = byLocal[selected];
+    if (chosen == null || (chosen['server_id'] as int? ?? 0) <= 0) return false;
+    final affected = <int>{selected};
+    for (final queued in beforeQueue.where((q) => q['entity_local_id'] == selected)) {
+      final group = CloudTaskHierarchyProjection.decodeRootGroup(queued['payload'] as String?);
+      if (group != null) {
+        affected.addAll((group['children'] as List).map((c) => (c as Map)['local_id'] as int));
+      }
+    }
+    for (final row in beforeIntents.where((r) => r['entity_local_id'] == selected)) {
+      if (row['intent'] != 'hierarchy') return false;
+      final value = jsonDecode(row['value'] as String) as Map;
+      for (final key in ['expected_local_id', 'target_local_id']) {
+        if (value[key] is int) affected.add(value[key] as int);
+      }
+      if (value['child_local_ids'] is List) {
+        affected.addAll((value['child_local_ids'] as List).cast<int>());
+      }
+    }
+    final remote = await TaskApi.getAllTasks(requireComplete: true, expectedAccountId: accountId);
+    await _requireQueueScope(db, accountId, generation);
+    if (remote.isNotEmpty && !CloudTaskHierarchyProjection.validateSnapshot(remote)) return false;
+    final byRemote = {for (final task in remote) task.id: task};
+    final byServer = {
+      for (final row in before)
+        if (row['server_id'] is int) row['server_id'] as int: row['id'] as int,
+    };
+    final remoteIds = <int>{};
+    var changed = true;
+    while (changed) {
+      final size = affected.length + remoteIds.length;
+      for (final id in affected.toList()) {
+        final row = byLocal[id];
+        if (row == null || (row['server_id'] as int? ?? 0) <= 0) return false;
+        remoteIds.add(row['server_id'] as int);
+        if (row['parent_task_id'] is int) affected.add(row['parent_task_id'] as int);
+      }
+      for (final row in before) {
+        if (row['deleted_at'] == null && affected.contains(row['parent_task_id'])) {
+          affected.add(row['id'] as int);
+        }
+      }
+      for (final task in remote) {
+        if (remoteIds.contains(task.id) || remoteIds.contains(task.parentTaskId)) {
+          remoteIds.add(task.id);
+          if (task.parentTaskId != null) remoteIds.add(task.parentTaskId!);
+        }
+      }
+      for (final sid in remoteIds) {
+        final id = byServer[sid];
+        if (id != null) affected.add(id);
+      }
+      changed = size != affected.length + remoteIds.length;
+    }
+    // A different pending edit is not consent to discard that edit.
+    for (final id in affected) {
+      if (id != selected && (byLocal[id]!['sync_status'] != 'synced' ||
+          beforeQueue.any((r) => r['entity_local_id'] == id) ||
+          beforeIntents.any((r) => r['entity_local_id'] == id))) return false;
+    }
+    final missing = <int>{};
+    for (final sid in remoteIds.where((id) => !byRemote.containsKey(id))) {
+      try {
+        await TaskApi.getTask(sid, expectedAccountId: accountId);
+        return false; // changed between list reads; retry, never infer absence
+      } on TaskMissingException {
+        missing.add(sid);
+      }
+    }
+    await _requireQueueScope(db, accountId, generation);
+    final subset = remote.where((t) => remoteIds.contains(t.id)).toList();
+    return db.transaction<bool>((txn) async {
+      await _requireQueueScope(db, accountId, generation);
+      if (!same(before, await localTasks(txn)) ||
+          !same(beforeQueue, await queues(txn)) ||
+          !same(beforeIntents, await intents(txn))) return false;
+      await _removeQueue(txn, 'tasks', selected);
+      await txn.delete('sync_intents',
+          where: "entity_type = 'tasks' AND entity_local_id = ? AND intent = 'hierarchy'",
+          whereArgs: [selected]);
+      for (final id in affected) {
+        await CloudTaskHierarchyIntent.requireUnreserved(txn, id);
+        await txn.update('tasks', {'sync_status': 'synced'},
+            where: 'id = ?', whereArgs: [id]);
+      }
+      for (final sid in missing) {
+        final id = byServer[sid];
+        if (id == null) continue;
+        await txn.update('tasks', {'deleted_at': _now(), 'parent_task_id': null,
+          'sync_status': 'synced'}, where: 'id = ?', whereArgs: [id]);
+      }
+      if (subset.isNotEmpty) {
+        await _pullTaskRows(txn, subset, hierarchy: true, conflictRecovery: true);
+      }
+      await _requireQueueScope(db, accountId, generation);
+      return true;
+    });
+  }
+
   static const conflictEntityTypes = <String>[
     'tasks', 'lists', 'tags', 'system_tags', 'habits', 'habit_logs',
   ];
@@ -1711,7 +1865,21 @@ class SyncService extends ChangeNotifier {
     final db = await _db.database;
     final rows = await db.query(entityType,
         where: 'sync_status = ?', whereArgs: ['conflict']);
-    return rows.map(Map<String, dynamic>.from).toList();
+    if (entityType != 'tasks') return rows.map(Map<String, dynamic>.from).toList();
+    final byId = <int, Map<String, dynamic>>{
+      for (final row in rows) row['id'] as int: Map<String, dynamic>.from(row),
+    };
+    final review = await db.query('sync_intents', columns: ['entity_local_id'],
+        where: "entity_type = 'tasks' AND intent = 'hierarchy' AND value LIKE '%\"needs_review\":true%'");
+    for (final intent in review) {
+      final found = await db.query('tasks', where: 'id = ?',
+          whereArgs: [intent['entity_local_id']], limit: 1);
+      if (found.isNotEmpty) byId[found.single['id'] as int] = Map<String, dynamic>.from(found.single);
+    }
+    for (final row in byId.values) {
+      row['_hierarchy_conflict'] = await _hasHierarchyConflict(db, row);
+    }
+    return byId.values.toList();
   }
 
   Future<List<Map<String, dynamic>>> getAllConflicts() async {
@@ -1739,9 +1907,17 @@ class SyncService extends ChangeNotifier {
     if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
     await _requireQueueScope(db, accountId, generation);
-    final remote = await _fetchRemote(db, type, sid, local, accountId);
-    await _requireQueueScope(db, accountId, generation);
-    return remote;
+    try {
+      final remote = await _fetchRemote(db, type, sid, local, accountId);
+      await _requireQueueScope(db, accountId, generation);
+      return remote;
+    } on TaskMissingException {
+      await _requireQueueScope(db, accountId, generation);
+      if (type == 'tasks' && local['_hierarchy_conflict'] == true) {
+        return {'id': sid, 'title': '服务端已删除', '_deleted': true};
+      }
+      return null;
+    }
   }
 
   Future<int> getServerId(String entityType, int localId) async {
@@ -1902,9 +2078,10 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<void> _pullTaskRows(DatabaseExecutor db, List<Task> items,
-      {required bool hierarchy}) async {
+      {required bool hierarchy, bool conflictRecovery = false}) async {
     final localIds = <int, int>{};
-    if (hierarchy) {
+    final storesProtocol = await _hasColumn(db, 'tasks', 'hierarchy_protocol');
+    if (hierarchy && !conflictRecovery) {
       final groups = await db.query('sync_queue', columns: ['id'],
           where: "entity_type = 'tasks' AND payload LIKE '%\"hierarchy_group\"%'", limit: 1);
       if (groups.isNotEmpty) throw StateError('父子任务整组操作尚未确认');
@@ -1943,6 +2120,7 @@ class SyncService extends ChangeNotifier {
         'is_milestone': item.isMilestone ? 1 : 0,
         'related_quest_id': null,
         if (hierarchy) 'sort_order': item.sortOrder,
+        if (storesProtocol) 'hierarchy_protocol': hierarchy ? 1 : 0,
         'obsidian_link': item.obsidianLink,
         'output_level': item.outputLevel,
         'created_at': item.createdAt.toIso8601String(),
@@ -1954,7 +2132,8 @@ class SyncService extends ChangeNotifier {
 
     // 第二遍补任务关系和 tag many-to-many。
     if (hierarchy) {
-      await CloudTaskHierarchyProjection.applySnapshot(db, items, localIds);
+      await CloudTaskHierarchyProjection.applySnapshot(db, items, localIds,
+          conflictRecovery: conflictRecovery);
     }
     for (final item in items) {
       final localId = localIds[item.id];

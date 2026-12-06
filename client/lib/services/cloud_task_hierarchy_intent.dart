@@ -196,10 +196,15 @@ class CloudTaskHierarchyIntent {
       if (!await valid()) break;
       attempted++;
       try {
-        if (!await _apply(row)) failed++;
+        if (!await _apply(row)) {
+          failed++;
+          await _markReview(row);
+        }
       } catch (error) {
         failed++;
-        networkUnreachable |= NetworkRetry.isNetworkFailure(error);
+        final network = NetworkRetry.isNetworkFailure(error);
+        networkUnreachable |= network;
+        if (!network) await _markReview(row);
       }
     }
     if (await valid()) {
@@ -211,6 +216,22 @@ class CloudTaskHierarchyIntent {
     }
     return (attempted: attempted, failed: failed, unknown: unknown,
         networkUnreachable: networkUnreachable);
+  }
+
+  Future<void> _markReview(Map<String, Object?> original) async {
+    if (!await valid()) return;
+    final rows = await db.query('sync_intents',
+        where: "entity_type = 'tasks' AND intent = ? AND entity_local_id = ? AND updated_at = ?",
+        whereArgs: [kind, original['entity_local_id'], original['updated_at']], limit: 1);
+    if (rows.isEmpty) return;
+    final row = rows.single;
+    final raw = row['value'] as String;
+    final value = _decode(raw);
+    if (value['needs_review'] == true) return;
+    if (!await valid()) return;
+    await db.update('sync_intents',
+        {'value': jsonEncode({...value, 'needs_review': true})},
+        where: _where, whereArgs: _args(row, raw));
   }
 
   static Map<String, dynamic> _decode(Object? raw) =>

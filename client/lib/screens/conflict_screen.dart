@@ -248,7 +248,9 @@ class _ConflictScreenState extends State<ConflictScreen> {
     final entityType = preview.entityType;
     final id = local['id'] as int?;
     final hasServerId = (local['server_id'] as int? ?? 0) > 0;
-    final canKeepLocal = hasServerId && entityType != 'habit_logs';
+    final hierarchyConflict = local['_hierarchy_conflict'] == true ||
+        (entityType == 'tasks' && remote?['parent_task_id'] != null);
+    final canKeepLocal = hasServerId && entityType != 'habit_logs' && !hierarchyConflict;
     final mobile = MediaQuery.sizeOf(context).width < 700;
 
     final localCard = _versionCard(
@@ -311,7 +313,13 @@ class _ConflictScreenState extends State<ConflictScreen> {
                   ],
                 ),
               const SizedBox(height: 12),
-              if (!hasServerId || entityType == 'habit_logs')
+              if (hierarchyConflict)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text('父子任务冲突须整组核对。使用服务端版本将放弃本次待确认操作。',
+                    style: SlowlightTypography.secondary(context)),
+                )
+              else if (!hasServerId || entityType == 'habit_logs')
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
@@ -398,6 +406,9 @@ class _ConflictScreenState extends State<ConflictScreen> {
                   const SizedBox(height: 8),
                   if (entityType == 'tasks') ...[
                     _field('标题', data['title']),
+                    if (data['_deleted'] == true)
+                      _field('状态', '已删除')
+                    else ...[
                     _field('描述', data['description']),
                     _field('优先级', _priorityLabel(data['priority']?.toString())),
                     _field('日期', _dateText(data['due_date'])),
@@ -408,6 +419,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
                           ? '已完成'
                           : '未完成',
                     ),
+                    ],
                   ] else
                     for (final entry in data.entries)
                       if (!{

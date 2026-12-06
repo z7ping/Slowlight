@@ -959,7 +959,8 @@ class CloudCacheRepository {
     return Task(
       id: _publicId(row),
       listId: publicListId ?? 0,
-      hasHierarchyRelation: row['parent_task_id'] != null || total > 0,
+      hasHierarchyRelation: row['hierarchy_protocol'] == 1 ||
+          row['parent_task_id'] != null || total > 0,
       subtaskCount: total,
       completedSubtask: progress['done'] as int,
       parentTaskId:

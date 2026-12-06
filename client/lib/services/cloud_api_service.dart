@@ -449,6 +449,10 @@ class CloudApiService implements ApiDataSource {
 
   Future<List<Task>> getChildren(Task parent) async {
     final rows = await getTasks(parent.listId);
+    if (parent.hasHierarchyRelation && rows.isNotEmpty &&
+        rows.any((t) => !t.hasHierarchyRelation && t.id > 0)) {
+      throw StateError('父子任务读取协议尚未确认');
+    }
     final children = rows.where((t) => t.parentTaskId == parent.id).toList();
     children.sort((a, b) {
       final rank = a.sortOrder.compareTo(b.sortOrder);
