@@ -28,6 +28,21 @@ class CloudTaskHierarchyIntent {
 
   static const kind = 'hierarchy';
 
+  /// Prevent ordinary edits from racing a relationship receipt for the
+  /// child or either parent. Unrelated tasks may continue to be edited.
+  static Future<void> requireUnreserved(DatabaseExecutor db, int localId) async {
+    final rows = await db.query('sync_intents',
+        where: "entity_type = 'tasks' AND intent = ?", whereArgs: [kind]);
+    for (final row in rows) {
+      final value = _decode(row['value']);
+      if (row['entity_local_id'] == localId ||
+          value['expected_local_id'] == localId ||
+          value['target_local_id'] == localId) {
+        throw StateError('父子关系尚未确认，请先核对后再修改任务');
+      }
+    }
+  }
+
   static Future<Map<String, Object?>> _confirmedTask(
       DatabaseExecutor db, int id) async {
     final rows = await db.query('tasks',

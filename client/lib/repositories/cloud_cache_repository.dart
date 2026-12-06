@@ -15,6 +15,7 @@ import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../services/auth_service.dart';
 import '../services/sync_service.dart';
+import '../services/cloud_task_hierarchy_intent.dart';
 
 /// Cloud Data Mode 的离线缓存访问层。
 ///
@@ -311,6 +312,7 @@ class CloudCacheRepository {
       SyncService().writeCache<Task>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', taskId);
     final localId = row['id'] as int;
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
     final serverId = row['server_id'] as int?;
     final listLocalId = await _localId(db, 'lists', listId);
     final systemTagLocalId = systemTagId == null
@@ -364,6 +366,7 @@ class CloudCacheRepository {
       SyncService().writeCache<void>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'tasks', publicId);
     final localId = row['id'] as int;
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
     await db.update(
       'tasks',
       {'deleted_at': _now()},

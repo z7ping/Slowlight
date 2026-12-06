@@ -401,6 +401,14 @@ class MigrationService {
       final tags = await txn.query('tags', orderBy: 'id ASC');
       final systemTags = await txn.query('system_tags', orderBy: 'id ASC');
       final habits = await txn.query('habits', where: 'deleted_at IS NULL', orderBy: 'id ASC');
+      // The legacy import schema has no parent relation or alias namespace.
+      // Do not flatten or double-import converted children as ordinary tasks.
+      final mapped = await txn.query('tasks', columns: ['id'],
+          where: 'parent_task_id IS NOT NULL OR legacy_subtask_id IS NOT NULL',
+          limit: 1);
+      if (mapped.isNotEmpty) {
+        throw StateError('当前迁移协议尚不支持父子任务，请保留本地数据');
+      }
       final tasks = await txn.query('tasks', where: 'deleted_at IS NULL', orderBy: 'id ASC');
       final subtasks = await txn.query('subtasks', orderBy: 'id ASC');
       final taskTags = await txn.query('task_tags', orderBy: 'task_id ASC, tag_id ASC');

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../models/task.dart';
 import '../repositories/cloud_cache_repository.dart';
 import 'cloud_sync_coordinator.dart';
+import 'cloud_task_hierarchy_intent.dart';
 import 'sync_service.dart';
 
 /// 将 Cloud 模式下离线的 Task complete/uncomplete 保存为“目标状态”。
@@ -59,6 +60,7 @@ class CloudTaskCompletionCache {
     DateTime? expectedCompletedAt,
   }) async {
     final localId = row['id'] as int;
+    await CloudTaskHierarchyIntent.requireUnreserved(txn, localId);
     final now = DateTime.now().toUtc().toIso8601String();
 
     final sent = await txn.query('sync_intents',
