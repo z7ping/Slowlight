@@ -412,7 +412,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
           _stats(),
           const SizedBox(height: SlowlightSpacing.md),
           if (_loading)
-            const Center(child: FxCircularProgress())
+            const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline))
           else if (_previewError != null) ...[
             Text('迁移预览失败：$_previewError'),
             const SizedBox(height: SlowlightSpacing.xs),

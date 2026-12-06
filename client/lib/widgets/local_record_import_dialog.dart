@@ -247,7 +247,7 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
                 _caption('仅导入本机成果与总结 · UTF-8 JSON · 1–100 项 / 4 MiB'),
                 const SizedBox(height: SlowlightSpacing.md),
                 if (_loading)
-                  const Center(child: FxSpinner())
+                  const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline, count: 2))
                 else if (sources == null)
                   FxButton(label: '重新读取配置', variant: FxButtonVariant.outline,
                     onPressed: _load)

@@ -136,7 +136,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading && !_hasLoadedData) {
-      return const Center(child: FxCircularProgress());
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.quadrant);
     }
     if (_initialLoadFailed) {
       return Center(

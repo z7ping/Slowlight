@@ -46,7 +46,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: FxCircularProgress(strokeWidth: 2));
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     }
 
     final weekStart = _review['week_start'] ?? '';

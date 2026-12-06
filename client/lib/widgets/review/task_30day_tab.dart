@@ -242,7 +242,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
         const FxSectionHeader(title: '近 30 天回应'),
         const SizedBox(height: 10),
         if (_responseLoading)
-          const FxCircularProgress()
+          const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 42))
         else if (_savedResponse != null)
           Text(_savedResponse!.content, style: SlowlightTypography.body(context))
         else ...[
@@ -556,7 +556,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     if (_error != null) return _buildError();
 
     final summary = Map<String, dynamic>.from(

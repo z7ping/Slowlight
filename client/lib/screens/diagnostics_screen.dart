@@ -405,11 +405,17 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (!loaded)
-                                    _recordState(
-                                      icon: LucideIcons.fileText,
-                                      title: '正在读取诊断记录',
-                                      description: '正在检查此设备保存的日志…',
+                                  if (!loaded && !snapshot.hasData)
+                                    const FxSkeletonGroup(child: FxSkeletonList(
+                                      kind: FxSkeletonRowKind.timeline, count: 4,
+                                    ))
+                                  else if (!loaded)
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        const Text('正在刷新 · 上次记录'),
+                                        if (logs.trim().isNotEmpty) _rawLogPanel(logs),
+                                      ],
                                     )
                                   else if (snapshot.hasError)
                                     _recordState(

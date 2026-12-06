@@ -561,12 +561,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
         _card(
           child:
               _isLoadingCalendars
-                  ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(SlowlightSpacing.xl),
-                      child: FxCircularProgress(),
-                    ),
-                  )
+                  ? const FxSkeletonGroup(child: FxSkeleton(width: double.infinity, height: 36))
                   : !_isConfigured
                   ? _calendarEmpty('请先保存飞书应用配置，再读取日历。')
                   : _calendarReadError != null

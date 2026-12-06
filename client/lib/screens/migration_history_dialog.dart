@@ -99,7 +99,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
               future: _reports,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: FxCircularProgress());
+                  return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
                 }
                 if (snapshot.hasError) return _errorState();
                 final reports = snapshot.data ?? const [];
@@ -209,7 +209,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(SlowlightSpacing.page),
-                        child: Center(child: FxCircularProgress()),
+                        child: FxSkeletonGroup(child: FxSkeletonContent(kind: FxSkeletonPageKind.entities)),
                       ),
                     ),
                   );

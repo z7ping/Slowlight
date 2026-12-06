@@ -603,9 +603,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading && !_hasLoaded) {
-      return SlowlightPlatformDensity.usesMobileTouchTargets
-          ? const FxSkeletonPage(kind: FxSkeletonPageKind.tasks)
-          : const Center(child: FxCircularProgress());
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.tasks);
     }
     if (_loadFailed && !_hasLoaded) {
       return Center(child: FxEmptyState(
