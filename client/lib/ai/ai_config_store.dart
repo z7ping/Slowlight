@@ -84,15 +84,15 @@ class AiConfigStore {
     return result;
   }
 
-  Future<({AiConfig config, String apiKey})> loadActiveRequest() =>
+  Future<({AiConfig config, String apiKey, bool hasActive})> loadActiveRequest({bool includeDisabledKey = false}) =>
       _serialize(() async {
         final catalog = await loadCatalog();
         final active = catalog.active;
         final config = (active?.config ?? const AiConfig())
             .copyWith(enabled: catalog.enabled && active != null);
-        final key = config.enabled && active != null
+        final key = (config.enabled || includeDisabledKey) && active != null
             ? await loadProfileKey(active) ?? '' : '';
-        return (config: config, apiKey: key);
+        return (config: config, apiKey: key, hasActive: active != null);
       });
 
   /// Existing AI consumers always receive the one active configuration.
