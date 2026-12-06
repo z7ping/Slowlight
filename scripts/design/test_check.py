@@ -12,7 +12,7 @@ import check
 
 
 class RunnerTests(unittest.TestCase):
-    def run_case(self, events, code, sdk="flutter"):
+    def run_case(self, events, code, sdk="flutter", required_cases=()):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "client/test/ui").mkdir(parents=True)
@@ -25,7 +25,8 @@ class RunnerTests(unittest.TestCase):
             report = root / "report.json"
             process = SimpleNamespace(stdout=iter(json.dumps(e) + "\n" for e in events),
                                       wait=lambda: code, poll=lambda: code)
-            with patch.object(check, "ROOT", root), patch.object(check.shutil, "which", return_value=sdk), \
+            with patch.object(check, "ROOT", root), patch.object(check, "REQUIRED_CASES", required_cases), \
+                 patch.object(check.shutil, "which", return_value=sdk), \
                  patch.object(check.subprocess, "Popen", return_value=process), \
                  patch.object(check.subprocess, "run", return_value=SimpleNamespace(stdout="test-head")), \
                  patch("sys.argv", ["check.py", "--report", str(report)]), \
@@ -75,6 +76,31 @@ class RunnerTests(unittest.TestCase):
             {"type": "done", "success": True}], 0)
         self.assertNotEqual(result, 0)
         self.assertEqual(report["统计"]["失败"], 1)
+
+    def test_missing_required_ui32_case_fails_even_with_other_passes(self):
+        result, report = self.run_case([
+            {"type": "testStart", "test": {"id": 1, "name": "other"}},
+            {"type": "testDone", "testID": 1, "result": "success"},
+            {"type": "done", "success": True}], 0, required_cases=("required",))
+        self.assertNotEqual(result, 0)
+        self.assertEqual(report["UI-32 未确认通过"], ["required"])
+
+    def test_required_ui32_case_must_have_named_visible_success(self):
+        result, report = self.run_case([
+            {"type": "testStart", "test": {"id": 1, "name": "required"}},
+            {"type": "testDone", "testID": 1, "result": "success"},
+            {"type": "done", "success": True}], 0, required_cases=("required",))
+        self.assertEqual(result, 0)
+        self.assertEqual(report["UI-32 未确认通过"], [])
+
+    def test_hidden_case_does_not_satisfy_required_ui32(self):
+        result, report = self.run_case([
+            {"type": "testStart", "test": {"id": 1, "name": "required"}},
+            {"type": "testDone", "testID": 1, "result": "success", "hidden": True},
+            {"type": "testDone", "testID": 2, "result": "success"},
+            {"type": "done", "success": True}], 0, required_cases=("required",))
+        self.assertNotEqual(result, 0)
+        self.assertEqual(report["UI-32 未确认通过"], ["required"])
 
     def test_missing_sdk_fails_and_produces_report(self):
         result, report = self.run_case([], 0, sdk=None)
