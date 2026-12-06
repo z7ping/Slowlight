@@ -85,7 +85,7 @@ class CloudTaskCompletionCache {
           'last_modified': now,
           'sync_status': 'pending',
         },
-        where: 'id = ? AND deleted_at IS NULL AND is_completed = ?'
+        where: 'id = ? AND deleted_at IS NULL AND is_cancelled = 0 AND is_completed = ?'
             '${expectedCompletedAt != null ? ' AND completed_at = ?' :
                 expectedCompleted ? ' AND completed_at IS NULL' : ''}',
         whereArgs: [

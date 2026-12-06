@@ -100,7 +100,7 @@ func (qe *QuestionEngine) ruleTaskBacklog(userID uint, loc *time.Location) *Ques
 	sevenDaysAgo := qe.Now.AddDate(0, 0, -7)
 	var count int64
 	qe.DB.Model(&model.Task{}).
-		Where("user_id = ? AND is_completed = false AND created_at < ?", userID, sevenDaysAgo).
+		Where("user_id = ? AND is_completed = false AND is_cancelled = false AND created_at < ?", userID, sevenDaysAgo).
 		Count(&count)
 	if count >= 3 {
 		return &Question{

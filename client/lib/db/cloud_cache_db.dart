@@ -76,7 +76,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 14,
+      version: 15,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -112,6 +112,7 @@ class CloudCacheDb {
         due_date TEXT,
         due_time TEXT,
         is_completed INTEGER DEFAULT 0,
+        is_cancelled INTEGER NOT NULL DEFAULT 0,
         completed_at TEXT,
         priority TEXT DEFAULT 'none',
         sort_order INTEGER DEFAULT 0,
@@ -363,6 +364,9 @@ class CloudCacheDb {
     if (oldVersion < 12) await _ensureRestHistory(db);
     if (oldVersion < 13) await TaskHierarchySchema.ensure(db);
     if (oldVersion < 14) await _ensureHierarchyProtocol(db);
+    if (oldVersion < 15) {
+      await db.execute('ALTER TABLE tasks ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   static Future<void> _ensureHierarchyProtocol(DatabaseExecutor db) async {

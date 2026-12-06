@@ -132,6 +132,7 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 var integrationBodyFields = map[string][]string{
 	"POST /api/tasks": {"title", "list_id", "description", "due_date", "due_time", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level"},
 	"PUT /api/tasks/:id": {"title", "list_id", "description", "due_date", "due_time", "priority", "sort_order", "repeat_type", "repeat_interval", "repeat_days", "reminder_at", "reminder_advance_minutes", "tag_ids", "system_tag_id", "task_type", "mood_before", "mood_after", "is_milestone", "related_quest_id", "obsidian_link", "output_level", "expected_due_date"},
+	"PATCH /api/tasks/:id/cancellation": {"is_cancelled", "expected_updated_at"},
 	"PATCH /api/tasks/:id/complete": {"is_completed", "expected_completed", "expected_completed_at"},
 	"POST /api/sessions/start": {"session_type", "target_minutes", "task_id", "device", "require_inactive"},
 	"POST /api/sessions/end": {"session_id", "expected_revision", "system_tag_id", "naturally_completed"},

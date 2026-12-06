@@ -37,7 +37,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 27,
+        version: 28,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -47,7 +47,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 27,
+      version: 28,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -79,6 +79,7 @@ class LocalDb {
         due_date TEXT,
         due_time TEXT,
         is_completed INTEGER DEFAULT 0,
+        is_cancelled INTEGER NOT NULL DEFAULT 0,
         completed_at TEXT,
         priority TEXT DEFAULT 'none',
         sort_order INTEGER DEFAULT 0,
@@ -560,6 +561,9 @@ class LocalDb {
     }
     if (oldVersion < 26) await _ensureReminderRestIdentity(db);
     if (oldVersion < 27) await TaskHierarchySchema.ensure(db);
+    if (oldVersion < 28) {
+      await db.execute("ALTER TABLE tasks ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   Future<void> _ensureReminderRestIdentity(Database db) async {

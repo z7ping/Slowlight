@@ -58,6 +58,7 @@ const baseApiRoutes: readonly ApiRoute[] = [
   { method: 'PUT', path: '/api/tasks/:id', auth: 'business', mcpScope: 'mcp:tasks:write' },
   { method: 'DELETE', path: '/api/tasks/:id', auth: 'business', mcpScope: 'mcp:tasks:delete' },
   { method: 'PATCH', path: '/api/tasks/:id/complete', auth: 'business', mcpScope: 'mcp:tasks:write' },
+  { method: 'PATCH', path: '/api/tasks/:id/cancellation', auth: 'business', mcpScope: 'mcp:tasks:write' },
   { method: 'PATCH', path: '/api/tasks/:id/postpone', auth: 'business', mcpScope: 'mcp:tasks:write' },
   { method: 'GET', path: '/api/tasks/stats', auth: 'business', mcpScope: 'mcp:tasks:read' },
   { method: 'GET', path: '/api/tasks/:id/subtasks', auth: 'business', mcpScope: 'mcp:tasks:read' },

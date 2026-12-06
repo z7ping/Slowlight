@@ -2,6 +2,8 @@ import 'dart:async';
 
 import '../models/task.dart';
 import '../services/notification_service.dart';
+import '../services/api/task_api.dart';
+import '../services/cloud_sync_coordinator.dart';
 import 'local_task_repository.dart';
 import '../models/subtask.dart';
 import '../services/cloud_api_service.dart';
@@ -165,6 +167,18 @@ class TaskRepository {
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
       ));
+
+  Future<Task> setCancellation(Task task) => _withReminder(() async {
+    if (DataModeManager().isLocal) {
+      return LocalTaskRepository().setCancellation(task);
+    }
+    if (task.id <= 0 || task.updatedAt == null) {
+      throw const TaskCancellationUnavailable();
+    }
+    final updated = await TaskApi.setCancellation(task);
+    unawaited(CloudSyncCoordinator().syncNow());
+    return updated;
+  });
 
   Future<Task> completeTask(int taskId) => _withReminder(() => _dataSource.completeTask(taskId));
   Future<Task> setTaskCompletion(int taskId, {

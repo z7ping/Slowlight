@@ -380,7 +380,7 @@ func (h *AnalyticsHandler) GetDailyTrend(c *gin.Context) {
 		// 当日创建的任务数（作为总任务数的近似）
 		var taskTotal int64
 		h.DB.Model(&model.Task{}).
-			Where("user_id = ? AND created_at >= ? AND created_at < ?", userID, dayStart, dayEnd).
+			Where("user_id = ? AND is_cancelled = false AND created_at >= ? AND created_at < ?", userID, dayStart, dayEnd).
 			Count(&taskTotal)
 		total := int(taskTotal)
 

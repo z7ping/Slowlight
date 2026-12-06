@@ -60,6 +60,7 @@
 | PUT | `/api/tasks/:id` |
 | DELETE | `/api/tasks/:id` |
 | PATCH | `/api/tasks/:id/complete` |
+| PATCH | `/api/tasks/:id/cancellation` |
 | PATCH | `/api/tasks/:id/postpone` |
 | GET | `/api/tasks/stats` |
 | GET | `/api/tasks/:id/subtasks` |
@@ -182,4 +183,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 175 条路由。
+共 176 条路由。

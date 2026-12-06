@@ -282,7 +282,10 @@ func mapToTask(vtodo *ical.Component, listID, userID uint, uid, etag string) *mo
 	}
 
 	// 解析完成状态
-	if status := getProp(vtodo, ical.PropStatus); status == "COMPLETED" {
+	switch getProp(vtodo, ical.PropStatus) {
+	case "CANCELLED":
+		task.IsCancelled = true
+	case "COMPLETED":
 		task.IsCompleted = true
 		now := time.Now()
 		task.CompletedAt = &now
@@ -363,6 +366,7 @@ func toUpdateMap(task *model.Task) map[string]interface{} {
 		"priority":      task.Priority,
 		"due_date":      task.DueDate,
 		"is_completed":  task.IsCompleted,
+		"is_cancelled":  task.IsCancelled,
 		"completed_at":  task.CompletedAt,
 		"cal_d_a_v_tag": task.CalDAVTag,
 	}

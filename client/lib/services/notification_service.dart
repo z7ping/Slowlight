@@ -381,7 +381,7 @@ class NotificationService {
       await init();
       if (generation != DataModeManager().generation) return;
       final at = task.reminderAt;
-      if (task.isCompleted || at == null || !at.isAfter(DateTime.now())) {
+      if (!task.isPending || at == null || !at.isAfter(DateTime.now())) {
         await cancel(task.id);
         return;
       }

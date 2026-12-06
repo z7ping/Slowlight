@@ -1461,7 +1461,14 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.byType(FxMenu<String>), findsNothing);
+    final menu = find.byWidgetPredicate(
+      (widget) => widget is FxMenu<String> && widget.tooltip == '更多操作',
+    );
+    expect(menu, findsOneWidget);
+    await tester.tap(menu);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('取消任务'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
     expect(find.text('保存修改'), findsOneWidget);
     expect(find.text('历史分类（兼容）'), findsNothing);
