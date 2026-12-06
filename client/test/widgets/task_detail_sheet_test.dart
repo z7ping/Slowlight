@@ -8,6 +8,7 @@ import 'package:slowlight/models/tag.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/models/todo_list.dart';
 import 'package:slowlight/repositories/tag_repository.dart';
+import 'package:slowlight/repositories/task_repository.dart';
 import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/ui/theme_manager.dart';
 import 'package:slowlight/theme/app_theme.dart';
@@ -23,6 +24,17 @@ class _TaskTags extends TagRepository {
 
   @override
   Future<List<Tag>> getTags() => load();
+}
+
+class _HierarchyFixture extends TaskRepository {
+  _HierarchyFixture(this.children);
+  List<Task> children;
+  int reads = 0;
+  @override
+  Future<List<Task>> getChildren(Task parent) async {
+    reads++;
+    return List<Task>.from(children);
+  }
 }
 
 void main() {
@@ -1499,4 +1511,72 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+
+  testWidgets('父子详情入口遵循折叠、空态及更多菜单契约', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final parent = Task(id: 8, listId: 1, title: '父任务', priority: 'none',
+      createdAt: DateTime(2026, 12, 1), isCompleted: false, hasHierarchyRelation: true);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: TaskDetailSheet(task: parent, lists: lists, onChanged: () {}),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('0/0'), findsNothing);
+    expect(find.text('添加子任务'), findsOneWidget);
+    expect(find.text('转为子任务'), findsNothing);
+    expect(find.byTooltip('上移'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final desktop in [true, false]) {
+    testWidgets('${desktop ? "Windows" : "Android"}：折叠、子任务独立属性、排序模式、原详情返回',
+        (tester) async {
+      debugDefaultTargetPlatformOverride =
+          desktop ? TargetPlatform.windows : TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = Size(desktop ? 480 : 360, 880);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final parent = Task(id: 11, listId: 1, title: '父任务甲', priority: 'none',
+        isCompleted: false, createdAt: DateTime(2026,12,1),
+        hasHierarchyRelation: true, subtaskCount: 2, completedSubtask: 1);
+      final child = Task(id: 12, listId: 1, title: '子任务甲', priority: 'important',
+        isCompleted: false, createdAt: DateTime(2026,12,1),
+        dueDate: DateTime(2026,12,8), parentTaskId: parent.id, hasHierarchyRelation: true);
+      final other = Task(id: 13, listId: 1, title: '子任务乙', priority: 'none',
+        isCompleted: true, createdAt: DateTime(2026,12,1),
+        parentTaskId: parent.id, hasHierarchyRelation: true, sortOrder: 1);
+      final repo = _HierarchyFixture([child, other]);
+      await tester.pumpWidget(buildFxTestHost(home: Scaffold(body:
+        TaskDetailSheet(task: parent, lists: lists, sidePanel: desktop,
+          hierarchyRepository: repo, onChanged: () {}),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('子任务甲'), findsNothing);
+      expect(repo.reads, 0);
+      await tester.tap(find.byTooltip('展开子任务'));
+      await tester.pumpAndSettle();
+      expect(find.text('子任务甲'), findsOneWidget);
+      expect(find.textContaining('2026-12-08'), findsOneWidget);
+      expect(find.byTooltip('上移'), findsNothing);
+      await tester.tap(find.byTooltip('调整顺序'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReorderableDragStartListener),
+          desktop ? findsNWidgets(2) : findsNothing);
+      await tester.tap(find.byTooltip('完成排序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('子任务甲'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('返回父任务'), findsOneWidget);
+      expect(find.text('父任务甲'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回父任务'));
+      await tester.pumpAndSettle();
+      expect(find.text('子任务甲'), findsOneWidget);
+      expect(find.byTooltip('收起子任务'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

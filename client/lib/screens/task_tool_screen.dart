@@ -56,6 +56,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   int? _revealedTaskId;
   final Set<int> _pendingTaskIds = <int>{};
   final Set<int> _expandedTaskIds = <int>{};
+  Map<int, String> _taskNames = const {};
   final ScrollController _mobileScrollController = ScrollController();
   final Map<int, double> _mobileFilterOffsets = {};
   DataService get _dataService => widget.dataService ?? DataService();
@@ -134,6 +135,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
           ..._today.where((task) => task.isCompleted),
         ];
         _all = values[1] as List<Task>;
+        _taskNames = {for (final task in _all) task.id: task.title};
         _completed = values[2] as List<Task>;
         if (combinedLoader) {
           _lists = values[3] as List<TodoList>;
@@ -1097,6 +1099,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     );
   }
 
+  String? _parentName(int id) => _taskNames[id];
+
   Widget _taskRow(
     Task task, {
     double verticalPadding = SlowlightSpacing.xs,
@@ -1117,7 +1121,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     final meta = <String>[
       if ((listName ?? '').trim().isNotEmpty) listName!,
       if (task.subtaskCount > 0) '${task.completedSubtask}/${task.subtaskCount} 子任务',
-      if (task.parentTaskId != null) '子任务',
+      if (task.parentTaskId != null)
+        _parentName(task.parentTaskId!) ?? '子任务',
       if (!task.isCompleted && task.dueDate != null)
         _sameDay(task.dueDate!, DateTime.now())
             ? '今天${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}'
@@ -1147,7 +1152,10 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       borderRadius: BorderRadius.circular(SlowlightRadius.md),
       onTap: () => _open(task),
       child: Container(
-        padding: EdgeInsets.symmetric(vertical: verticalPadding, horizontal: 4),
+        padding: EdgeInsets.fromLTRB(
+          _segment == 1 && task.parentTaskId != null &&
+              _expandedTaskIds.contains(task.parentTaskId) ? SlowlightSpacing.xl : 4,
+          verticalPadding, 4, verticalPadding),
         decoration: BoxDecoration(
           color:
               selected
