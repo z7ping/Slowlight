@@ -1499,4 +1499,23 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+
+  testWidgets('父子详情入口遵循折叠、空态及更多菜单契约', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final parent = Task(id: 8, listId: 1, title: '父任务', priority: 'none',
+      createdAt: DateTime(2026, 12, 1), hasHierarchyRelation: true);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: TaskDetailSheet(task: parent, lists: lists, onChanged: () {}),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('0/0'), findsNothing);
+    expect(find.text('添加子任务'), findsOneWidget);
+    expect(find.text('转为子任务'), findsNothing);
+    expect(find.byTooltip('上移'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

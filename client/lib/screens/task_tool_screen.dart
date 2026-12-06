@@ -1097,6 +1097,13 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     );
   }
 
+  String? _parentName(int id) {
+    for (final parent in _all) {
+      if (parent.id == id) return parent.title;
+    }
+    return null;
+  }
+
   Widget _taskRow(
     Task task, {
     double verticalPadding = SlowlightSpacing.xs,
@@ -1117,7 +1124,8 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     final meta = <String>[
       if ((listName ?? '').trim().isNotEmpty) listName!,
       if (task.subtaskCount > 0) '${task.completedSubtask}/${task.subtaskCount} 子任务',
-      if (task.parentTaskId != null) '子任务',
+      if (task.parentTaskId != null)
+        _parentName(task.parentTaskId!) ?? '子任务',
       if (!task.isCompleted && task.dueDate != null)
         _sameDay(task.dueDate!, DateTime.now())
             ? '今天${task.dueTime == null || task.dueTime!.isEmpty ? '' : ' ${task.dueTime}'}'
@@ -1147,7 +1155,10 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       borderRadius: BorderRadius.circular(SlowlightRadius.md),
       onTap: () => _open(task),
       child: Container(
-        padding: EdgeInsets.symmetric(vertical: verticalPadding, horizontal: 4),
+        padding: EdgeInsets.fromLTRB(
+          _segment == 1 && task.parentTaskId != null &&
+              _expandedTaskIds.contains(task.parentTaskId) ? SlowlightSpacing.xl : 4,
+          verticalPadding, 4, verticalPadding),
         decoration: BoxDecoration(
           color:
               selected
