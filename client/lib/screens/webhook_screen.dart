@@ -297,6 +297,12 @@ class _WebhookScreenState extends State<WebhookScreen> {
           children: [
             FxPageHeader(
               title: '事件回调',
+              trailing: FxIconButton(
+                key: const ValueKey('webhook.events.help'),
+                icon: LucideIcons.info,
+                tooltip: '事件说明',
+                onPressed: _showEventGuide,
+              ),
               actionIcon: LucideIcons.plus,
               actionTooltip: '添加事件回调',
               onAction: _creating ? null : _addWebhook,
@@ -361,8 +367,6 @@ class _WebhookScreenState extends State<WebhookScreen> {
           child: Column(children: _webhooks
               .map(_buildWebhookCard).toList(growable: false)),
         ),
-        const SizedBox(height: SlowlightSpacing.xl),
-        _buildEventGuide(),
       ],
     );
   }
@@ -451,14 +455,22 @@ class _WebhookScreenState extends State<WebhookScreen> {
     );
   }
 
-  Widget _buildEventGuide() {
-    return FxCard(
-      borderRadius: SlowlightRadius.lg,
-      padding: EdgeInsets.zero,
-      child: FxExpansionTile(
-        leading: Icon(LucideIcons.info, color: AppTheme.primary),
-        title: Text('事件说明', style: SlowlightTypography.cardTitle(context)),
-        children: webhookEvents.map(_buildEventGuideTile).toList(),
+  Future<void> _showEventGuide() async {
+    await FxDialog.show<void>(
+      context: context,
+      title: '事件说明',
+      width: 560,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .5,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: webhookEvents.map(_buildEventGuideTile).toList(),
+          ),
+        ),
       ),
     );
   }

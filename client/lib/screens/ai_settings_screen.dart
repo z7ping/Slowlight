@@ -496,8 +496,8 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   String get _privacyText {
     final host = Uri.tryParse(_endpointController.text.trim())?.host.toLowerCase() ?? '';
     return host == 'localhost' || host == '127.0.0.1' || host == '::1'
-        ? '当前接口地址指向本机。AI 请求将发送到配置的本机服务。'
-        : 'AI 请求将发送到配置的接口地址；请确认第三方服务和数据使用范围。';
+        ? '当前接口地址指向本机。'
+        : 'AI 请求将发送至配置的服务，请确认数据使用范围。';
   }
 
   void _message(String text) {
