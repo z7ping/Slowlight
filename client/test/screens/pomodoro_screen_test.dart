@@ -644,7 +644,7 @@ void main() {
     await tester.pump();
     await tester.tap(fxTooltipFinder('专注设置'));
     await tester.pumpAndSettle();
-    expect(find.text('专注时长'), findsOneWidget);
+    expect(find.text('专注时长（分钟）'), findsOneWidget);
     expect(find.byType(SingleChildScrollView), findsWidgets);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
