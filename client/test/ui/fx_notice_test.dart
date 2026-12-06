@@ -6,6 +6,21 @@ import 'package:slowlight/ui/fx.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('UI-32 空白反馈说明不渲染额外文本', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(builder: (context) => FxButton(
+        label: '触发反馈',
+        onPressed: () => FxNotice.show(context, '已保存', description: '   '),
+      ))),
+    ));
+    await tester.tap(find.text('触发反馈'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('已保存'), findsOneWidget);
+    expect(find.text('   '), findsNothing);
+    await disposeFxTestHost(tester);
+  });
+
   test('异常信息提取短中文业务原因，技术栈不暴露给用户', () {
     expect(FxNotice.readableError(Exception('登录账号已被使用')), '登录账号已被使用');
     expect(FxNotice.readableError(StateError('原密码不正确')), '原密码不正确');

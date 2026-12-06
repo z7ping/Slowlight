@@ -110,7 +110,12 @@ class _FxExpansionTileState extends State<FxExpansionTile> {
           FxInkWell(
             onTap: widget.enabled ? _toggle : null,
             borderRadius: BorderRadius.circular(SlowlightRadius.md),
-            child: Padding(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: SlowlightPlatformDensity.usesMobileTouchTargets && widget.enabled
+                    ? SlowlightControlSize.minTouchTarget : 0,
+              ),
+              child: Padding(
               padding: widget.tilePadding ??
                   EdgeInsets.symmetric(
                     horizontal: SlowlightSpacing.xl,
@@ -165,6 +170,7 @@ class _FxExpansionTileState extends State<FxExpansionTile> {
                     ),
                 ],
               ),
+            ),
             ),
           ),
           if (reduceMotion) content else AnimatedSize(

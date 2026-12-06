@@ -145,7 +145,7 @@ class FxListTile extends StatelessWidget {
     final gap = horizontalTitleGap ?? SlowlightSpacing.md;
     final leadingWidth = minLeadingWidth ?? 0;
     final showSubtitle = subtitle is Widget ||
-        (subtitle is String && (subtitle! as String).isNotEmpty);
+        (subtitle is String && (subtitle! as String).trim().isNotEmpty);
     final resolvedBaseHeight = minTileHeight ?? minHeight ?? _semanticMinHeight;
     final baseMinHeight = dense ? resolvedBaseHeight - 8 : resolvedBaseHeight;
     final densityAdjustedMinHeight = visualDensity?.effectiveConstraints(

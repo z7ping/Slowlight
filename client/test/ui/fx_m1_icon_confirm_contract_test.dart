@@ -7,6 +7,30 @@ import 'package:slowlight/ui/fx.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('UI-32 Android 紧凑帮助折叠项保留 44dp 点击区', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(buildFxTestHost(
+      home: const Scaffold(body: FxExpansionTile(
+        title: Text('配置帮助'), dense: true, tilePadding: EdgeInsets.zero,
+        children: [Text('配置规则')],
+      )),
+    ));
+    expect(find.text('配置规则'), findsNothing);
+    final target = find.descendant(
+      of: find.byType(FxExpansionTile), matching: find.byType(FxInkWell),
+    );
+    final rect = tester.getRect(target);
+    expect(rect.height, greaterThanOrEqualTo(44));
+    await tester.tapAt(Offset(rect.center.dx, rect.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(find.text('配置规则'), findsOneWidget);
+    await tester.tap(find.text('配置帮助'));
+    await tester.pumpAndSettle();
+    expect(find.text('配置规则'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets('UI-32 $platform 按需帮助默认关闭、可访问、可开启并返回',
         (tester) async {
