@@ -203,6 +203,14 @@ void main() {
       of: find.byType(FxEmptyState),
       matching: find.byType(Text),
     ), findsOneWidget);
+    final compactHeight = tester.getSize(find.byType(FxEmptyState)).height;
+    await tester.pumpWidget(buildFxTestHost(
+      home: const Scaffold(
+        body: FxEmptyState(icon: LucideIcons.listTodo, title: '暂无任务', subtitle: '下一步操作说明'),
+      ),
+    ));
+    expect(find.text('下一步操作说明'), findsOneWidget);
+    expect(tester.getSize(find.byType(FxEmptyState)).height, greaterThan(compactHeight));
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
