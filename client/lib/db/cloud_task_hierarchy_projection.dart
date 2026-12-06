@@ -51,6 +51,11 @@ class CloudTaskHierarchyProjection {
   static Future<void> requireLegacyWriteSafe(
       DatabaseExecutor db, int localId) async {
     if (!await _hasHierarchyColumns(db)) return;
+    final pending = await db.query('sync_intents', columns: ['entity_local_id'],
+        where: "entity_type = 'tasks' AND intent = 'hierarchy'", limit: 1);
+    if (pending.isNotEmpty) {
+      throw StateError('父子任务关系尚未确认，暂缓普通任务推送');
+    }
     final rows = await db.query('tasks', columns: ['id'],
         where: '(id = ? AND parent_task_id IS NOT NULL) OR '
             '(parent_task_id = ? AND deleted_at IS NULL)',
@@ -73,7 +78,7 @@ class CloudTaskHierarchyProjection {
     final byLocal = {for (final row in rows) row['id'] as int: row};
     final completionIntents = await db.query('sync_intents',
         columns: ['entity_local_id'],
-        where: "entity_type = 'tasks' AND intent = 'completion'");
+        where: "entity_type = 'tasks' AND intent IN ('completion', 'hierarchy')");
     final protectedIds = {
       for (final row in completionIntents) row['entity_local_id'] as int,
     };
