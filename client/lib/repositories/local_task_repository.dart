@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
+import '../db/task_hierarchy_schema.dart';
 import '../models/subtask.dart';
 import '../models/tag.dart';
 import '../models/task.dart';
@@ -119,6 +120,7 @@ class LocalTaskRepository {
   }
 
   Future<Task> create({
+    int? parentTaskId,
     required int listId,
     required String title,
     String? description,
@@ -143,7 +145,20 @@ class LocalTaskRepository {
     final db = await _db.database;
     final now = _nowUtc();
     final id = await db.transaction((txn) async {
+      int? alias;
+      int? rank;
+      if (parentTaskId != null) {
+        await _validateParent(txn, parentTaskId, listId, repeatType);
+        await _convertLegacyChildren(txn, parentTaskId);
+        alias = await _nextLegacyId(txn);
+        rank = (Sqflite.firstIntValue(await txn.rawQuery(
+            'SELECT MAX(sort_order) FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL',
+            [parentTaskId])) ?? -1) + 1;
+      }
       final taskId = await txn.insert('tasks', {
+        'parent_task_id': parentTaskId,
+        'legacy_subtask_id': alias,
+        if (rank != null) 'sort_order': rank,
         'list_id': listId,
         'title': title,
         'description': description ?? '',
@@ -202,6 +217,20 @@ class LocalTaskRepository {
     final db = await _db.database;
     final now = _nowUtc();
     await db.transaction((txn) async {
+      final current = await _liveTask(txn, id);
+      final parent = current['parent_task_id'] as int?;
+      if (parent != null) {
+        await _validateParent(txn, parent, listId, repeatType);
+      } else {
+        final progress = await _progress(txn, id);
+        if (progress['total']! > 0 && _repeats(repeatType)) {
+          throw StateError('含子任务的任务暂不支持重复');
+        }
+        if (current['list_id'] != listId) {
+          await txn.update('tasks', {'list_id': listId, 'updated_at': now},
+              where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [id]);
+        }
+      }
       await txn.update(
         'tasks',
         {
@@ -249,8 +278,7 @@ class LocalTaskRepository {
     DateTime? expectedCompletedAt,
   }) async {
     final db = await _db.database;
-    if (completed == expectedCompleted ||
-        (expectedCompleted && expectedCompletedAt == null)) {
+    if (completed == expectedCompleted) {
       throw ArgumentError('完成状态条件不完整');
     }
     final now = _nowUtc();
@@ -262,10 +290,12 @@ class LocalTaskRepository {
         'updated_at': now,
       },
       where: 'id = ? AND deleted_at IS NULL AND is_completed = ? AND '
-          '${expectedCompleted ? 'completed_at = ?' : 'completed_at IS NULL'}',
+          '${expectedCompleted && expectedCompletedAt != null ? 'completed_at = ?' : 'completed_at IS NULL'}'
+          '${expectedCompleted && expectedCompletedAt == null ? ' AND legacy_subtask_id IS NOT NULL' : ''}',
       whereArgs: [
         id, expectedCompleted ? 1 : 0,
-        if (expectedCompleted) expectedCompletedAt!.toUtc().toIso8601String(),
+        if (expectedCompleted && expectedCompletedAt != null)
+          expectedCompletedAt.toUtc().toIso8601String(),
       ],
     );
     if (affected != 1) throw StateError('任务状态已变化，请刷新后重试');
@@ -332,96 +362,234 @@ class LocalTaskRepository {
 
   Future<void> delete(int id) async {
     final db = await _db.database;
-    await db.update(
-      'tasks',
-      {'deleted_at': _nowUtc()},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    await db.transaction((txn) async {
+      final current = await _liveTask(txn, id);
+      if (current['parent_task_id'] == null &&
+          !_repeats(current['repeat_type'])) {
+        await _convertLegacyChildren(txn, id);
+      }
+      final now = _nowUtc();
+      await txn.update('tasks', {'parent_task_id': null, 'updated_at': now},
+          where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [id]);
+      await txn.update('tasks', {'deleted_at': now, 'updated_at': now},
+          where: 'id = ? AND deleted_at IS NULL', whereArgs: [id]);
+    });
+  }
+
+  static bool _repeats(Object? value) =>
+      !const [null, '', 'none'].contains(value);
+
+  Future<Map<String, Object?>> _liveTask(DatabaseExecutor db, int id) async {
+    final rows = await db.query('tasks', where: 'id = ? AND deleted_at IS NULL',
+        whereArgs: [id], limit: 1);
+    if (rows.isEmpty) throw StateError('任务已不存在');
+    return rows.single;
+  }
+
+  Future<void> _validateParent(DatabaseExecutor db, int id,
+      int listId, Object? repeatType) async {
+    final parent = await _liveTask(db, id);
+    if (parent['parent_task_id'] != null || parent['list_id'] != listId ||
+        _repeats(parent['repeat_type']) || _repeats(repeatType)) {
+      throw StateError('父子任务须同清单、一级且不重复');
+    }
+    final lists = await db.query('lists', columns: ['id'],
+        where: 'id = ? AND deleted_at IS NULL', whereArgs: [listId], limit: 1);
+    if (lists.isEmpty) throw StateError('清单已不存在');
+  }
+
+  Future<int> _nextLegacyId(DatabaseExecutor db) async {
+    return (Sqflite.firstIntValue(await db.rawQuery(
+        'SELECT MAX(id) FROM (SELECT id FROM subtasks UNION ALL '
+        'SELECT legacy_subtask_id AS id FROM tasks WHERE legacy_subtask_id IS NOT NULL)'))
+        ?? 0) + 1;
+  }
+
+  // Only convert the selected parent's unmapped rows, inside the same write
+  // transaction. The old rows are retained as historical source evidence.
+  Future<void> _convertLegacyChildren(Transaction txn, int parentId) async {
+    final old = await txn.rawQuery('''
+      SELECT s.* FROM subtasks s
+      WHERE s.task_id = ? AND NOT EXISTS
+        (SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)
+    ''', [parentId]);
+    if (old.isEmpty) return;
+    final parent = await _liveTask(txn, parentId);
+    await _validateParent(txn, parentId, parent['list_id'] as int, 'none');
+    final pending = Sqflite.firstIntValue(await txn.rawQuery(
+        "SELECT COUNT(*) FROM sync_queue WHERE entity_type IN ('task','tasks','subtask','subtasks')")) ?? 0;
+    if (pending != 0) throw StateError('旧任务仍有待同步记录，请先核对');
+    for (final s in old) {
+      if ((s['title'] as String? ?? '').trim().isEmpty ||
+          s['created_at'] == null || s['updated_at'] == null ||
+          !const [0, 1].contains(s['is_completed']) || s['sort_order'] == null) {
+        throw StateError('旧子任务历史不完整，已保留原数据');
+      }
+    }
+    final sql = TaskHierarchySchema.localInsertSql.replaceFirst(
+        'WHERE NOT EXISTS (', 'WHERE p.id = ? AND NOT EXISTS (');
+    await txn.execute(sql, [parentId]);
+    if (Sqflite.firstIntValue(await txn.rawQuery('SELECT changes()')) != old.length) {
+      throw StateError('子任务转换数量不一致');
+    }
+  }
+
+  Future<List<Task>> getChildren(int parentId) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final parent = await _liveTask(txn, parentId);
+      if (!_repeats(parent['repeat_type']) && parent['parent_task_id'] == null) {
+        await _convertLegacyChildren(txn, parentId);
+      }
+    });
+    final rows = await db.query('tasks',
+        where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [parentId],
+        orderBy: 'sort_order ASC, created_at ASC, id ASC');
+    return Future.wait(rows.map((row) => _fromMapWithRelations(db, row)));
+  }
+
+  Future<void> setParent(int id, int? target, int? expected) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final current = await _liveTask(txn, id);
+      if (current['parent_task_id'] != expected) throw StateError('父关系已变化');
+      if (target == expected) return;
+      if (target != null) {
+        if (target == id || (await _progress(txn, id))['total']! > 0) {
+          throw StateError('不能形成多级或循环关系');
+        }
+        await _validateParent(txn, target, current['list_id'] as int,
+            current['repeat_type']);
+        await _convertLegacyChildren(txn, target);
+      }
+      final alias = current['legacy_subtask_id'] ?? (target == null ? null : await _nextLegacyId(txn));
+      final rank = target == null ? null :
+          (Sqflite.firstIntValue(await txn.rawQuery(
+              'SELECT MAX(sort_order) FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL', [target])) ?? -1) + 1;
+      await txn.update('tasks', {'parent_task_id': target, 'legacy_subtask_id': alias,
+        if (rank != null) 'sort_order': rank, 'updated_at': _nowUtc()},
+          where: 'id = ? AND deleted_at IS NULL', whereArgs: [id]);
+    });
+  }
+
+  Future<void> reorderChildren(int parentId, List<Task> expected, List<int> ordered) async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      await _convertLegacyChildren(txn, parentId);
+      final rows = await txn.query('tasks', columns: ['id', 'sort_order'],
+          where: 'parent_task_id = ? AND deleted_at IS NULL', whereArgs: [parentId]);
+      final actual = {for (final row in rows) row['id'] as int: row['sort_order'] as int? ?? 0};
+      if (actual.length != expected.length || actual.length != ordered.length ||
+          ordered.toSet().length != actual.length ||
+          !ordered.every(actual.containsKey) ||
+          expected.map((t) => t.id).toSet().length != actual.length ||
+          !expected.every((t) => actual[t.id] == t.sortOrder)) {
+        throw StateError('子任务顺序已变化，请刷新');
+      }
+      for (var i = 0; i < ordered.length; i++) {
+        final changed = await txn.update('tasks', {'sort_order': i, 'updated_at': _nowUtc()},
+            where: 'id = ? AND parent_task_id = ? AND deleted_at IS NULL',
+            whereArgs: [ordered[i], parentId]);
+        if (changed != 1) throw StateError('子任务顺序已变化');
+      }
+    });
+  }
+
+  Future<Map<String, int>> _progress(DatabaseExecutor db, int taskId) async {
+    final row = (await db.rawQuery('''
+      SELECT COUNT(*) AS total, COALESCE(SUM(is_completed), 0) AS completed
+      FROM (
+        SELECT is_completed FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL
+        UNION ALL
+        SELECT s.is_completed FROM subtasks s WHERE s.task_id = ? AND NOT EXISTS
+          (SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)
+      )
+    ''', [taskId, taskId])).single;
+    return {'total': row['total'] as int, 'completed': row['completed'] as int};
   }
 
   Future<List<Subtask>> getSubtasks(int taskId) async {
     final db = await _db.database;
-    final rows = await db.query(
-      'subtasks',
-      where: 'task_id = ?',
-      whereArgs: [taskId],
-      orderBy: 'sort_order ASC, created_at ASC',
-    );
+    final rows = await db.rawQuery('''
+      SELECT id, task_id, title, is_completed, sort_order, created_at
+      FROM subtasks s WHERE task_id = ? AND NOT EXISTS
+        (SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)
+      UNION ALL
+      SELECT legacy_subtask_id AS id, parent_task_id AS task_id, title,
+        is_completed, sort_order, created_at FROM tasks
+      WHERE parent_task_id = ? AND deleted_at IS NULL AND legacy_subtask_id IS NOT NULL
+      ORDER BY sort_order, created_at, id
+    ''', [taskId, taskId]);
     return rows.map(_subtaskFromMap).toList();
   }
 
   Future<Subtask> createSubtask(int taskId, String title) async {
+    final parent = await getById(taskId);
+    if (parent == null) throw StateError('任务不存在');
+    if (!parent.isRepeat && parent.parentTaskId == null) {
+      final child = await create(listId: parent.listId, title: title, parentTaskId: taskId);
+      final db = await _db.database;
+      final alias = (await db.query('tasks', columns: ['legacy_subtask_id'],
+          where: 'id = ?', whereArgs: [child.id])).single['legacy_subtask_id'];
+      return (await getSubtasks(taskId)).singleWhere((s) => s.id == alias);
+    }
+    if (parent.parentTaskId != null) throw StateError('不支持多级子任务');
     final db = await _db.database;
-    final now = _nowUtc();
-    final id = await db.insert('subtasks', {
-      'task_id': taskId,
-      'title': title,
-      'created_at': now,
-      'updated_at': now,
+    final id = await db.transaction((txn) async {
+      final alias = await _nextLegacyId(txn);
+      final now = _nowUtc();
+      await txn.insert('subtasks', {'id': alias, 'task_id': taskId, 'title': title,
+        'created_at': now, 'updated_at': now});
+      return alias;
     });
-    return Subtask(
-      id: id,
-      taskId: taskId,
-      title: title,
-      createdAt: DateTime.parse(now).toLocal(),
-    );
+    return (await getSubtasks(taskId)).singleWhere((s) => s.id == id);
   }
 
   Future<Subtask> toggleSubtask(int taskId, int subtaskId) async {
     final db = await _db.database;
-    final rows = await db.query(
-      'subtasks',
-      where: 'id = ? AND task_id = ?',
-      whereArgs: [subtaskId, taskId],
-      limit: 1,
-    );
-    if (rows.isEmpty) throw Exception('子任务不存在');
-    final current = rows.first;
-    final next = (current['is_completed'] as int? ?? 0) == 1 ? 0 : 1;
-    await db.update(
-      'subtasks',
-      {'is_completed': next, 'updated_at': _nowUtc()},
-      where: 'id = ?',
-      whereArgs: [subtaskId],
-    );
-    return Subtask(
-      id: subtaskId,
-      taskId: taskId,
-      title: current['title'] as String,
-      isCompleted: next == 1,
-      sortOrder: current['sort_order'] as int? ?? 0,
-      createdAt: DateTime.parse(current['created_at'] as String).toLocal(),
-    );
+    final mapped = await db.query('tasks', where: 'legacy_subtask_id = ?',
+        whereArgs: [subtaskId], limit: 1);
+    if (mapped.isNotEmpty) {
+      final row = mapped.single;
+      if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
+        throw StateError('子任务关系已变化');
+      }
+      final completed = row['is_completed'] == 1;
+      await setTaskCompletion(row['id'] as int, completed: !completed,
+          expectedCompleted: completed,
+          expectedCompletedAt: DateTime.tryParse(row['completed_at']?.toString() ?? ''));
+    } else {
+      await db.transaction((txn) async {
+        final rows = await txn.query('subtasks', where: 'id = ? AND task_id = ?',
+            whereArgs: [subtaskId, taskId]);
+        if (rows.isEmpty) throw StateError('子任务不存在');
+        final current = rows.single;
+        await txn.update('subtasks', {'is_completed': current['is_completed'] == 1 ? 0 : 1,
+          'updated_at': _nowUtc()}, where: 'id = ? AND task_id = ?',
+          whereArgs: [subtaskId, taskId]);
+      });
+    }
+    return (await getSubtasks(taskId)).singleWhere((s) => s.id == subtaskId);
   }
 
   Future<void> deleteSubtask(int taskId, int subtaskId) async {
     final db = await _db.database;
-    await db.delete(
-      'subtasks',
-      where: 'id = ? AND task_id = ?',
-      whereArgs: [subtaskId, taskId],
-    );
+    final mapped = await db.query('tasks', where: 'legacy_subtask_id = ?',
+        whereArgs: [subtaskId], limit: 1);
+    if (mapped.isNotEmpty) {
+      final row = mapped.single;
+      if (row['parent_task_id'] != taskId || row['deleted_at'] != null) {
+        throw StateError('子任务关系已变化');
+      }
+      await delete(row['id'] as int);
+      return;
+    }
+    await db.delete('subtasks', where: 'id = ? AND task_id = ?',
+        whereArgs: [subtaskId, taskId]);
   }
 
-  Future<Map<String, int>> getSubtaskProgress(int taskId) async {
-    final db = await _db.database;
-    final total = Sqflite.firstIntValue(
-          await db.rawQuery(
-            'SELECT COUNT(*) FROM subtasks WHERE task_id = ?',
-            [taskId],
-          ),
-        ) ??
-        0;
-    final completed = Sqflite.firstIntValue(
-          await db.rawQuery(
-            'SELECT COUNT(*) FROM subtasks WHERE task_id = ? AND is_completed = 1',
-            [taskId],
-          ),
-        ) ??
-        0;
-    return {'total': total, 'completed': completed};
-  }
+  Future<Map<String, int>> getSubtaskProgress(int taskId) async =>
+      _progress(await _db.database, taskId);
 
   Subtask _subtaskFromMap(Map<String, dynamic> map) => Subtask(
         id: map['id'] as int,
@@ -467,7 +635,7 @@ class LocalTaskRepository {
         )
         .toList();
 
-    final progress = await getSubtaskProgress(taskId);
+    final progress = await _progress(db, taskId);
     DateTime? instant(Object? raw) => raw == null
         ? null
         : DateTime.tryParse(raw.toString())?.toLocal();
@@ -476,6 +644,7 @@ class LocalTaskRepository {
       id: taskId,
       listId: listId ?? 0,
       parentTaskId: map['parent_task_id'] as int?,
+      hasHierarchyRelation: true,
       sortOrder: map['sort_order'] as int? ?? 0,
       title: map['title'] as String? ?? '',
       description: map['description'] as String?,
