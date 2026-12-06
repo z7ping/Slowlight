@@ -496,12 +496,15 @@ class TaskApi {
   }
 
   /// 完成/取消完成任务。云端端点当前是 toggle；本地只用于完成。
-  static Future<Task> completeTask(int taskId) async {
-    if (DataModeManager().isLocal) return _localApi.completeTask(taskId);
+  static Future<Task> completeTask(int taskId, {int? expectedAccountId}) async {
+    if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.completeTask(taskId);
+    }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.patch(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId/complete'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     );
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
@@ -551,12 +554,15 @@ class TaskApi {
   }
 
   /// 顺延任务
-  static Future<Task> postponeTask(int taskId) async {
-    if (DataModeManager().isLocal) return _localApi.postponeTask(taskId);
+  static Future<Task> postponeTask(int taskId, {int? expectedAccountId}) async {
+    if (DataModeManager().isLocal) {
+      if (expectedAccountId != null) throw StateError('云端同步已取消');
+      return _localApi.postponeTask(taskId);
+    }
     final headers = await ApiService.authHeaders();
     final response = await HttpUtil.patch(
       Uri.parse('${ApiService.baseUrl}/tasks/$taskId/postpone'),
-      headers: headers,
+      headers: headers, expectedAccountId: expectedAccountId,
     );
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));

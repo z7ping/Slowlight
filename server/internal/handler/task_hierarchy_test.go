@@ -348,3 +348,55 @@ func TestHierarchyWholeSiblingReorderHTTP(t *testing.T) {
 		t.Fatalf("stale reorder changed tasks: %+v %+v", currentA, currentB)
 	}
 }
+
+func TestHierarchyRootGroupMoveDeleteCAS(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	handler.hierarchyEnabled = true
+	parent := createTestTask(t, db, user.ID, list.ID, "parent")
+	target := createTestList(t, db, user.ID, "target")
+	a := model.Task{UserID: user.ID, ListID: list.ID, Title: "a", RepeatType: "none"}
+	b := model.Task{UserID: user.ID, ListID: list.ID, Title: "b", RepeatType: "none"}
+	if err := withTaskHierarchyTx(db, user.ID, func(tx *gorm.DB) error {
+		if err := createHierarchyTask(tx, &a, &parent.ID); err != nil { return err }
+		return createHierarchyTask(tx, &b, &parent.ID)
+	}); err != nil { t.Fatal(err) }
+	router := newTaskRouter(handler, user.ID)
+	request := func(method, query string, fields map[string]interface{}) *httptest.ResponseRecorder {
+		body, err := json.Marshal(fields)
+		if err != nil { t.Fatal(err) }
+		req := httptest.NewRequest(method, "/tasks/"+itoa(parent.ID)+query, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	move := map[string]interface{}{"parent_task_id": nil, "expected_parent_task_id": nil,
+		"list_id": target.ID, "expected_group_list_id": list.ID, "expected_child_ids": []uint{a.ID}}
+	if w := request(http.MethodPut, "", move); w.Code != http.StatusConflict {
+		t.Fatalf("partial group accepted: %d %s", w.Code, w.Body.String())
+	}
+	move["expected_child_ids"] = []uint{a.ID, b.ID}
+	if w := request(http.MethodPut, "", move); w.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", w.Code, w.Body.String())
+	}
+	for _, id := range []uint{parent.ID,a.ID,b.ID} {
+		var row model.Task
+		if err := db.First(&row,id).Error; err != nil || row.ListID != target.ID {
+			t.Fatalf("move did not preserve group: %+v %v",row,err)
+		}
+	}
+	if w := request(http.MethodDelete,"?expected_group_list_id="+itoa(list.ID),
+		map[string]interface{}{"expected_child_ids":[]uint{a.ID,b.ID}}); w.Code != http.StatusConflict {
+		t.Fatalf("stale delete accepted: %d %s",w.Code,w.Body.String())
+	}
+	if w := request(http.MethodDelete,"?expected_group_list_id="+itoa(target.ID),
+		map[string]interface{}{"expected_child_ids":[]uint{a.ID,b.ID}}); w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s",w.Code,w.Body.String())
+	}
+	for _, id := range []uint{a.ID,b.ID} {
+		var row model.Task
+		if err := db.First(&row,id).Error; err != nil || row.ParentTaskID != nil || row.ListID != target.ID {
+			t.Fatalf("delete did not retain child: %+v %v",row,err)
+		}
+	}
+}

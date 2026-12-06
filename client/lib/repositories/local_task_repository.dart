@@ -370,9 +370,10 @@ class LocalTaskRepository {
     final db = await _db.database;
     await db.transaction((txn) async {
       final current = await _liveTask(txn, id);
-      if (current['parent_task_id'] == null &&
-          !_repeats(current['repeat_type'])) {
-        await _convertLegacyChildren(txn, id);
+      if (current['parent_task_id'] == null) {
+        // A legacy repeating parent cannot become a hierarchy parent, but
+        // its checklist must still survive deletion as independent Tasks.
+        await _convertLegacyChildren(txn, id, detach: _repeats(current['repeat_type']));
       }
       final now = _nowUtc();
       await txn.update('tasks', {'parent_task_id': null, 'updated_at': now},
@@ -414,7 +415,7 @@ class LocalTaskRepository {
 
   // Only convert the selected parent's unmapped rows, inside the same write
   // transaction. The old rows are retained as historical source evidence.
-  Future<void> _convertLegacyChildren(Transaction txn, int parentId) async {
+  Future<void> _convertLegacyChildren(Transaction txn, int parentId, {bool detach = false}) async {
     final old = await txn.rawQuery('''
       SELECT s.* FROM subtasks s
       WHERE s.task_id = ? AND NOT EXISTS
@@ -422,7 +423,15 @@ class LocalTaskRepository {
     ''', [parentId]);
     if (old.isEmpty) return;
     final parent = await _liveTask(txn, parentId);
-    await _validateParent(txn, parentId, parent['list_id'] as int, 'none');
+    if (!detach) {
+      await _validateParent(txn, parentId, parent['list_id'] as int, 'none');
+    } else {
+      final lists = await txn.query('lists', columns: ['id'],
+          where: 'id = ? AND deleted_at IS NULL', whereArgs: [parent['list_id']], limit: 1);
+      if (lists.isEmpty || parent['parent_task_id'] != null) {
+        throw StateError('旧子任务归属无效，已保留原数据');
+      }
+    }
     final pending = Sqflite.firstIntValue(await txn.rawQuery(
         "SELECT COUNT(*) FROM sync_queue WHERE entity_type IN ('task','tasks','subtask','subtasks')")) ?? 0;
     if (pending != 0) throw StateError('旧任务仍有待同步记录，请先核对');
@@ -433,8 +442,9 @@ class LocalTaskRepository {
         throw StateError('旧子任务历史不完整，已保留原数据');
       }
     }
-    final sql = TaskHierarchySchema.localInsertSql.replaceFirst(
+    final scoped = TaskHierarchySchema.localInsertSql.replaceFirst(
         'WHERE NOT EXISTS (', 'WHERE p.id = ? AND NOT EXISTS (');
+    final sql = detach ? scoped.replaceFirst('SELECT p.list_id, p.id, s.id,', 'SELECT p.list_id, NULL, s.id,') : scoped;
     await txn.execute(sql, [parentId]);
     if (Sqflite.firstIntValue(await txn.rawQuery('SELECT changes()')) != old.length) {
       throw StateError('子任务转换数量不一致');
