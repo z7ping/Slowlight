@@ -1034,7 +1034,6 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   Widget _emptyState() => FxEmptyState(
     icon: LucideIcons.listTodo,
     title: _segment == 2 ? '还没有已完成任务' : '这里暂时没有任务',
-    subtitle: _segment == 0 ? '今天可以从一件真正想推进的事开始' : '切换其他筛选看看',
   );
 
   Widget _desktopEmptyDetail() {
@@ -1055,13 +1054,6 @@ class TaskToolScreenState extends State<TaskToolScreen> {
             '选择一项任务查看详情',
             style: SlowlightTypography.body(context).copyWith(
               fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '列表用于浏览，日期、描述和提醒在这里调整。',
-            style: SlowlightTypography.secondary(context).copyWith(
-              color: scheme.onSurfaceVariant,
             ),
           ),
         ],
