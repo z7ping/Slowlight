@@ -67,6 +67,7 @@ void main() {
       );
       expect(password, findsOneWidget);
       expect(tester.widget<FxInput>(password).obscureText, isTrue);
+      expect(tester.widget<FxInput>(password).placeholder, isNull);
 
       await tester.tap(find.byWidgetPredicate(
         (widget) => widget is FxIconButton && widget.tooltip == '显示密码',
