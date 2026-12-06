@@ -285,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('这一周还没有行为记录'), findsNothing);
     expect(find.text('本周有 1 条观察，事件明细尚未载入。'), findsOneWidget);
-    expect(find.text('数据积累中，下周会有可对比记录。'), findsNothing);
+    expect(find.text('暂无上周对比数据'), findsNothing);
     expect(find.text('和上周比'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
