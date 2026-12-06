@@ -326,11 +326,16 @@ class CloudCacheRepository {
     final localId = row['id'] as int;
     final serverId = row['server_id'] as int?;
     final listLocalId = await _localId(db, 'lists', listId);
+    var rootWithChildren = false;
     if (row['parent_task_id'] != null) {
       await CloudTaskHierarchyProjection.requireChildMetadataSafe(
           db, localId, listLocalId, repeatType, forEdit: true);
     } else {
-      await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      rootWithChildren = await CloudTaskHierarchyProjection.requireRootMetadataSafe(
+          db, localId, listLocalId, repeatType, forEdit: true);
+      if (!rootWithChildren) {
+        await CloudTaskHierarchyProjection.requireLegacyWriteSafe(db, localId);
+      }
       if (sortOrder != null) {
         throw StateError('该排序入口仅支持子任务');
       }
@@ -382,7 +387,9 @@ class CloudCacheRepository {
         entityLocalId: localId,
         entityServerId: serverId,
         operation: 'update',
-        payload: rankPayload,
+        payload: rootWithChildren
+            ? {'hierarchy_root': true, 'list_local_id': listLocalId}
+            : rankPayload,
       );
     }
     return taskByLocalId(db, localId);

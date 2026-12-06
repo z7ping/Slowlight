@@ -127,6 +127,32 @@ class CloudTaskHierarchyProjection {
     }
   }
 
+  /// A root with children can change ordinary fields offline without
+  /// changing membership or moving its children to a different list.
+  static Future<bool> requireRootMetadataSafe(DatabaseExecutor db,
+      int localId, int listLocalId, String repeatType,
+      {required bool forEdit}) async {
+    await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
+    final root = await _liveTask(db, localId);
+    if (root['parent_task_id'] != null) throw StateError('父任务身份已变化');
+    final children = await db.query('tasks', columns: ['id', 'list_id'],
+        where: 'parent_task_id = ? AND deleted_at IS NULL',
+        whereArgs: [localId]);
+    if (children.isEmpty) return false;
+    if (root['list_id'] != listLocalId || _repeats(repeatType) ||
+        root['sync_status'] == 'conflict' ||
+        children.any((child) => child['list_id'] != listLocalId)) {
+      throw StateError('含子任务的父任务离线暂不支持跨清单或重复');
+    }
+    final queue = await _queue(db, localId);
+    if (queue.any((row) =>
+        (forEdit && (row['last_error'] as String? ?? '').isNotEmpty) ||
+        !const ['create', 'update'].contains(row['operation']))) {
+      throw StateError('父任务存在未确认修改');
+    }
+    return true;
+  }
+
   static Future<int> resolveParentForCreate(
       DatabaseExecutor db, int localId) async {
     await CloudTaskHierarchyIntent.requireUnreserved(db, localId);
