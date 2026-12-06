@@ -297,13 +297,44 @@ class ApiService {
 
   // ==================== CalDAV 接口 ====================
 
+  // The shared integration transport binds each request to the account and
+  // mode captured before asynchronous credential acquisition.
+  static Future<http.Response> _integrationRequest(String method, Uri uri,
+      {String? body, required Duration timeout}) async {
+    final generation = DataModeManager().generation;
+    final account = (await AuthService.getUser())?.id;
+    if (account == null || account <= 0) {
+      throw StateError('云端集成账号未确认');
+    }
+    Future<void> verify() async {
+      final user = await AuthService.getUser();
+      if (!DataModeManager().isCloud ||
+          DataModeManager().generation != generation || user?.id != account) {
+        throw StateError('云端集成账号或数据模式已变化');
+      }
+    }
+    await verify();
+    final headers = await _authHeaders();
+    await verify();
+    final response = switch (method) {
+      'GET' => await HttpUtil.get(uri, headers: headers,
+          expectedAccountId: account, timeout: timeout),
+      'POST' => await HttpUtil.post(uri, headers: headers, body: body,
+          expectedAccountId: account, beforeSend: verify, timeout: timeout),
+      'PUT' => await HttpUtil.put(uri, headers: headers, body: body,
+          expectedAccountId: account, beforeSend: verify, timeout: timeout),
+      'DELETE' => await HttpUtil.delete(uri, headers: headers,
+          expectedAccountId: account, beforeSend: verify, timeout: timeout),
+      _ => throw ArgumentError.value(method),
+    };
+    await verify();
+    return response;
+  }
+
   /// 获取 CalDAV 配置
   static Future<Map<String, dynamic>> getCalDAVConfig() async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('$baseUrl/caldav/config'),
-      headers: headers,
-    ).timeout(_getTimeout);
+    final response = await _integrationRequest('GET',
+      Uri.parse('$baseUrl/caldav/config'), timeout: _getTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
     }
@@ -317,17 +348,14 @@ class ApiService {
     required String password,
     List<String> paths = const [],
   }) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('${ApiService.baseUrl}/caldav/config'),
-      headers: headers,
       body: json.encode({
         'base_url': baseUrl,
         'username': username,
         'password': password,
         'paths': paths,
-      }),
-    ).timeout(_postTimeout);
+      }), timeout: _postTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
     }
@@ -341,17 +369,14 @@ class ApiService {
     required String password,
     List<String> paths = const [],
   }) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('${ApiService.baseUrl}/caldav/test'),
-      headers: headers,
       body: json.encode({
         'base_url': baseUrl,
         'username': username,
         'password': password,
         'paths': paths,
-      }),
-    ).timeout(_postTimeout);
+      }), timeout: _postTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
     }
@@ -360,11 +385,8 @@ class ApiService {
 
   /// 获取 CalDAV 同步状态
   static Future<Map<String, dynamic>> getCalDAVStatus() async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('$baseUrl/caldav/status'),
-      headers: headers,
-    ).timeout(_getTimeout);
+    final response = await _integrationRequest('GET',
+      Uri.parse('$baseUrl/caldav/status'), timeout: _getTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
     }
@@ -373,11 +395,8 @@ class ApiService {
 
   /// 手动触发 CalDAV 同步
   static Future<Map<String, dynamic>> syncCalDAV() async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/caldav/sync'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/caldav/sync'), timeout: _postTimeout);
     if (response.statusCode == 200) {
       return json.decode(response.body);
     }
@@ -1090,11 +1109,8 @@ class ApiService {
 
   // 获取支持的平台列表
   static Future<List<dynamic>> getIntegrationPlatforms() async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.get(
-            Uri.parse('$baseUrl/integration/platforms'),
-            headers: headers)
-        .timeout(_getTimeout);
+    final response = await _integrationRequest('GET',
+            Uri.parse('$baseUrl/integration/platforms'), timeout: _getTimeout);
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       return data['platforms'] ?? [];
@@ -1105,11 +1121,8 @@ class ApiService {
   // 获取集成配置
   static Future<Map<String, dynamic>> getIntegrationConfig(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.get(
-            Uri.parse('$baseUrl/integration/$platform/config'),
-            headers: headers)
-        .timeout(_getTimeout);
+    final response = await _integrationRequest('GET',
+            Uri.parse('$baseUrl/integration/$platform/config'), timeout: _getTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('获取配置失败');
   }
@@ -1121,7 +1134,6 @@ class ApiService {
     required String appSecret,
     String? tableUrl,
   }) async {
-    final headers = await _authHeaders();
     final body = <String, dynamic>{
       'app_id': appId,
       'app_secret': appSecret,
@@ -1129,11 +1141,9 @@ class ApiService {
     if (tableUrl != null && tableUrl.isNotEmpty) {
       body['table_url'] = tableUrl;
     }
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('$baseUrl/integration/$platform/config'),
-      headers: headers,
-      body: json.encode(body),
-    ).timeout(_postTimeout);
+      body: json.encode(body), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final error = json.decode(response.body);
     throw Exception(error['error'] ?? '保存配置失败');
@@ -1142,11 +1152,8 @@ class ApiService {
   // 创建集成数据模板
   static Future<Map<String, dynamic>> createIntegrationTemplate(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/create-template'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/create-template'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '创建模板失败');
@@ -1155,12 +1162,9 @@ class ApiService {
   // 绑定已有表格
   static Future<Map<String, dynamic>> connectExistingIntegration(
       String platform, String tableUrl) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('$baseUrl/integration/$platform/connect-existing'),
-      headers: headers,
-      body: json.encode({'table_url': tableUrl}),
-    ).timeout(_postTimeout);
+      body: json.encode({'table_url': tableUrl}), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '绑定失败');
@@ -1169,11 +1173,8 @@ class ApiService {
   // 一键同步所有
   static Future<Map<String, dynamic>> syncAllIntegration(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/sync-all'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/sync-all'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '同步全部失败');
@@ -1182,65 +1183,47 @@ class ApiService {
   // 同步单个类型
   static Future<Map<String, dynamic>> syncIntegrationTasks(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/sync-tasks'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/sync-tasks'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('同步任务失败');
   }
 
   static Future<Map<String, dynamic>> syncIntegrationSessions(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/sync-sessions'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/sync-sessions'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('同步番茄钟失败');
   }
 
   static Future<Map<String, dynamic>> syncIntegrationReminders(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/sync-reminders'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/sync-reminders'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('同步休息提醒失败');
   }
 
   static Future<Map<String, dynamic>> syncIntegrationTags(
       String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/sync-tags'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/sync-tags'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('同步标签失败');
   }
 
   static Future<Map<String, dynamic>> importIntegration(String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/integration/$platform/import'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/integration/$platform/import'), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     throw Exception('导入失败');
   }
 
   // 获取平台日历列表
   static Future<List<dynamic>> getIntegrationCalendars(String platform) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.get(
-      Uri.parse('$baseUrl/integration/$platform/calendars'),
-      headers: headers,
-    ).timeout(_getTimeout);
+    final response = await _integrationRequest('GET',
+      Uri.parse('$baseUrl/integration/$platform/calendars'), timeout: _getTimeout);
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       return data['calendars'] ?? [];
@@ -1258,12 +1241,9 @@ class ApiService {
   // 同步任务到日历
   static Future<Map<String, dynamic>> syncToCalendar(
       String platform, String calendarId) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('$baseUrl/integration/$platform/sync-calendar'),
-      headers: headers,
-      body: json.encode({'calendar_id': calendarId}),
-    ).timeout(_postTimeout);
+      body: json.encode({'calendar_id': calendarId}), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '同步日历失败');
@@ -1272,10 +1252,8 @@ class ApiService {
   // ========== Webhook 管理 ==========
 
   static Future<List<dynamic>> getWebhooks() async {
-    final headers = await _authHeaders();
     final response =
-        await HttpUtil.get(Uri.parse('$baseUrl/webhooks'), headers: headers)
-            .timeout(_getTimeout);
+        await _integrationRequest('GET', Uri.parse('$baseUrl/webhooks'), timeout: _getTimeout);
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       return data['webhooks'] ?? [];
@@ -1288,12 +1266,9 @@ class ApiService {
     required String event,
     String name = '',
   }) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
+    final response = await _integrationRequest('POST',
       Uri.parse('$baseUrl/webhooks'),
-      headers: headers,
-      body: json.encode({'url': url, 'event': event, 'name': name}),
-    ).timeout(_postTimeout);
+      body: json.encode({'url': url, 'event': event, 'name': name}), timeout: _postTimeout);
     if (response.statusCode == 201) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '创建失败');
@@ -1301,32 +1276,24 @@ class ApiService {
 
   static Future<Map<String, dynamic>> updateWebhook(int id,
       {required String url, required String event, String name = ''}) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.put(
+    final response = await _integrationRequest('PUT',
       Uri.parse('$baseUrl/webhooks/$id'),
-      headers: headers,
-      body: json.encode({'url': url, 'event': event, 'name': name}),
-    ).timeout(_postTimeout);
+      body: json.encode({'url': url, 'event': event, 'name': name}), timeout: _postTimeout);
     if (response.statusCode == 200) return json.decode(response.body);
     final err = json.decode(response.body);
     throw Exception(err['error'] ?? '更新失败');
   }
 
   static Future<void> deleteWebhook(int id) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.delete(Uri.parse('$baseUrl/webhooks/$id'), headers: headers)
-        .timeout(_getTimeout);
+    final response = await _integrationRequest('DELETE', Uri.parse('$baseUrl/webhooks/$id'), timeout: _getTimeout);
     if (response.statusCode != 200 && response.statusCode != 204) {
       throw StateError('删除回调结果未确认（HTTP ${response.statusCode}）');
     }
   }
 
   static Future<Map<String, dynamic>> testWebhook(int id) async {
-    final headers = await _authHeaders();
-    final response = await HttpUtil.post(
-      Uri.parse('$baseUrl/webhooks/$id/test'),
-      headers: headers,
-    ).timeout(_postTimeout);
+    final response = await _integrationRequest('POST',
+      Uri.parse('$baseUrl/webhooks/$id/test'), timeout: _postTimeout);
     return json.decode(response.body);
   }
 
