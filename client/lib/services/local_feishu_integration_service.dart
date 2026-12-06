@@ -317,7 +317,8 @@ final _definitions = <_TableDefinition>[
       '子任务表',
       'subtask',
       _fields(['标题', '任务ID', '完成', '排序', 'Slowlight本地ID']),
-      (db) => db.query('subtasks'),
+      (db) => db.rawQuery('SELECT s.* FROM subtasks s WHERE NOT EXISTS '
+          '(SELECT 1 FROM tasks t WHERE t.legacy_subtask_id = s.id)'),
       (row) => _withID(row, {
             '标题': row['title'],
             '任务ID': row['task_id'],

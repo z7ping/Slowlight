@@ -1,4 +1,5 @@
 import '../models/task.dart';
+import 'local_task_repository.dart';
 import '../models/subtask.dart';
 import '../services/cloud_api_service.dart';
 import '../services/data_mode_manager.dart';
@@ -16,6 +17,23 @@ class TaskRepository {
 
   ApiDataSource get _dataSource => _fixedDataSource ??
       (DataModeManager().isLocal ? LocalApiService() : CloudApiService());
+
+  // Hierarchy mutations currently use the authoritative Local Task store.
+  // Cloud remains gated until its migration and compatibility cutover.
+  LocalTaskRepository get _hierarchyLocal {
+    if (!DataModeManager().isLocal || _fixedDataSource != null) {
+      throw StateError('当前数据源尚未启用父子任务');
+    }
+    return LocalTaskRepository();
+  }
+
+  Future<List<Task>> getChildren(int id) => _hierarchyLocal.getChildren(id);
+  Future<Task> createChild(Task parent, String title) => _hierarchyLocal.create(
+      listId: parent.listId, title: title, parentTaskId: parent.id);
+  Future<void> setParent(int id, int? target, int? expected) =>
+      _hierarchyLocal.setParent(id, target, expected);
+  Future<void> reorderChildren(int id, List<Task> expected, List<int> ordered) =>
+      _hierarchyLocal.reorderChildren(id, expected, ordered);
 
   Future<List<Task>> getAll() => _dataSource.getAllTasks();
   Future<List<Task>> getTasksByListId(int listId) => _dataSource.getTasks(listId);
