@@ -82,6 +82,30 @@ void main() {
     setCloudToken(cloudUserId);
   }
 
+  test('云端标准集成拒绝错误账号的 GET POST PUT DELETE', () async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    setCloudToken(cloudUserId + 1);
+    var requests = 0;
+    await http.runWithClient(() async {
+      for (final action in <Future<dynamic> Function()>[
+        ApiService.getCalDAVConfig,
+        ApiService.getFeishuConfig,
+        ApiService.syncToFeishu,
+        ApiService.getWebhooks,
+        () => ApiService.updateWebhook(1,
+            url: 'https://example.com/hook', event: 'task.created'),
+        () => ApiService.deleteWebhook(1),
+      ]) {
+        await expectLater(action(), throwsStateError);
+      }
+    }, () => MockClient((_) async {
+      requests++;
+      return http.Response('{}', 200);
+    }));
+    expect(requests, 0);
+  });
+
   test('每日 TODO 拒绝非原账号查询和写入，不发送请求', () async {
     await signInCloudUser();
     await DataModeManager().setCloud();
