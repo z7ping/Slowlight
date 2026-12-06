@@ -326,7 +326,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
       if (wasCloud) {
         await _readTodoSummary();
         if (!_sameSource(source, wasCloud)) return;
-            setState(() {
+        setState(() {
           _calendarRead.reset();
           _selectedCalendarId = null;
         });
@@ -547,6 +547,7 @@ class _FeishuScreenState extends State<FeishuScreen> {
     }
     final source = _sourceVersion;
     final wasCloud = _cloud;
+    final calendarId = _selectedCalendarId!;
     final confirmed = await FxDialog.confirm(
       context: context,
       title: '同步任务到飞书日历？',
@@ -554,10 +555,11 @@ class _FeishuScreenState extends State<FeishuScreen> {
       confirmText: '确认同步',
     );
     if (confirmed != true || !_sameSource(source, wasCloud) ||
-        _busyWithFeishu || _calendarRead.phase != ReadPhase.ready) return;
+        _busyWithFeishu || _calendarRead.phase != ReadPhase.ready ||
+        _selectedCalendarId != calendarId) return;
     setState(() => _isSyncingCalendar = true);
     try {
-      final result = await _integration.syncCalendar(_selectedCalendarId!);
+      final result = await _integration.syncCalendar(calendarId);
       if (!_sameSource(source, wasCloud)) return;
       final count = (result['results'] as Map<String, dynamic>?)?['日历事件'] ?? 0;
       _showSuccess('日历同步完成：$count 个事件');
