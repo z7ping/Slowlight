@@ -9,6 +9,7 @@ import '../models/record_draft.dart';
 import '../widgets/record_dialogs.dart';
 import '../models/todo_list.dart';
 import '../repositories/calendar_repository.dart';
+import '../services/app_error_logger.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import '../widgets/calendar_month_grid.dart';
@@ -426,7 +427,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final selected = widget.initialSelectedDate ?? now;
     _selected = DateTime(selected.year, selected.month, selected.day);
     _threeDayStart = _selected;
-    _monthLoader = widget.monthLoader ?? CalendarRepository().loadMonth;
+    _monthLoader = widget.monthLoader ??
+        CalendarRepository(onDiagnostic: (type, reason, detail) {
+          unawaited(AppErrorLogger.instance.write(
+            source: 'calendar.${type.name}.${reason.name}',
+            error: detail,
+          ));
+        }).loadMonth;
     _ownsHeaderController = widget.headerController == null;
     _headerController = widget.headerController ?? CalendarHeaderController();
     _viewMode = _headerController.viewMode;
@@ -1435,17 +1442,33 @@ class _CalendarScreenState extends State<CalendarScreen> {
   );
 
   Widget _partialDataNotice() {
-    final labels = _data!.unavailableTypes.map(
-      (type) => switch (type) {
-        CalendarRecordType.task => '任务',
-        CalendarRecordType.habit => '习惯',
-        CalendarRecordType.focus => '专注',
-        CalendarRecordType.reflection => '观察',
-        CalendarRecordType.output => '成果',
-        CalendarRecordType.summary => '总结',
-        CalendarRecordType.rest => '休息',
-      },
-    );
+    String label(CalendarRecordType type) => switch (type) {
+          CalendarRecordType.task => '任务',
+          CalendarRecordType.habit => '习惯',
+          CalendarRecordType.focus => '专注',
+          CalendarRecordType.reflection => '观察',
+          CalendarRecordType.output => '成果',
+          CalendarRecordType.summary => '总结',
+          CalendarRecordType.rest => '休息',
+        };
+    final failed = <String>[];
+    final unverified = <String>[];
+    for (final type in _data!.unavailableTypes) {
+      // 读取失败优先：没读到结果时不能把状态说成「待核对」。
+      if (_data!.reasonsFor(type)
+          .contains(CalendarUnavailableReason.readFailed)) {
+        failed.add(label(type));
+      } else {
+        unverified.add(label(type));
+      }
+    }
+    final parts = <String>[
+      if (failed.isNotEmpty) '${failed.join('、')}记录读取失败',
+      if (unverified.isNotEmpty) '${unverified.join('、')}记录待核对',
+    ];
+    final message = parts.isEmpty
+        ? '部分记录暂时不可用，其他数据仍可浏览。'
+        : '${parts.join('；')}，其他数据仍可浏览。';
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: FxCard(
@@ -1455,7 +1478,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           const Icon(LucideIcons.triangleAlert, size: 16),
           const SizedBox(width: 8),
           Expanded(child: Text(
-            '${labels.join('、')}记录暂时不可用，其他数据仍可浏览。',
+            message,
             style: SlowlightTypography.caption(context),
           )),
           const SizedBox(width: 8),
@@ -1508,7 +1531,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               _hasCurrentMonth && _data!.unavailableTypes.isNotEmpty
-                  ? '部分记录待核对'
+                  ? '部分来源未核实'
                   : _displayMode == CalendarDisplayMode.plan
                       ? '当天没有已排期的计划'
                       : _displayMode == CalendarDisplayMode.actual
@@ -1589,7 +1612,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
             Text(
               _hasCurrentMonth && _data!.unavailableTypes.isNotEmpty
-                  ? '计划与实际 · 已载入 ${records.length} 条记录（部分待核对）'
+                  ? '计划与实际 · 已载入 ${records.length} 条记录（部分来源未核实）'
                   : '计划与实际 · 共 ${records.length} 条完整记录',
               style: SlowlightTypography.caption(context).copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1694,7 +1717,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               _hasCurrentMonth && _data!.unavailableTypes.isNotEmpty
-                  ? '部分数据源未读取成功，请重试后核对当天记录。'
+                  ? '部分来源未核实，可重试后查看当天记录。'
                   : taskSection
                       ? '当天没有任务计划。'
                       : '当天还没有实际活动记录。',

@@ -382,9 +382,63 @@ void main() {
       )),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('已载入 1 条记录（部分待核对）'), findsOneWidget);
-    expect(find.textContaining('习惯记录暂时不可用'), findsOneWidget);
+    expect(find.textContaining('已载入 1 条记录（部分来源未核实）'), findsOneWidget);
+    expect(find.textContaining('习惯记录读取失败'), findsOneWidget);
     expect(find.textContaining('完整记录'), findsNothing);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('任务计划与完成记录冲突时提示待核对而非读取失败', (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: CalendarScreen(
+        initialMonth: month,
+        initialSelectedDate: selected,
+        monthLoader: (requested) async => CalendarMonthData(
+          month: requested,
+          records: [records.first],
+          unavailableReasons: const {
+            CalendarRecordType.task: {
+              CalendarUnavailableReason.inconsistent
+            },
+          },
+        ),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('任务记录待核对'), findsOneWidget);
+    expect(find.textContaining('任务记录读取失败'), findsNothing);
+    expect(find.textContaining('其他数据仍可浏览'), findsOneWidget);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('读取失败与待核对在同一提示中分别措辞', (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: CalendarScreen(
+        initialMonth: month,
+        initialSelectedDate: selected,
+        monthLoader: (requested) async => CalendarMonthData(
+          month: requested,
+          records: [records.first],
+          unavailableReasons: const {
+            CalendarRecordType.task: {
+              CalendarUnavailableReason.readFailed
+            },
+            CalendarRecordType.habit: {
+              CalendarUnavailableReason.inconsistent
+            },
+          },
+        ),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(
+        '任务记录读取失败；习惯记录待核对，其他数据仍可浏览。'), findsOneWidget);
     await disposeFxTestHost(tester);
   });
 
@@ -420,7 +474,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('calendar-record-task-plan')),
         findsOneWidget);
-    expect(find.textContaining('已载入 1 条记录（部分待核对）'),
+    expect(find.textContaining('已载入 1 条记录（部分来源未核实）'),
         findsOneWidget);
     retry.complete(CalendarMonthData(month: month, records: records));
     await tester.pumpAndSettle();
