@@ -18,7 +18,13 @@ import '../ui/fx.dart';
 import '../widgets/system_tag_picker.dart';
 
 class PomodoroScreen extends StatefulWidget {
-  const PomodoroScreen({super.key, this.sessionRepository});
+  const PomodoroScreen({super.key, this.sessionRepository,
+    this.initialTask, this.initialTaskGeneration});
+
+  /// A detail-page request selects a verified task, never starts a second
+  /// session or changes the association of an existing active session.
+  final Task? initialTask;
+  final int? initialTaskGeneration;
 
   /// Allows exercising restore/start logic without opening a real database.
   final SessionRepository? sessionRepository;
@@ -42,6 +48,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   bool _soundEnabled = true;
   int? _linkedTaskId;
   List<Task> _todayTasks = const [];
+  Task? _detailTask;
+  bool _detailSelectionApplied = false;
 
   Timer? _timer;
   int _remainingSeconds = 25 * 60;
@@ -115,6 +123,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       _confirmedNaturalWorkRounds = null;
       _todayTasks = const [];
       _linkedTaskId = null;
+      _detailTask = null;
+      _detailSelectionApplied = true;
     });
   }
 
@@ -165,11 +175,15 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     try {
       final requestedScope = await _cycleStorageKey();
       final tasks = await DataService().getTodayTasks();
+      final extra = _detailTask;
       final currentScope = await _cycleStorageKey();
       if (!mounted || revision != _taskRevision ||
           generation != DataModeManager().generation || requestedScope != currentScope) return;
       setState(() {
         _todayTasks = tasks.where((task) => !task.isCompleted).toList();
+        if (extra != null && !_todayTasks.any((task) => task.id == extra.id)) {
+          _todayTasks.add(extra);
+        }
         // An active session may be linked to a task no longer in today's
         // open list. Its persisted task ID must survive this async refresh.
         if (!_activeSession && _linkedTaskId != null &&
@@ -266,6 +280,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     try {
       await _restoreActiveSession();
       if (mounted && !_sessionStatusUnknown) {
+        await _selectInitialTask();
         await Future.wait([_loadTodayStats(), _loadTodayTasks()]);
       }
     } finally {
@@ -358,12 +373,49 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       if (mounted) _message('专注偏好读取失败，已使用默认设置');
     } finally {
       if (mounted) await _restoreActiveSession();
-      if (mounted && !_sessionStatusUnknown && !_todayStatsKnown) {
-        await _loadTodayStats();
+      if (mounted && !_sessionStatusUnknown) {
+        await _selectInitialTask();
+        if (!_todayStatsKnown) await _loadTodayStats();
       }
       if (mounted) {
         setState(() => _restoringSession = false);
         _completeExpiredRoundOnReturn();
+      }
+    }
+  }
+
+  Future<void> _selectInitialTask() async {
+    final requested = widget.initialTask;
+    if (requested == null || _detailSelectionApplied || _activeSession ||
+        widget.initialTaskGeneration != DataModeManager().generation) return;
+    _detailSelectionApplied = true;
+    final generation = DataModeManager().generation;
+    try {
+      await _requireSessionScope();
+      final tasks = await DataService().getTasksByListId(requested.listId);
+      await _requireSessionScope();
+      if (!mounted || generation != DataModeManager().generation || _activeSession) return;
+      final matches = tasks.where((task) =>
+          task.id == requested.id && !task.isCompleted && task.id > 0).toList();
+      if (matches.length != 1) {
+        _message('任务已完成或不可用，请重新选择关联任务');
+        return;
+      }
+      // Invalidate a previously launched Today read before adding a future
+      // scheduled child to the same existing picker.
+      ++_taskRevision;
+      setState(() {
+        _detailTask = matches.single;
+        _todayTasks = [
+          ..._todayTasks.where((task) => task.id != requested.id),
+          matches.single,
+        ];
+        _linkedTaskId = matches.single.id;
+      });
+      await _loadTodayTasks();
+    } catch (_) {
+      if (mounted && generation == DataModeManager().generation) {
+        _message('关联任务未确认，请重新选择');
       }
     }
   }
@@ -896,6 +948,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                   value: linkedTaskId ?? 0,
                   options: [
                     const FxSelectOption(value: 0, label: '不关联'),
+                    if (linkedTaskId != null &&
+                        !_todayTasks.any((task) => task.id == linkedTaskId))
+                      FxSelectOption(value: linkedTaskId!, label: '原关联任务'),
                     ..._todayTasks.map(
                       (task) =>
                           FxSelectOption(value: task.id, label: task.title),
