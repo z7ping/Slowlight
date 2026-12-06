@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -107,17 +108,16 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 		(input.Kind != "task" && input.Kind != "habit") || len(input.Body) > maxRecordWriteBytes {
 		return result, errRecordInput
 	}
-	// Hash canonical JSON without persisting user content. Changed payloads
-	// conflict until the explicit update/CAS implementation is available.
+	// Hash compacted request bytes (including key order) without persisting
+	// user content. Preserve exact integer precision and reject changed requests
+	// conservatively until explicit update/CAS is implemented.
 	var object map[string]json.RawMessage
 	if err := decodeRecordObject(input.Body, &object); err != nil || object == nil { return result, errRecordInput }
-	var canonical interface{}
-	if err := json.Unmarshal(input.Body, &canonical); err != nil { return result, errRecordInput }
-	encoded, err := json.Marshal(canonical)
-	if err != nil { return result, errRecordInput }
-	digest := sha256.Sum256(encoded)
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, input.Body); err != nil { return result, errRecordInput }
+	digest := sha256.Sum256(compact.Bytes())
 	hash := hex.EncodeToString(digest[:])
-	err = recordTransaction(db, userID, func(tx *gorm.DB, _ *time.Location) error {
+	err := recordTransaction(db, userID, func(tx *gorm.DB, _ *time.Location) error {
 		if guard != nil { if err := guard(tx); err != nil { return err } }
 		source, err := readExternalRecordSource(tx, userID, sourceID)
 		if err != nil { return err }
