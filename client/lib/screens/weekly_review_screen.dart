@@ -1090,7 +1090,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
           const SizedBox(height: 10),
           if (!hasData)
             Text(
-              '数据积累中，下周会有可对比记录。',
+              '暂无上周对比数据',
               style: SlowlightTypography.secondary(
                 context,
               ).copyWith(color: theme.colorScheme.onSurfaceVariant),
