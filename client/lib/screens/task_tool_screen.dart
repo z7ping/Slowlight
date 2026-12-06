@@ -56,6 +56,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   int? _revealedTaskId;
   final Set<int> _pendingTaskIds = <int>{};
   final Set<int> _expandedTaskIds = <int>{};
+  Map<int, String> _taskNames = const {};
   final ScrollController _mobileScrollController = ScrollController();
   final Map<int, double> _mobileFilterOffsets = {};
   DataService get _dataService => widget.dataService ?? DataService();
@@ -134,6 +135,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
           ..._today.where((task) => task.isCompleted),
         ];
         _all = values[1] as List<Task>;
+        _taskNames = {for (final task in _all) task.id: task.title};
         _completed = values[2] as List<Task>;
         if (combinedLoader) {
           _lists = values[3] as List<TodoList>;
@@ -1097,12 +1099,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     );
   }
 
-  String? _parentName(int id) {
-    for (final parent in _all) {
-      if (parent.id == id) return parent.title;
-    }
-    return null;
-  }
+  String? _parentName(int id) => _taskNames[id];
 
   Widget _taskRow(
     Task task, {

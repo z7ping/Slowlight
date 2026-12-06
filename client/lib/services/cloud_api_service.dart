@@ -486,6 +486,7 @@ class CloudApiService implements ApiDataSource {
     if (task.id <= 0 || (target != null && target <= 0)) {
       throw StateError('请先同步任务身份，再转换父子关系');
     }
+    var queued = false;
     await _writeThroughVoid(() async {
       final current = await TaskApi.getTask(task.id, expectedAccountId: account);
       if (!current.hasHierarchyRelation || current.parentTaskId != task.parentTaskId) {
@@ -496,7 +497,12 @@ class CloudApiService implements ApiDataSource {
           expectedAccountId: account, beforeSend: () async {});
       if (result.id != task.id || !result.hasHierarchyRelation ||
           result.parentTaskId != target) throw StateError('父关系回执未确认');
-    }, () => _cache.stageParentRelation(task.id, target, task.parentTaskId));
+    }, () async {
+      await _cache.stageParentRelation(task.id, target, task.parentTaskId);
+      queued = true;
+      _refreshCacheSoon();
+    });
+    if (queued) throw const TaskHierarchyPending();
   }
 
   Future<void> reorderChildren(Task parent, List<Task> expected, List<int> ordered) async {
@@ -505,6 +511,7 @@ class CloudApiService implements ApiDataSource {
       throw StateError('请先同步任务身份，再调整整组顺序');
     }
     final ranks = {for (final t in expected) t.id: t.sortOrder};
+    var queued = false;
     await _writeThroughVoid(() async {
       final current = await TaskApi.getTask(parent.id, expectedAccountId: account);
       if (!current.hasHierarchyRelation || current.parentTaskId != null) {
@@ -516,7 +523,12 @@ class CloudApiService implements ApiDataSource {
           !List.generate(ordered.length, (i) => result[ordered[i]] == i).every((v) => v)) {
         throw StateError('整组排序回执未确认');
       }
-    }, () => _cache.reorderChildren(parent.id, ordered, expected: ranks));
+    }, () async {
+      await _cache.reorderChildren(parent.id, ordered, expected: ranks);
+      queued = true;
+      _refreshCacheSoon();
+    });
+    if (queued) throw const TaskHierarchyPending();
   }
 
   // Legacy checklist API remains available for compatible clients.

@@ -324,11 +324,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   List<Task>? _parentChoices;
   bool _hierarchyBusy = false;
   bool _hierarchyFailed = false;
+  bool _hierarchyPending = false;
   Task? _nestedTask;
   final _nestedKey = GlobalKey<TaskDetailSheetState>();
   bool get _hierarchyAvailable => !widget.isCreating && widget.task.hasHierarchyRelation;
   bool get _hierarchyWritable => !_saving && !_hierarchyBusy &&
-      !_writeResultUnknown && !widget.writeBlocked;
+      !_hierarchyPending && !_writeResultUnknown && !widget.writeBlocked;
 
 
   @override
@@ -503,7 +504,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _mobileToggleCompleted() async {
-    if (_saving || _hierarchyBusy || widget.writeBlocked ||
+    if (_saving || _hierarchyBusy || _hierarchyPending || widget.writeBlocked ||
         _writeResultUnknown || widget.isCreating) return;
     if (_mobileDirty || _childTitle.text.trim().isNotEmpty) {
       FxNotice.showContent(context, const Text('请先保存修改，再更改任务状态'));
@@ -1539,6 +1540,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   ),
                 ),
               ),
+              if (_hierarchyPending)
+                const FxChip(label: '待同步'),
               if (widget.task.isCompleted)
                 FxChip(
                   label: '已完成',
@@ -1552,7 +1555,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                 const SizedBox(width: 4),
                 FxMenu<String>(
                   tooltip: '更多操作',
-                  enabled: !widget.writeBlocked && !_saving && !_hierarchyBusy && !_writeResultUnknown,
+                  enabled: _hierarchyWritable,
                   child: const SizedBox(
                     width: 44,
                     height: 44,
@@ -2026,6 +2029,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       widget.onChanged();
       if (close && mounted) _close();
       else if (clearDraft && mounted) _childFocus.requestFocus();
+    } on TaskHierarchyPending {
+      if (!mounted) return;
+      setState(() { _hierarchyBusy = false; _hierarchyPending = true; });
+      FxNotice.showContent(context, const Text('已保存待同步，云端结果尚未确认'));
+      widget.onChanged();
     } catch (_) {
       if (!mounted) return;
       setState(() { _hierarchyBusy = false; _hierarchyFailed = true; _writeResultUnknown = true; });
@@ -2037,7 +2045,15 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     final title = _childTitle.text.trim();
     if (title.isEmpty) return;
     await _mutateHierarchy(() async {
-      await _hierarchyRepo.createChild(widget.task, title);
+      final child = await _hierarchyRepo.createChild(widget.task, title);
+      if (child.syncStatus != 'synced' || child.id < 0) {
+        if (!mounted) return;
+        setState(() {
+          _children = [...?_children, child];
+          _childTitle.clear();
+        });
+        throw const TaskHierarchyPending();
+      }
     }, clearDraft: true);
   }
 
@@ -2075,7 +2091,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               : '${children.where((t) => t.isCompleted).length}/${children.length}',
               style: textStyle),
           if (children != null && children.length > 1)
-            FxIconButton(icon: _sortingChildren ? LucideIcons.check : LucideIcons.arrowUpDown,
+            FxIconButton(icon: _sortingChildren ? LucideIcons.check : LucideIcons.chevronUp,
               tooltip: _sortingChildren ? '完成排序' : '调整顺序',
               onPressed: writable ? () => setState(() => _sortingChildren = !_sortingChildren) : null),
           FxIconButton(icon: children == null ? LucideIcons.chevronDown : LucideIcons.chevronUp,
@@ -2156,7 +2172,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         _ => child.priority,
       },
       if (child.isCompleted && child.completedAt != null) '已完成 ${_dateLabel(child.completedAt!)}',
-      if (child.syncStatus != 'synced') '待同步',
+      if (child.syncStatus == 'conflict') '同步冲突'
+      else if (child.syncStatus != 'synced') '待同步',
     ];
     return ConstrainedBox(
       key: ValueKey('task.child.${child.id}'),
@@ -2226,6 +2243,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _save() async {
+    if (_hierarchyPending) {
+      FxNotice.showContent(context, const Text('父子关系尚未同步，请关闭后核对'));
+      return;
+    }
     if (_hierarchyBusy || _childTitle.text.trim().isNotEmpty) {
       FxNotice.showContent(context, const Text('请先完成子任务操作或清空输入'));
       return;
@@ -2323,7 +2344,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _delete() async {
-    if (widget.writeBlocked || _saving || _hierarchyBusy || _writeResultUnknown || widget.isCreating) return;
+    if (widget.writeBlocked || _saving || _hierarchyBusy || _hierarchyPending || _writeResultUnknown || widget.isCreating) return;
     final confirmed = await FxDialog.confirm(
       context: context,
       title: '删除任务',
