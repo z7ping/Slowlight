@@ -22,8 +22,8 @@ type TaskHandler struct {
 	hierarchyEnabled bool
 }
 
-func NewTaskHandler(db *gorm.DB) *TaskHandler {
-	return &TaskHandler{DB: db}
+func NewTaskHandler(db *gorm.DB, hierarchy ...bool) *TaskHandler {
+	return &TaskHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]}
 }
 
 // fillSubtaskProgress 为任务列表填充子任务进度

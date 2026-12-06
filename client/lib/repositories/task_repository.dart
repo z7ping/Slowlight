@@ -1,4 +1,5 @@
 import '../models/task.dart';
+import 'local_task_repository.dart';
 import '../models/subtask.dart';
 import '../services/cloud_api_service.dart';
 import '../services/data_mode_manager.dart';
@@ -16,6 +17,40 @@ class TaskRepository {
 
   ApiDataSource get _dataSource => _fixedDataSource ??
       (DataModeManager().isLocal ? LocalApiService() : CloudApiService());
+
+  // The editor only enables these operations for a Task that advertises
+  // the relation protocol. Never bypass an injected test data source.
+  void _requireHierarchy(Task task) {
+    if (_fixedDataSource != null || !task.hasHierarchyRelation) {
+      throw StateError('当前数据源尚未启用父子任务');
+    }
+  }
+
+  Future<List<Task>> getChildren(Task parent) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().getChildren(parent.id)
+        : CloudApiService().getChildren(parent);
+  }
+  Future<Task> createChild(Task parent, String title) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().create(listId: parent.listId, title: title,
+            parentTaskId: parent.id)
+        : CloudApiService().createChild(parent, title);
+  }
+  Future<void> setParent(Task task, int? target) {
+    _requireHierarchy(task);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().setParent(task.id, target, task.parentTaskId)
+        : CloudApiService().setParent(task, target);
+  }
+  Future<void> reorderChildren(Task parent, List<Task> expected, List<int> ordered) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().reorderChildren(parent.id, expected, ordered)
+        : CloudApiService().reorderChildren(parent, expected, ordered);
+  }
 
   Future<List<Task>> getAll() => _dataSource.getAllTasks();
   Future<List<Task>> getTasksByListId(int listId) => _dataSource.getTasks(listId);
