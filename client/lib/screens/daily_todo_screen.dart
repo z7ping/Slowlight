@@ -14,6 +14,14 @@ import '../ui/fx.dart';
 
 part 'daily_todo_screen_sections.dart';
 
+/// An absent or malformed counter is not a confirmed zero.
+Map<String, int>? confirmedDailyTodoCounts(Object? raw) {
+  if (raw is! Map) return null;
+  const keys = ['Confirmed', 'Rejected', 'Unknown', 'Unchanged', 'Skipped'];
+  if (keys.any((key) => raw[key] is! int || (raw[key] as int) < 0)) return null;
+  return {for (final key in keys) key: raw[key] as int};
+}
+
 class DailyTodoScreen extends StatefulWidget {
   final FeishuIntegrationRepository repository;
   final Future<int?> Function()? accountId;
@@ -218,7 +226,8 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (_current(epoch)) {
         setState(() {
           _error = '$error';
-          if (write && (error is! DailyTodoRequestRejected || (error.result?['Unknown'] as int? ?? 0) > 0)) {
+          if (write && (error is! DailyTodoRequestRejected ||
+              (confirmedDailyTodoCounts(error.result)?['Unknown'] ?? 1) > 0)) {
             _writeUncertain = true;
             _error = '操作结果未确认。请刷新工作区并核对同步记录，勿重复提交。\n$error';
           }
@@ -510,17 +519,21 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           ..._requestContext(), 'digest': approval, 'options': _options(),
           'attempt_ids': _retryIds, 'confirmed': true,
         });
-        final result = todoMap(data['result']);
+        final result = confirmedDailyTodoCounts(data['result']);
+        if (result == null || result['Unknown'] != 0 || result['Rejected'] != 0) {
+          throw StateError('执行回执未完整确认');
+        }
         setState(() {
           _writeUncertain = false;
-          _notice = '已确认 ${result['Confirmed'] ?? 0} 行 · 无变更 ${result['Unchanged'] ?? 0} · 跳过 ${result['Skipped'] ?? 0}';
+          _notice = '已确认 ${result['Confirmed']} 行 · 无变更 ${result['Unchanged']} · 跳过 ${result['Skipped']}';
         });
       } on DailyTodoRequestRejected catch (error) {
         if (!mounted || _blocked) return;
-        final result = error.result;
+        final result = confirmedDailyTodoCounts(error.result);
         setState(() {
-          _writeUncertain = result == null || (result['Unknown'] as int? ?? 0) > 0;
-          _error = '${error.message}\n已确认 ${result?['Confirmed'] ?? 0} · 失败 ${result?['Rejected'] ?? 0} · 未确认 ${result?['Unknown'] ?? 0}';
+          _writeUncertain = result == null || result['Unknown']! > 0;
+          _error = result == null ? '${error.message}\n执行回执未确认，请核对同步记录' :
+              '${error.message}\n已确认 ${result['Confirmed']} · 失败 ${result['Rejected']} · 未确认 ${result['Unknown']}';
         });
       }
       if (_blocked || !mounted) return;
@@ -542,8 +555,10 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       if (confirmed != true || !mounted || _busy || _blocked) return;
     }
     await _perform(() async {
-      await _request('auto', body: {..._requestContext(), 'enabled': enabled});
+      final result = await _request('auto', body: {..._requestContext(), 'enabled': enabled});
+      if (result['enabled'] != enabled) throw StateError('自动同步回执未确认');
       await _refreshWorkspace();
+      if (_target['auto_enabled'] != enabled) throw StateError('自动同步状态未确认');
       setState(() => _notice = enabled ? '自动同步已开启' : '自动同步已关闭，原行及绑定保留');
     }, write: true);
   }
@@ -555,11 +570,16 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
         'target_id': '$_targetId',
         if (more && _nextRecord > 0) 'before_id': '$_nextRecord',
       });
+      final next = data['next'], unresolved = data['unresolved'];
+      if (data['items'] is! List || next is! int || next < 0 ||
+          unresolved is! int || unresolved < 0) {
+        throw StateError('同步记录回执未确认');
+      }
       setState(() {
         final rows = todoList(data['items']);
         _records = more ? [..._records, ...rows] : rows;
-        _nextRecord = data['next'] as int? ?? 0;
-        _unresolved = data['unresolved'] as int?;
+        _nextRecord = next;
+        _unresolved = unresolved;
         _recordsLoaded = true;
         _recordError = null;
         _writeUncertain = _targetBusy || (_unresolved ?? 1) > 0;
