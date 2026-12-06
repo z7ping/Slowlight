@@ -23,6 +23,22 @@ void main() {
       await disposeFxTestHost(tester);
     });
 
+    testWidgets('配置说明默认隐藏，点击信息图标后展示', (tester) async {
+      await tester.pumpWidget(buildFxTestHost(home: const FeishuScreen()));
+      await tester.pump(const Duration(seconds: 3));
+
+      final help = find.byKey(const ValueKey('feishu.configuration.help'));
+      expect(help, findsOneWidget);
+      expect(find.text('飞书配置说明'), findsNothing);
+      await tester.ensureVisible(help);
+      await tester.tap(help);
+      await tester.pumpAndSettle();
+      expect(find.text('飞书配置说明'), findsWidgets);
+      expect(find.textContaining('在飞书开放平台创建企业自建应用'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+
     for (final width in [320.0, 360.0, 393.0]) {
       testWidgets('飞书概况 ${width}dp + 130% 字体自适应不溢出', (tester) async {
         tester.view.physicalSize = Size(width, 820);

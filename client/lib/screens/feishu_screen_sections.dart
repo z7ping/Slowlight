@@ -251,9 +251,14 @@ extension _FeishuScreenSections on _FeishuScreenState {
     );
   }
 
-  Widget _configurationHeader() => const FxSectionHeader(
+  Widget _configurationHeader() => FxSectionHeader(
     title: '连接配置',
-    trailing: '密钥保存在当前数据模式对应的安全存储中',
+    trailingWidget: FxIconButton(
+      key: const ValueKey('feishu.configuration.help'),
+      icon: LucideIcons.info,
+      tooltip: '飞书配置说明',
+      onPressed: _showConfigurationHelp,
+    ),
   );
 
   Widget _buildConfigurationColumn({bool showHeader = true}) {
@@ -370,7 +375,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
           ),
         ),
         const SizedBox(height: SlowlightSpacing.xl),
-        const FxSectionHeader(title: '标准数据模板', trailing: '仅用于标准数据表'),
+        const FxSectionHeader(title: '标准数据模板'),
         const SizedBox(height: SlowlightSpacing.xs),
         _card(
           child: Column(
@@ -394,13 +399,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                   ),
                 ],
               ),
-              const SizedBox(height: SlowlightSpacing.xs),
-              Text(
-                '任务、子任务、清单、习惯、习惯记录、专注、休息记录和标签。创建后会自动填入表格链接。',
-                style: SlowlightTypography.caption(context).copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
+
               const SizedBox(height: SlowlightSpacing.md),
               Wrap(
                 spacing: SlowlightSpacing.xs,
@@ -441,8 +440,6 @@ extension _FeishuScreenSections on _FeishuScreenState {
             ],
           ),
         ),
-        const SizedBox(height: SlowlightSpacing.xl),
-        _buildGuide(),
       ],
     );
   }
@@ -640,85 +637,23 @@ extension _FeishuScreenSections on _FeishuScreenState {
     );
   }
 
-  Widget _buildGuide() {
-    final theme = Theme.of(context);
-    const steps = [
-      '在飞书开放平台创建企业自建应用',
-      '开通多维表格读写权限，并将应用加入表格协作者',
-      '填写应用标识和密钥，创建模板或绑定已有表格',
-      '按数据类型同步；首次操作建议先检查目标表格',
-    ];
-    if (!_guideExpanded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const FxSectionHeader(title: '连接步骤'),
-          FxButton(
-            label: '查看配置步骤',
-            variant: FxButtonVariant.outline,
-            onPressed: () => setState(() => _guideExpanded = true),
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FxSectionHeader(title: '连接步骤',
-          trailingWidget: FxButton(
-            label: '收起步骤',
-            variant: FxButtonVariant.ghost,
-            onPressed: () => setState(() => _guideExpanded = false),
-          ),
+  Future<void> _showConfigurationHelp() async {
+    await FxDialog.show<void>(
+      context: context,
+      title: '飞书配置说明',
+      child: const SingleChildScrollView(
+        child: Text(
+          '1. 在飞书开放平台创建企业自建应用。\n'
+          '2. 开通多维表格读写权限，并将应用加入表格协作者。\n'
+          '3. 保存应用标识和密钥，创建或绑定数据表。\n'
+          '4. 首次同步前检查目标表格。\n\n'
+          '密钥保存在当前数据模式对应的安全存储中。'
+          '创建标准数据模板后会自动填入表格链接；每日 TODO 使用独立映射。',
         ),
-        const SizedBox(height: SlowlightSpacing.xs),
-        _card(
-          color: theme.colorScheme.primaryContainer.withValues(alpha: .22),
-          border: Border.all(
-            color: theme.colorScheme.primary.withValues(alpha: .12),
-          ),
-          child: Column(
-            children: List.generate(
-              steps.length,
-              (index) => Padding(
-                padding: EdgeInsets.only(
-                  bottom: index == steps.length - 1 ? 0 : SlowlightSpacing.md,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '${index + 1}',
-                        style: SlowlightTypography.caption(context).copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: SlowlightSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        steps[index],
-                        style: SlowlightTypography.caption(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
+
 }
 
 class _FeishuActionTile extends StatelessWidget {
