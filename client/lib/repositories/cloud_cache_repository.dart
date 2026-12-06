@@ -832,6 +832,9 @@ class CloudCacheRepository {
     return Task(
       id: _publicId(row),
       listId: publicListId ?? 0,
+      parentTaskId:
+          await _publicForeignId(db, 'tasks', row['parent_task_id'] as int?),
+      sortOrder: row['sort_order'] as int? ?? 0,
       title: row['title'] as String? ?? '',
       description: row['description'] as String?,
       priority: row['priority'] as String? ?? 'none',
