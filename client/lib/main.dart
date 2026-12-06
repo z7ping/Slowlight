@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:window_manager/window_manager.dart';
 import 'brand.dart';
+import 'db/database_path.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/auth_service.dart';
@@ -41,6 +42,9 @@ Future<void> main() async {
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
+    // 固定数据库目录为 exe 所在目录：explorer.exe 等启动方式会把 cwd 带偏，
+    // 默认相对路径会指向无权限的系统目录，导致本地库打不开。
+    await configureDesktopDatabasePath();
   }
 
   await initializeDateFormatting('zh_CN');
