@@ -102,7 +102,9 @@ class FxInput extends StatelessWidget {
       readOnly: readOnly,
       autofocus: autofocus,
       focusNode: focusNode,
-      style: style ?? SlowlightTypography.control(context),
+      style: style ?? SlowlightTypography.control(context).copyWith(
+        color: theme.colorScheme.onSurface,
+      ),
       inputFormatters: inputFormatters,
       placeholder: placeholder == null || placeholder!.trim().isEmpty
           ? null : Text(placeholder!),

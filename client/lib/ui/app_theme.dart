@@ -57,7 +57,7 @@ class ThemePalette {
 const _surfaceBg = Color(0xFFFAFAFA);
 const _surfaceCard = Color(0xFFFFFFFF);
 const _surfaceText = Color(0xFF18181B);
-const _surfaceText2 = Color(0xFF71717A);
+const _surfaceText2 = Color(0xFF52525B);
 const _surfaceBorder = Color(0xFFE4E4E7);
 const _surfaceDivider = Color(0xFFF4F4F5);
 const _darkBg = Color(0xFF09090B);
@@ -203,6 +203,22 @@ class AppTheme {
   static Color get warmGray400 => _active.textSecondary.withValues(alpha: 0.65);
   static Color get warmGray500 => _active.textSecondary;
   static Color get warmBorder => _active.border;
+
+  /// Navigation text has a stronger hierarchy than explanatory text.
+  static Color navigationText(Brightness brightness) =>
+      brightness == Brightness.dark
+          ? const Color(0xFFD4D4D8)
+          : const Color(0xFF3F3F46);
+
+  static Color navigationGroup(Brightness brightness) =>
+      brightness == Brightness.dark
+          ? const Color(0xFFA1A1AA)
+          : const Color(0xFF71717A);
+
+  static Color navigationSelectedBackground(Brightness brightness) =>
+      brightness == Brightness.dark
+          ? const Color(0xFF27272A)
+          : const Color(0xFFE4E4E7);
 
   static Color textColor(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
