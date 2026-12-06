@@ -42,6 +42,17 @@ void main() {
     expect(fxSheetSurfaceFinder(), findsOneWidget);
     expect(fxDialogSurfaceFinder(), findsOneWidget);
     expect(find.text('添加习惯'), findsOneWidget);
+    final help = find.byKey(const ValueKey('habit-editor-record-help'));
+    expect(help, findsOneWidget);
+    expect(tester.getSize(help).height, greaterThanOrEqualTo(44));
+    expect(find.text('习惯记录说明'), findsNothing);
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.text('习惯记录说明'), findsOneWidget);
+    expect(find.textContaining('计数型始终填写实际次数'), findsOneWidget);
+    Navigator.of(tester.element(find.text('习惯记录说明'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('习惯记录说明'), findsNothing);
     expect(find.text('创建习惯'), findsOneWidget);
     final footer = find.byKey(const ValueKey('habit-editor-mobile-footer'));
     expect(footer, findsOneWidget);
