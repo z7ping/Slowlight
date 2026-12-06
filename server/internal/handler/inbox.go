@@ -14,10 +14,11 @@ import (
 
 type InboxHandler struct {
 	DB *gorm.DB
+	hierarchyEnabled bool
 }
 
-func NewInboxHandler(db *gorm.DB) *InboxHandler {
-	return &InboxHandler{DB: db}
+func NewInboxHandler(db *gorm.DB, hierarchy ...bool) *InboxHandler {
+	return &InboxHandler{DB: db, hierarchyEnabled: len(hierarchy) > 0 && hierarchy[0]}
 }
 
 // getOrCreateInbox 获取或创建用户的收集箱列表
@@ -84,12 +85,15 @@ func (h *InboxHandler) GetInbox(c *gin.Context) {
 		Find(&tasks)
 
 	// 填充子任务进度
-	taskHandler := &TaskHandler{DB: h.DB}
-	taskHandler.FillSubtaskProgress(tasks)
+	taskHandler := NewTaskHandler(h.DB, h.hierarchyEnabled)
+	if err := taskHandler.fillSubtaskProgress(tasks); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"inbox": inbox,
-		"tasks": tasks,
+		"tasks": taskHandler.taskListResponse(tasks),
 	})
 }
 
@@ -172,14 +176,25 @@ func (h *InboxHandler) MoveTo(c *gin.Context) {
 		return
 	}
 
-	task.ListID = req.ListID
-	if err := h.DB.Save(&task).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+	if h.hierarchyEnabled {
+		err := withTaskHierarchyTx(h.DB, userID, func(tx *gorm.DB) error {
+			current, err := loadHierarchyTask(tx, userID, task.ID)
+			if err != nil { return err }
+			if current.ListID != inbox.ID { return errTaskHierarchyConflict }
+			task, err = updateHierarchyTask(tx, userID, task.ID,
+				map[string]interface{}{"list_id": req.ListID}, false, nil, nil)
+			return err
+		})
+		if err != nil { writeHierarchyError(c, err); return }
+	} else {
+		task.ListID = req.ListID
+		if err := h.DB.Save(&task).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
 	}
-
 	task.List = targetList
-	c.JSON(http.StatusOK, task)
+	NewTaskHandler(h.DB, h.hierarchyEnabled).writeTaskJSON(c, http.StatusOK, task)
 }
 
 // GetCount 获取收集箱任务数量（用于角标显示）

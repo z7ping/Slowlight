@@ -250,16 +250,19 @@ func (h *TaskHandler) writeTaskJSON(c *gin.Context, status int, task model.Task)
 	c.JSON(status, task)
 }
 
-func (h *TaskHandler) writeTaskListJSON(c *gin.Context, tasks []model.Task) {
+func (h *TaskHandler) taskListResponse(tasks []model.Task) interface{} {
 	if h.hierarchyEnabled {
 		rows := make([]taskHierarchyResponse, 0, len(tasks))
 		for _, task := range tasks {
 			rows = append(rows, taskHierarchyResponse{Task: task, ParentTaskID: task.ParentTaskID})
 		}
-		c.JSON(http.StatusOK, rows)
-		return
+		return rows
 	}
-	c.JSON(http.StatusOK, tasks)
+	return tasks
+}
+
+func (h *TaskHandler) writeTaskListJSON(c *gin.Context, tasks []model.Task) {
+	c.JSON(http.StatusOK, h.taskListResponse(tasks))
 }
 
 func loadLegacyHierarchyChild(tx *gorm.DB, userID, parentID, alias uint) (model.Task, error) {
