@@ -191,6 +191,25 @@ class SyncIncrementalPull {
       return;
     }
 
+    if (table == 'tasks' && await _hasColumn(db, 'tasks', 'parent_task_id')) {
+      // A confirmed parent tombstone must not leave live children pointing to
+      // a deleted task. Pending child writes require explicit reconciliation.
+      final children = await db.query('tasks',
+          where: 'parent_task_id = ? AND deleted_at IS NULL',
+          whereArgs: [localId]);
+      for (final child in children) {
+        final pending = await db.query('sync_intents',
+            columns: ['entity_local_id'],
+            where: "entity_type = 'tasks' AND entity_local_id = ?",
+            whereArgs: [child['id']], limit: 1);
+        if (child['sync_status'] != 'synced' || pending.isNotEmpty) {
+          throw StateError('父任务已删除，子任务存在待确认修改');
+        }
+        await db.update('tasks', {'parent_task_id': null},
+            where: 'id = ? AND parent_task_id = ?',
+            whereArgs: [child['id'], localId]);
+      }
+    }
     switch (table) {
       case 'tasks':
       case 'lists':
