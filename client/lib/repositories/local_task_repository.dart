@@ -400,8 +400,9 @@ class LocalTaskRepository {
 
   Future<int> _nextLegacyId(DatabaseExecutor db) async {
     return (Sqflite.firstIntValue(await db.rawQuery(
-        'SELECT MAX(id) FROM (SELECT id FROM subtasks UNION ALL '
-        'SELECT legacy_subtask_id AS id FROM tasks WHERE legacy_subtask_id IS NOT NULL)'))
+        "SELECT MAX(id) FROM (SELECT id FROM subtasks UNION ALL "
+        "SELECT legacy_subtask_id AS id FROM tasks WHERE legacy_subtask_id IS NOT NULL UNION ALL "
+        "SELECT seq AS id FROM sqlite_sequence WHERE name = 'subtasks')"))
         ?? 0) + 1;
   }
 

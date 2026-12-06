@@ -388,12 +388,32 @@ class CloudCacheRepository {
     return taskByLocalId(db, localId);
   });
 
-  Future<void> reorderChildren(int parentPublicId, List<int> orderedPublicIds) =>
+  Future<void> stageParentRelation(int publicId, int? targetPublicId, int? expectedPublicId) =>
+      SyncService().writeCache<void>((db, _) async {
+    final row = await _rowByPublicId(db, 'tasks', publicId);
+    final current = await _publicForeignId(db, 'tasks', row['parent_task_id'] as int?);
+    if (current != expectedPublicId) throw StateError('本地父关系已变化');
+    final target = targetPublicId == null ? null : await _localId(db, 'tasks', targetPublicId);
+    await CloudTaskHierarchyIntent.stage(db, row['id'] as int, target);
+  });
+
+  Future<void> reorderChildren(int parentPublicId, List<int> orderedPublicIds,
+      {Map<int, int>? expected}) =>
       SyncService().writeCache<void>((db, _) async {
     final parent = await _localId(db, 'tasks', parentPublicId);
     final ordered = <int>[];
     for (final id in orderedPublicIds) {
       ordered.add(await _localId(db, 'tasks', id));
+    }
+    if (expected != null) {
+      for (final id in orderedPublicIds) {
+        final row = await _rowByPublicId(db, 'tasks', id);
+        if (row['parent_task_id'] != parent ||
+            expected[id] != (row['sort_order'] as int? ?? 0)) {
+          throw StateError('本地排序快照已变化');
+        }
+      }
+      if (expected.length != ordered.length) throw StateError('排序范围已变化');
     }
     await CloudTaskHierarchyIntent.stageReorder(db, parent, ordered);
   });
@@ -868,9 +888,16 @@ class CloudCacheRepository {
         createdAt: _instant(tag['created_at']) ?? DateTime.now(),
       ));
     }
+    final progress = (await db.rawQuery(
+        'SELECT COUNT(*) AS total, COALESCE(SUM(is_completed), 0) AS done '
+        'FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL', [localId])).single;
+    final total = progress['total'] as int;
     return Task(
       id: _publicId(row),
       listId: publicListId ?? 0,
+      hasHierarchyRelation: row['parent_task_id'] != null || total > 0,
+      subtaskCount: total,
+      completedSubtask: progress['done'] as int,
       parentTaskId:
           await _publicForeignId(db, 'tasks', row['parent_task_id'] as int?),
       sortOrder: row['sort_order'] as int? ?? 0,

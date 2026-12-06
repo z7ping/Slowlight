@@ -9,7 +9,6 @@ import '../models/todo_list.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../repositories/tag_repository.dart';
 import '../services/data_service.dart';
-import '../services/data_mode_manager.dart';
 import '../services/api/task_api.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
@@ -316,8 +315,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   bool _hierarchyFailed = false;
   Task? _nestedTask;
   final _nestedKey = GlobalKey<TaskDetailSheetState>();
-  bool get _hierarchyAvailable => !widget.isCreating &&
-      DataModeManager().isLocal && widget.task.hasHierarchyRelation;
+  bool get _hierarchyAvailable => !widget.isCreating && widget.task.hasHierarchyRelation;
   bool get _hierarchyWritable => !_saving && !_hierarchyBusy &&
       !_writeResultUnknown && !widget.writeBlocked;
 
@@ -1948,7 +1946,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     if (!_hierarchyAvailable || _hierarchyBusy || widget.task.parentTaskId != null) return;
     setState(() { _hierarchyBusy = true; _hierarchyFailed = false; });
     try {
-      final children = await DataService().taskRepository.getChildren(widget.task.id);
+      final children = await DataService().taskRepository.getChildren(widget.task);
       if (!mounted) return;
       setState(() => _children = children);
       widget.onChanged();
@@ -1977,7 +1975,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       if (!mounted) return;
       if (clearDraft) _childTitle.clear();
       if (!close && widget.task.parentTaskId == null) {
-        final children = await DataService().taskRepository.getChildren(widget.task.id);
+        final children = await DataService().taskRepository.getChildren(widget.task);
         if (!mounted) return;
         setState(() => _children = children);
       }
@@ -1987,8 +1985,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       if (close && mounted) _close();
     } catch (_) {
       if (!mounted) return;
-      setState(() { _hierarchyBusy = false; _hierarchyFailed = true; });
-      FxNotice.showContent(context, const Text('子任务操作未确认，请刷新核对'));
+      setState(() { _hierarchyBusy = false; _hierarchyFailed = true; _writeResultUnknown = true; });
+      FxNotice.showContent(context, const Text('子任务操作未确认，请关闭并刷新核对，避免重复提交'));
     }
   }
 
@@ -2029,7 +2027,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           FxButton(label: '转为普通任务', size: FxButtonSize.sm,
             variant: FxButtonVariant.ghost,
             onPressed: writable ? () => _mutateHierarchy(
-              () => repo.setParent(task.id, null, task.parentTaskId), close: true) : null),
+              () => repo.setParent(task, null), close: true) : null),
         ]),
       );
     }
@@ -2102,7 +2100,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           else
             for (final parent in _parentChoices!)
               FxInkWell(onTap: writable ? () => _mutateHierarchy(
-                  () => repo.setParent(task.id, parent.id, null), close: true) : null,
+                  () => repo.setParent(task, parent.id), close: true) : null,
                 child: Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.sm),
                     child: Text(parent.title, style: textStyle, maxLines: 1,
                         overflow: TextOverflow.ellipsis))),
@@ -2116,7 +2114,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     final ordered = children.map((t) => t.id).toList();
     ordered.insert(to, ordered.removeAt(from));
     await _mutateHierarchy(() => DataService().taskRepository.reorderChildren(
-        widget.task.id, children, ordered));
+        widget.task, children, ordered));
   }
 
   Future<void> _save() async {

@@ -18,22 +18,39 @@ class TaskRepository {
   ApiDataSource get _dataSource => _fixedDataSource ??
       (DataModeManager().isLocal ? LocalApiService() : CloudApiService());
 
-  // Hierarchy mutations currently use the authoritative Local Task store.
-  // Cloud remains gated until its migration and compatibility cutover.
-  LocalTaskRepository get _hierarchyLocal {
-    if (!DataModeManager().isLocal || _fixedDataSource != null) {
+  // The editor only enables these operations for a Task that advertises
+  // the relation protocol. Never bypass an injected test data source.
+  void _requireHierarchy(Task task) {
+    if (_fixedDataSource != null || !task.hasHierarchyRelation) {
       throw StateError('当前数据源尚未启用父子任务');
     }
-    return LocalTaskRepository();
   }
 
-  Future<List<Task>> getChildren(int id) => _hierarchyLocal.getChildren(id);
-  Future<Task> createChild(Task parent, String title) => _hierarchyLocal.create(
-      listId: parent.listId, title: title, parentTaskId: parent.id);
-  Future<void> setParent(int id, int? target, int? expected) =>
-      _hierarchyLocal.setParent(id, target, expected);
-  Future<void> reorderChildren(int id, List<Task> expected, List<int> ordered) =>
-      _hierarchyLocal.reorderChildren(id, expected, ordered);
+  Future<List<Task>> getChildren(Task parent) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().getChildren(parent.id)
+        : CloudApiService().getChildren(parent);
+  }
+  Future<Task> createChild(Task parent, String title) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().create(listId: parent.listId, title: title,
+            parentTaskId: parent.id)
+        : CloudApiService().createChild(parent, title);
+  }
+  Future<void> setParent(Task task, int? target) {
+    _requireHierarchy(task);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().setParent(task.id, target, task.parentTaskId)
+        : CloudApiService().setParent(task, target);
+  }
+  Future<void> reorderChildren(Task parent, List<Task> expected, List<int> ordered) {
+    _requireHierarchy(parent);
+    return DataModeManager().isLocal
+        ? LocalTaskRepository().reorderChildren(parent.id, expected, ordered)
+        : CloudApiService().reorderChildren(parent, expected, ordered);
+  }
 
   Future<List<Task>> getAll() => _dataSource.getAllTasks();
   Future<List<Task>> getTasksByListId(int listId) => _dataSource.getTasks(listId);
