@@ -657,7 +657,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
     if (_loadFailed && !_hasLoaded) {
       return Center(
         child: FxEmptyState(

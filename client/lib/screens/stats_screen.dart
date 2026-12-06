@@ -66,9 +66,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final body = _snapshot != null
         ? _content(_snapshot!)
         : _loading
-            ? (SlowlightPlatformDensity.usesMobileTouchTargets
-                ? const FxSkeletonPage(kind: FxSkeletonPageKind.stats)
-                : const Center(child: FxCircularProgress()))
+            ? const FxSkeletonPage(kind: FxSkeletonPageKind.stats)
             : _errorView();
     if (widget.embedded || !Navigator.of(context).canPop()) return body;
     return Scaffold(

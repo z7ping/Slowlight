@@ -636,7 +636,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: FxCircularProgress());
+    if (_loading) return const FxSkeletonPage(kind: FxSkeletonPageKind.review);
     if (_loadError != null) {
       return Center(
         child: Column(
