@@ -573,9 +573,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   @override
   Widget build(BuildContext context) {
     if (_controller.loading && !_hasLoadedHabits && _controller.habits.isEmpty) {
-      return SlowlightPlatformDensity.usesMobileTouchTargets
-          ? const FxSkeletonPage(kind: FxSkeletonPageKind.habits)
-          : const Center(child: FxCircularProgress());
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.habits);
     }
     final all = _controller.habits;
     final visible = all

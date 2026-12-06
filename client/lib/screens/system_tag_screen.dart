@@ -167,7 +167,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
   @override
   Widget build(BuildContext context) {
     if (_loading && !_hasLoaded) {
-      return const Center(child: FxCircularProgress());
+      return const FxSkeletonPage(kind: FxSkeletonPageKind.entities);
     }
     if (_error != null && !_hasLoaded) return _errorView();
 
