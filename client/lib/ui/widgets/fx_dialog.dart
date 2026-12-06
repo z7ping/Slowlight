@@ -40,7 +40,7 @@ class FxDialog {
       builder: (ctx) => ShadDialog(
         closeIcon: showCloseButton ? null : const SizedBox.shrink(),
         title: title != null ? Text(title, style: _titleStyle(ctx)) : null,
-        description: description != null
+        description: description != null && description.trim().isNotEmpty
             ? Text(description, style: _descriptionStyle(ctx))
             : null,
         titleTextAlign: TextAlign.start,
@@ -123,7 +123,7 @@ class FxDialog {
         removeBorderRadiusWhenTiny: usePairedLayout ? false : null,
         title: Text(title, style: _titleStyle(ctx)),
         description: Text(
-          supportingText != null && !usePairedLayout
+          supportingText != null && supportingText.trim().isNotEmpty && !usePairedLayout
               ? content + '\n' + supportingText
               : content,
           style: _descriptionStyle(ctx),
@@ -140,7 +140,7 @@ class FxDialog {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (supportingText != null &&
-                        supportingText.isNotEmpty) ...[
+                        supportingText.trim().isNotEmpty) ...[
                       FxCard(
                         expanded: true,
                         padding: const EdgeInsets.all(SlowlightSpacing.xl),

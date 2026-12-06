@@ -93,7 +93,7 @@ class _ReflectionHistoryCardState extends State<ReflectionHistoryCard> {
             const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline, count: 2))
           else if (_hasLoaded && _items.isEmpty && !_loading && !_loadFailed)
             Text(
-              '还没有自己的记录。这里保存的是你的解释，不是系统给你的结论。',
+              '暂无观察记录',
               style: SlowlightTypography.caption(context).copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.5,

@@ -130,7 +130,8 @@ class FxNoticeHandle {
       FxNotice._showWithSonner(
         _target(placement),
         Text(message),
-        description: description == null ? null : Text(description),
+        description: description == null || description.trim().isEmpty
+            ? null : Text(description),
         action: action,
         duration: duration,
         variant: variant,
@@ -194,7 +195,8 @@ abstract final class FxNotice {
       _showWithSonner(
         _sonnerOf(context, placement),
         Text(message),
-        description: description == null ? null : Text(description),
+        description: description == null || description.trim().isEmpty
+            ? null : Text(description),
         action: action,
         duration: duration,
         variant: variant,

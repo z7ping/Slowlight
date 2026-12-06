@@ -8,6 +8,25 @@ import 'package:slowlight/ui/fx.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('UI-32 空白说明不产生弹窗副标题', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(builder: (context) => FxButton(
+        label: '打开帮助',
+        onPressed: () async {
+          await FxDialog.show<void>(
+            context: context, title: '帮助', description: '   ',
+            child: const Text('真实帮助内容'),
+          );
+        },
+      ))),
+    ));
+    await tester.tap(find.text('打开帮助'));
+    await tester.pumpAndSettle();
+    expect(fxDialogSurface(tester).description, isNull);
+    expect(find.text('真实帮助内容'), findsOneWidget);
+    await disposeFxTestHost(tester);
+  });
+
   Widget buildHost() {
     return buildFxTestHost(
       home: Builder(

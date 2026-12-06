@@ -42,7 +42,7 @@ class FxSwitch extends StatelessWidget {
                         height: 1.5,
                       ),
               ),
-              if (description != null && description!.isNotEmpty) ...[
+              if (description != null && description!.trim().isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
                   description!,
