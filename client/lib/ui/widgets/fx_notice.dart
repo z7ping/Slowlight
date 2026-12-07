@@ -43,7 +43,7 @@ class _FxNoticeHostState extends State<FxNoticeHost> {
       key: _undoKey,
       alignment: mobile ? Alignment.bottomCenter : Alignment.bottomRight,
       visibleToastsAmount: 3,
-      animationDuration: const Duration(milliseconds: 180),
+      animationDuration: mediaQuery.disableAnimations ? Duration.zero : const Duration(milliseconds: 180),
       padding: EdgeInsets.fromLTRB(
         edge + safePadding.left,
         edge + safePadding.top,
@@ -53,7 +53,7 @@ class _FxNoticeHostState extends State<FxNoticeHost> {
       child: ShadSonner(
         alignment: mobile ? Alignment.topCenter : Alignment.topRight,
         visibleToastsAmount: 3,
-        animationDuration: const Duration(milliseconds: 180),
+        animationDuration: mediaQuery.disableAnimations ? Duration.zero : const Duration(milliseconds: 180),
         padding: EdgeInsets.fromLTRB(
           edge + safePadding.left,
           edge + safePadding.top,
