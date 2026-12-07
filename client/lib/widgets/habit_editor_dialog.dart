@@ -530,6 +530,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
               ? '保存可能已成功。请先核对习惯列表，避免重复创建。'
               : '关闭后将丢失当前编辑的内容。',
           confirmText: _resultUnknown ? '返回核对' : '放弃修改',
+          confirmIcon: _resultUnknown ? LucideIcons.chevronLeft : null,
           destructive: !_resultUnknown,
           draftDiscard: !_resultUnknown,
         );
