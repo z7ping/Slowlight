@@ -101,8 +101,10 @@
       "rowTextDp": 12
     },
     "windowsDialog": {
+      "confirmWidthDp": 420,
       "quickWidthDp": 520,
-      "fullTaskWidthDp": 680
+      "fullTaskWidthDp": 680,
+      "scrimAlpha": 0.45
     }
   },
   "androidSheet": {
