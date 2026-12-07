@@ -52,6 +52,12 @@ class FontDeliveryTest(unittest.TestCase):
         self.assertIn("FR_PRIVATE", native)
         self.assertNotIn("Microsoft YaHei", native)
 
+    def test_font_assets_keep_cross_platform_byte_identity(self):
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("client/assets/fonts/native/native_font_families.h text eol=lf", attributes)
+        self.assertIn("client/assets/fonts/native/*.ttf binary", attributes)
+        self.assertIn("client/assets/fonts/variable/*.ttf binary", attributes)
+
     def test_normal_builds_only_verify_committed_assets(self):
         paths = [
             "client/shell/build_android.sh",
