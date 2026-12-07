@@ -848,7 +848,11 @@ class _PomodoroScreenState extends State<PomodoroScreen>
 
   void _showCompletion(String message) {
     setState(() => _completionMessage = message);
-    _ripple.forward(from: 0);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _ripple.value = 1;
+    } else {
+      _ripple.forward(from: 0);
+    }
     Future<void>.delayed(const Duration(milliseconds: 1500), () {
       if (mounted && _completionMessage == message) {
         setState(() => _completionMessage = null);
@@ -1498,7 +1502,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         child: AnimatedBuilder(
           animation: _ripple,
           builder: (context, child) {
-            final value = Curves.easeOut.transform(_ripple.value);
+            final value = MediaQuery.disableAnimationsOf(context)
+                ? 1.0 : Curves.easeOut.transform(_ripple.value);
             return Stack(
               alignment: Alignment.center,
               children: [

@@ -11,6 +11,7 @@ import '../repositories/habit_repository.dart';
 import '../repositories/tag_links_repository.dart';
 import '../services/notification_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/auth_service.dart';
 import '../utils/local_time_boundary.dart';
 import '../services/api/review_api.dart';
 import '../theme/app_theme.dart';
@@ -90,8 +91,27 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   static const double _mobileTodayActionWidth = 120;
   final Set<int> _pendingHabitActions = <int>{};
   final Set<int> _allLogsVisible = <int>{};
-  HabitEditorValue? _creationDraft;
-  final Map<int, HabitEditorValue> _editDrafts = {};
+  final Map<({int generation, int? account, int? habitId}), HabitEditorValue> _editorDrafts = {};
+
+  // Real cloud editors require an identified account. Injected repositories
+  // are isolated by the owning screen and data-mode generation.
+  Future<({int generation, int? account})> _captureEditorScope() async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    final account = mode.isCloud && widget.repository == null
+        ? await AuthService.captureCloudAccountId() : null;
+    if (!mounted || generation != mode.generation ||
+        (mode.isCloud && widget.repository == null && account == null)) {
+      throw StateError('习惯数据来源未确认，请重新打开编辑器');
+    }
+    return (generation: generation, account: account);
+  }
+
+  Future<void> _requireEditorScope(({int generation, int? account}) scope) async {
+    if (await _captureEditorScope() != scope) {
+      throw StateError('账号或数据模式已变化，请重新打开编辑器');
+    }
+  }
   int? _todayLogCount;
   int _todayLogRevision = 0;
   int _habitReloadRevision = 0;
@@ -286,8 +306,10 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
 
   /// 习惯本体成功后标签关联可能单独失败（尤其云端模式），不能说
   /// “创建失败”再让用户重建，否则已有习惯会被重复创建。
-  Future<bool> _saveHabitTags(int habitId, List<int> ids, String action) async {
+  Future<bool> _saveHabitTags(int habitId, List<int> ids, String action,
+      ({int generation, int? account}) scope) async {
     try {
+      await _requireEditorScope(scope);
       await _tagLinks.replaceFor(TagLinkedEntity.habit, habitId, ids);
       return true;
     } catch (e) {
@@ -299,7 +321,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           action: FxNoticeAction(
             label: '重试保存标签',
             onPressed: () async {
-              final ok = await _saveHabitTags(habitId, ids, action);
+              final ok = await _saveHabitTags(habitId, ids, action, scope);
               if (ok) _message('标签已补充保存');
             },
           ),
@@ -313,7 +335,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     if (_editingHabit) return;
     _editingHabit = true;
     try {
+      final scope = await _captureEditorScope();
+      final draftKey = (generation: scope.generation, account: scope.account, habitId: null as int?);
+      if (!mounted) return;
       Future<void> save(HabitEditorValue value) async {
+        await _requireEditorScope(scope);
         final created = await _controller.create(
           name: value.name,
           icon: value.icon,
@@ -336,11 +362,12 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           specificTime: value.specificTime,
           reminderAt: value.reminderAt,
         );
-        _creationDraft = null;
+        _editorDrafts.remove(draftKey);
+        await _requireEditorScope(scope);
         if (value.tagIds != null &&
             value.tagIds!.isNotEmpty &&
             !await _saveHabitTags(
-                created.id, List<int>.from(value.tagIds!), '创建')) {
+                created.id, List<int>.from(value.tagIds!), '创建', scope)) {
           return;
         }
         _message('习惯已创建');
@@ -351,9 +378,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       if (widget.editor == null) {
         await HabitEditorDialog.show(context,
             onSubmit: save,
-            initialValue: _creationDraft,
-            onUnconfirmed: (value) => _creationDraft = value,
-            onReceiptReviewed: () => _creationDraft = null);
+            initialValue: _editorDrafts[draftKey],
+            onUnconfirmed: (value) => _editorDrafts[draftKey] = value,
+            onReceiptReviewed: () => _editorDrafts.remove(draftKey));
       } else {
         final value = await widget.editor!(context);
         if (value != null && mounted) await save(value);
@@ -368,15 +395,15 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   Future<void> _editHabit(Habit habit) async {
     if (_editingHabit) return;
     _editingHabit = true;
-    final generation = DataModeManager().generation;
     try {
+      final scope = await _captureEditorScope();
+      final draftKey = (generation: scope.generation, account: scope.account, habitId: habit.id);
+      if (!mounted) return;
       Future<String?> loadEarliestLogDate() async {
-        if (!mounted || generation != DataModeManager().generation) {
-          throw StateError('数据模式已变更，请重新打开习惯');
-        }
+        await _requireEditorScope(scope);
         final logs = await _occurrenceRepository.logsForVerification(habit.id);
-        if (!mounted || generation != DataModeManager().generation ||
-            logs.any((log) => log.habitId != habit.id)) {
+        await _requireEditorScope(scope);
+        if (logs.any((log) => log.habitId != habit.id)) {
           throw StateError('历史记录来源未确认');
         }
         String? earliest;
@@ -386,9 +413,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         return earliest;
       }
       Future<void> save(HabitEditorValue value) async {
-        if (!mounted || generation != DataModeManager().generation) {
-          throw StateError('数据模式已变更，请重新打开习惯');
-        }
+        await _requireEditorScope(scope);
         await _controller.update(
           habit,
           name: value.name,
@@ -413,10 +438,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           specificTime: value.specificTime,
           reminderAt: value.reminderAt,
         );
-        _editDrafts.remove(habit.id);
+        _editorDrafts.remove(draftKey);
+        await _requireEditorScope(scope);
         if (value.tagIds != null &&
             !await _saveHabitTags(
-                habit.id, List<int>.from(value.tagIds!), '更新')) {
+                habit.id, List<int>.from(value.tagIds!), '更新', scope)) {
           return;
         }
         _message('习惯已更新');
@@ -429,9 +455,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
             habit: habit,
             onSubmit: save,
             loadEarliestLogDate: habit.scheduleRule.isEmpty ? loadEarliestLogDate : null,
-            initialValue: _editDrafts[habit.id],
-            onUnconfirmed: (value) => _editDrafts[habit.id] = value,
-            onReceiptReviewed: () => _editDrafts.remove(habit.id));
+            initialValue: _editorDrafts[draftKey],
+            onUnconfirmed: (value) => _editorDrafts[draftKey] = value,
+            onReceiptReviewed: () => _editorDrafts.remove(draftKey));
       } else {
         final value = await widget.editor!(context, habit: habit);
         if (value != null && mounted) await save(value);
