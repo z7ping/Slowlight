@@ -1,0 +1,102 @@
+name: CLI Package and npm Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the validated package to npm (false = package only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slowlight-cli-npm
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - name: Pack
+        run: |
+          mkdir -p ../cli-package
+          npm pack --pack-destination ../cli-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slowlight-cli-npm
+          path: cli-package/*.tgz
+          if-no-files-found: error
+          retention-days: 30
+
+  install-smoke:
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: slowlight-cli-npm
+          path: cli-package
+      - run: npm run smoke:package -- ../cli-package
+        working-directory: cli
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
+    needs: install-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: slowlight-cli-npm
+          path: cli-package
+      - name: Publish the tested tarball with trusted publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(cli-package/*.tgz)
+          test "${#packages[@]}" -eq 1
+          npm --version
+          # No source checkout, no lifecycle scripts, no long-lived npm token.
+          version="$(tar -xOf "${packages[0]}" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')"
+          if [[ "$version" == *-* ]]; then tag=next; else tag=latest; fi
+          npm publish "${packages[0]}" --access public --tag "$tag" --ignore-scripts
+          npm view "@z7ping/slowlight-cli@$version" version --registry=https://registry.npmjs.org/
