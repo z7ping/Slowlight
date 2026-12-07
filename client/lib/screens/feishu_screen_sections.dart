@@ -425,7 +425,7 @@ extension _FeishuScreenSections on _FeishuScreenState {
                   ),
                   FxButton(
                     label: _isCreatingTemplate ? '创建中…' : '创建数据模板',
-                    icon: LucideIcons.sparkles,
+                    icon: LucideIcons.plus,
                     onPressed: !_isConfigured || _busyWithFeishu || _hasConfigurationDraft ? null : _createTemplate,
                   ),
                 ],
