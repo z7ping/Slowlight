@@ -752,7 +752,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
               Row(children: [
                 FxIconButton(
                   key: const ValueKey('task-picker-back'),
-                  icon: LucideIcons.arrowLeft,
+                  icon: LucideIcons.chevronLeft,
                   tooltip: '返回',
                   onPressed: _backMobilePage,
                 ),
@@ -1113,6 +1113,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
               ? '任务可能已创建，请先核对任务列表，避免重复创建。'
               : '关闭后将丢失当前填写的任务内容。',
           confirmText: unknown ? '返回核对' : '放弃修改',
+          confirmIcon: unknown ? LucideIcons.chevronLeft : null,
           destructive: !unknown,
           draftDiscard: !unknown,
         );
