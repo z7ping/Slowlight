@@ -1265,7 +1265,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                                   value: 'delete',
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                                     const Icon(LucideIcons.trash2, size: SlowlightIconSize.sm),
-                                    const SizedBox(width: SlowlightSpacing.sm),
+                                    const SizedBox(width: SlowlightSpacing.md),
                                     const Text('删除习惯'),
                                   ]),
                                 ),
