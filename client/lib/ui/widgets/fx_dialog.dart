@@ -35,6 +35,7 @@ class FxDialog {
         key: const ValueKey('fx.dialog.close'),
         icon: LucideIcons.x,
         iconSize: SlowlightIconSize.sm,
+        size: FxIconButtonSize.dialogClose,
         tooltip: '关闭',
         onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
       );
