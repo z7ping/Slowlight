@@ -47,7 +47,7 @@ void main() {
                 await FxDialog.show<void>(
                   context: context,
                   title: '记录规则',
-                  showCloseButton: false,
+                  showCloseButton: platform == TargetPlatform.android ? false : true,
                   child: FxButton(
                     label: '关闭帮助',
                     onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
@@ -152,6 +152,7 @@ void main() {
         await tester.tap(find.text('打开确认'));
         await tester.pumpAndSettle();
 
+        expect(find.byKey(const ValueKey('fx.dialog.close')), findsNothing);
         final buttons = find.descendant(
           of: fxDialogSurfaceFinder(),
           matching: find.byType(FxButton),
