@@ -17,6 +17,7 @@ import '../ui/fx.dart';
 /// 每周回顾：作为「更多工具」内容页嵌入主壳。
 class WeeklyReviewScreen extends StatefulWidget {
   final bool embedded;
+  final int refreshTick;
   final ReflectionRepository? reflectionRepository;
   final TextEditingController? responseDraftController;
   final VoidCallback? onOpenStats;
@@ -33,6 +34,7 @@ class WeeklyReviewScreen extends StatefulWidget {
   const WeeklyReviewScreen({
     super.key,
     this.embedded = false,
+    this.refreshTick = 0,
     this.reflectionRepository,
     this.responseDraftController,
     this.onOpenStats,
@@ -94,6 +96,17 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
   void initState() {
     super.initState();
     _loadReview();
+  }
+
+  @override
+  void didUpdateWidget(covariant WeeklyReviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick &&
+        !_responseSaving && !_responseUnknown && !_generatingAi &&
+        !_showAllPeriodEvents && _eventFilter == 'all' &&
+        _responseDraft.text.trim().isEmpty && _aiReport == null) {
+      unawaited(_loadReview());
+    }
   }
 
   Future<void> _loadReview() async {

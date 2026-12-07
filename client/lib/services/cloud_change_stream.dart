@@ -9,6 +9,7 @@ import 'api_service.dart';
 import 'auth_service.dart';
 import 'data_change_events.dart';
 import 'data_mode_manager.dart';
+import 'cloud_sync_coordinator.dart';
 
 /// One native authenticated stream. Reconnect revalidates; events are hints.
 class CloudChangeStream with WidgetsBindingObserver {
@@ -17,6 +18,8 @@ class CloudChangeStream with WidgetsBindingObserver {
   CloudChangeStream._();
   http.Client? _client;
   Timer? _retry;
+  Timer? _recordsRetry;
+  static const _recordsPreview = bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW');
   bool _started = false, _foreground = true;
   int _epoch = 0, _failures = 0;
   DateTime? _lastFallback;
@@ -38,6 +41,8 @@ class CloudChangeStream with WidgetsBindingObserver {
     _epoch++;
     _retry?.cancel();
     _retry = null;
+    _recordsRetry?.cancel();
+    _recordsRetry = null;
     _client?.close();
     _client = null;
   }
@@ -73,6 +78,22 @@ class CloudChangeStream with WidgetsBindingObserver {
   bool _valid(int epoch, int generation) => _started && _foreground &&
       epoch == _epoch && DataModeManager().isCloud &&
       DataModeManager().generation == generation;
+
+  void _requestRecordPull(int epoch, int generation) {
+    if (!_recordsPreview || !_valid(epoch, generation) ||
+        _recordsRetry?.isActive == true) return;
+    _recordsRetry = Timer(const Duration(milliseconds: 350), () {
+      _recordsRetry = null;
+      if (!_valid(epoch, generation)) return;
+      unawaited(_syncRecords());
+    });
+  }
+
+  Future<void> _syncRecords() async {
+    try { await CloudSyncCoordinator().syncNow(); } catch (_) {
+      // Existing periodic sync and diagnostics remain the fallback.
+    }
+  }
 
   Future<void> _connect(int epoch) async {
     final generation = DataModeManager().generation;
@@ -123,6 +144,13 @@ class CloudChangeStream with WidgetsBindingObserver {
                 _failures = 0;
                 _lastFallback = DateTime.now();
                 DataChangeEvents().revalidate();
+                _requestRecordPull(epoch, generation);
+                break;
+              case 'records.changed':
+                _requestRecordPull(epoch, generation);
+                break;
+              case 'session.changed':
+                DataChangeEvents().publish(DataChangeDomain.sessions);
                 break;
               case 'workspace.changed':
                 DataChangeEvents().publish(DataChangeDomain.workspace);

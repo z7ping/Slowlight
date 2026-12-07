@@ -162,7 +162,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     authStateNotifier.addListener(_resetWorkspace);
     DataModeManager().addListener(_resetWorkspace);
     _workspaceChanges = DataChangeEvents().changes.listen((domain) {
-      if (domain == DataChangeDomain.workspace) _queueWorkspaceChange();
+      if (domain == DataChangeDomain.workspace || domain == DataChangeDomain.sessions ||
+          domain == DataChangeDomain.records) _queueWorkspaceChange();
     });
     ReminderLocal().actualRestRevision.addListener(_refreshRestFacts);
     RestFactSync().confirmedRevision.addListener(_refreshCloudRestFacts);
@@ -246,7 +247,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   // Coalesce bursts from imports, concurrent devices and our own writes.
   // Reuse online repository reads; never initiate another push/pull protocol.
   void _queueWorkspaceChange() {
-    if (!mounted || !DataModeManager().isCloud) return;
+    if (!mounted) return;
     _workspaceChangePending = true;
     _scheduleWorkspaceChange();
   }
@@ -261,8 +262,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Future<void> _applyWorkspaceChange() async {
-    if (!mounted || !_workspaceChangePending || _workspaceChangeRunning ||
-        !DataModeManager().isCloud) return;
+    if (!mounted || !_workspaceChangePending || _workspaceChangeRunning) return;
     final task = _taskToolKey.currentState;
     final habit = _habitToolKey.currentState;
     if (_pendingTaskActions.isNotEmpty || _pendingHabitActions.isNotEmpty ||
@@ -1256,16 +1256,19 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     HomeToolSection.quadrant => const QuadrantScreen(),
     HomeToolSection.calendar => _calendarContent(),
     HomeToolSection.lists => ListManageScreen(
+        refreshTick: _dashboardRefreshTick,
         createRequest: ResponsiveLayout.isDesktopOrWider(context)
             ? null : _listCreateRequest,
       ),
     HomeToolSection.observationTags => SystemTagScreen(
+        refreshTick: _dashboardRefreshTick,
         createRequest: ResponsiveLayout.isDesktopOrWider(context)
             ? null : _tagCreateRequest,
       ),
-    HomeToolSection.stats => StatsScreen(onNavigate: _navigateFromStats),
-    HomeToolSection.weeklyReview => const WeeklyReviewScreen(),
+    HomeToolSection.stats => StatsScreen(onNavigate: _navigateFromStats, refreshTick: _dashboardRefreshTick),
+    HomeToolSection.weeklyReview => WeeklyReviewScreen(refreshTick: _dashboardRefreshTick),
     HomeToolSection.timeDistribution => TimeDistributionScreen(
+      refreshTick: _dashboardRefreshTick,
       titleProvidedByShell: !ResponsiveLayout.isDesktopOrWider(context),
       onNavigate: _navigateFromTimeDistribution,
     ),

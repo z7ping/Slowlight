@@ -11,6 +11,8 @@ type ChangeHub struct {
 
 const knowledgeChanged = "daily_knowledge.changed"
 const workspaceChanged = "workspace.changed"
+const sessionChanged = "session.changed"
+const recordsChanged = "records.changed"
 
 func NewChangeHub() *ChangeHub {
  return &ChangeHub{accounts: make(map[uint]map[chan string]struct{})}

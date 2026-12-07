@@ -5,6 +5,7 @@ import '../repositories/local_list_repository.dart';
 import 'api_service.dart';
 import 'cloud_sync_coordinator.dart';
 import 'data_mode_manager.dart';
+import 'data_change_events.dart';
 import 'deletion_undo_receipt.dart';
 import 'http_util.dart';
 
@@ -38,10 +39,10 @@ class ListDeleteUndoService {
   }) async {
     if (DataModeManager().isLocal) {
       final repo = LocalListRepository();
-      final receipt = await repo.deleteWithUndo(
+      final receipt = await DataChangeEvents().afterLocalWrite(() => repo.deleteWithUndo(
         localId, expectedTaskCount: expectedTaskCount,
-      );
-      return ListDeletionUndo(() => repo.undoDelete(receipt));
+      ));
+      return ListDeletionUndo(() => DataChangeEvents().afterLocalWrite(() => repo.undoDelete(receipt)));
     }
     final remoteId = serverId != null && serverId > 0
         ? serverId
