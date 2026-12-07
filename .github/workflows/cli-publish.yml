@@ -1,6 +1,8 @@
 name: CLI Package and npm Publish
 
 on:
+  push:
+    branches: [ci/cli-package-verification-562]
   workflow_dispatch:
     inputs:
       publish:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
+    if: github.repository == 'z7ping/Slowlight' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/cli-package-verification-562')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -69,7 +71,7 @@ jobs:
         working-directory: cli
 
   publish:
-    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
     needs: install-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
