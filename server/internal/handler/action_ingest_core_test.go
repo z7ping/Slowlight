@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -53,4 +54,27 @@ func TestExternalActionStagedCreateReplay(t *testing.T) {
 func TestActionTaskRejectsCompletionInjection(t *testing.T) {
 	if _, err := parseActionTask(1, []byte(`{"title":"x","list_id":1,"is_completed":true}`)); err == nil { t.Fatal("completion injected") }
 	if _, err := parseActionTask(1, []byte(`{"title":"x","list_id":1,"due_time":"09:00"}`)); err == nil { t.Fatal("time without date") }
+}
+
+func TestExternalActionStagedConditionalUpdate(t *testing.T) {
+ db:=beginTx(t,setupTestDB(t))
+ if err:=db.AutoMigrate(&model.ActionExternalKey{});err!=nil{t.Fatal(err)}
+ user:=createTestUser(t,db);list:=createTestList(t,db,user.ID,"cas list")
+ source,err:=saveRecordSource(db,user.ID,0,0,"cas source",false);if err!=nil{t.Fatal(err)}
+ input:=actionCreateDraft{Kind:"task",ExternalID:"cas-task"}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"first",ListID:list.ID})
+ first,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||first.Key.TargetUpdatedAt==nil{t.Fatalf("create: %+v %v",first,err)}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"second",ListID:list.ID})
+ one:=1;input.ExpectedSourceRevision=&one
+ updated,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||updated.Status!="updated"||updated.Key.SourceRevision!=2||updated.Key.TargetID!=first.Key.TargetID{t.Fatalf("CAS: %+v %v",updated,err)}
+ replay,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||replay.Status!="unchanged"||replay.Key.SourceRevision!=2{t.Fatalf("replay: %+v %v",replay,err)}
+ if err:=db.Model(&model.Task{}).Where("id = ?",first.Key.TargetID).Updates(map[string]interface{}{"title":"manual edit","updated_at":updated.Key.TargetUpdatedAt.Add(time.Second)}).Error;err!=nil{t.Fatal(err)}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"third",ListID:list.ID})
+ two:=2;input.ExpectedSourceRevision=&two
+ if _,err:=createExternalAction(db,user.ID,source.ID,input,false,nil);!errors.Is(err,errRecordConflict){t.Fatalf("local edit CAS: %v",err)}
+ var task model.Task
+ if err:=db.First(&task,first.Key.TargetID).Error;err!=nil||task.Title!="manual edit"{t.Fatal("manual edit overwritten")}
 }
