@@ -27,6 +27,7 @@ import '../ui/fx.dart';
 import '../ui/sync_status_text.dart';
 import 'ai_settings_screen.dart';
 import 'account_profile_editor.dart';
+import 'access_token_settings.dart';
 import 'about_screen.dart';
 import 'diagnostics_screen.dart';
 import 'conflict_screen.dart';
@@ -523,6 +524,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: largeText ? passwordState : null,
                 trailing: stateTrailing(passwordState),
                 onTap: _linkingGitHub ? null : _openMobilePasswordEditor,
+              ),
+              FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero, color: fxDivider(context)),
+              FxListTile(
+                key: const ValueKey('settings.account.authorize_cli.mobile'),
+                density: FxListTileDensity.compact,
+                leading: rowIcon(LucideIcons.terminal),
+                title: '授权命令行', trailing: arrow(),
+                onTap: user == null || _linkingGitHub ? null : () async {
+                  final approved = await authorizeCliLogin(context, user);
+                  if (approved && mounted) _message('已授权，请返回终端');
+                },
+              ),
+              FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero, color: fxDivider(context)),
+              FxListTile(
+                key: const ValueKey('settings.account.access_tokens'),
+                density: FxListTileDensity.compact,
+                leading: rowIcon(LucideIcons.keyRound),
+                title: '访问令牌', trailing: arrow(),
+                onTap: user == null || _linkingGitHub ? null : () => showAccessTokens(context, user.id),
               ),
             ],
           ));
@@ -1215,6 +1235,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         if (approved && mounted) _message('已授权，请返回终端');
                       },
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  FxSeparator.horizontal(color: fxDivider(context)),
+                  const SizedBox(height: 12),
+                  responsiveRow(
+                    leading: CircleAvatar(radius: 22, backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                      child: Icon(LucideIcons.keyRound, color: subtle, size: 21)),
+                    content: Text('访问令牌', style: SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600)),
+                    trailing: FxButton(key: const ValueKey('settings.account.access_tokens'),
+                      label: '管理令牌', size: FxButtonSize.sm, variant: FxButtonVariant.outline,
+                      onPressed: _linkingGitHub ? null : () => showAccessTokens(context, user.id)),
                   ),
                 ],
                 if (_linkingGitHub) ...[
