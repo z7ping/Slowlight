@@ -11,6 +11,8 @@
 #include <thread>
 #include <atomic>
 #include <mutex>
+#include <string>
+#include "../../assets/fonts/generated/native_font_families.h"
 
 static const wchar_t* OVERLAY_CLASS_NAME = L"SlowlightLockOverlay";
 
@@ -47,6 +49,63 @@ static const wchar_t* TXT_TIP     = L"\x770B\x770B\x8FDC\x5904\xFF0C\x8BA9\x773C
 static const wchar_t* TXT_POSTPONE= L"\x5EF6\x540E 5 \x5206\x949F";
 static const wchar_t* TXT_SKIP    = L"\x8DF3\x8FC7";
 static const wchar_t* TXT_STRICT  = L"\x4E25\x683C\x6A21\x5F0F";  // 严格模式
+
+// Load the exact Flutter bundle assets into the process-private GDI collection.
+static HFONT CreateOverlayFont(int height, const wchar_t* family) {
+    return CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, family);
+}
+
+static bool CanSelectOverlayFont(const wchar_t* family) {
+    HDC dc = CreateCompatibleDC(NULL);
+    if (!dc) return false;
+    HFONT font = CreateOverlayFont(-16, family);
+    bool selected = false;
+    if (font) {
+        HGDIOBJ previous = SelectObject(dc, font);
+        if (previous && previous != HGDI_ERROR) {
+            wchar_t actual[LF_FACESIZE] = {};
+            selected = GetTextFaceW(dc, LF_FACESIZE, actual) > 0 &&
+                lstrcmpiW(actual, family) == 0;
+            SelectObject(dc, previous);
+        }
+        DeleteObject(font);
+    }
+    DeleteDC(dc);
+    return selected;
+}
+
+class PrivateOverlayFonts {
+public:
+    bool Load(HINSTANCE executable) {
+        wchar_t exePath[32768] = {};
+        const DWORD length = GetModuleFileNameW(executable, exePath, 32768);
+        if (!length || length >= 32768) return false;
+        std::wstring directory(exePath, length);
+        const auto separator = directory.find_last_of(L"\\/");
+        if (separator == std::wstring::npos) return false;
+        directory.resize(separator + 1);
+        directory += L"data\\flutter_assets\\assets\\fonts\\generated\\";
+        inter_ = directory + L"Inter-400.ttf";
+        noto_ = directory + L"NotoSansSC-400.ttf";
+        interLoaded_ = AddFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL) > 0;
+        notoLoaded_ = AddFontResourceExW(noto_.c_str(), FR_PRIVATE, NULL) > 0;
+        return interLoaded_ && notoLoaded_ &&
+            CanSelectOverlayFont(kInterFamily) && CanSelectOverlayFont(kNotoSansSCFamily);
+    }
+
+    ~PrivateOverlayFonts() {
+        if (notoLoaded_) RemoveFontResourceExW(noto_.c_str(), FR_PRIVATE, NULL);
+        if (interLoaded_) RemoveFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL);
+    }
+
+private:
+    std::wstring inter_;
+    std::wstring noto_;
+    bool interLoaded_ = false;
+    bool notoLoaded_ = false;
+};
 
 static void FormatTime(int32_t totalSec, wchar_t* buf, int bufSize) {
     if (totalSec < 0) totalSec = 0;
@@ -122,10 +181,11 @@ static LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
 
             SetBkMode(hdc, TRANSPARENT);
 
-            HFONT hTitle    = CreateFontW(-22, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
-            HFONT hTime     = CreateFontW(-50, 0, 0, 0, FW_LIGHT,  FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
-            HFONT hTip      = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
-            HFONT hBtn      = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
+            HGDIOBJ previousFont = GetCurrentObject(hdc, OBJ_FONT);
+            HFONT hTitle = CreateOverlayFont(-22, kNotoSansSCFamily);
+            HFONT hTime  = CreateOverlayFont(-50, kInterFamily);
+            HFONT hTip   = CreateOverlayFont(-14, kNotoSansSCFamily);
+            HFONT hBtn   = CreateOverlayFont(-16, kNotoSansSCFamily);
 
             int cy = rc.bottom / 2;
             int hh = rc.bottom;
@@ -188,6 +248,8 @@ static LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 }
             }
 
+            // A selected font cannot be deleted; restore the paint DC first.
+            if (previousFont) SelectObject(hdc, previousFont);
             DeleteObject(hTitle);
             DeleteObject(hTime);
             DeleteObject(hTip);
@@ -300,6 +362,13 @@ static void ThreadProc(HINSTANCE hInst) {
     // a cancellation: PostThreadMessage(WM_QUIT) must never race startup.
     MSG msg;
     PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
+    PrivateOverlayFonts fonts;
+    if (!fonts.Load(hInst)) {
+        // Keep the existing safe Flutter fallback; never hide the main window
+        // if the native surface cannot select the bundled faces.
+        g_startup_status.store(-1);
+        return;
+    }
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = OverlayWndProc;
