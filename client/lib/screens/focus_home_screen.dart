@@ -24,6 +24,7 @@ import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/app_error_logger.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/data_service.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_local.dart';
@@ -148,6 +149,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   Object? _exitNoticeId;
   DateTime _knownToday = DateUtils.dateOnly(DateTime.now());
   Timer? _nextDayTimer;
+  Timer? _workspaceChangeTimer;
+  StreamSubscription<DataChangeDomain>? _workspaceChanges;
+  bool _workspaceChangePending = false, _workspaceChangeRunning = false;
 
   @override
   void initState() {
@@ -157,6 +161,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     _accountFuture = _loadAccountDisplay();
     authStateNotifier.addListener(_resetWorkspace);
     DataModeManager().addListener(_resetWorkspace);
+    _workspaceChanges = DataChangeEvents().changes.listen((domain) {
+      if (domain == DataChangeDomain.workspace) _queueWorkspaceChange();
+    });
     ReminderLocal().actualRestRevision.addListener(_refreshRestFacts);
     RestFactSync().confirmedRevision.addListener(_refreshCloudRestFacts);
     _reload();
@@ -168,6 +175,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   @override
   void dispose() {
     _nextDayTimer?.cancel();
+    _workspaceChangeTimer?.cancel();
+    unawaited(_workspaceChanges?.cancel());
     _workspaceTransition.dispose();
     WidgetsBinding.instance.removeObserver(this);
     authStateNotifier.removeListener(_resetWorkspace);
@@ -232,6 +241,57 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     if (!modifierPressed || !mounted) return false;
     _openSearch();
     return true;
+  }
+
+  // Coalesce bursts from imports, concurrent devices and our own writes.
+  // Reuse online repository reads; never initiate another push/pull protocol.
+  void _queueWorkspaceChange() {
+    if (!mounted || !DataModeManager().isCloud) return;
+    _workspaceChangePending = true;
+    _scheduleWorkspaceChange();
+  }
+
+  void _scheduleWorkspaceChange() {
+    if (!mounted || !_workspaceChangePending || _workspaceChangeRunning ||
+        _workspaceChangeTimer?.isActive == true) return;
+    _workspaceChangeTimer = Timer(const Duration(milliseconds: 350), () {
+      _workspaceChangeTimer = null;
+      unawaited(_applyWorkspaceChange());
+    });
+  }
+
+  Future<void> _applyWorkspaceChange() async {
+    if (!mounted || !_workspaceChangePending || _workspaceChangeRunning ||
+        !DataModeManager().isCloud) return;
+    final task = _taskToolKey.currentState;
+    final habit = _habitToolKey.currentState;
+    if (_pendingTaskActions.isNotEmpty || _pendingHabitActions.isNotEmpty ||
+        task?.canRefreshFromChange == false || habit?.canRefreshFromChange == false) {
+      _scheduleWorkspaceChange();
+      return;
+    }
+    _workspaceChangePending = false;
+    _workspaceChangeRunning = true;
+    final epoch = _dashboardAccountEpoch;
+    final generation = DataModeManager().generation;
+    try {
+      await Future.wait([
+        _reload(),
+        if (task != null) task.refreshFromChange(),
+        if (habit != null) habit.refreshFromChange(),
+      ]);
+      if (!mounted || epoch != _dashboardAccountEpoch ||
+          generation != DataModeManager().generation) return;
+      setState(() {
+        _calendarActivation++;
+        _quadrantActivation++;
+      });
+    } catch (_) {
+      // Each existing loader owns its error/confirmed-state UI.
+    } finally {
+      _workspaceChangeRunning = false;
+      _scheduleWorkspaceChange();
+    }
   }
 
   Future<void> _reload() async {
@@ -1220,6 +1280,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
 
   void _resetWorkspace() {
     if (!mounted) return;
+    _workspaceChangeTimer?.cancel();
+    _workspaceChangeTimer = null;
+    _workspaceChangePending = false;
     setState(() {
       _accountFuture = _loadAccountDisplay();
       _dashboardAccountEpoch++;

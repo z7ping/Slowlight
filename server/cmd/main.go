@@ -31,8 +31,9 @@ func main() {
 		diagnostics.Logger().With(diagnostics.ErrorAttrs(err)...).Error("任务层级初始化失败", "event.name", "task.hierarchy.init.failed")
 		os.Exit(1)
 	}
+	changes := handler.NewChangeHub()
 	r := gin.New()
-	r.Use(requestLogging(diagnostics.Logger()), safeRecovery(diagnostics.Logger()))
+	r.Use(requestLogging(diagnostics.Logger()), safeRecovery(diagnostics.Logger()), changes.WorkspaceChanges())
 	corsOrigins := getCorsOrigins()
 	r.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
@@ -82,7 +83,6 @@ func main() {
 	r.GET("/api/tasks/today", integrationTokens.Authorize(handler.ScopeTasksRead), taskHandler.GetTodayTasks)
 	r.GET("/api/review/today", integrationTokens.Authorize(handler.ScopeReviewRead), reviewHandler.GetTodayReview)
 	r.POST("/api/inbox", integrationTokens.Authorize(handler.ScopeInboxWrite), inboxHandler.QuickAdd)
-	changes := handler.NewChangeHub()
 	knowledgeHandler := handler.NewDailyKnowledgeHandler(db)
 	knowledgeHandler.Events = changes
 	r.POST("/api/daily-knowledge", integrationTokens.Authorize("mcp:knowledge:write"), knowledgeHandler.Account, knowledgeHandler.Create)
