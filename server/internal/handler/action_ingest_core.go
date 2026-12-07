@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -19,6 +20,7 @@ type actionCreateDraft struct {
 	Kind string
 	ExternalID string
 	Body json.RawMessage
+	ExpectedSourceRevision *int
 }
 
 type actionCreateResult struct {
@@ -45,6 +47,9 @@ type actionHabitBody struct {
 	DurationMin int `json:"duration_min"`
 	SpecificTime string `json:"specific_time"`
 	AllowMultiplePerDay bool `json:"allow_multiple_per_day"`
+	GoalPeriod string `json:"goal_period"`
+	GoalMetric string `json:"goal_metric"`
+	GoalValue int `json:"goal_value"`
 }
 
 func actionClock(value string) bool {
@@ -89,7 +94,10 @@ func parseActionHabit(tx *gorm.DB, userID uint, body []byte) (model.Habit, error
 	if input.RecordType != "check" && input.RecordType != "duration" && input.RecordType != "count" { return model.Habit{}, errRecordInput }
 	var rule map[string]interface{}
 	if err := decodeRecordObject(input.ScheduleRule, &rule); err != nil || len(rule) == 0 { return model.Habit{}, errRecordInput }
+	if input.GoalPeriod == "" { input.GoalPeriod = "none" }
+	if input.GoalMetric == "" { input.GoalMetric = "events" }
 	payload := map[string]interface{}{
+		"goal_period":input.GoalPeriod,"goal_metric":input.GoalMetric,"goal_value":input.GoalValue,
 		"name": input.Name, "record_type": input.RecordType, "record_unit": input.RecordUnit,
 		"frequency": "custom", "schedule_rule": rule, "duration_min": input.DurationMin,
 		"specific_time": input.SpecificTime, "allow_multiple_per_day": input.AllowMultiplePerDay,
@@ -99,18 +107,18 @@ func parseActionHabit(tx *gorm.DB, userID uint, body []byte) (model.Habit, error
 	return habit, nil
 }
 
-// Internal staged create/replay only. Deliberately unregistered: an external
-// API must additionally dispatch post-commit task webhooks, implement reverse
-// collision protection for output/summary, and enforce source-specific scopes.
+// Staged create/replay/CAS. Deliberately unregistered until lifecycle,
+// reverse collision protection, scopes and post-commit effects are ready.
 func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreateDraft, hierarchyEnabled bool, guard recordSourceGuard) (actionCreateResult, error) {
 	var result actionCreateResult
 	if sourceID == 0 || !validExternalRecordID(input.ExternalID) ||
-		(input.Kind != "task" && input.Kind != "habit") || len(input.Body) > maxRecordWriteBytes {
+		(input.Kind != "task" && input.Kind != "habit") || len(input.Body) > maxRecordWriteBytes ||
+		(input.ExpectedSourceRevision != nil && *input.ExpectedSourceRevision < 0) {
 		return result, errRecordInput
 	}
-	// Hash compacted request bytes (including key order) without persisting
-	// user content. Preserve exact integer precision and reject changed requests
-	// conservatively until explicit update/CAS is implemented.
+	// Hash compacted request bytes (including key order), without persisting
+	// user content. A changed request requires explicit source CAS and the
+	// exact last confirmed target version; replays never overwrite local edits.
 	var object map[string]json.RawMessage
 	if err := decodeRecordObject(input.Body, &object); err != nil || object == nil { return result, errRecordInput }
 	var compact bytes.Buffer
@@ -128,17 +136,30 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 		var key model.ActionExternalKey
 		err = tx.Where("user_id = ? AND source_id = ? AND external_id = ?", userID, sourceID, input.ExternalID).Take(&key).Error
 		if err == nil {
-			if key.Kind != input.Kind || key.RequestHash != hash || key.TargetID == 0 || key.SourceRevision != 1 { return errRecordConflict }
-			var count int64
-			var target interface{} = &model.Task{}
-			if key.Kind == "habit" { target = &model.Habit{} }
-			if err := tx.Model(target).Where("user_id = ? AND id = ?", userID, key.TargetID).Count(&count).Error; err != nil { return err }
-			if count != 1 { return errRecordDeleted }
-			result = actionCreateResult{Status: "unchanged", Key: key}
+			if key.Kind != input.Kind || key.TargetID == 0 || key.SourceRevision < 1 { return errRecordConflict }
+			stamp,err:=actionTargetVersion(tx,userID,key)
+			if err!=nil{return err}
+			if key.RequestHash==hash {
+				result=actionCreateResult{Status:"unchanged",Key:key}
+				return nil
+			}
+			if source.DisabledAt!=nil{return errRecordSourceDisabled}
+			if input.ExpectedSourceRevision==nil||*input.ExpectedSourceRevision!=key.SourceRevision||
+				key.TargetUpdatedAt==nil||!stamp.Equal(*key.TargetUpdatedAt){return errRecordConflict}
+			if err:=updateExternalActionTarget(tx,userID,key,input.Body,hierarchyEnabled);err!=nil{return err}
+			next,err:=actionTargetVersion(tx,userID,key)
+			if err!=nil{return err}
+			change:=tx.Model(&model.ActionExternalKey{}).
+				Where("user_id = ? AND source_id = ? AND external_id = ? AND source_revision = ?",userID,sourceID,input.ExternalID,key.SourceRevision).
+				Updates(map[string]interface{}{"request_hash":hash,"source_revision":key.SourceRevision+1,"target_updated_at":next})
+			if change.Error!=nil{return change.Error};if change.RowsAffected!=1{return errRecordConflict}
+			if err:=tx.Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,input.ExternalID).Take(&key).Error;err!=nil{return err}
+			result=actionCreateResult{Status:"updated",Key:key}
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
 		if source.DisabledAt != nil { return errRecordSourceDisabled }
+		if input.ExpectedSourceRevision!=nil&&*input.ExpectedSourceRevision!=0{return errRecordConflict}
 		key = model.ActionExternalKey{UserID: userID, SourceID: sourceID, ExternalID: input.ExternalID, Kind: input.Kind, RequestHash: hash, SourceRevision: 1}
 		if input.Kind == "task" {
 			task, err := parseActionTask(userID, input.Body)
@@ -153,10 +174,56 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 			key.TargetID = habit.ID
 		}
 		if key.TargetID == 0 { return errRecordConflict }
+		stamp,err:=actionTargetVersion(tx,userID,key)
+		if err!=nil{return err};key.TargetUpdatedAt=&stamp
 		if err := tx.Create(&key).Error; err != nil { return err }
 		result = actionCreateResult{Status: "created", Key: key}
 		return nil
 	})
 	if err != nil { return actionCreateResult{}, err }
 	return result, nil
+}
+
+// Lock the actual owned target. A missing/soft-deleted target never frees a key.
+func actionTargetVersion(tx *gorm.DB,userID uint,key model.ActionExternalKey)(time.Time,error){
+ var row struct{UpdatedAt time.Time}
+ var target interface{}=&model.Task{}
+ if key.Kind=="habit"{target=&model.Habit{}}
+ err:=tx.Model(target).Clauses(clause.Locking{Strength:"UPDATE"}).
+   Select("updated_at").Where("user_id = ? AND id = ?",userID,key.TargetID).Take(&row).Error
+ if errors.Is(err,gorm.ErrRecordNotFound){return time.Time{},errRecordDeleted}
+ if err!=nil{return time.Time{},err}
+ if row.UpdatedAt.IsZero(){return time.Time{},errRecordConflict}
+ return row.UpdatedAt,nil
+}
+
+func updateExternalActionTarget(tx *gorm.DB,userID uint,key model.ActionExternalKey,body []byte,hierarchyEnabled bool)error{
+ if key.Kind=="task"{
+  next,err:=parseActionTask(userID,body);if err!=nil{return err}
+  if err:=validateHierarchyList(tx,userID,next.ListID);err!=nil{return err}
+  current,err:=loadHierarchyTask(tx,userID,key.TargetID);if err!=nil{return err}
+  // Moving a user's hierarchy is not implicit external metadata ownership.
+  if current.ListID!=next.ListID{
+   var children int64
+   if err:=tx.Model(&model.Task{}).Where("user_id = ? AND parent_task_id = ?",userID,current.ID).Count(&children).Error;err!=nil{return err}
+   if current.ParentTaskID!=nil||children!=0{return errRecordConflict}
+  }
+  updates:=map[string]interface{}{"title":next.Title,"description":next.Description,"list_id":next.ListID,
+    "due_date":next.DueDate,"due_time":next.DueTime,"priority":next.Priority}
+  if hierarchyEnabled{
+   _,err=updateHierarchyTask(tx,userID,key.TargetID,updates,false,nil,nil)
+   if errors.Is(err,errTaskHierarchyConflict){return errRecordConflict};return err
+  }
+  change:=tx.Model(&current).Where("user_id = ?",userID).Updates(updates)
+  if change.Error!=nil{return change.Error};if change.RowsAffected!=1{return errRecordConflict}
+  return nil
+ }
+ next,err:=parseActionHabit(tx,userID,body);if err!=nil{return err}
+ updates:=map[string]interface{}{"name":next.Name,"record_type":next.RecordType,"record_unit":next.RecordUnit,
+   "schedule_rule":next.ScheduleRule,"duration_min":next.DurationMin,"specific_time":next.SpecificTime,
+   "allow_multiple_per_day":next.AllowMultiplePerDay,"goal_period":next.GoalPeriod,
+   "goal_metric":next.GoalMetric,"goal_value":next.GoalValue}
+ err=persistHabitUpdate(tx,userID,key.TargetID,updates)
+ if errors.Is(err,errHabitRecordContractUsed)||errors.Is(err,errHabitAnchorAfterHistory){return errRecordConflict}
+ return err
 }
