@@ -21,7 +21,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     defaults:
       run:
@@ -36,6 +36,14 @@ jobs:
           flutter-version: ${{ matrix.sdk }}
           channel: stable
           cache: true
+      - name: Verify bundled UI fonts
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "baseline" ]; then
+            python ../scripts/fonts/prepare.py
+          else
+            python ../scripts/fonts/verify.py
+          fi
       - name: Resolve dependencies
         run: flutter pub get
       - name: Capture static analysis
@@ -48,6 +56,15 @@ jobs:
           printf '%s\n' "$status" > build/upgrade-diagnostics/analyze.exit
           cat build/upgrade-diagnostics/analyze.log
           exit 0
+      - name: Capture app source analysis
+        shell: bash
+        run: |
+          set +e
+          flutter analyze lib --no-fatal-warnings --no-fatal-infos > build/upgrade-diagnostics/analyze-lib.log 2>&1
+          status=$?
+          printf '%s\n' "$status" > build/upgrade-diagnostics/analyze-lib.exit
+          cat build/upgrade-diagnostics/analyze-lib.log
+          exit 0
       - name: Capture Flutter tests
         shell: bash
         run: |
@@ -56,6 +73,16 @@ jobs:
           status=$?
           printf '%s\n' "$status" > build/upgrade-diagnostics/flutter-test.exit
           cat build/upgrade-diagnostics/flutter-test.log
+          exit 0
+      - name: Capture variable font rendering test
+        if: matrix.variant == 'candidate'
+        shell: bash
+        run: |
+          set +e
+          flutter test test/ui/font_variable_test.dart > build/upgrade-diagnostics/font-variable.log 2>&1
+          status=$?
+          printf '%s\n' "$status" > build/upgrade-diagnostics/font-variable.exit
+          cat build/upgrade-diagnostics/font-variable.log
           exit 0
       - name: Upload diagnostics
         if: always()
@@ -69,7 +96,12 @@ jobs:
         shell: bash
         run: |
           analyze=$(cat build/upgrade-diagnostics/analyze.exit)
+          analyze_lib=$(cat build/upgrade-diagnostics/analyze-lib.exit)
           tests=$(cat build/upgrade-diagnostics/flutter-test.exit)
+          font_test=0
+          if [ -f build/upgrade-diagnostics/font-variable.exit ]; then font_test=$(cat build/upgrade-diagnostics/font-variable.exit); fi
           echo "flutter analyze exit code: $analyze"
+          echo "flutter analyze lib exit code: $analyze_lib"
           echo "flutter test exit code: $tests"
-          if [ "$analyze" -ne 0 ] || [ "$tests" -ne 0 ]; then exit 1; fi
+          echo "variable font test exit code: $font_test"
+          if [ "$analyze" -ne 0 ] || [ "$analyze_lib" -ne 0 ] || [ "$tests" -ne 0 ] || [ "$font_test" -ne 0 ]; then exit 1; fi
