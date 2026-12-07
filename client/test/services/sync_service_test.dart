@@ -488,6 +488,25 @@ void main() {
     expect(coordinator.isSyncing.value, isFalse);
   });
 
+  test('缺失本地观察的补交意图仍报告未知，不丢弃原请求身份', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await db.insert('sync_intents', {
+      'entity_type': 'reflections', 'entity_local_id': 999999,
+      'intent': 'create', 'value': '{"client_request_id":"original-request"}',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await http.runWithClient(() async {
+      expect(await CloudSyncCoordinator().syncNow(), isFalse);
+      expect(CloudSyncCoordinator().lastRunEvidence?.unknown, 1);
+      final row = (await db.query('sync_intents')).single;
+      expect(row['value'], '{"client_request_id":"original-request"}');
+    }, () => MockClient((request) async {
+      expect(request.method, 'GET');
+      return emptyCloudPull(request);
+    }));
+  });
+
   test('已发送的任务完成意图缺失本地任务时保留未知回执', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;

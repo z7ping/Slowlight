@@ -125,6 +125,40 @@ void main() {
     expect(await db.query('sync_intents'), hasLength(1));
   });
 
+  test('只读核对跳过未发送层级意图，确认已发送意图且不重放', () async {
+    await stage(9);
+    expect((await runner().run(readOnly: true)).attempted, 0);
+    expect(writes, 0);
+    final lost = runner(write: (id, target, expected, beforeSend) async {
+      await beforeSend();
+      writes++;
+      remoteParent = target;
+      throw TimeoutException('lost receipt');
+    });
+    expect((await lost.run()).unknown, 1);
+    final report = await runner().run(readOnly: true);
+    expect(report.attempted, 1);
+    expect(report.failed, 0);
+    expect(report.unknown, 0);
+    expect(writes, 1);
+    expect(await parent(), 9);
+    expect(await db.query('sync_intents'), isEmpty);
+  });
+
+  test('损坏层级意图保留并报告未知，不中止其他意图核对', () async {
+    await stage(9);
+    await db.insert('sync_intents', {
+      'entity_type': 'tasks', 'entity_local_id': 11, 'intent': 'hierarchy',
+      'value': '{invalid', 'created_at': 'old', 'updated_at': 'old',
+    });
+    final report = await runner().run();
+    expect(report.attempted, 2);
+    expect(report.failed, 1);
+    expect(report.unknown, 1);
+    expect(writes, 1);
+    expect((await db.query('sync_intents')).single['value'], '{invalid');
+  });
+
   test('已发送但远端不同，不重放，也不伪造成功', () async {
     await stage(9);
     final lost = runner(write: (id, target, expected, beforeSend) async {
