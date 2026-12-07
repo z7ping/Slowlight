@@ -13,8 +13,7 @@ import (
 
 func TestExternalActionStagedCreateReplay(t *testing.T) {
 	db := beginTx(t, setupTestDB(t))
-	// Staged only: do not open the storage in production before lifecycle gates.
-	if err := db.AutoMigrate(&model.ActionExternalKey{}); err != nil { t.Fatal(err) }
+	// The shared test schema now matches the production storage registration.
 	user, other := createTestUser(t, db), createTestUser(t, db)
 	list := createTestList(t, db, user.ID, "action list")
 	source, err := saveRecordSource(db, user.ID, 0, 0, "action source", false)
@@ -100,4 +99,27 @@ func TestExternalActionStagedHabitCASAndLookup(t *testing.T){
  var revisions,logs int64
  if err:=db.Model(&model.HabitGoalRevision{}).Where("habit_id = ?",first.Key.TargetID).Count(&revisions).Error;err!=nil||revisions!=2{t.Fatalf("revisions: %d %v",revisions,err)}
  if err:=db.Model(&model.HabitLog{}).Where("habit_id = ?",first.Key.TargetID).Count(&logs).Error;err!=nil||logs!=0{t.Fatalf("fabricated logs: %d %v",logs,err)}
+}
+
+func TestExternalIdentityCrossKindCollisionBothDirections(t *testing.T){
+ db:=beginTx(t,setupTestDB(t))
+ user:=createTestUser(t,db);list:=createTestList(t,db,user.ID,"cross kind list")
+ source,err:=saveRecordSource(db,user.ID,0,0,"cross kind source",false);if err!=nil{t.Fatal(err)}
+ typ,err:=saveRecordType(db,user.ID,model.RecordKindSummary,0,0,recordTypeDraft{Name:"summary"});if err!=nil{t.Fatal(err)}
+ body,_:=json.Marshal(actionTaskBody{Title:"task",ListID:list.ID})
+ action:=actionCreateDraft{Kind:"task",ExternalID:"shared",Body:body}
+ result,err:=createExternalAction(db,user.ID,source.ID,action,false,nil);if err!=nil||result.Task==nil{t.Fatalf("action: %+v %v",result,err)}
+ replay,err:=createExternalAction(db,user.ID,source.ID,action,false,nil);if err!=nil||replay.Task!=nil{t.Fatal("replay must not repeat effects")}
+ draft:=externalRecordDraft{Kind:model.RecordKindSummary,ExternalID:"shared",Draft:recordDraft{TypeID:typ.ID,Title:"summary",ContentMarkdown:"content",PeriodStart:"2026-11-01",PeriodEnd:"2026-11-02"}}
+ if _,err:=upsertExternalRecord(db,user.ID,source.ID,draft);!errors.Is(err,errRecordConflict){t.Fatalf("action->record collision: %v",err)}
+ if _,err:=readExternalRecord(db,user.ID,source.ID,"shared");!errors.Is(err,errRecordConflict){t.Fatalf("read wrong kind: %v",err)}
+ if err:=db.Delete(&model.Task{},result.Key.TargetID).Error;err!=nil{t.Fatal(err)}
+ if _,err:=upsertExternalRecord(db,user.ID,source.ID,draft);!errors.Is(err,errRecordConflict){t.Fatalf("deleted action identity reused: %v",err)}
+ draft.ExternalID="record-first"
+ if _,err:=upsertExternalRecord(db,user.ID,source.ID,draft);err!=nil{t.Fatal(err)}
+ action.ExternalID=draft.ExternalID
+ if _,err:=createExternalAction(db,user.ID,source.ID,action,false,nil);!errors.Is(err,errRecordConflict){t.Fatalf("record->action collision: %v",err)}
+ // Simulate inconsistent restore: record row still owns the external ID.
+ if err:=db.Unscoped().Where("user_id = ? AND source_id = ? AND external_id = ?",user.ID,source.ID,draft.ExternalID).Delete(&model.RecordExternalKey{}).Error;err!=nil{t.Fatal(err)}
+ if _,err:=createExternalAction(db,user.ID,source.ID,action,false,nil);!errors.Is(err,errRecordConflict){t.Fatalf("orphan record identity reused: %v",err)}
 }

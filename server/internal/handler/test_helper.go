@@ -87,6 +87,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.OutputRecord{},
 		&model.SummaryRecord{},
 		&model.RecordExternalKey{},
+		&model.ActionExternalKey{},
 		&model.OutputRecordTag{},
 		&model.SummaryRecordTag{},
 		&model.RecordLink{},

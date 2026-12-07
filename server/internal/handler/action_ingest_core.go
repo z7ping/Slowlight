@@ -26,6 +26,7 @@ type actionCreateDraft struct {
 type actionCreateResult struct {
 	Status string
 	Key model.ActionExternalKey
+	Task *model.Task // internal post-commit effect snapshot; never a receipt field
 }
 
 // Separate allowlisted DTOs prevent identity, completion, tag and history
@@ -107,8 +108,8 @@ func parseActionHabit(tx *gorm.DB, userID uint, body []byte) (model.Habit, error
 	return habit, nil
 }
 
-// Staged create/replay/CAS. Deliberately unregistered until lifecycle,
-// reverse collision protection, scopes and post-commit effects are ready.
+// Staged create/replay/CAS. Storage is installed, but the public endpoint
+// remains disabled until authorization and the remaining lifecycle gates.
 func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreateDraft, hierarchyEnabled bool, guard recordSourceGuard) (actionCreateResult, error) {
 	var result actionCreateResult
 	if sourceID == 0 || !validExternalRecordID(input.ExternalID) ||
@@ -130,9 +131,7 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 		source, err := readExternalRecordSource(tx, userID, sourceID)
 		if err != nil { return err }
 		// Output/summary keys must never be mistaken for new action keys.
-		if _, err := readExternalRecordKey(tx, userID, sourceID, input.ExternalID); err == nil {
-			return errRecordConflict
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
+		if err := rejectRecordIdentityForAction(tx,userID,sourceID,input.ExternalID);err!=nil{return err}
 		var key model.ActionExternalKey
 		err = tx.Where("user_id = ? AND source_id = ? AND external_id = ?", userID, sourceID, input.ExternalID).Take(&key).Error
 		if err == nil {
@@ -155,7 +154,7 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 			if change.Error!=nil{return change.Error};if change.RowsAffected!=1{return errRecordConflict}
 			if err:=tx.Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,input.ExternalID).Take(&key).Error;err!=nil{return err}
 			result=actionCreateResult{Status:"updated",Key:key}
-			return nil
+			return loadActionEffect(tx,userID,&result)
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) { return err }
 		if source.DisabledAt != nil { return errRecordSourceDisabled }
@@ -178,7 +177,7 @@ func createExternalAction(db *gorm.DB, userID, sourceID uint, input actionCreate
 		if err!=nil{return err};key.TargetUpdatedAt=&stamp
 		if err := tx.Create(&key).Error; err != nil { return err }
 		result = actionCreateResult{Status: "created", Key: key}
-		return nil
+		return loadActionEffect(tx,userID,&result)
 	})
 	if err != nil { return actionCreateResult{}, err }
 	return result, nil
@@ -239,11 +238,55 @@ func readExternalActionGuarded(db *gorm.DB,userID,sourceID uint,externalID strin
   var key model.ActionExternalKey
   if err:=tx.Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,externalID).Take(&key).Error;err!=nil{return err}
   if (key.Kind!="task"&&key.Kind!="habit")||key.TargetID==0||key.SourceRevision<1{return errRecordConflict}
-  if _,err:=readExternalRecordKey(tx,userID,sourceID,externalID);err==nil{return errRecordConflict}else if !errors.Is(err,gorm.ErrRecordNotFound){return err}
+  if err:=rejectRecordIdentityForAction(tx,userID,sourceID,externalID);err!=nil{return err}
   if _,err:=actionTargetVersion(tx,userID,key);err!=nil{return err}
   result=actionCreateResult{Status:"confirmed",Key:key}
   return nil
  })
  if err!=nil{return actionCreateResult{},err}
+ return result,nil
+}
+
+// Both writer families serialize on the account row. The legacy record
+// tables also retain ownership if an inconsistent restore has lost a key.
+func rejectRecordIdentityForAction(tx *gorm.DB,userID,sourceID uint,externalID string)error{
+ if _,err:=readExternalRecordKey(tx,userID,sourceID,externalID);err==nil{return errRecordConflict}else if !errors.Is(err,gorm.ErrRecordNotFound){return err}
+ for _,table:=range []string{"output_records","summary_records"}{
+  var count int64
+  if err:=tx.Table(table).Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,externalID).Count(&count).Error;err!=nil{return err}
+  if count!=0{return errRecordConflict}
+ }
+ return nil
+}
+
+func rejectActionIdentityForRecord(tx *gorm.DB,userID,sourceID uint,externalID string)error{
+ var count int64
+ if err:=tx.Model(&model.ActionExternalKey{}).Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,externalID).Count(&count).Error;err!=nil{return err}
+ if count!=0{return errRecordConflict}
+ return nil
+}
+
+func loadActionEffect(tx *gorm.DB,userID uint,result *actionCreateResult)error{
+ if result.Key.Kind!="task"{return nil}
+ var row model.Task
+ if err:=tx.Where("user_id = ? AND id = ?",userID,result.Key.TargetID).Take(&row).Error;err!=nil{return err}
+ result.Task=&row
+ return nil
+}
+
+// Called by the future public handler with a root DB, never an existing
+// transaction. Dispatch only after the write and identity commit succeeds.
+// Replay and failed/unknown writes do not dispatch an additional webhook.
+func writeExternalAction(db *gorm.DB,userID,sourceID uint,input actionCreateDraft,hierarchyEnabled bool,guard recordSourceGuard)(actionCreateResult,error){
+ result,err:=createExternalAction(db,userID,sourceID,input,hierarchyEnabled,guard)
+ if err!=nil{return actionCreateResult{},err}
+ if task:=result.Task;task!=nil{
+  switch result.Status{
+  case "created":
+   triggerWebhooks(db,userID,model.EventTaskCreated,map[string]interface{}{"id":task.ID,"title":task.Title,"list_id":task.ListID,"priority":task.Priority})
+  case "updated":
+   triggerWebhooks(db,userID,model.EventTaskUpdated,map[string]interface{}{"id":task.ID,"title":task.Title,"list_id":task.ListID,"is_completed":task.IsCompleted})
+  }
+ }
  return result,nil
 }

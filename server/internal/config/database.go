@@ -133,6 +133,7 @@ func InitDB() (*gorm.DB, error) {
 		&model.OutputRecord{},
 		&model.SummaryRecord{},
 		&model.RecordExternalKey{},
+		&model.ActionExternalKey{},
 		&model.OutputRecordTag{},
 		&model.SummaryRecordTag{},
 		&model.RecordLink{},
