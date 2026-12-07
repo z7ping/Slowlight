@@ -1629,6 +1629,9 @@ class SyncService extends ChangeNotifier {
     Map<String, dynamic>? serverVersion,
     ConflictStrategy strategy = ConflictStrategy.merge,
     String entityType = 'tasks',
+    int? expectedAccountId,
+    int? expectedGeneration,
+    int? expectedServerId,
   }) async {
     _requireCloudMode();
     if (_queueRunning || _reconciling) return false;
@@ -1641,16 +1644,22 @@ class SyncService extends ChangeNotifier {
       throw StateError('Conflict requires explicit user choice');
     }
     _reconciling = true;
-    final generation = DataModeManager().generation;
+    final generation = expectedGeneration ?? DataModeManager().generation;
     try {
-      final accountId = (await AuthService.getUser())?.id;
-      if (accountId == null) return false;
+      final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+      if (accountId == null || !await _scopeMatches(accountId, generation)) {
+        return false;
+      }
       final db = await _db.database;
       await _initScope(db, accountId, generation);
+      await _requireQueueScope(db, accountId, generation);
       final rows = await db.query(entityType,
           where: 'id = ?', whereArgs: [entityLocalId], limit: 1);
       if (rows.isEmpty) return false;
       final local = rows.single;
+      if (expectedServerId != null && local['server_id'] != expectedServerId) {
+        return false;
+      }
       if (entityType == 'tasks' &&
           await _hasHierarchyConflict(db, local)) {
         if (selected != ConflictStrategy.remoteWins) return false;
@@ -1884,10 +1893,21 @@ class SyncService extends ChangeNotifier {
 
   Future<List<Map<String, dynamic>>> getConflicts(String entityType) async {
     _requireCloudMode();
+    final generation = DataModeManager().generation;
+    final accountId = (await AuthService.getUser())?.id;
+    if (accountId == null) throw StateError('云端账号未确认');
+    final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
+    final rows = await _readConflicts(db, entityType);
+    await _requireQueueScope(db, accountId, generation);
+    return rows;
+  }
+
+  Future<List<Map<String, dynamic>>> _readConflicts(
+      Database db, String entityType) async {
     if (!conflictEntityTypes.contains(entityType)) {
       throw ArgumentError.value(entityType, 'entityType');
     }
-    final db = await _db.database;
     final rows = await db.query(entityType,
         where: 'sync_status = ?', whereArgs: ['conflict']);
     if (entityType != 'tasks') return rows.map(Map<String, dynamic>.from).toList();
@@ -1907,29 +1927,43 @@ class SyncService extends ChangeNotifier {
     return byId.values.toList();
   }
 
-  Future<List<Map<String, dynamic>>> getAllConflicts() async {
+  Future<List<Map<String, dynamic>>> getAllConflicts({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     _requireCloudMode();
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+    if (accountId == null || !await _scopeMatches(accountId, generation)) {
+      throw StateError('云端账号已变化，请重新核对');
+    }
+    final db = await _db.database;
     final conflicts = <Map<String, dynamic>>[];
     for (final type in conflictEntityTypes) {
-      for (final item in await getConflicts(type)) {
+      await _requireQueueScope(db, accountId, generation);
+      for (final item in await _readConflicts(db, type)) {
         conflicts.add({...item, '_entity_type': type});
       }
     }
+    await _requireQueueScope(db, accountId, generation);
     return conflicts;
   }
 
   /// 只读获取服务端版本，不在界面加载时自动解决冲突。
   Future<Map<String, dynamic>?> fetchConflictRemote(
-      String type, Map<String, dynamic> local) async {
+      String type, Map<String, dynamic> local, {
+      int? expectedAccountId, int? expectedGeneration,
+  }) async {
     _requireCloudMode();
     if (!conflictEntityTypes.contains(type)) {
       throw ArgumentError.value(type, 'type');
     }
     final sid = local['server_id'] as int?;
     if (sid == null || sid <= 0) return null;
-    final generation = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
-    if (accountId == null) throw StateError('云端账号未确认');
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+    if (accountId == null || !await _scopeMatches(accountId, generation)) {
+      throw StateError('云端账号已变化，请重新核对');
+    }
     final db = await _db.database;
     await _requireQueueScope(db, accountId, generation);
     try {
