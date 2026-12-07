@@ -96,18 +96,24 @@ func habitRuleOccurrence(rule *habitRuleExecution, now time.Time, checkDate stri
   if rule.Kind=="goal" {
     base:=start
     var next time.Time
-    if rule.Unit=="week" {
+    if rule.Unit=="day" {
+      if every!=1{return out,fmt.Errorf("每日目标的周期必须为1天")}
+      base=day
+      next=base.AddDate(0,0,1)
+    } else if rule.Unit=="week" {
       base=start.AddDate(0,0,-((int(start.Weekday())+6)%7))
       weeks:=habitCivilDiff(day,base)/7
       group:=(weeks/every)*every
       base=base.AddDate(0,0,group*7)
       next=base.AddDate(0,0,every*7)
-    } else {
+    } else if rule.Unit=="month" {
       base=time.Date(start.Year(),start.Month(),1,0,0,0,0,now.Location())
       delta:=habitMonthDiff(day,base)
       group:=(delta/every)*every
       base=base.AddDate(0,group,0)
       next=base.AddDate(0,every,0)
+    } else {
+      return out,fmt.Errorf("习惯目标周期无效")
     }
     out.PeriodStart=base.Format("2006-01-02")
     out.PeriodEnd=next.Format("2006-01-02")

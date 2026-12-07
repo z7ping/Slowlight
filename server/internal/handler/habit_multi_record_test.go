@@ -11,15 +11,29 @@ import (
 )
 
 func TestHabitMultipleRecordsCountIdempotencyAndDelete(t *testing.T) {
+    for _, v3 := range []bool{false, true} {
+        name := "legacy"
+        if v3 { name = "daily_v3" }
+        t.Run(name, func(t *testing.T) { testHabitMultipleRecordsCount(t, v3) })
+    }
+}
+
+func testHabitMultipleRecordsCount(t *testing.T, v3 bool) {
     db, handler, userID := setupHabitTest(t)
     router := newHabitRouter(handler, userID)
     habit := model.Habit{
         UserID: userID, Name: "喝水", RecordType: "count", RecordUnit: "杯",
         AllowMultiplePerDay: true, GoalPeriod: "day", GoalMetric: "count", GoalValue: 8,
     }
+    if v3 {
+        habit.Frequency = "custom"
+        habit.ScheduleRule = `{"version":1,"kind":"goal","unit":"day","every":1,"anchor_date":"2020-01-01","anchor_time":"08:00","target_count":1,"same_day_multiple":true,"reminder_mode":"off","reminder_time":"09:00"}`
+    }
     if err := db.Create(&habit).Error; err != nil { t.Fatal(err) }
     post := func(key string, quantity int) *httptest.ResponseRecorder {
-        body, _ := json.Marshal(map[string]interface{}{"client_key": key, "count_value": quantity})
+        payload := map[string]interface{}{"client_key": key, "count_value": quantity}
+        if v3 { payload["occurrence_key"] = "event:" + key }
+        body, _ := json.Marshal(payload)
         r := httptest.NewRecorder()
         req := httptest.NewRequest(http.MethodPost, "/habits/"+itoa(habit.ID)+"/checkin", bytes.NewReader(body))
         req.Header.Set("Content-Type", "application/json")
