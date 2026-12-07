@@ -124,7 +124,7 @@ void main() {
     expect(daily.contains('icon: LucideIcons.pencil'), isTrue);
   });
 
-  test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉',
+  test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉', () async {
     final shared = await File('lib/widgets/tag_choice_field.dart').readAsString();
     expect(shared.contains('FxChoiceChip('), isTrue);
     for (final path in [
