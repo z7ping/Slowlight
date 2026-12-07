@@ -279,6 +279,7 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 			if count!=0{return errRecordConflict}
 		}
 		if source!=nil{
+			if err:=rejectActionIdentityForRecord(tx,userID,*source,*external);err!=nil{return err}
 			if err:=tx.Table("record_external_keys").Where("user_id = ? AND source_id = ? AND external_id = ?",userID,*source,*external).Count(&count).Error;err!=nil{return err}
 			if count!=0{return errRecordConflict}
 		}
@@ -315,6 +316,7 @@ func importRecordMigration(tx *gorm.DB,userID uint,d *migrationRecordDomain,poli
 	for _,row:=range d.Keys{
 		row.UserID=userID;row.SourceID=sourceIDs[row.SourceID];row.RecordID=recordID(row.Kind,row.RecordID)
 		if row.SourceID==0||row.RecordID==0{return nil,errRecordInput}
+		if err:=rejectActionIdentityForRecord(tx,userID,row.SourceID,row.ExternalID);err!=nil{return nil,err}
 		var count int64
 		if err:=tx.Table("record_external_keys").Where("user_id = ? AND source_id = ? AND external_id = ?",userID,row.SourceID,row.ExternalID).Count(&count).Error;err!=nil{return nil,err}
 		if count!=0{return nil,errRecordConflict}

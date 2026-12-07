@@ -82,4 +82,36 @@ BEGIN
     RAISE EXCEPTION 'rest fact restore integrity failed: % violations', bad;
   END IF;
 END $;
+-- Action keys are retained for soft-deleted tasks/habits. They must not
+-- collide with existing record keys or source-owned rows. A missing target
+-- is an integrity failure to investigate, not permission to reuse the key.
+SELECT 'action_external_keys' AS entity, count(*) FROM action_external_keys;
+DO $
+DECLARE bad bigint;
+BEGIN
+  SELECT count(*) INTO bad FROM (
+    SELECT 1 FROM action_external_keys a
+      LEFT JOIN users u ON u.id=a.user_id
+      LEFT JOIN record_sources s ON s.id=a.source_id AND s.user_id=a.user_id
+      LEFT JOIN tasks t ON a.kind='task' AND t.id=a.target_id AND t.user_id=a.user_id
+      LEFT JOIN habits h ON a.kind='habit' AND h.id=a.target_id AND h.user_id=a.user_id
+      WHERE u.id IS NULL OR s.id IS NULL
+        OR a.kind NOT IN ('task','habit') OR a.target_id<=0 OR a.source_revision<=0
+        OR a.request_hash !~ '^[0-9a-f]{64}
+        OR a.external_id='' OR a.external_id<>btrim(a.external_id) OR octet_length(a.external_id)>200
+        OR a.target_updated_at IS NULL
+        OR (a.kind='task' AND t.id IS NULL) OR (a.kind='habit' AND h.id IS NULL)
+    UNION ALL SELECT 1 FROM action_external_keys a JOIN record_external_keys k
+      ON k.user_id=a.user_id AND k.source_id=a.source_id AND k.external_id=a.external_id
+    UNION ALL SELECT 1 FROM action_external_keys a JOIN output_records r
+      ON r.user_id=a.user_id AND r.source_id=a.source_id AND r.external_id=a.external_id
+    UNION ALL SELECT 1 FROM action_external_keys a JOIN summary_records r
+      ON r.user_id=a.user_id AND r.source_id=a.source_id AND r.external_id=a.external_id
+    UNION ALL SELECT 1 FROM action_external_keys GROUP BY user_id,source_id,external_id HAVING count(*)>1
+    UNION ALL SELECT 1 FROM action_external_keys GROUP BY user_id,kind,target_id HAVING count(*)>1
+  ) issues;
+  IF bad<>0 THEN
+    RAISE EXCEPTION 'action identity restore integrity failed: % violations',bad;
+  END IF;
+END $;
 COMMIT;

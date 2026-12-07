@@ -77,6 +77,7 @@ func readExternalRecordGuarded(db *gorm.DB, userID, sourceID uint, externalID st
 	err := recordTransaction(db, userID, func(tx *gorm.DB, _ *time.Location) error {
 		if guard != nil { if err := guard(tx); err != nil { return err } }
 		if _, err := readExternalRecordSource(tx, userID, sourceID); err != nil { return err }
+		if err:=rejectActionIdentityForRecord(tx,userID,sourceID,externalID);err!=nil{return err}
 		key, err := readExternalRecordKey(tx, userID, sourceID, externalID)
 		if err != nil { return err }
 		row, err := readExternalRecordRow(tx, key)
@@ -135,6 +136,7 @@ func upsertExternalRecordGuarded(db *gorm.DB, userID, sourceID uint, input exter
 		if guard != nil { if err := guard(tx); err != nil { return err } }
 		source, err := readExternalRecordSource(tx, userID, sourceID)
 		if err != nil { return err }
+		if err:=rejectActionIdentityForRecord(tx,userID,sourceID,input.ExternalID);err!=nil{return err}
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		d, err := validateRecordDraftFields(input.Kind, input.Draft, now, loc, false)
 		if err != nil { return err }
