@@ -7,6 +7,7 @@ import '../db/local_product_core_schema.dart';
 import '../models/tag.dart';
 import '../services/api_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/http_util.dart';
 
 /// 统一标签关联的实体。历史 observation / reflection 共用 reflections 表。
@@ -78,7 +79,7 @@ class TagLinksRepository {
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
     final spec = _linkSpec(entity);
-    return db.transaction((txn) async {
+    return DataChangeEvents().afterLocalWrite(() => db.transaction((txn) async {
       await _ensureLocalRecord(txn, spec, recordId);
       if (uniqueIds.isNotEmpty) {
         final placeholders = List.filled(uniqueIds.length, '?').join(',');
@@ -102,7 +103,7 @@ class TagLinksRepository {
         });
       }
       return _localList(txn, spec, recordId);
-    });
+    }));
   }
 
   void _requireRecordId(int id) {

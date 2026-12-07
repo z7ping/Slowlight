@@ -18,6 +18,7 @@ import 'api/task_api.dart';
 import 'auth_service.dart';
 import 'api_service.dart';
 import 'data_mode_manager.dart';
+import 'data_change_events.dart';
 import 'sync_incremental_pull.dart';
 import 'sync_remote_api.dart';
 
@@ -442,6 +443,7 @@ class SyncService extends ChangeNotifier {
     _deviceId = deviceId;
     _pendingCount = count;
     notifyListeners();
+    DataChangeEvents().publish(DataChangeDomain.workspace);
     return result;
   }
 
@@ -565,6 +567,7 @@ class SyncService extends ChangeNotifier {
       await _requireQueueScope(db, accountId, generation);
       _pendingCount = count;
       _lastQueueRun = SyncQueueRunEvidence(attempted: attempted, failed: failed);
+      if (attempted > failed) DataChangeEvents().publish(DataChangeDomain.workspace);
       if (firstFailure != null) {
         _status = SyncStatusEnum.error;
         _lastError = '本轮处理 $attempted 项，其中 $failed 项未完成；'
@@ -1961,10 +1964,11 @@ class SyncService extends ChangeNotifier {
     await _pullHabitLogs(db, accountId, requireValid);
     await requireValid();
     // 游标与缓存及 HTTP 请求必须始终使用本轮捕获的同一个账号。
-    await SyncIncrementalPull(accountId: accountId).applyDeleted(
+    final changed = await SyncIncrementalPull(accountId: accountId).applyDeleted(
       db, requireValid: requireValid,
     );
     await requireValid();
+    if (changed) DataChangeEvents().publish(DataChangeDomain.workspace);
   }
 
   Future<void> _pullLists(Database db, int accountId,

@@ -59,7 +59,13 @@ class CloudChangeStream with WidgetsBindingObserver {
   }
 
   void _modeChanged() {
-    if (!DataModeManager().isCloud) stop();
+    if (!DataModeManager().isCloud) { stop(); return; }
+    if (_started) {
+      _disconnect();
+      _failures = 0;
+      _lastFallback = null;
+      if (_foreground) unawaited(_connect(++_epoch));
+    }
   }
 
   @override
@@ -172,6 +178,7 @@ class CloudChangeStream with WidgetsBindingObserver {
             now.difference(_lastFallback!) >= const Duration(minutes: 5)) {
           _lastFallback = now;
           DataChangeEvents().revalidate();
+          _requestRecordPull(epoch, generation);
         }
       }
     } finally {

@@ -42,7 +42,7 @@ void main() {
       'record_external_keys':[identity??key],
       'record_links':includeLink?[link]:[],
     };
-  Future<void> apply(Map<String,dynamic> data,{bool valid = true}) =>
+  Future<bool> apply(Map<String,dynamic> data,{bool valid = true}) =>
     CloudRecordPull.apply(db,data,7,expectedFull:data['full'] as bool,
       valid:() async => valid);
   Future<String> cursor() async =>
@@ -58,6 +58,15 @@ void main() {
     await CloudCacheDb.ensureSyncIntents(db);
   });
   tearDown(()=>db.close());
+
+  test('projection reports changes but not cursor-only advances or repeated snapshots',() async {
+    expect(await apply(domain(t1,full:true)),isTrue);
+    expect(await apply(domain(t2,full:true)),isFalse);
+    expect(await apply(domain(t3)),isFalse);
+    expect(await cursor(),t3);
+    expect(await apply(domain(t3,includeLink:false)),isTrue);
+    expect(await apply(domain(t3,includeLink:false)),isFalse);
+  });
 
   test('initial load maps IDs, retains remote-only target and commits cursor',() async {
     await apply(domain(t1,full:true));

@@ -9,9 +9,12 @@ class DataChangeEvents {
   factory DataChangeEvents() => _instance;
   DataChangeEvents._();
 
-  final _changes = StreamController<DataChangeDomain>.broadcast();
-  Stream<DataChangeDomain> get changes => _changes.stream;
-  void publish(DataChangeDomain domain) => _changes.add(domain);
+  final _changes = StreamController<({DataChangeDomain domain, int generation})>.broadcast();
+  Stream<DataChangeDomain> get changes => _changes.stream
+      .where((event) => event.generation == DataModeManager().generation)
+      .map((event) => event.domain);
+  void publish(DataChangeDomain domain) =>
+      _changes.add((domain: domain, generation: DataModeManager().generation));
   void revalidate() {
     publish(DataChangeDomain.dailyKnowledge);
     publish(DataChangeDomain.workspace);

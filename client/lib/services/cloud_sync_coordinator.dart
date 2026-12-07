@@ -409,6 +409,10 @@ class CloudSyncCoordinator {
     attempted += hierarchyRun.attempted;
     failed += hierarchyRun.failed;
     networkUnreachable |= hierarchyRun.networkUnreachable;
+    if (attempted > failed && await _isRunValid(accountId: accountId,
+        generation: generation, modeGeneration: modeGeneration)) {
+      DataChangeEvents().publish(DataChangeDomain.workspace);
+    }
 
     // Never pull a previous task state over an unapplied task intent.
     final taskPending = (await db.rawQuery(
@@ -444,8 +448,8 @@ class CloudSyncCoordinator {
         failed += records.failed;
         unknown += records.unknown;
         networkUnreachable |= records.networkUnreachable;
-        await CloudRecordPull.pull(db, accountId, valid: valid);
-        if (await valid()) DataChangeEvents().publish(DataChangeDomain.records);
+        final projectionChanged = await CloudRecordPull.pull(db, accountId, valid: valid);
+        if (projectionChanged && await valid()) DataChangeEvents().publish(DataChangeDomain.records);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
         if (!await RestFactSync().syncNow()) _recordPullFailed = true;
       } catch (error) {
