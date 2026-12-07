@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../controllers/habit_controller.dart';
 import '../models/habit.dart';
+import '../models/habit_checkin_error.dart';
 import '../models/habit_log.dart';
 import '../models/habit_schedule_rule.dart';
 import '../repositories/habit_repository.dart';
@@ -107,9 +108,17 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     return (generation: generation, account: account);
   }
 
+  Future<bool> _editorScopeMatches(({int generation, int? account}) scope) async {
+    try {
+      return await _captureEditorScope() == scope;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _requireEditorScope(({int generation, int? account}) scope) async {
-    if (await _captureEditorScope() != scope) {
-      throw StateError('账号或数据模式已变化，请重新打开编辑器');
+    if (!await _editorScopeMatches(scope)) {
+      throw const HabitCheckinRejected('账号或数据模式已变化，请重新打开编辑器');
     }
   }
   int? _todayLogCount;
@@ -363,7 +372,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           reminderAt: value.reminderAt,
         );
         _editorDrafts.remove(draftKey);
-        await _requireEditorScope(scope);
+        // The habit write succeeded; an expired scope is not an unknown
+        // receipt and must not create a replayable draft.
+        if (!await _editorScopeMatches(scope)) return;
         if (value.tagIds != null &&
             value.tagIds!.isNotEmpty &&
             !await _saveHabitTags(
@@ -397,6 +408,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     _editingHabit = true;
     try {
       final scope = await _captureEditorScope();
+      if (scope.account != null && scope.account != habit.userId) {
+        throw const HabitCheckinRejected('习惯不属于当前账号，请刷新列表');
+      }
       final draftKey = (generation: scope.generation, account: scope.account, habitId: habit.id);
       if (!mounted) return;
       Future<String?> loadEarliestLogDate() async {
@@ -439,7 +453,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
           reminderAt: value.reminderAt,
         );
         _editorDrafts.remove(draftKey);
-        await _requireEditorScope(scope);
+        // The habit write succeeded; an expired scope is not an unknown
+        // receipt and must not create a replayable draft.
+        if (!await _editorScopeMatches(scope)) return;
         if (value.tagIds != null &&
             !await _saveHabitTags(
                 habit.id, List<int>.from(value.tagIds!), '更新', scope)) {
