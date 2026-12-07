@@ -1,6 +1,6 @@
 {
   "name": "@z7ping/slowlight-cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Slowlight 云端完整 HTTP API 命令行客户端与受限 MCP 集成",
   "type": "module",
   "bin": {
