@@ -43,6 +43,9 @@ var workspaceWriteRoutes = map[string]struct{}{
  "POST /api/inbox/:id/move": {},
  "POST /api/reflections": {},
  "POST /api/reminder/rest-facts": {},
+ // Source import can contain task and habit actions as well as records.
+ "PUT /api/record-sources/:id/records": {},
+ "POST /api/record-sources/:id/records/import": {},
 }
 
 var sessionWriteRoutes = map[string]struct{}{

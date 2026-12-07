@@ -11,6 +11,7 @@ enum StatsDestination { tasks, habits, focus, review, timeDistribution }
 
 class StatsScreen extends StatefulWidget {
   final bool embedded;
+  final int refreshTick;
   final ValueChanged<StatsDestination>? onNavigate;
   /// Test seam; the real screen continues to use StatsSnapshot.load.
   final Future<StatsSnapshot> Function()? snapshotLoader;
@@ -20,6 +21,7 @@ class StatsScreen extends StatefulWidget {
     this.embedded = false,
     this.onNavigate,
     this.snapshotLoader,
+    this.refreshTick = 0,
   });
 
   @override
@@ -36,6 +38,12 @@ class _StatsScreenState extends State<StatsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant StatsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) _load();
   }
 
   Future<void> _load() async {
