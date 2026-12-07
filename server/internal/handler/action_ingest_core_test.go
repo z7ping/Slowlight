@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -53,4 +54,50 @@ func TestExternalActionStagedCreateReplay(t *testing.T) {
 func TestActionTaskRejectsCompletionInjection(t *testing.T) {
 	if _, err := parseActionTask(1, []byte(`{"title":"x","list_id":1,"is_completed":true}`)); err == nil { t.Fatal("completion injected") }
 	if _, err := parseActionTask(1, []byte(`{"title":"x","list_id":1,"due_time":"09:00"}`)); err == nil { t.Fatal("time without date") }
+}
+
+func TestExternalActionStagedConditionalUpdate(t *testing.T) {
+ db:=beginTx(t,setupTestDB(t))
+ if err:=db.AutoMigrate(&model.ActionExternalKey{});err!=nil{t.Fatal(err)}
+ user:=createTestUser(t,db);list:=createTestList(t,db,user.ID,"cas list")
+ source,err:=saveRecordSource(db,user.ID,0,0,"cas source",false);if err!=nil{t.Fatal(err)}
+ input:=actionCreateDraft{Kind:"task",ExternalID:"cas-task"}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"first",ListID:list.ID})
+ first,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||first.Key.TargetUpdatedAt==nil{t.Fatalf("create: %+v %v",first,err)}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"second",ListID:list.ID})
+ one:=1;input.ExpectedSourceRevision=&one
+ updated,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||updated.Status!="updated"||updated.Key.SourceRevision!=2||updated.Key.TargetID!=first.Key.TargetID{t.Fatalf("CAS: %+v %v",updated,err)}
+ replay,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||replay.Status!="unchanged"||replay.Key.SourceRevision!=2{t.Fatalf("replay: %+v %v",replay,err)}
+ if err:=db.Model(&model.Task{}).Where("id = ?",first.Key.TargetID).Updates(map[string]interface{}{"title":"manual edit","updated_at":updated.Key.TargetUpdatedAt.Add(time.Second)}).Error;err!=nil{t.Fatal(err)}
+ input.Body,_=json.Marshal(actionTaskBody{Title:"third",ListID:list.ID})
+ two:=2;input.ExpectedSourceRevision=&two
+ if _,err:=createExternalAction(db,user.ID,source.ID,input,false,nil);!errors.Is(err,errRecordConflict){t.Fatalf("local edit CAS: %v",err)}
+ var task model.Task
+ if err:=db.First(&task,first.Key.TargetID).Error;err!=nil||task.Title!="manual edit"{t.Fatal("manual edit overwritten")}
+}
+
+func TestExternalActionStagedHabitCASAndLookup(t *testing.T){
+ db:=beginTx(t,setupTestDB(t))
+ if err:=db.AutoMigrate(&model.ActionExternalKey{});err!=nil{t.Fatal(err)}
+ user,other:=createTestUser(t,db),createTestUser(t,db)
+ source,err:=saveRecordSource(db,user.ID,0,0,"habit cas source",false);if err!=nil{t.Fatal(err)}
+ input:=actionCreateDraft{Kind:"habit",ExternalID:"habit-cas",Body:json.RawMessage(`{"name":"reading","record_type":"duration","record_unit":"分钟","schedule_rule":{"version":1,"kind":"interval","unit":"day","every":1,"anchor_date":"2026-12-06","anchor_time":"20:00","reminder_mode":"off","reminder_time":"20:00"}}`)}
+ first,err:=createExternalAction(db,user.ID,source.ID,input,false,nil);if err!=nil{t.Fatal(err)}
+ // Same V3 schedule, new goal. Normal update logic creates exactly one new version.
+ var payload map[string]interface{}
+ if err:=json.Unmarshal(input.Body,&payload);err!=nil{t.Fatal(err)}
+ payload["goal_period"]="day";payload["goal_metric"]="events";payload["goal_value"]=2
+ input.Body,_=json.Marshal(payload);one:=1;input.ExpectedSourceRevision=&one
+ updated,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||updated.Status!="updated"||updated.Key.SourceRevision!=2{t.Fatalf("habit CAS: %+v %v",updated,err)}
+ confirmed,err:=readExternalActionGuarded(db,user.ID,source.ID,input.ExternalID,nil)
+ if err!=nil||confirmed.Key.TargetID!=first.Key.TargetID||confirmed.Key.SourceRevision!=2{t.Fatalf("lookup: %+v %v",confirmed,err)}
+ if _,err:=readExternalActionGuarded(db,other.ID,source.ID,input.ExternalID,nil);err==nil{t.Fatal("cross-account lookup accepted")}
+ if _,err:=readExternalActionGuarded(db,user.ID,source.ID,input.ExternalID,func(*gorm.DB)error{return errRecordSourceForbidden});!errors.Is(err,errRecordSourceForbidden){t.Fatalf("guard: %v",err)}
+ var revisions,logs int64
+ if err:=db.Model(&model.HabitGoalRevision{}).Where("habit_id = ?",first.Key.TargetID).Count(&revisions).Error;err!=nil||revisions!=2{t.Fatalf("revisions: %d %v",revisions,err)}
+ if err:=db.Model(&model.HabitLog{}).Where("habit_id = ?",first.Key.TargetID).Count(&logs).Error;err!=nil||logs!=0{t.Fatalf("fabricated logs: %d %v",logs,err)}
 }
