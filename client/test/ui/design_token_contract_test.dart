@@ -125,7 +125,8 @@ void main() {
           SlowlightTypography.componentDialogTitle(context).fontSize!,
       'dialogTitleWeight':
           SlowlightTypography.componentDialogTitle(context).fontWeight!.value,
-      'dialogDescriptionSizeDp': SlowlightTypography.secondary(context).fontSize!,
+      'dialogDescriptionSizeDp':
+          SlowlightTypography.secondary(context).fontSize!,
       'dialogDescriptionWeight':
           SlowlightTypography.secondary(context).fontWeight!.value,
     });
