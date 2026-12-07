@@ -79,4 +79,34 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('FxMenuItem 使用统一 Lucide 图标尺寸与图文间距', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: FxMenu<int>(
+          itemBuilder: (_) => const [
+            FxMenuItem<int>(
+              value: 0,
+              icon: LucideIcons.pencil,
+              child: Text('编辑'),
+            ),
+          ],
+          child: const SizedBox(
+            width: 44, height: 44, child: Icon(LucideIcons.menu),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byIcon(LucideIcons.menu));
+    await tester.pumpAndSettle();
+
+    final icon = tester.widget<Icon>(find.byIcon(LucideIcons.pencil));
+    expect(icon.size, SlowlightIconSize.sm);
+    expect(
+      tester.getLeft(find.text('编辑')),
+      greaterThan(tester.getRight(find.byIcon(LucideIcons.pencil))),
+    );
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
 }
