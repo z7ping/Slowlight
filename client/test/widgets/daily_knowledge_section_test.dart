@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/models/daily_knowledge.dart';
+import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/repositories/daily_knowledge_repository.dart';
+import 'package:slowlight/widgets/dashboard/daily_knowledge_section.dart';
+import '../support/fx_test_host.dart';
+
+class _Repo implements DailyKnowledgeRepository {
+  final rows = <int, DailyKnowledgeItem>{};
+  _Repo() {
+    for (final id in [1,2]) {
+      rows[id] = DailyKnowledgeItem(id: id, draft: DailyKnowledgeDraft(
+        source: 'test', externalId: '$id', publishDay: recordDay(DateTime.now()),
+        title: '知识 $id', category: '测试', summary: '摘要', body: '正文', minutes: 2),
+        saved: false, read: false, decision: '', revision: 1);
+    }
+  }
+  @override
+  bool get isLocal => true;
+  @override
+  Future<void> verify() async {}
+  @override
+  Future<void> ingest(DailyKnowledgeDraft draft) async {}
+  @override
+  Future<DailyKnowledgeItem> get(int id, String day) async => rows[id]!;
+  @override
+  Future<List<DailyKnowledgeItem>> list(String day, {String view = 'queue', int? beforeId}) async =>
+    rows.values.where((i) => (view != 'queue' || i.decision.isEmpty) &&
+      (view != 'saved' || i.saved)).toList();
+  @override
+  Future<DailyKnowledgeItem> change(DailyKnowledgeChange value) async {
+    final prior = rows[value.prior.id]!;
+    final updated = DailyKnowledgeItem(id: prior.id, draft: prior.draft, saved: value.saved,
+      read: value.read, decision: value.decision, revision: prior.revision + (value.unchanged ? 0 : 1));
+    rows[prior.id] = updated;
+    return updated;
+  }
+}
+
+void main() {
+  for (final mobile in [false, true]) {
+    testWidgets('knowledge swipe and button undo mobile=$mobile', (tester) async {
+      final repo = _Repo();
+      await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+        child: SizedBox(width: 340, child: DailyKnowledgeSection(
+          mobile: mobile, refreshTick: 0, openRepository: () async => repo))))));
+      await tester.pumpAndSettle();
+      expect(find.text('知识 1'), findsOneWidget);
+      await tester.drag(find.text('知识 1'), const Offset(120, 0));
+      await tester.pumpAndSettle();
+      expect(repo.rows[1]!.saved, isTrue);
+      expect(find.text('知识 2'), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(repo.rows[1]!.saved, isFalse);
+      expect(find.text('知识 1'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('knowledge.skip')));
+      await tester.pumpAndSettle();
+      expect(repo.rows[1]!.decision, 'skip');
+      expect(find.text('知识 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+}
