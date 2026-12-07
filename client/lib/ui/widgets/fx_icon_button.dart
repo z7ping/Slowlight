@@ -70,7 +70,7 @@ class _FxIconButtonState extends State<FxIconButton> {
     const borderWidth = 1.0;
     // ShadIconButton 的 width/height 是按钮自身的最小尺寸。
     // Android 直接为按钮设置 44dp，不能减去绘制边框后只给 42dp。
-    // Windows 保留既有 28dp 内容尺寸与约 30dp 可见几何。
+    // Windows 普通图标按钮保留 28dp；Dialog 标题栏关闭按钮使用明确的 30dp 变体。
     final contentSize = widget.size == FxIconButtonSize.dialogClose
         ? visualSize
         : mobile
