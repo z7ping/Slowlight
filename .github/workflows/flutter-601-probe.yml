@@ -24,10 +24,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '94c06cb23c495120365ecde07985aeec7f511845'
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
+            ref: '94c06cb23c495120365ecde07985aeec7f511845'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -133,10 +133,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '94c06cb23c495120365ecde07985aeec7f511845'
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
+            ref: '94c06cb23c495120365ecde07985aeec7f511845'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -207,10 +207,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '94c06cb23c495120365ecde07985aeec7f511845'
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
+            ref: '94c06cb23c495120365ecde07985aeec7f511845'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -258,10 +258,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '94c06cb23c495120365ecde07985aeec7f511845'
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
+            ref: '94c06cb23c495120365ecde07985aeec7f511845'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
