@@ -45,7 +45,7 @@ Dart 端通过 `String.fromEnvironment('SERVER_URL')` 读取。正式预览包�
 
 `release.sh` 不创建或删除 tag，也不会删除已有 Release。它只针对已经推送到 GitHub 的 tag 创建预发布版本或补充上传制品。默认使用当前 Git 仓库；需要指定其它仓库时设置 `GH_REPO=owner/repository`。
 
-字体资源：Flutter 正式客户端内嵌 3 个可变字体（Inter 正体、Inter 斜体、Noto Sans SC），Windows GDI 休息遮罩额外使用同源的两个 400 静态实例。资源、OFL 许可证、上游固定提交、源 Git blob SHA、产物 SHA-256 与体积记录在 `client/assets/fonts/manifest.json`。
+字体资源：Flutter 正式 UI 内嵌 3 个可变字体（Inter 正体、Inter 斜体、Noto Sans SC）；Windows GDI 休息遮罩另由 Windows CMake 安装规则复制两个同源 400 静态实例到 data/slowlight_native_fonts，不进入 Android/Web Flutter 资源包。资源、OFL 许可证、上游固定提交、源 Git blob SHA、产物 SHA-256 与体积记录在 `client/assets/fonts/manifest.json`。
 
 普通本地构建、CI、Dogfood 和 Release **不下载、不转换字体，也不依赖 FontTools**；构建前只运行 `python scripts/fonts/verify.py` 校验已提交资源完整性。可变字体的 `wght` 轴由 Flutter 3.41+ 的 `TextStyle.fontWeight` 驱动；Inter 的 `opsz` 在入库资源中固定为上游默认值 14，保持原有字形光学尺寸行为。设计系统继续只使用 400 / 500 / 600 / 700 / 800 五档。
 
