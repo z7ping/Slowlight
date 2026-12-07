@@ -100,7 +100,8 @@ class TaskDetailSheet extends StatefulWidget {
         barrierDismissible: false,
         barrierLabel: '关闭任务详情',
         barrierColor: Colors.black.withValues(alpha: .28),
-        transitionDuration: const Duration(milliseconds: 180),
+        transitionDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero : const Duration(milliseconds: 180),
         pageBuilder: (dialogContext, _, __) => StatefulBuilder(
           builder: (routeContext, setRouteState) {
             void closeRoute() {
@@ -156,7 +157,8 @@ class TaskDetailSheet extends StatefulWidget {
           },
         ),
         transitionBuilder:
-            (_, animation, __, child) => SlideTransition(
+            (ctx, animation, __, child) => MediaQuery.disableAnimationsOf(ctx)
+                ? child : SlideTransition(
               position: Tween<Offset>(
                 begin: const Offset(1, 0),
                 end: Offset.zero,

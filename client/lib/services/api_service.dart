@@ -747,7 +747,10 @@ class ApiService {
     if (response.statusCode == 201) {
       return json.decode(response.body);
     }
-    throw Exception('创建习惯失败');
+    if (response.statusCode == 400) {
+      throw const HabitCheckinRejected('习惯创建未通过，请检查设置后重试');
+    }
+    throw Exception('创建习惯失败（HTTP ${response.statusCode}）');
   }
 
   // 获取系统标签
@@ -1013,9 +1016,29 @@ class ApiService {
       headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
       body: jsonEncode(data),
     ).timeout(_postTimeout);
-    if (response.statusCode != 200) {
-      throw Exception('更新习惯失败');
+    if (response.statusCode == 200) return;
+    if (const {400, 404, 409}.contains(response.statusCode)) {
+      String? message;
+      try {
+        final payload = jsonDecode(utf8.decode(response.bodyBytes));
+        if (payload is Map && payload['error'] is String) {
+          final value = payload['error'] as String;
+          if (const {
+            '已有记录，不能修改记录类型或单位',
+            '起算日不能晚于已有最早记录',
+            '习惯不存在', '习惯名称不能为空', '无效的记录类型',
+            '观察标签不存在', '目标周期无效', '累计口径无效',
+            '目标值应为 0～100000', '设置目标值时必须选择目标周期',
+          }.contains(value)) message = value;
+        }
+      } on FormatException {
+        // Only known business messages are exposed to the editor.
+      }
+      throw HabitCheckinRejected(message ??
+          '习惯更新未通过（HTTP ${response.statusCode}），请检查设置后重试');
     }
+    // A 5xx or missing response is not proof that the write failed.
+    throw Exception('更新习惯失败（HTTP ${response.statusCode}）');
   }
 
   // 获取习惯连续打卡天数
