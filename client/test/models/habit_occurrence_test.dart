@@ -21,6 +21,24 @@ void main() {
     expect(() => HabitOccurrence.calculate(rule,DateTime(2026,10,24,12)),
       throwsA(isA<HabitCheckinRejected>()));
   });
+  test('每日目标跨日独立结算，多次记录使用独立身份', () {
+    const rule = HabitScheduleRule(anchorDate: '2026-10-23',
+      kind: 'goal', unit: 'day', targetCount: 1, sameDayMultiple: true);
+    expect(rule.validationError, isNull);
+    final a = HabitOccurrence.calculate(rule, DateTime(2026,10,23,9),
+      requestKey: 'event:daily-first');
+    final b = HabitOccurrence.calculate(rule, DateTime(2026,10,23,20),
+      requestKey: 'event:daily-second');
+    final c = HabitOccurrence.calculate(rule, DateTime(2026,10,24,9),
+      requestKey: 'event:daily-third');
+    expect(a.key, isNot(b.key));
+    expect(a.periodStart, '2026-10-23');
+    expect(b.periodEnd, '2026-10-24');
+    expect(c.periodStart, '2026-10-24');
+    expect(c.periodEnd, '2026-10-25');
+    expect(const HabitScheduleRule(anchorDate: '2026-10-23',
+      kind: 'goal', unit: 'day', every: 2).validationError, isNotNull);
+  });
   test('每2周5次目标独立于同一天打卡上限', () {
     const rule=HabitScheduleRule(anchorDate:'2026-10-23',kind:'goal',
       unit:'week',every:2,targetCount:5,sameDayMultiple:true);

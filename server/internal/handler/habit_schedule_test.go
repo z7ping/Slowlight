@@ -9,6 +9,8 @@ import (
 func TestHabitScheduleValidation(t *testing.T) {
  cases := []struct{name, body string; valid bool}{
   {"legacy", "{}", true},
+  {"daily goal", `{"version":1,"kind":"goal","unit":"day","every":1,"anchor_date":"2026-10-23","anchor_time":"08:00","target_count":1,"reminder_mode":"off","reminder_time":"09:00"}`, true},
+  {"invalid daily goal", `{"version":1,"kind":"goal","unit":"day","every":2,"anchor_date":"2026-10-23","anchor_time":"08:00","target_count":1,"reminder_mode":"off","reminder_time":"09:00"}`, false},
   {"valid interval", `{"version":1,"kind":"interval","unit":"hour","every":2,"anchor_date":"2026-10-23","anchor_time":"22:00","hour_mode":"window","window_start":"22:00","window_end":"06:00","reminder_mode":"off","reminder_time":"09:00"}`, true},
   {"valid specific", `{"version":1,"kind":"specific","unit":"month","every":1,"anchor_date":"2026-01-31","anchor_time":"08:00","month_days":[31],"last_day":true,"reminder_mode":"off","reminder_time":"09:00"}`, true},
   {"invalid zero", `{"version":1,"kind":"interval","unit":"day","every":0,"anchor_date":"2026-10-23","anchor_time":"08:00","reminder_mode":"off","reminder_time":"09:00"}`, false},
