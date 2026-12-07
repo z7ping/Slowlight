@@ -478,8 +478,7 @@ class SyncService extends ChangeNotifier {
       whereArgs: [entityType, entityLocalId],
       orderBy: 'id DESC',
     );
-    final uncertain = existing.where((row) =>
-        _hasUnconfirmedWrite(row['last_error'] as String? ?? ''));
+    final uncertain = existing.where(_queueMayHaveUnconfirmedWrite);
     final preserve = !replaceUnknown && uncertain.isNotEmpty;
     final evidence = preserve ? uncertain.first : null;
     final retryCount = evidence?['retry_count'] ?? 0;
@@ -674,6 +673,13 @@ class SyncService extends ChangeNotifier {
   bool _hasUnconfirmedWrite(String error) =>
       error.startsWith(_unconfirmedWrite);
 
+  bool _queueMayHaveUnconfirmedWrite(Map<String, Object?> row) {
+    final error = row['last_error'] as String? ?? '';
+    return _hasUnconfirmedWrite(error) ||
+        ((row['retry_count'] as int? ?? 0) > 0 &&
+            _isAmbiguousSyncError(error));
+  }
+
   /// A legacy failed create is also unsafe to discard: the old client did
   /// not persist its send checkpoint before the request.
   bool habitCreateMayHaveBeenSent(Map<String, Object?> queue) =>
@@ -708,10 +714,7 @@ class SyncService extends ChangeNotifier {
     final operation = item['operation'] as String;
     // Old failed queues may predate the ambiguity guard. Do not replay a
     // timeout/reset write just because the application restarted.
-    final previousError = item['last_error'] as String? ?? '';
-    if ((_hasUnconfirmedWrite(previousError) ||
-        ((item['retry_count'] as int? ?? 0) > 0 &&
-         _isAmbiguousSyncError(previousError))) &&
+    if (_queueMayHaveUnconfirmedWrite(item) &&
         table != 'habit_logs' &&
         await _hasColumn(db, table, 'sync_status')) {
       await db.update(table, {'sync_status': 'conflict'},
@@ -1670,9 +1673,14 @@ class SyncService extends ChangeNotifier {
           selected != ConflictStrategy.remoteWins) return false;
 
       Map<String, dynamic>? remote;
-      if (selected != ConflictStrategy.localWins) {
-        final raw = serverVersion ??
-            await _fetchRemote(db, entityType, sid, local, accountId);
+      final requiresReceiptCheck = queued.any(_queueMayHaveUnconfirmedWrite);
+      // A user choice cannot erase an ambiguous receipt without fresh
+      // evidence from the original account. Do not trust a cached preview.
+      if (requiresReceiptCheck || selected != ConflictStrategy.localWins) {
+        final raw = requiresReceiptCheck
+            ? await _fetchRemote(db, entityType, sid, local, accountId)
+            : serverVersion ??
+                await _fetchRemote(db, entityType, sid, local, accountId);
         await _requireQueueScope(db, accountId, generation);
         if (raw == null || raw['id'] != sid) return false;
         if (entityType == 'tasks' && raw['parent_task_id'] != null) {
@@ -1684,7 +1692,9 @@ class SyncService extends ChangeNotifier {
           }
           return resolved;
         }
-        remote = await _normalizeRemote(db, entityType, raw);
+        if (selected != ConflictStrategy.localWins) {
+          remote = await _normalizeRemote(db, entityType, raw);
+        }
       }
       final device = await ensureDeviceId();
       await _requireQueueScope(db, accountId, generation);

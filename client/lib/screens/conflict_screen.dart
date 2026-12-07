@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../models/task.dart';
-import '../services/api/task_api.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../models/read_state.dart';
@@ -76,8 +74,6 @@ class _ConflictScreenState extends State<ConflictScreen> {
         try {
           if (widget.remotePreviewLoader != null) {
             remote = await widget.remotePreviewLoader!(type, local);
-          } else if (type == 'tasks') {
-            remote = _taskPreview(await TaskApi.getTask(serverId));
           } else {
             remote = await _sync.fetchConflictRemote(type, local);
           }
@@ -96,15 +92,6 @@ class _ConflictScreenState extends State<ConflictScreen> {
       _resolutionNeedsRecheck = false;
     });
   }
-
-  Map<String, dynamic> _taskPreview(Task task) => {
-    'title': task.title,
-    'description': task.description ?? '',
-    'priority': task.priority,
-    'due_date': task.dueDate?.toIso8601String(),
-    'due_time': task.dueTime ?? '',
-    'is_completed': task.isCompleted ? 1 : 0,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -243,7 +230,8 @@ class _ConflictScreenState extends State<ConflictScreen> {
     final hasServerId = (local['server_id'] as int? ?? 0) > 0;
     final hierarchyConflict = local['_hierarchy_conflict'] == true ||
         (entityType == 'tasks' && remote?['parent_task_id'] != null);
-    final canKeepLocal = hasServerId && entityType != 'habit_logs' && !hierarchyConflict;
+    final canKeepLocal = hasServerId && remote != null &&
+        entityType != 'habit_logs' && !hierarchyConflict;
     final mobile = MediaQuery.sizeOf(context).width < 700;
 
     final localCard = _versionCard(

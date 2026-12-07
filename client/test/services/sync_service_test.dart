@@ -1344,6 +1344,74 @@ void main() {
     expect(await db.query('sync_queue'), hasLength(1));
   });
 
+  test('旧超时回执在后续编辑时仍保留，禁止后台重发', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final id = await db.insert('lists', {
+      'name': '本地清单', 'server_id': 701, 'sync_status': 'pending',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': id,
+      'entity_server_id': 701, 'operation': 'update',
+      'retry_count': 1, 'last_error': 'TimeoutException: no receipt',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await SyncService().enqueue(entityType: 'lists', entityLocalId: id,
+        entityServerId: 701, operation: 'update');
+    final queued = (await db.query('sync_queue')).single;
+    expect(queued['last_error'], 'TimeoutException: no receipt');
+    expect(queued['retry_count'], 1);
+    var writes = 0;
+    SyncService().debugQueuePush = (_, __) async { writes++; };
+    await SyncService().syncBatch();
+    expect(writes, 0);
+    expect(SyncService().lastQueueRun?.unknown, 1);
+    expect((await db.query('lists')).single['sync_status'], 'conflict');
+  });
+
+  test('未知回执的冲突选择必须重新读取同账号远端版本', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final id = await db.insert('lists', {
+      'name': '本地清单', 'server_id': 702, 'sync_status': 'conflict',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await db.insert('sync_queue', {
+      'entity_type': 'lists', 'entity_local_id': id,
+      'entity_server_id': 702, 'operation': 'update',
+      'retry_count': 1, 'last_error': 'TimeoutException: no receipt',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final before = (await db.query('sync_queue')).single;
+    var reads = 0;
+    var available = false;
+    await http.runWithClient(() async {
+      expect(await SyncService().resolveConflict(id, entityType: 'lists',
+          keepLocal: true), isFalse);
+      expect(await SyncService().resolveConflict(id, entityType: 'lists',
+          keepLocal: false, serverVersion: {
+            'id': 702, 'name': '过期预览',
+          }), isFalse);
+      expect((await db.query('sync_queue')).single, before);
+      expect((await db.query('lists')).single['sync_status'], 'conflict');
+      available = true;
+      expect(await SyncService().resolveConflict(id, entityType: 'lists',
+          keepLocal: true), isTrue);
+      expect((await db.query('sync_queue')).single['retry_count'], 0);
+      expect((await db.query('lists')).single['sync_status'], 'pending');
+    }, () => MockClient((request) async {
+      reads++;
+      expect(request.method, 'GET');
+      expect(request.url.path, endsWith('/lists'));
+      if (!available) return jsonResponse({'error': 'unavailable'}, 500);
+      return jsonResponse([{
+        'id': 702, 'name': '远端清单', 'created_at': remoteTime,
+      }]);
+    }));
+    expect(reads, 3);
+  });
+
   test('X09 未分配远端 ID 的 create 保留未知，不通过普通读取假确认', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
