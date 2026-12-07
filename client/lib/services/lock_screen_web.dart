@@ -76,7 +76,8 @@ class _LockScreenPage extends StatelessWidget {
                 message,
                 style: const TextStyle(
                   fontSize: AppTheme.textXl, height: 1.2,
-                  fontWeight: FontWeight.w300,
+                  // The former static bundle had no 300 face and rendered the nearest 400.
+                  fontWeight: FontWeight.w400,
                   color: AppTheme.white,
                 ),
               ),
