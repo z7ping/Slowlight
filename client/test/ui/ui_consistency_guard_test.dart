@@ -215,7 +215,9 @@ void main() {
   test('生产操作入口不使用字符箭头或 Material 操作图标替代 Lucide', () async {
     final offenders = <String>[];
     final roots = ['lib/screens', 'lib/widgets', 'lib/ui/widgets'];
-    final forbiddenLabelGlyph = RegExp(r"(?:label|tooltip)\s*:\s*['\"][^'\"]*[＋×✕←‹→›]");
+    final forbiddenLabelGlyph = RegExp(
+      r"""(?:label|tooltip)\s*:\s*['"][^'"]*[＋×✕←‹→›]""",
+    );
     final materialOperationIcon = RegExp(
       r'Icons\.(?:close|delete_outline|delete|edit|add|arrow_back)\b',
     );
