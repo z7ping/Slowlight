@@ -12,6 +12,8 @@
 | AuthRefreshSession | `server/internal/model/auth_refresh_session.go` | `TokenHash:string`<br>`UserID:uint`<br>`Method:string`<br>`ExpiresAt:time.Time`<br>`ProofAt:time.Time` |
 | SystemTag | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`DimensionKey:DimensionKey`<br>`SortOrder:int`<br>`IsDefault:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | BehaviorEvent | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`EventType:string`<br>`EntityType:string`<br>`EntityID:uint`<br>`SystemTagID:*uint`<br>`DurationMin:int`<br>`OccurredAt:time.Time`<br>`Metadata:string`<br>`IsDeleted:bool`<br>`CreatedAt:time.Time` |
+| DailyKnowledgeItem | `server/internal/model/daily_knowledge.go` | `ID:uint`<br>`UserID:uint`<br>`Source:string`<br>`ExternalID:string`<br>`PublishDay:string`<br>`Title:string`<br>`Category:string`<br>`Summary:string`<br>`Body:string`<br>`SourceURL:string`<br>`Minutes:int`<br>`Saved:bool`<br>`Read:bool`<br>`Revision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
+| DailyKnowledgeDecision | `server/internal/model/daily_knowledge.go` | `UserID:uint`<br>`ItemID:uint`<br>`Day:string`<br>`Decision:string` |
 | DailyTodoTarget | `server/internal/model/daily_todo.go` | `ID:uint`<br>`UserID:uint`<br>`AppToken:string`<br>`TableID:string`<br>`ConfigJSON:string`<br>`DisplayJSON:string`<br>`PreviewJSON:string`<br>`Revision:uint64`<br>`ManualVerified:bool`<br>`AutoEnabled:bool`<br>`NextRunAt:time.Time`<br>`RunToken:string`<br>`LastResult:string` |
 | DailyTodoBinding | `server/internal/model/daily_todo.go` | `ID:uint`<br>`TargetID:uint`<br>`HabitID:uint`<br>`OccurrenceKey:string`<br>`RecordID:string`<br>`Date:string` |
 | DailyTodoAttempt | `server/internal/model/daily_todo.go` | `ID:uint`<br>`TargetID:uint`<br>`HabitID:uint`<br>`OccurrenceKey:string`<br>`Date:string`<br>`RunToken:string`<br>`ClientToken:string`<br>`Action:string`<br>`OperationJSON:string`<br>`RecordID:string`<br>`State:string` |
@@ -81,6 +83,8 @@
 | HabitOccurrenceCancellation | `server/internal/config/database.go` |
 | HabitGoalRevision | `server/internal/config/database.go` |
 | UserConfig | `server/internal/config/database.go` |
+| DailyKnowledgeItem | `server/internal/config/database.go` |
+| DailyKnowledgeDecision | `server/internal/config/database.go` |
 | DailyTodoTarget | `server/internal/config/database.go` |
 | DailyTodoBinding | `server/internal/config/database.go` |
 | DailyTodoAttempt | `server/internal/config/database.go` |
@@ -142,6 +146,8 @@
 | HabitOccurrenceCancellation | `server/internal/handler/test_helper.go` |
 | HabitGoalRevision | `server/internal/handler/test_helper.go` |
 | UserConfig | `server/internal/handler/test_helper.go` |
+| DailyKnowledgeItem | `server/internal/handler/test_helper.go` |
+| DailyKnowledgeDecision | `server/internal/handler/test_helper.go` |
 | DailyTodoTarget | `server/internal/handler/test_helper.go` |
 | DailyTodoBinding | `server/internal/handler/test_helper.go` |
 | DailyTodoAttempt | `server/internal/handler/test_helper.go` |
@@ -166,4 +172,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 106 个 Model/位置组合。
+共扫描到 110 个 Model/位置组合。

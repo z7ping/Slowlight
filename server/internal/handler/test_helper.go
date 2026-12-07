@@ -73,6 +73,8 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		&model.HabitOccurrenceCancellation{},
         &model.HabitGoalRevision{},
 		&model.UserConfig{},
+		&model.DailyKnowledgeItem{},
+		&model.DailyKnowledgeDecision{},
 		&model.DailyTodoTarget{},
 		&model.DailyTodoBinding{},
 		&model.DailyTodoAttempt{},

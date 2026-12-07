@@ -1153,6 +1153,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     onQuickAdd: _quickAdd,
     onWriteObservation: _quickRecord,
     recordsEnabled: RecordRepository.available,
+    knowledgeEnabled: true,
     restFactsEnabled: RecordRepository.available,
     onRecordTap: _openRecord,
     onStartFocus: _startFocus,
