@@ -657,7 +657,11 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       // the legacy field aligned for list actions and older clients.
       allowMultiplePerDay: preserveLegacySchedule
           ? _allowMultiplePerDay
-          : _mode == 'goal' && _sameDayMultiple,
+          : _mode == 'goal'
+              ? _sameDayMultiple
+              // Existing non-goal rows may carry a legacy flag needed for
+              // historical interpretation. Do not rewrite it on rename.
+              : widget.habit?.allowMultiplePerDay ?? false,
       goalPeriod: _goalPeriod,
       goalMetric: _goalMetric,
       goalValue: goalValue!,
