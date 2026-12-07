@@ -77,7 +77,7 @@ class _ControlledReflections extends ReflectionRepository {
   }
 
   @override
-  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId,{String? expectedDay}) async {
     final entries=await recent();
     for(final entry in entries){if(entry.questionId==questionId&&entry.entryType=='reflection'&&
       entry.createdAt.toLocal().year==DateTime.now().year&&entry.createdAt.toLocal().month==DateTime.now().month&&entry.createdAt.toLocal().day==DateTime.now().day)return entry;}

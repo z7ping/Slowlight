@@ -15,7 +15,7 @@ class _QuestionResponses extends ReflectionRepository {
   bool fail=false;
   ReflectionEntry? saved;
   @override
-  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId,{String? expectedDay}) async {
     if(fail)throw StateError('回应读取未确认');
     return saved?.questionId==questionId?saved:null;
   }

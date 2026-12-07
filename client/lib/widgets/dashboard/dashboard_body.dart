@@ -226,7 +226,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           final answered=<String>{};
           for(final item in insights){
             if(item.id.isEmpty)throw StateError('问题身份未确认');
-            if(await _responses.findTodayQuestionResponse(item.id)!=null)answered.add(item.id);
+            if(await _responses.findTodayQuestionResponse(item.id,expectedDay:item.day)!=null)answered.add(item.id);
           }
           if(!mounted||version!=_loadVersion)return;
           setState((){_ignored..clear()..addAll(answered);_questionChecked=true;});
@@ -1686,7 +1686,7 @@ class _DashboardBodyState extends State<DashboardBody> {
     setState(()=>_responding=true);
     try{
       final saved = await ReflectionComposer.show(context,questionId:insight.id,prompt:insight.content,
-        contextData:{'question_type':insight.type,'question_prompt':insight.content,'source':'today'});
+        contextData:{'question_type':insight.type,'question_prompt':insight.content,'source':'today',if(insight.day!=null)'question_day':insight.day});
       if(!mounted)return;
       if(saved){setState(()=>_ignored.add(insight.id));widget.onResponseSaved?.call();}
       // A closed dialog may have had an uncertain write outcome.

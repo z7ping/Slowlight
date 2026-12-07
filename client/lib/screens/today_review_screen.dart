@@ -293,7 +293,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       for(final question in (review['questions'] as List? ?? const []).whereType<Map>()){
         final id=question['id']?.toString()??'';
         if(id.isEmpty)throw StateError('问题身份未确认');
-        final entry=await _reflectionRepository.findTodayQuestionResponse(id);
+        final entry=await _reflectionRepository.findTodayQuestionResponse(id,expectedDay:question['day']?.toString());
         if(entry!=null)confirmed[id]=entry;
       }
       if(!mounted||version!=_loadVersion)return;
@@ -1612,6 +1612,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
           'source': 'review',
           'question_type': question['type'] ?? '',
           'question_prompt': question['content']?.toString() ?? '',
+          if(question['day']!=null)'question_day':question['day'],
         },
       );
       if (!mounted) return;
