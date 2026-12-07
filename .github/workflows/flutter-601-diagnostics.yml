@@ -21,7 +21,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
+            ref: '9bb9d804cdcd7521769071d3bfc9b925e38fb145'
             sdk: '3.44.9'
     defaults:
       run:
