@@ -62,43 +62,18 @@ flutter:
     - assets/github_mark.png
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/NotoSansSC-OFL.txt
+    - assets/fonts/native/Inter-400.ttf
+    - assets/fonts/native/NotoSansSC-400.ttf
   fonts:
+    # Flutter 3.41+ maps TextStyle.fontWeight to the variable wght axis.
     - family: Inter
       fonts:
-        - asset: assets/fonts/generated/Inter-400.ttf
+        - asset: assets/fonts/variable/Inter-VF.ttf
           weight: 400
-        - asset: assets/fonts/generated/Inter-500.ttf
-          weight: 500
-        - asset: assets/fonts/generated/Inter-600.ttf
-          weight: 600
-        - asset: assets/fonts/generated/Inter-700.ttf
-          weight: 700
-        - asset: assets/fonts/generated/Inter-800.ttf
-          weight: 800
-        - asset: assets/fonts/generated/Inter-400-Italic.ttf
+        - asset: assets/fonts/variable/Inter-Italic-VF.ttf
           weight: 400
-          style: italic
-        - asset: assets/fonts/generated/Inter-500-Italic.ttf
-          weight: 500
-          style: italic
-        - asset: assets/fonts/generated/Inter-600-Italic.ttf
-          weight: 600
-          style: italic
-        - asset: assets/fonts/generated/Inter-700-Italic.ttf
-          weight: 700
-          style: italic
-        - asset: assets/fonts/generated/Inter-800-Italic.ttf
-          weight: 800
           style: italic
     - family: Noto Sans SC
       fonts:
-        - asset: assets/fonts/generated/NotoSansSC-400.ttf
+        - asset: assets/fonts/variable/NotoSansSC-VF.ttf
           weight: 400
-        - asset: assets/fonts/generated/NotoSansSC-500.ttf
-          weight: 500
-        - asset: assets/fonts/generated/NotoSansSC-600.ttf
-          weight: 600
-        - asset: assets/fonts/generated/NotoSansSC-700.ttf
-          weight: 700
-        - asset: assets/fonts/generated/NotoSansSC-800.ttf
-          weight: 800
