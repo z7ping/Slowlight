@@ -133,6 +133,7 @@ class FxDialog {
     required String title,
     required String content,
     String confirmText = '确认',
+    IconData? confirmIcon,
     String cancelText = '取消',
     bool destructive = false,
     bool draftDiscard = false,
@@ -227,6 +228,7 @@ class FxDialog {
                                       ? '继续编辑'
                                       : cancelText)
                                   : confirmText,
+                              icon: confirmIcon,
                               expanded: true,
                               variant: destructive && !draftDiscard
                                   ? FxButtonVariant.destructive
@@ -253,6 +255,7 @@ class FxDialog {
           ),
           FxButton(
             label: confirmText,
+            icon: confirmIcon,
             variant: destructive
                 ? FxButtonVariant.destructive
                 : FxButtonVariant.primary,
