@@ -31,13 +31,18 @@ class FxSelect<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textStyle = _textStyle(context);
+    // An option may be removed independently of the stored selection.
+    // Preserve that selection until the user explicitly replaces it.
+    final available = options.any((option) => option.value == value);
+    final unavailable = value != null && !available;
+    final effectiveValue = available ? value : null;
     return ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: SlowlightPlatformDensity.inputMinHeight,
       ),
       child: ShadSelect<T>(
-        key: ValueKey(value),
-        initialValue: value,
+        key: ValueKey((value, unavailable)),
+        initialValue: effectiveValue,
         enabled: enabled,
         // 与 FxInput 使用相同的可视高度契约，避免 Select 默认上下内边距
         // 将下拉框撑得比输入框高；字体缩放时仍允许内容向上增长。
@@ -52,12 +57,15 @@ class FxSelect<T> extends StatelessWidget {
           size: 16,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
-        placeholder:
-            placeholder != null ? Text(placeholder!, style: textStyle) : null,
+        placeholder: unavailable
+            ? Text('原选项已不可用', style: textStyle)
+            : placeholder != null ? Text(placeholder!, style: textStyle) : null,
         onChanged: enabled ? onChanged : null,
         selectedOptionBuilder: (context, value) {
-          final opt = options.firstWhere((o) => o.value == value);
-          return Text(opt.label, style: textStyle);
+          for (final opt in options) {
+            if (opt.value == value) return Text(opt.label, style: textStyle);
+          }
+          return Text('原选项已不可用', style: textStyle);
         },
         options: options
             .map(
