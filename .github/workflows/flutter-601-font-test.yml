@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
+          ref: '94c06cb23c495120365ecde07985aeec7f511845'
           persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
