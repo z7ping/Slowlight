@@ -303,6 +303,18 @@ jobs:
       - name: Build Windows release
         working-directory: client
         run: flutter build windows --release
+      - name: Verify Windows GDI font fallbacks
+        shell: powershell
+        run: |
+          $fontDir = 'client\build\windows\x64\runner\Release\data\slowlight_native_fonts'
+          foreach ($name in @('Inter-400.ttf', 'NotoSansSC-400.ttf')) {
+            $path = Join-Path $fontDir $name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Missing Windows native font fallback: $path"
+            }
+            $file = Get-Item -LiteralPath $path
+            Write-Output "$($file.Name) $($file.Length) bytes"
+          }
       - name: Verify Windows single instance
         shell: powershell
         run: |
