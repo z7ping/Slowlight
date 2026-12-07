@@ -138,7 +138,13 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     setState(() { _busy = true; _sourceError = null; });
     try {
       final rows = await widget.api.sources();
-      if (mounted && !_invalid) setState(() => _sources = rows);
+      if (mounted && !_invalid) setState(() {
+        _sources = rows;
+        if (_source != 0 && !rows.any((row) => row.id == _source)) {
+          _source = 0; _scopes.clear(); _inbox = false;
+          _sourceError = '原来源已不可用，请重新选择。';
+        }
+      });
     } catch (_) {
       if (mounted && !_invalid) setState(() => _sourceError = '数据来源读取未确认，可重新读取或创建不绑定来源的令牌。');
     } finally {
@@ -341,7 +347,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     const SizedBox(height: SlowlightSpacing.md),
     const Text('明文仅显示一次，请妥善保存。关闭后无法再次查看。'),
     const SizedBox(height: SlowlightSpacing.md),
-    FxCard(padding: const EdgeInsets.all(SlowlightSpacing.md), child: SelectableText(_secret!,
+    FxCard(expanded: true, padding: const EdgeInsets.all(SlowlightSpacing.md), child: SelectableText(_secret!,
       key: const ValueKey('access_token.secret'))),
     const SizedBox(height: SlowlightSpacing.md),
     FxButton(label: _copied ? '已复制 · 再次复制' : '复制令牌', variant: FxButtonVariant.outline, onPressed: _copy),
