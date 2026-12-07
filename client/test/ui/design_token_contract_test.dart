@@ -109,6 +109,34 @@ void main() {
     });
   });
 
+  testWidgets('UI-14 Windows Dialog 宽度、标题、关闭按钮与遮罩 Token', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await tester.pumpWidget(buildFxTestHost(home: const Scaffold()));
+    final context = tester.element(find.byType(Scaffold));
+    expectTokens('windowsDialog', {
+      'confirmWidthDp': SlowlightDialogWidth.confirm,
+      'quickWidthDp': SlowlightDialogWidth.quick,
+      'fullTaskWidthDp': SlowlightDialogWidth.fullTask,
+      'closeIconSizeDp': SlowlightDialogCloseButton.size,
+      'closeIconTopDp': SlowlightSpacing.md,
+      'closeIconRightDp': SlowlightSpacing.xxxl,
+      'dialogTitleSizeDp':
+          SlowlightTypography.componentDialogTitle(context).fontSize!,
+      'dialogTitleWeight':
+          SlowlightTypography.componentDialogTitle(context).fontWeight!.value,
+      'dialogDescriptionSizeDp':
+          SlowlightTypography.secondary(context).fontSize!,
+      'dialogDescriptionWeight':
+          SlowlightTypography.secondary(context).fontWeight!.value,
+    });
+    expect(
+      FxDialog.barrierColor.alpha / 255,
+      closeTo(tokens['windowsDialog']['scrimAlpha'] as num, 1 / 255),
+    );
+    await disposeFxTestHost(tester);
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('UI-04/${platform.name} 实际平台解析后的语义字号', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
