@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
+            ref: '94c06cb23c495120365ecde07985aeec7f511845'
             sdk: '3.29.3'
           - variant: candidate
             ref: 'b47985d15c5ae2c9612ed78caa5956fc52b0d72e'
