@@ -2,9 +2,9 @@ package model
 
 import "time"
 
-// ActionExternalKey is staged storage for long-lived task/habit import identity.
-// It is NOT registered in production AutoMigrate until migration, account
-// deletion, backup and the unified authorization/lookup contract are ready.
+// ActionExternalKey stores long-lived task/habit import identity.
+// Storage is installed before the public write/authorization cutover.
+// The service must keep the key and target in the same account transaction.
 // Never expire or delete a key merely because the target is soft-deleted.
 type ActionExternalKey struct {
 	UserID uint `json:"-" gorm:"primaryKey;autoIncrement:false;uniqueIndex:idx_action_external_target,priority:1"`
