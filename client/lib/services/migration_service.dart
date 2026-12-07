@@ -36,6 +36,11 @@ class MigrationPlan {
         counts.putIfAbsent(table, () => 0);
       }
     }
+    if (!snapshot.containsKey('observation_domain')) {
+      for (final table in MigrationService.observationTables) {
+        counts.putIfAbsent(table, () => 0);
+      }
+    }
     return counts;
   }
 }
@@ -67,16 +72,81 @@ class MigrationService {
   // These real local data domains have no complete migration wire contract.
   // Never silently omit them from a supposedly complete Local → Cloud import.
   static const _unsupportedTables = <String, String>{
-    'reflections': '反思与观察',
     'behavior_events': '行为事件',
-    'habit_tags': '习惯标签关联',
-    'work_session_tags': '专注标签关联',
-    'reflection_tags': '反思标签关联',
     'habit_occurrence_cancellations': '已取消排期',
     'reminder_sessions': '电脑休息记录',
     'daily_knowledge_items': '每日一知',
     'daily_knowledge_decisions': '每日一知操作记录',
   };
+
+  static const observationTables = [
+    'reflections', 'habit_tags', 'work_session_tags', 'reflection_tags',
+  ];
+  static const _observationOwners = {
+    'habit_tags': 'habit_id', 'work_session_tags': 'work_session_id',
+    'reflection_tags': 'reflection_id',
+  };
+
+  static Future<Map<String, dynamic>?> readObservationDomain(DatabaseExecutor db) async {
+    final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        .map((row) => row['name']).toSet();
+    final domain = <String, dynamic>{'version': 1};
+    var count = 0;
+    for (final table in observationTables) {
+      final owner = _observationOwners[table];
+      final rows = tables.contains(table)
+          ? await db.query(table, columns: owner == null
+              ? ['id','entry_type','question_id','dimension_key','content','context_json','created_at','updated_at','deleted_at']
+              : [owner,'tag_id'],
+              orderBy: owner == null ? 'id ASC' : '$owner ASC, tag_id ASC')
+          : <Map<String, Object?>>[];
+      domain[table] = owner == null ? rows : [
+        for (final row in rows) {'entity_id': row[owner], 'tag_id': row['tag_id']},
+      ];
+      count += rows.length;
+    }
+    return count == 0 ? null : domain;
+  }
+
+  static void requireObservationCounts(Map<String, dynamic> snapshot, Object? rawCounts) {
+    final domain = snapshot['observation_domain'];
+    if (domain == null) return;
+    if (domain is! Map || domain['version'] != 1 || rawCounts is! Map) {
+      throw StateError('反思与标签迁移协议未确认');
+    }
+    for (final table in observationTables) {
+      final rows = domain[table];
+      if (rows is! List || rawCounts[table] != rows.length) {
+        throw StateError('云端未确认完整 $table 迁移范围');
+      }
+    }
+  }
+
+  static void requireObservationReceipt(Map<String, dynamic> snapshot, Map rawMap, Object? created) {
+    requireObservationCounts(snapshot, created);
+    final domain = snapshot['observation_domain'];
+    if (domain is! Map) return;
+    final rows = domain['reflections'] as List;
+    final mapping = rawMap['reflections'];
+    requireExactMapping(rows, mapping);
+    if (mapping is! Map || mapping.values.any((v) => v is! int || v <= 0)) {
+      throw StateError('反思迁移映射未确认');
+    }
+    final tags = rawMap['tags'];
+    if (tags is! Map) throw StateError('标签迁移映射未确认');
+    for (final table in _observationOwners.keys) {
+      final links = domain[table] as List;
+      final receipt = rawMap[table];
+      if (receipt is! Map || receipt.length != links.length || links.any((row) {
+        final link = row as Map;
+        final expected = tags[link['tag_id'].toString()];
+        return expected is! int || expected <= 0 ||
+          receipt['${link['entity_id']}:${link['tag_id']}'] != expected;
+      })) {
+        throw StateError('云端未确认完整 $table 关联映射');
+      }
+    }
+  }
 
   static Future<void> requireSupportedCoverage(DatabaseExecutor db) async {
     final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
@@ -120,6 +190,7 @@ class MigrationService {
       throw StateError('云端未确认可执行迁移，请重新检查');
     }
     requireCoreCounts(snapshot, preview['summary']);
+    requireObservationCounts(snapshot, preview['summary']);
     if (preview['preview_version'] is! String ||
         (preview['preview_version'] as String).isEmpty) {
       throw const FormatException('服务端迁移预览版本缺失，请升级服务端');
@@ -320,6 +391,7 @@ class MigrationService {
       throw StateError('云端未返回可恢复的迁移 ID 映射');
     }
     requireCoreCounts(snapshot, created);
+    requireObservationReceipt(snapshot, rawMap, created);
     for (final table in _coreTables) {
       final entries = snapshot[table] as List? ?? const [];
       final mapping = rawMap[table];
@@ -407,6 +479,7 @@ class MigrationService {
       'tasks': 'tasks',
       'subtasks': 'subtasks',
       'habit_logs': 'habit_logs',
+      if (snapshot.containsKey('observation_domain')) 'reflections': 'reflections',
       for (final table in RecordSchema.migrationPrimaryTables) table: table,
     };
     final db = await LocalDb().database;
@@ -505,6 +578,7 @@ class MigrationService {
       final goalRevisions = await txn.query('habit_goal_revisions',
           orderBy: 'habit_id ASC, revision ASC');
       final sessions = await txn.query('work_sessions', orderBy: 'id ASC');
+      final observationDomain = await readObservationDomain(txn);
       final recordDomain = await RecordSchema.migrationSnapshot(txn, {
         'task': tasks.map((row) => row['id'] as int).toSet(),
         'habit': habits.map((row) => row['id'] as int).toSet(),
@@ -537,6 +611,7 @@ class MigrationService {
         'habit_logs': habitLogs.map(_log).toList(),
         'sessions': sessions.map(_session).toList(),
         if (recordDomain != null) 'record_domain': recordDomain,
+        if (observationDomain != null) 'observation_domain': observationDomain,
       };
   }
 

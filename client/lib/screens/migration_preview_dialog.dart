@@ -54,6 +54,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     'habit_logs',
     'sessions',
     ...RecordSchema.migrationTables,
+    ...MigrationService.observationTables,
   ];
   static const _labels = [
     '清单',
@@ -72,6 +73,10 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     '成果标签',
     '总结标签',
     '显式关联',
+    '反思与观察',
+    '习惯标签',
+    '专注标签',
+    '反思标签',
   ];
   static const _policies = [
     ('cloud', '保留云端', '复用云端同名实体，关联数据按映射迁移'),
@@ -126,6 +131,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     });
     try {
       final db = await LocalDb().database;
+      final localTables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+          .map((row) => row['name']).toSet();
       final queries = [
         'SELECT COUNT(*) AS count FROM lists WHERE deleted_at IS NULL',
         'SELECT COUNT(*) AS count FROM tags',
@@ -137,6 +144,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         'SELECT COUNT(*) AS count FROM work_sessions',
         for (final table in RecordSchema.migrationTables)
           'SELECT COUNT(*) AS count FROM $table',
+        for (final table in MigrationService.observationTables)
+          localTables.contains(table) ? 'SELECT COUNT(*) AS count FROM $table' : 'SELECT 0 AS count',
       ];
       final rows = await Future.wait(queries.map(db.rawQuery));
       if (!mounted || generation != _loadGeneration) return;
@@ -589,7 +598,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
                   Text('${count(policy)} 项'),
                 ])),
       const SizedBox(height: SlowlightSpacing.md),
-      Text('待迁移：$_total 条（八类数据合计）'),
+      Text('待迁移：$_total 条（${_keys.length} 类数据合计）'),
       Text('同名冲突：${_conflicts.length} 项，已确认 ${_choices.length} 项'),
       const SizedBox(height: SlowlightSpacing.md),
       const Text('执行时重新核对预览版本、云端同名记录和当前账号。'
@@ -621,7 +630,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         const Text('服务端迁移和本机 ID 映射均已完成。'),
         if (created is Map)
           for (var i = 0; i < _keys.length; i++)
-            Text('${_labels[i]}：${created[_keys[i]] ?? 0}'),
+            Text('${_labels[i]}：${created[_keys[i]] ?? (_plan?.counts[_keys[i]] == 0 ? 0 : '—')}'),
         const SizedBox(height: SlowlightSpacing.md),
         if (DataModeManager().isLocal)
           _button(_switching ? '正在切换…' : '使用云端数据',
