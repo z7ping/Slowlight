@@ -113,9 +113,9 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
               })),
         const SizedBox(height:SlowlightSpacing.md),
         FxDialogActions(actions:[
-          FxButton(label:'关闭',variant:FxButtonVariant.outline,
+          FxButton(label:'关闭',icon:LucideIcons.x,variant:FxButtonVariant.outline,
             onPressed:_editing?null:()=>Navigator.of(context).pop()),
-          FxButton(label:'新增',onPressed:_loading||_editing||_error!=null||rows==null?null:()=>_edit(null)),
+          FxButton(label:'新增',icon:LucideIcons.plus,onPressed:_loading||_editing||_error!=null||rows==null?null:()=>_edit(null)),
         ]),
       ]);
   }
@@ -164,6 +164,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
         title:_unknown?'配置结果未确认':_refreshRequired?'配置已变化':'放弃未保存的修改？',
         content:_unknown||_refreshRequired?'返回配置列表重新核对；本次未保存的输入将丢失。':'关闭后将丢失尚未保存的配置。',
         confirmText:_unknown||_refreshRequired?'返回核对':'放弃修改',
+        confirmIcon:_unknown||_refreshRequired?LucideIcons.chevronLeft:null,
         destructive:!_unknown&&!_refreshRequired,draftDiscard:!_unknown&&!_refreshRequired);
       if(confirmed==true&&mounted)_finish(_unknown||_refreshRequired);
     }finally{_closing=false;}
