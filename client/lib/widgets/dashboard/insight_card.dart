@@ -10,6 +10,7 @@ class Insight {
   final String id;
   final String content;
   final String type;
+  final String? day;
   final String? actionLabel;
   final String? actionHint;
 
@@ -17,6 +18,7 @@ class Insight {
     required this.id,
     required this.content,
     required this.type,
+    this.day,
     this.actionLabel,
     this.actionHint,
   });
@@ -26,6 +28,7 @@ class Insight {
       id: json['id'] ?? '',
       content: json['content'] ?? '',
       type: json['type'] ?? '',
+      day:json['day'] as String?,
     );
   }
 }

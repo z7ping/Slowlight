@@ -16,6 +16,7 @@ type Question struct {
 	ID      string `json:"id"`
 	Content string `json:"content"`
 	Type    string `json:"type"`
+	Day     string `json:"day,omitempty"`
 }
 
 // QuestionEngine 提问引擎
@@ -46,6 +47,7 @@ func (qe *QuestionEngine) GenerateChecked(userID uint, loc *time.Location) ([]Qu
   return err
  })
  if err!=nil{return nil,err}
+ for i:=range questions{questions[i].Day=qe.Now.In(loc).Format("2006-01-02")}
  return questions,nil
 }
 

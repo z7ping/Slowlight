@@ -66,10 +66,13 @@ class ReflectionRepository {
 
   /// An exact same-account, same-day lookup, not an inference from a capped
   /// recent history list. Older responses to a repeating rule do not suppress it.
-  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId,{String? expectedDay}) async {
     final generation=DataModeManager().generation;
     final window=await ReviewApi.resolveWindow(ReviewPeriod.today);
-    return _findTodayQuestionResponse(questionId,window,generation);
+    if(expectedDay!=null&&expectedDay!=window.firstDay)throw StateError('日期已变化，请重新读取今日提问');
+    final found=await _findTodayQuestionResponse(questionId,window,generation);
+    if(window.dayOf(DateTime.now())!=window.firstDay)throw StateError('日期已变化，请重新读取今日提问');
+    return found;
   }
 
   static bool _matchesQuestion(ReflectionEntry entry,String questionId,ReviewWindow window) =>
