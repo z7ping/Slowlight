@@ -218,6 +218,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                   if (!list.isInbox)
                     FxButton(
                       label: '编辑清单',
+                      icon: LucideIcons.pencil,
                       variant: FxButtonVariant.outline,
                       onPressed: () => Navigator.of(
                         dialogContext, rootNavigator: true,
@@ -225,6 +226,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                     ),
                   FxButton(
                     label: '关闭',
+                    icon: LucideIcons.x,
                     variant: FxButtonVariant.secondary,
                     onPressed: () => Navigator.of(
                       dialogContext, rootNavigator: true,
@@ -585,6 +587,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                   ),
                   FxButton(
                     label: '删除清单与任务',
+                    icon: LucideIcons.trash2,
                     variant: FxButtonVariant.destructive,
                     onPressed: () => Navigator.of(
                       dialogContext, rootNavigator: true,
@@ -809,11 +812,21 @@ class _ListManageScreenState extends State<ListManageScreen> {
                                         unawaited(_deleteList(list));
                                       }
                                     },
-                                    itemBuilder: (_) => [
-                                      const FxMenuItem(value: 0, child: Text('编辑清单')),
-                                      FxMenuItem(value: 1,
+                                    itemBuilder: (menuContext) => [
+                                      const FxMenuItem(
+                                        value: 0,
+                                        icon: LucideIcons.pencil,
+                                        child: Text('编辑清单'),
+                                      ),
+                                      FxMenuItem(
+                                        value: 1,
                                         enabled: _taskCountConfirmed,
-                                        child: const Text('删除清单')),
+                                        icon: LucideIcons.trash2,
+                                        textStyle: TextStyle(
+                                          color: Theme.of(menuContext).colorScheme.error,
+                                        ),
+                                        child: const Text('删除清单'),
+                                      ),
                                     ],
                                     child: const SizedBox(
                                       width: 44, height: 44,
