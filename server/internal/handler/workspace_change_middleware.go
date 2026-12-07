@@ -43,6 +43,12 @@ var workspaceWriteRoutes = map[string]struct{}{
  "POST /api/inbox/:id/move": {},
  "POST /api/reflections": {},
  "POST /api/reminder/rest-facts": {},
+ "POST /api/reminder/start-work": {},
+ "POST /api/reminder/start-rest": {},
+ "POST /api/reminder/end-rest": {},
+ "POST /api/reminder/skip-rest": {},
+ "POST /api/caldav/sync": {},
+ "POST /api/migration/execute": {},
  // Source import can contain task and habit actions as well as records.
  "PUT /api/record-sources/:id/records": {},
  "POST /api/record-sources/:id/records/import": {},
@@ -53,10 +59,12 @@ var sessionWriteRoutes = map[string]struct{}{
  "POST /api/sessions/end": {},
  "POST /api/sessions/pause": {},
  "POST /api/sessions/resume": {},
+ "POST /api/migration/execute": {},
 }
 
 var recordWriteRoutes = map[string]struct{}{
  "POST /api/sync/record-intents": {},
+ "POST /api/migration/execute": {},
  "POST /api/record-types": {},
  "PUT /api/record-types/:id": {},
  "POST /api/record-sources": {},
@@ -88,7 +96,7 @@ func (h *ChangeHub) WorkspaceChanges() gin.HandlerFunc {
   }
   if status >= 200 && status < 300 && c.GetUint("userID") != 0 {
    account := c.GetUint("userID")
-   if workspace { h.publish(account, workspaceChanged) }
+   if workspace { h.NotifyWorkspace(account) }
    if session { h.publish(account, sessionChanged) }
    if record { h.publish(account, recordsChanged) }
   }

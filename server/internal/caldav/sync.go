@@ -28,6 +28,7 @@ var ErrConfigIncomplete = errors.New("CalDAV 配置不完整")
 // SyncResult 同步结果
 type SyncResult struct {
 	ProjectsSynced int      `json:"projects_synced"`
+	ListsCreated int `json:"lists_created"`
 	TasksCreated   int      `json:"tasks_created"`
 	TasksUpdated   int      `json:"tasks_updated"`
 	TasksSkipped   int      `json:"tasks_skipped"`
@@ -144,7 +145,9 @@ func getProjectPaths(db *gorm.DB, userID uint) []string {
 // syncProject 同步单个 CalDAV 项目
 func syncProject(db *gorm.DB, client *caldav.Client, userID uint, projectPath string, result *SyncResult) error {
 	// 查找或创建对应的 List
-	list := findOrCreateList(db, userID, projectPath)
+	list, created, err := findOrCreateList(db, userID, projectPath)
+	if err != nil { return err }
+	if created { result.ListsCreated++ }
 
 	// 查询所有 VTODO
 	query := &caldav.CalendarQuery{
@@ -334,12 +337,13 @@ func parseICalTime(s string) (time.Time, error) {
 }
 
 // findOrCreateList 查找或创建 CalDAV 对应的 List
-func findOrCreateList(db *gorm.DB, userID uint, projectPath string) model.List {
+func findOrCreateList(db *gorm.DB, userID uint, projectPath string) (model.List, bool, error) {
 	var list model.List
 	err := db.Where("user_id = ? AND cal_d_a_v_url = ?", userID, projectPath).First(&list).Error
 	if err == nil {
-		return list
+		return list, false, nil
 	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) { return list, false, err }
 
 	// 从路径提取项目名（如 /dav/projects/5 → "Vikunja #5"）
 	parts := strings.Split(projectPath, "/")
@@ -353,9 +357,8 @@ func findOrCreateList(db *gorm.DB, userID uint, projectPath string) model.List {
 		Color:     "#7c3aed",
 		CalDAVURL: projectPath,
 	}
-	db.Create(&list)
-
-	return list
+	if err := db.Create(&list).Error; err != nil { return list, false, err }
+	return list, true, nil
 }
 
 // toUpdateMap 将 Task 转换为更新 map（只更新 CalDAV 同步的字段）

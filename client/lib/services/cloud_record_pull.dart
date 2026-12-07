@@ -52,7 +52,7 @@ class CloudRecordPull {
     return values.cast<Map<String, dynamic>>();
   }
 
-  static Future<void> pull(Database db, int accountId,
+  static Future<bool> pull(Database db, int accountId,
       {required Future<bool> Function() valid}) async {
     if (!await valid()) throw StateError('云端账号已变化');
     final state = await db.query('record_sync_state', where: 'id = 1');
@@ -77,7 +77,7 @@ class CloudRecordPull {
           return HttpUtil.get(uri,headers:headers,expectedAccountId:accountId,
               timeout:ApiService.getTimeout);
         });
-    await apply(db,combined,accountId,expectedFull:full,valid:valid);
+    return apply(db,combined,accountId,expectedFull:full,valid:valid);
   }
 
   /// Collect one bounded pass. The server's first-page timestamp is a replay
@@ -157,7 +157,7 @@ class CloudRecordPull {
     return combined;
   }
 
-  static Future<void> apply(Database db, Map<String, dynamic> domain, int accountId,
+  static Future<bool> apply(Database db, Map<String, dynamic> domain, int accountId,
       {required bool expectedFull, required Future<bool> Function() valid}) async {
     if (domain['version'] != 1 || domain['account_id'] != accountId ||
         domain['full'] != expectedFull) _invalid();
@@ -199,6 +199,7 @@ class CloudRecordPull {
       (byOwner[(kind,id)] ??= []).add(link);
     }
     if (!await valid()) throw StateError('云端账号已变化');
+    var changed = false;
     final complete = await db.transaction((txn) async {
       var blocked = false;
       final pending = await txn.query('sync_intents',
@@ -241,6 +242,8 @@ class CloudRecordPull {
         }
         for (final remote in rows[table]!) {
           final values = _configurationValues(table, remote);
+          final prior = await _find(txn,table,_id(values['server_id']));
+          if (prior == null || values.entries.any((e) => prior[e.key] != e.value)) changed = true;
           await _upsert(txn,table,values);
         }
       }
@@ -322,6 +325,7 @@ class CloudRecordPull {
               'period_start':_text(remote['period_start']), 'period_end':_text(remote['period_end']),
               'recorded_at':_time(remote['recorded_at'])});
           }
+          if (prior == null || values.entries.any((e) => prior[e.key] != e.value)) changed = true;
           final localId = await _upsert(txn,table,values);
           final rawTags = remote['tag_ids'];
           if (rawTags is! List || rawTags.length > 64) _invalid();
@@ -338,6 +342,7 @@ class CloudRecordPull {
               .map((row) => row['tag_id'] as int).toSet();
           if (existingTags.length != tagIds.length ||
               !existingTags.containsAll(tagIds)) {
+            changed = true;
             await txn.delete(tagTable,where:'record_id = ?',whereArgs:[localId]);
             for (final tagId in tagIds) {
               await txn.insert(tagTable,{'record_id':localId,'tag_id':tagId});
@@ -353,9 +358,19 @@ class CloudRecordPull {
               'deleted_at':key['deleted_at'] == null ? null : _time(key['deleted_at']),
             });
           }
+          final nextLinks = byOwner[(kind,id)] ?? const <Map<String,dynamic>>[];
+          final priorLinks = await txn.query('cloud_record_links',
+              where:'record_kind = ? AND record_id = ?',whereArgs:[kind,localId]);
+          final priorKeys = priorLinks.map((row) =>
+            (row['target_kind'], row['target_server_id'], row['available'], row['created_at'])).toSet();
+          final nextKeys = nextLinks.map((row) =>
+            (row['target_kind'], row['target_id'], row['available'] == true ? 1 : 0, _time(row['created_at']))).toSet();
+          if (priorKeys.length != nextKeys.length || !priorKeys.containsAll(nextKeys)) {
+            changed = true;
+          }
           await txn.delete('cloud_record_links',
               where:'record_kind = ? AND record_id = ?',whereArgs:[kind,localId]);
-          for (final link in byOwner[(kind,id)] ?? const <Map<String,dynamic>>[]) {
+          for (final link in nextLinks) {
             await txn.insert('cloud_record_links',{
               'record_kind':kind,'record_id':localId,'target_kind':link['target_kind'],
               'target_server_id':link['target_id'],'available':link['available'] == true ? 1 : 0,
@@ -363,6 +378,7 @@ class CloudRecordPull {
             });
           }
           if (acknowledgedIntent != null) {
+            changed = true;
             final removed = await txn.delete('sync_intents',
                 where:'entity_type = ? AND entity_local_id = ? AND intent = ? AND value = ? AND updated_at = ?',
                 whereArgs:[table,localId,CloudRecordIntentStore.intent,
@@ -382,6 +398,7 @@ class CloudRecordPull {
       return true;
     });
     if (!complete) throw StateError('仍有记录同步意图待核对，游标未推进');
+    return changed;
   }
 
   static Map<String,Object?> _configurationValues(String table,Map<String,dynamic> remote) {

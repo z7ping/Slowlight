@@ -22,7 +22,7 @@ class SyncIncrementalPull {
   String get _cursorKey =>
       accountId == null ? cursorKey : '${cursorKey}_user_$accountId';
 
-  Future<void> applyDeleted(Database db, {
+  Future<bool> applyDeleted(Database db, {
     Future<void> Function()? requireValid,
   }) async {
     await requireValid?.call();
@@ -32,6 +32,9 @@ class SyncIncrementalPull {
       since: since, expectedAccountId: accountId,
     );
     await applyChanges(db, changes, requireValid: requireValid);
+    final deleted = changes['deleted'] as Map;
+    return _collections.any((name) =>
+        (changes[name] as List).isNotEmpty || (deleted[name] as List).isNotEmpty);
   }
 
   Future<void> applyChanges(
