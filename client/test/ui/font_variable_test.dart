@@ -1,34 +1,49 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<int> _fingerprint({
+Future<int> _fingerprintWidget(
+  WidgetTester tester, {
   required String family,
   required String text,
   required FontWeight weight,
   FontStyle style = FontStyle.normal,
   List<ui.FontVariation>? variations,
 }) async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(
-        fontFamily: family,
-        fontSize: 32,
-        height: 1.2,
-        fontWeight: weight,
-        fontStyle: style,
-        fontVariations: variations,
-        color: Colors.black,
+  final key = GlobalKey();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: RepaintBoundary(
+          key: key,
+          child: SizedBox(
+            width: 600,
+            height: 64,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontFamily: family,
+                  fontSize: 32,
+                  height: 1.2,
+                  fontWeight: weight,
+                  fontStyle: style,
+                  fontVariations: variations,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     ),
-    textDirection: TextDirection.ltr,
-  )..layout(maxWidth: 600);
-  painter.paint(canvas, const Offset(4, 4));
-  final image = await recorder.endRecording().toImage(600, 64);
+  );
+  await tester.pumpAndSettle();
+  final boundary = tester.renderObject(find.byKey(key)) as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 1);
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
   image.dispose();
 
@@ -57,10 +72,11 @@ void main() {
     FontWeight.w800,
   ];
 
-  test('Inter variable font maps FontWeight to five distinct wght values', () async {
+  testWidgets('Inter variable font maps FontWeight to five distinct wght values', (tester) async {
     final rendered = <int, int>{};
     for (final weight in weights) {
-      rendered[weight.value] = await _fingerprint(
+      rendered[weight.value] = await _fingerprintWidget(
+        tester,
         family: 'Inter',
         text: 'Slowlight 0123456789',
         weight: weight,
@@ -69,10 +85,11 @@ void main() {
     _expectFiveWeights('Inter/FontWeight', rendered);
   });
 
-  test('Noto Sans SC variable font maps FontWeight to five distinct wght values', () async {
+  testWidgets('Noto Sans SC variable font maps FontWeight to five distinct wght values', (tester) async {
     final rendered = <int, int>{};
     for (final weight in weights) {
-      rendered[weight.value] = await _fingerprint(
+      rendered[weight.value] = await _fingerprintWidget(
+        tester,
         family: 'Noto Sans SC',
         text: '所行映我 字体测试 中文显示',
         weight: weight,
@@ -81,11 +98,12 @@ void main() {
     _expectFiveWeights('Noto Sans SC/FontWeight', rendered);
   });
 
-  test('Inter and Noto Sans SC respond to explicit wght variation axes', () async {
+  testWidgets('Inter and Noto Sans SC respond to explicit wght variation axes', (tester) async {
     for (final family in ['Inter', 'Noto Sans SC']) {
       final rendered = <int, int>{};
       for (final weight in weights) {
-        rendered[weight.value] = await _fingerprint(
+        rendered[weight.value] = await _fingerprintWidget(
+          tester,
           family: family,
           text: family == 'Inter' ? 'Slowlight 0123456789' : '所行映我 字体测试 中文显示',
           weight: FontWeight.w400,
@@ -96,13 +114,15 @@ void main() {
     }
   });
 
-  test('Inter italic variable font is selected independently', () async {
-    final normal = await _fingerprint(
+  testWidgets('Inter italic variable font is selected independently', (tester) async {
+    final normal = await _fingerprintWidget(
+      tester,
       family: 'Inter',
       text: 'Slowlight variable font',
       weight: FontWeight.w400,
     );
-    final italic = await _fingerprint(
+    final italic = await _fingerprintWidget(
+      tester,
       family: 'Inter',
       text: 'Slowlight variable font',
       weight: FontWeight.w400,
