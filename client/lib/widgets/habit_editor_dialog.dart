@@ -213,6 +213,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       'name': '喝水',
       'icon': '💧',
       'color': '#13c2c2',
+      'mode': 'goal',
+      'unit': 'day',
+      'every': '1',
+      'target': '1',
       'record_type': 'count',
       'record_unit': '杯',
       'allow_multiple_per_day': 'true',
@@ -574,9 +578,23 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     });
   }
 
+  bool get _dailyGoal => _mode == 'goal' && _unit == 'day';
+  bool get _explicitDailyGoal => _dailyGoal && _goalPeriod == 'day' &&
+      (int.tryParse(_goalValue.text.trim()) ?? 0) > 0;
+
+  String get _dailyGoalSummary {
+    final value = int.tryParse(_goalValue.text.trim()) ?? 0;
+    final unit = switch (_goalMetric) {
+      'count' => _recordUnit.text.trim(),
+      'duration' => '分钟',
+      _ => '次',
+    };
+    return '每天${_goalMetric == 'events' ? '完成' : '累计'}$value$unit';
+  }
+
   HabitScheduleRule _currentRule() => HabitScheduleRule(
     kind: _mode, unit: _unit,
-    every: int.tryParse(_every.text.trim()) ?? 0,
+    every: _dailyGoal ? 1 : int.tryParse(_every.text.trim()) ?? 0,
     anchorDate: _anchorDate.text.trim(),
     anchorTime: _specificTime == null ? _anchorTimeFallback : _formatTime(_specificTime!),
     hourMode: _hourMode,
@@ -584,7 +602,8 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     windowEnd: _formatTime(_windowEnd),
     weekdays: _weekdays, monthDays: _monthDays,
     lastDay: _monthLast,
-    targetCount: int.tryParse(_targetCount.text.trim()) ?? 0,
+    targetCount: _explicitDailyGoal
+        ? 1 : int.tryParse(_targetCount.text.trim()) ?? 0,
     sameDayMultiple: _sameDayMultiple,
     reminderMode: _reminderMode,
     reminderTime: _reminder == null ? _reminderTimeFallback : _formatTime(_reminder!),
@@ -1241,13 +1260,15 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                FxInput(
-                  label: _mode == 'goal' ? '每 N 周/月完成目标' : '每 N 小时/天/周/月',
-                  controller: _every,
-                  keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 8),
+                if (!_dailyGoal) ...[
+                  FxInput(
+                    label: _mode == 'goal' ? '每 N 周/月完成目标' : '每 N 小时/天/周/月',
+                    controller: _every,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 FxFormField(
                   label: '周期单位',
                   child: _mode == 'interval'
@@ -1265,10 +1286,15 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           },
                         )
                       : FxSegmented(
-                          labels: const ['周', '月'],
-                          selectedIndex: _unit == 'month' ? 1 : 0,
+                          labels: _mode == 'goal'
+                              ? const ['日', '周', '月'] : const ['周', '月'],
+                          selectedIndex: (_mode == 'goal'
+                              ? const ['day', 'week', 'month']
+                              : const ['week', 'month']).indexOf(_unit),
                           onChanged: (i) => setState(() =>
-                              _unit = const ['week', 'month'][i]),
+                              _unit = (_mode == 'goal'
+                                  ? const ['day', 'week', 'month']
+                                  : const ['week', 'month'])[i]),
                           backgroundColor: fxSubtleSurface(context),
                           selectedColor: fxSurface(context),
                         ),
@@ -1317,12 +1343,16 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                 ],
                 if (_mode == 'goal') ...[
                   const SizedBox(height: 12),
-                  FxInput(
-                    controller: _targetCount,
-                    label: '周期内完成次数',
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                  ),
+                  if (!_explicitDailyGoal)
+                    FxInput(
+                      controller: _targetCount,
+                      label: '周期内完成次数',
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                    )
+                  else
+                    Text('每日累计目标在「记录与目标」中设置。',
+                        style: SlowlightTypography.secondary(context)),
                   FxSwitch(label: '允许同一天计入多次',
                     value: _sameDayMultiple,
                     onChanged: (v) => setState(() => _sameDayMultiple = v)),
@@ -1340,13 +1370,15 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _fieldLabel('规则预览'),
-                  Text(rule.summary, style: SlowlightTypography.cardTitle(context)),
+                  Text(_explicitDailyGoal ? _dailyGoalSummary : rule.summary,
+                      style: SlowlightTypography.cardTitle(context)),
                   const SizedBox(height: 8),
                   if (rule.validationError != null)
                     Text(rule.validationError!, style: SlowlightTypography.secondary(context)
                         .copyWith(color: theme.colorScheme.error))
                   else if (_mode == 'goal')
-                    Text('每个周期内自由安排，目标 ' + rule.targetCount.toString() + ' 次',
+                    Text(_explicitDailyGoal ? '每天独立累计，达标后仍可记录。'
+                        : '每个周期内自由安排，目标 ' + rule.targetCount.toString() + ' 次',
                         style: SlowlightTypography.secondary(context))
                   else
                     for (final date in preview)

@@ -363,6 +363,36 @@ void main() {
     });
   }
 
+  testWidgets('P1-8 喝水模板提交每日目标与独立多次记录', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HabitEditorValue? saved;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(onSubmit: (v) async { saved = v; }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('💧 喝水'));
+    await tester.pump();
+    expect(find.text('每天累计8杯'), findsOneWidget);
+    await tester.ensureVisible(find.text('创建习惯'));
+    await tester.tap(find.text('创建习惯'));
+    await tester.pumpAndSettle();
+    expect(saved?.scheduleRule['kind'], 'goal');
+    expect(saved?.scheduleRule['unit'], 'day');
+    expect(saved?.scheduleRule['every'], 1);
+    expect(saved?.scheduleRule['same_day_multiple'], isTrue);
+    expect(saved?.recordType, 'count');
+    expect(saved?.recordUnit, '杯');
+    expect(saved?.goalPeriod, 'day');
+    expect(saved?.goalMetric, 'count');
+    expect(saved?.goalValue, 8);
+    expect(saved?.allowMultiplePerDay, isTrue);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P1-8 切到周期目标再返回固定间隔保留原按计划提醒草稿', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
