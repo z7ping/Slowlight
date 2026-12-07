@@ -308,7 +308,9 @@ class _RecordEditorState extends State<_RecordEditor>{
             child:Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error))),
           const SizedBox(height:SlowlightSpacing.md),
           FxDialogActions(actions:[
-            FxButton(label:_unknown?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:requestClose),
+            FxButton(label:_unknown?'返回核对':'取消',
+              icon:_unknown?LucideIcons.chevronLeft:null,
+              variant:FxButtonVariant.outline,onPressed:_saving?null:requestClose),
             FxButton(label:_saving?'保存中…':'保存',onPressed:_enabled&&(_external||hasType)?_save:null),
           ]),
         ])));
