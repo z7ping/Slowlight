@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'c95e475df4e34eea816ef8c1a634e1d0273e1fc8'
+          ref: '9d95c83c68e390924c563a98c4e90750cd11e4de'
           persist-credentials: false
       - uses: subosito/flutter-action@v2
         with:
@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install pinned FontTools for maintenance verification
+        run: python -m pip install fonttools==4.63.0
+      - name: Verify variable font outline axes
+        run: python scripts/fonts/inspect_variable_axes.py
       - name: Verify committed font assets
         run: python scripts/fonts/verify.py
       - name: Verify design font contract
