@@ -1,0 +1,111 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slowlight/screens/access_token_settings.dart';
+import 'package:slowlight/services/api/access_token_api.dart';
+import 'package:slowlight/ui/fx.dart';
+
+import '../support/fx_test_host.dart';
+
+class _TokenApi extends AccessTokenApi {
+  _TokenApi() : super(42);
+  final rows = <AccessTokenMetadata>[
+    AccessTokenMetadata(id: 1, name: 'Hermes', scopes: const ['tasks:read'],
+      createdAt: DateTime(2026, 12, 7, 9, 30), expiresAt: null, revokedAt: null,
+      lastUsedAt: null, sourceId: null),
+    AccessTokenMetadata(id: 2, name: '旧令牌', scopes: const ['tasks:read'],
+      createdAt: DateTime(2026, 12, 5, 9, 30), expiresAt: null,
+      revokedAt: DateTime(2026, 12, 6, 10, 30), lastUsedAt: null, sourceId: null),
+  ];
+  @override
+  bool get modeValid => true;
+  @override
+  Future<void> verify() async {}
+  @override
+  Future<List<AccessTokenMetadata>> list() async => [...rows];
+  @override
+  Future<List<({int id, String name})>> sources() async => [(id: 1, name: 'content-archive')];
+  @override
+  Future<({AccessTokenMetadata metadata, String secret})> create({
+    required String name, required int days, required Set<String> scopes,
+    required bool inbox, required String issueRequestId, int? sourceId,
+  }) async {
+    final row = AccessTokenMetadata(id: 3, name: name, scopes: [...scopes, if (inbox) 'inbox:write'],
+      createdAt: DateTime(2026, 12, 7, 11, 30),
+      expiresAt: days == 0 ? null : DateTime(2026, 12, 7).add(Duration(days: days)),
+      revokedAt: null, lastUsedAt: null, sourceId: sourceId, issueRequestId: issueRequestId);
+    rows.insert(0, row);
+    return (metadata: row, secret: 'sl_int_DEMO_ONLY_NOT_A_REAL_TOKEN');
+  }
+}
+
+void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('${platform.name} timestamps, history and aligned permission matrix', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final mobile = platform == TargetPlatform.android;
+      tester.view.physicalSize = mobile ? const Size(320, 780) : const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _TokenApi();
+      await tester.pumpWidget(buildFxTestHost(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(mobile ? 1.3 : 1)),
+          child: child!),
+        home: Scaffold(body: Center(child: SizedBox(width: mobile ? 288 : 632,
+          child: AccessTokenPanel(api: api)))),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Hermes'), findsOneWidget);
+      expect(find.text('旧令牌'), findsNothing);
+      expect(find.textContaining('2026-12-07 09:30'), findsOneWidget);
+      await tester.tap(find.text('历史 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('旧令牌'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('access_token.detail.2')));
+      await tester.pumpAndSettle();
+      expect(find.text('令牌详情'), findsOneWidget);
+      expect(find.text('撤销时间'), findsOneWidget);
+      expect(find.text('2026-12-06 10:30'), findsOneWidget);
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('access_token.new')));
+      await tester.pumpAndSettle();
+      expect(find.text('创建令牌'), findsNWidgets(2));
+      expect(find.text('访问令牌'), findsNothing);
+      final taskRead = find.byKey(const ValueKey('access_token.scope.mcp:tasks:read'));
+      final habitRead = find.byKey(const ValueKey('access_token.scope.mcp:habits:read'));
+      expect(tester.getCenter(taskRead).dx, closeTo(tester.getCenter(habitRead).dx, .1));
+      await tester.tap(find.text('全选读取'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FxCheckbox>(taskRead).value, isTrue);
+      expect(tester.widget<FxCheckbox>(find.byKey(const ValueKey('access_token.scope.mcp:tasks:write'))).value, isFalse);
+      await tester.tap(find.text('清空'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FxCheckbox>(taskRead).value, isFalse);
+      expect(find.text('授权范围 · 已选 0 项'), findsOneWidget);
+      await tester.ensureVisible(taskRead);
+      await tester.tap(taskRead);
+      await tester.pumpAndSettle();
+      final name = find.byKey(const ValueKey('access_token.name'));
+      await tester.ensureVisible(name);
+      await tester.enterText(find.descendant(of: name, matching: find.byType(EditableText)), '新令牌');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('access_token.create')));
+      await tester.pumpAndSettle();
+      expect(find.text('令牌已创建'), findsOneWidget);
+      expect(find.byKey(const ValueKey('access_token.secret')), findsOneWidget);
+      expect(find.textContaining('2026-12-07 11:30'), findsOneWidget);
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(find.text('确认已保存令牌？'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('access_token.secret')), findsNothing);
+      expect(find.text('新令牌'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+}
