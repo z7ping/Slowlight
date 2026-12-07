@@ -1873,6 +1873,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   actions: [
                     FxButton(
                       label: '关闭',
+                      icon: LucideIcons.x,
                       variant: FxButtonVariant.outline,
                       onPressed:
                           () =>
