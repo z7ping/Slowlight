@@ -45,8 +45,8 @@ Dart 端通过 `String.fromEnvironment('SERVER_URL')` 读取。正式预览包�
 
 `release.sh` 不创建或删除 tag，也不会删除已有 Release。它只针对已经推送到 GitHub 的 tag 创建预发布版本或补充上传制品。默认使用当前 Git 仓库；需要指定其它仓库时设置 `GH_REPO=owner/repository`。
 
-字体准备：各平台构建脚本统一调用 `scripts/fonts/prepare.py`，需要 Python 3.10+（含 venv）。首次准备从固定上游获取字体并创建隔离工具环境，之后复用本机缓存。直接执行 Flutter 命令前，在仓库根目录运行 `python scripts/fonts/prepare.py`。
+字体资源：Flutter 正式客户端内嵌 3 个可变字体（Inter 正体、Inter 斜体、Noto Sans SC），Windows GDI 休息遮罩额外使用同源的两个 400 静态实例。资源、OFL 许可证、上游固定提交、源 Git blob SHA、产物 SHA-256 与体积记录在 `client/assets/fonts/manifest.json`。
 
-字体离线准备：在联网环境先设置 `SLOWLIGHT_FONT_CACHE` 为可跨 checkout 复用的缓存目录，运行准备脚本；再用 `python -m pip download --only-binary=:all: --no-deps fonttools==4.63.0 -d <缓存目录>/wheels` 缓存工具 wheel。将缓存目录带到离线环境，设置相同路径的 `SLOWLIGHT_FONT_CACHE` 和 `SLOWLIGHT_FONT_OFFLINE=1` 后执行现有构建脚本。源字体按固定 Git blob SHA 验证；缺失/损坏时明确失败，不联网、不替换为系统字体。若本机已安装固定版本 FontTools，则不需要 wheel。此入口只保证字体准备可离线，Flutter、Gradle 等其他依赖仍需预先缓存。
+普通本地构建、CI、Dogfood 和 Release **不下载、不转换字体，也不依赖 FontTools**；构建前只运行 `python scripts/fonts/verify.py` 校验已提交资源完整性。可变字体的 `wght` 轴由 Flutter 3.41+ 的 `TextStyle.fontWeight` 驱动；Inter 的 `opsz` 在入库资源中固定为上游默认值 14，保持原有字形光学尺寸行为。设计系统继续只使用 400 / 500 / 600 / 700 / 800 五档。
 
-每次准备（含缓存命中）输出 Inter、Noto Sans SC 与总未压缩字体字节数；实际 APK/Windows 安装包大小与冷启动耗时需单独对比。Windows 原生休息遮罩私有加载同一安装包中的两个 400 字重文件，使用构建时提取的实际 GDI family 名，加载/选择失败走既有 Flutter 回退，不再硬编码系统字体；计时数字使用 Inter 400（原 300 无对应内置字重）。
+需要更新上游字体时，才在维护环境中运行 `python scripts/fonts/build_bundle.py`（Python 3.10+、固定 FontTools 4.63.0 和联网访问），审查 manifest 与体积变化后，将生成资源一并提交。不要在常规构建脚本中调用该生成器。
