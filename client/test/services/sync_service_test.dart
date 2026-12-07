@@ -82,6 +82,12 @@ void main() {
     setCloudToken(cloudUserId);
   }
 
+  Future<void> prepareCloud() async {
+    await signInCloudUser();
+    await DataModeManager().setCloud();
+    await SyncService().init(startPeriodic: false);
+  }
+
   test('云端标准集成拒绝错误账号的 GET POST PUT DELETE', () async {
     await signInCloudUser();
     await DataModeManager().setCloud();
@@ -587,12 +593,6 @@ void main() {
     );
   });
 
-
-  Future<void> prepareCloud() async {
-    await signInCloudUser();
-    await DataModeManager().setCloud();
-    await SyncService().init(startPeriodic: false);
-  }
 
   Future<int> addQueuedUnsupportedOperation(Database db, {int retries = 0}) {
     final now = DateTime.now().toUtc().toIso8601String();
