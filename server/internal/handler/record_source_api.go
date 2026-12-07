@@ -116,9 +116,23 @@ func respondRecordSourceError(c *gin.Context,err error){
 	c.JSON(status,gin.H{"code":code,"error":message})
 }
 
-type RecordSourceHandler struct{DB *gorm.DB}
+// SourceActionIngestConfig keeps action ingress disabled by default and uses
+// the same persisted task hierarchy mode as ordinary task handlers.
+type SourceActionIngestConfig struct {
+	Enabled bool
+	HierarchyEnabled bool
+}
 
-func NewRecordSourceHandler(db *gorm.DB)*RecordSourceHandler{return &RecordSourceHandler{DB:db.Session(&gorm.Session{Logger:diagnostics.NewDBLogger()})}}
+type RecordSourceHandler struct {
+	DB *gorm.DB
+	actionIngest SourceActionIngestConfig
+}
+
+func NewRecordSourceHandler(db *gorm.DB, action ...SourceActionIngestConfig)*RecordSourceHandler{
+	h:=&RecordSourceHandler{DB:db.Session(&gorm.Session{Logger:diagnostics.NewDBLogger()})}
+	if len(action)>0 { h.actionIngest=action[0] }
+	return h
+}
 
 func (h *RecordSourceHandler) requestSource(c *gin.Context)(uint,uint,bool){
 	c.Header("Cache-Control","no-store")
@@ -136,6 +150,16 @@ func (h *RecordSourceHandler) Lookup(c *gin.Context){
 	keys:=c.Request.URL.Query()["external_id"]
 	if len(keys)!=1||!validExternalRecordID(keys[0]){
 		respondRecordSourceError(c,errRecordInput);return
+	}
+	kinds:=c.Request.URL.Query()["kind"]
+	if len(kinds)>1 { respondRecordSourceError(c,errRecordInput);return }
+	if len(kinds)==1 {
+		if _,action:=actionIngestScope(kinds[0]);action {
+			if !h.actionIngest.Enabled { respondRecordSourceError(c,errRecordSourceForbidden);return }
+			receipt,err:=h.stagedSourceActionLookup(c,userID,id,kinds[0],keys[0])
+			if err!=nil{respondRecordSourceError(c,err);return}
+			c.JSON(http.StatusOK,receipt);return
+		}
 	}
 	result,err:=readExternalRecordGuarded(h.DB.WithContext(c.Request.Context()),userID,id,keys[0],sourceGuard(c,id))
 	if err!=nil{respondRecordSourceError(c,err);return}
@@ -178,20 +202,35 @@ func (h *RecordSourceHandler) Import(c *gin.Context){
 			results=append(results,gin.H{"index":i,"status":"not_attempted"})
 			skipped++;continue
 		}
-		input,err:=parseRecordSourceRequest(rawItem)
-		var result externalRecordResult
-		if err==nil{result,err=h.upsert(c,userID,id,input)}
+		var receipt gin.H
+		var err error
+		var externalID string
+		if h.actionIngest.Enabled {
+			receipt,err=h.stagedSourceImportItem(c,userID,id,rawItem,h.actionIngest.HierarchyEnabled)
+			// Extract only the caller's own identifier for error reconciliation.
+			var envelope map[string]json.RawMessage
+			if json.Unmarshal(rawItem,&envelope)==nil { _=json.Unmarshal(envelope["external_id"],&externalID) }
+		}else{
+			input,parseErr:=parseRecordSourceRequest(rawItem)
+			err=parseErr
+			externalID=input.ExternalID
+			if err==nil{
+				var result externalRecordResult
+				result,err=h.upsert(c,userID,id,input)
+				if err==nil{
+					receipt=sourceRecordReceipt(result)
+					delete(receipt,"description");delete(receipt,"content_markdown")
+				}
+			}
+		}
 		if err==nil{
-			receipt:=sourceRecordReceipt(result)
-			// A batch returns receipts, not up to 100 copies of large bodies.
-			delete(receipt,"description");delete(receipt,"content_markdown")
 			receipt["index"]=i
 			results=append(results,receipt)
 			success++;continue
 		}
 		status,code,message:=recordSourceError(err)
 		item:=gin.H{"index":i,"status":"failed","http_status":status,"code":code,"error":message}
-		if validExternalRecordID(input.ExternalID){item["external_id"]=input.ExternalID}
+		if validExternalRecordID(externalID){item["external_id"]=externalID}
 		if status>=500{
 			item["status"]="unknown";unknown++;stop=true
 		}else{

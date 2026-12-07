@@ -7,8 +7,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// These permissions are deliberately not in the token issuance allowlist yet.
-// Existing record tokens never acquire action access implicitly.
+// These permissions are available only for explicitly bound source tokens
+// when the operator enables the isolated action-ingest rollout.
 const (
 	scopeTaskIngest = "mcp:tasks:ingest"
 	scopeHabitIngest = "mcp:habits:ingest"
@@ -78,15 +78,15 @@ func sourceActionReceipt(result actionCreateResult) gin.H {
 	}
 }
 
-// Shared per-item dispatcher for the future unified import route. Existing
-// output/summary DTO and authorization stay intact. No route calls this yet.
+// Shared per-item dispatcher for unified import. Existing output/summary
+// DTO and authorization stay intact.
 func (h *RecordSourceHandler) stagedSourceImportItem(c *gin.Context, userID, sourceID uint, raw []byte, hierarchyEnabled bool) (gin.H, error) {
 	var object map[string]json.RawMessage
-	if len(raw) > maxRecordWriteBytes || decodeRecordObject(raw, &object) != nil {
+	if decodeRecordObject(raw, &object) != nil {
 		return nil, errRecordInput
 	}
 	var kind string
-	if err := json.Unmarshal(object["kind"], &kind); err != nil {
+	if rawKind, exists := object["kind"]; exists && json.Unmarshal(rawKind, &kind) != nil {
 		return nil, errRecordInput
 	}
 	if _, action := actionIngestScope(kind); action {
@@ -94,7 +94,10 @@ func (h *RecordSourceHandler) stagedSourceImportItem(c *gin.Context, userID, sou
 		if err != nil {
 			return nil, err
 		}
-		result, err := writeExternalAction(h.DB.WithContext(c.Request.Context()), userID, sourceID, input, hierarchyEnabled, actionSourceGuard(c, sourceID, kind))
+		// JSON struct fields are case-insensitive, unlike the dispatch map.
+		// Reject ambiguous envelopes rather than authorizing the wrong kind.
+		if input.Kind != kind { return nil, errRecordInput }
+		result, err := writeExternalAction(h.DB.WithContext(c.Request.Context()), userID, sourceID, input, hierarchyEnabled, actionSourceGuard(c, sourceID, input.Kind))
 		if err != nil {
 			return nil, err
 		}

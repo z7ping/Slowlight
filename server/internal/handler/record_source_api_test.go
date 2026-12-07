@@ -152,3 +152,73 @@ func TestRecordSourceGuardRechecksRevocation(t *testing.T) {
 	require.NoError(t,db.Model(&token).Update("revoked_at",time.Now()).Error)
 	require.ErrorIs(t,recordTransaction(db,owner.ID,func(tx *gorm.DB,_ *time.Location)error{return guard(tx)}),errRecordTokenInactive)
 }
+
+
+func TestOptInUnifiedSourceImport(t *testing.T) {
+	db := beginTx(t, setupTestDB(t))
+	t.Setenv("JWT_SECRET", "unified-source-test")
+	owner := createTestUser(t, db)
+	session, err := generateToken(owner.ID)
+	require.NoError(t, err)
+	source, err := saveRecordSource(db, owner.ID, 0, 0, "unified source", false)
+	require.NoError(t, err)
+	other, err := saveRecordSource(db, owner.ID, 0, 0, "different source", false)
+	require.NoError(t, err)
+	typ, err := saveRecordType(db, owner.ID, model.RecordKindSummary, 0, 0, recordTypeDraft{Name:"summary"})
+	require.NoError(t, err)
+	tokens := NewIntegrationTokenHandler(db, true)
+	r := newTestGin()
+	r.POST("/tokens", AuthMiddleware(), tokens.Create)
+	RegisterRecordSourceRoutes(r, tokens, NewRecordSourceHandler(db, SourceActionIngestConfig{Enabled:true}))
+	issue := func(scopes string) string {
+		body := fmt.Sprintf(`{"name":"source","record_source_id":%d,"scopes":%s}`, source.ID, scopes)
+		w := integrationRequest(t,r,"POST","/tokens",session,body,201)
+		var result struct { Token string `json:"token"` }
+		require.NoError(t,json.Unmarshal(w.Body.Bytes(),&result))
+		require.NotEmpty(t,result.Token)
+		return result.Token
+	}
+	integrationRequest(t,r,"POST","/tokens",session,`{"name":"unbound","scopes":["mcp:habits:ingest"]}`,400)
+	legacy := issue(`["mcp:records:ingest"]`)
+	habitToken := issue(`["mcp:records:ingest","mcp:habits:ingest"]`)
+	path := fmt.Sprintf("/api/record-sources/%d/records",source.ID)
+	habit := `{"kind":"habit","external_id":"habit-1","body":{"name":"reading","record_type":"duration","record_unit":"分钟","schedule_rule":{"version":1,"kind":"interval","unit":"day","every":1,"anchor_date":"2026-12-06","anchor_time":"20:00","reminder_mode":"off","reminder_time":"20:00"}}}`
+	summary := fmt.Sprintf(`{"kind":"summary","external_id":"summary-1","type_id":%d,"title":"summary","content_markdown":"text","period_start":"2026-01-01","period_end":"2026-01-02"}`,typ.ID)
+	task := `{"kind":"task","external_id":"task-1","body":{"title":"x","list_id":1}}`
+	batch := func(token, items string) []struct { Status string `json:"status"`; Code string `json:"code"`; ID uint `json:"id"` } {
+		w := integrationRequest(t,r,"POST",path+"/import",token,`{"items":[`+items+`]}`,200)
+		var result struct { Items []struct { Status string `json:"status"`; Code string `json:"code"`; ID uint `json:"id"` } `json:"items"` }
+		require.NoError(t,json.Unmarshal(w.Body.Bytes(),&result))
+		return result.Items
+	}
+	old := batch(legacy,habit)
+	require.Len(t,old,1)
+	require.Equal(t,"source_forbidden",old[0].Code)
+	account := batch(session,habit)
+	require.Equal(t,"source_forbidden",account[0].Code)
+	mixed := batch(habitToken,summary+","+habit+","+task+","+habit)
+	require.Len(t,mixed,4)
+	require.Equal(t,"created",mixed[0].Status)
+	require.Equal(t,"created",mixed[1].Status)
+	require.NotZero(t,mixed[1].ID)
+	require.Equal(t,"source_forbidden",mixed[2].Code)
+	require.Equal(t,"unchanged",mixed[3].Status)
+	require.Equal(t,mixed[1].ID,mixed[3].ID)
+	ambiguous := `{"kind":"habit","Kind":"task","external_id":"ambiguous","body":{"title":"x","list_id":1}}`
+	require.Equal(t,"invalid_record",batch(habitToken,ambiguous)[0].Code)
+	lookup := path+"?kind=habit&external_id=habit-1"
+	w := integrationRequest(t,r,"GET",lookup,habitToken,"",200)
+	require.NotContains(t,w.Body.String(),"reading")
+	integrationRequest(t,r,"GET",lookup,legacy,"",403)
+	integrationRequest(t,r,"GET",path+"?kind=task&external_id=habit-1",habitToken,"",403)
+	integrationRequest(t,r,"GET",fmt.Sprintf("/api/record-sources/%d/records?kind=habit&external_id=habit-1",other.ID),habitToken,"",403)
+	// Turning the rollout off blocks even previously issued action tokens.
+	disabled := newTestGin()
+	RegisterRecordSourceRoutes(disabled,NewIntegrationTokenHandler(db),NewRecordSourceHandler(db))
+	integrationRequest(t,disabled,"GET",lookup,habitToken,"",403)
+	w = integrationRequest(t,disabled,"POST",path+"/import",habitToken,`{"items":[`+habit+`]}`,200)
+	require.Contains(t,w.Body.String(),`"code":"invalid_record"`)
+	var count int64
+	require.NoError(t,db.Model(&model.ActionExternalKey{}).Where("user_id = ? AND source_id = ?",owner.ID,source.ID).Count(&count).Error)
+	require.EqualValues(t,1,count)
+}

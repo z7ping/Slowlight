@@ -34,12 +34,13 @@ const (
 
 type IntegrationTokenHandler struct {
 	DB *gorm.DB
+	actionIngestEnabled bool
 }
 
 var integrationDBLogger = diagnostics.NewDBLogger()
 
-func NewIntegrationTokenHandler(db *gorm.DB) *IntegrationTokenHandler {
-	return &IntegrationTokenHandler{DB: db.Session(&gorm.Session{Logger: integrationDBLogger})}
+func NewIntegrationTokenHandler(db *gorm.DB, enableActionIngest ...bool) *IntegrationTokenHandler {
+	return &IntegrationTokenHandler{DB: db.Session(&gorm.Session{Logger: integrationDBLogger}), actionIngestEnabled: len(enableActionIngest)>0 && enableActionIngest[0]}
 }
 
 // Authorize 只绑定到支持集成授权的端点。既有客户端仍走同一个会话校验。
@@ -327,6 +328,14 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		scopes = append(scopes, ScopeInboxWrite)
 	}
 	for _, scope := range req.Scopes {
+		if scope == scopeTaskIngest || scope == scopeHabitIngest {
+			if !h.actionIngestEnabled || req.RecordSourceID == nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "任务/习惯来源接入未启用或未绑定来源"})
+				return
+			}
+			if !slices.Contains(scopes, scope) { scopes = append(scopes, scope) }
+			continue
+		}
 		if !(allowedAdditionalIntegrationScopes[scope] || scope == ScopeTasksRead || scope == ScopeReviewRead) ||
 			(req.RecordSourceID != nil && !allowedSourceBoundScope(scope)) ||
 			(req.RecordSourceID == nil && scope == ScopeRecordIngest) {
