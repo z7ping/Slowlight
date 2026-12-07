@@ -19,17 +19,12 @@ Future<void> showAccessTokens(BuildContext context, int accountId) async {
       onDismissRequested: () async { await key.currentState?._close(); },
       builder: (ctx) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('访问令牌', style: SlowlightTypography.cardTitle(ctx)),
-            const SizedBox(height: SlowlightSpacing.md),
-            _AccessTokenPanel(key: key, api: api),
-          ]),
+        child: AccessTokenPanel(key: key, api: api),
       ));
   } else {
-    await FxDialog.show<void>(context: context, title: '访问令牌', width: 540,
+    await FxDialog.show<void>(context: context, width: 680,
       showCloseButton: false, barrierDismissible: false,
-      child: _AccessTokenPanel(key: key, api: api));
+      child: SizedBox(width: 680, child: AccessTokenPanel(key: key, api: api)));
   }
 }
 
@@ -69,23 +64,25 @@ String _scopeLabel(String scope) {
   return scope;
 }
 
-class _AccessTokenPanel extends StatefulWidget {
-  const _AccessTokenPanel({super.key, required this.api});
+class AccessTokenPanel extends StatefulWidget {
+  const AccessTokenPanel({super.key, required this.api});
   final AccessTokenApi api;
   @override
-  State<_AccessTokenPanel> createState() => _AccessTokenPanelState();
+  State<AccessTokenPanel> createState() => _AccessTokenPanelState();
 }
 
-class _AccessTokenPanelState extends State<_AccessTokenPanel> {
+class _AccessTokenPanelState extends State<AccessTokenPanel> {
   final _name = TextEditingController();
   List<AccessTokenMetadata>? _rows;
   List<({int id, String name})>? _sources;
   final _scopes = <String>{};
-  final _expanded = <int>{};
+  int? _detailId;
+  bool _history = false;
+  AccessTokenMetadata? _issued;
   int _days = 30, _source = 0;
   bool _todayTasks = true, _todayReview = true, _retrySame = false;
   String? _issueRequestId, _recoveryNote;
-  bool _inbox = false, _editing = false, _permissions = false;
+  bool _inbox = false, _editing = false;
   bool _busy = false, _unknown = false, _invalid = false, _allowPop = false, _closing = false;
   String? _secret, _error, _sourceError;
   bool _copied = false;
@@ -108,7 +105,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   void _modeChanged() {
     if (!mounted || widget.api.modeValid) return;
     setState(() {
-      _invalid = true; _secret = null; _rows = null; _sources = null;
+      _invalid = true; _secret = null; _issued = null; _detailId = null; _rows = null; _sources = null;
       _error = '账号或数据模式已变化，请重新进入。';
     });
   }
@@ -137,7 +134,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
       _inbox = false; _todayTasks = true; _todayReview = true; _retrySame = false; _recoveryNote = null;
       final key = createHabitRecordKey();
       _issueRequestId = '${key.substring(0,8)}-${key.substring(8,12)}-${key.substring(12,16)}-${key.substring(16,20)}-${key.substring(20)}';
-      _scopes.clear(); _permissions = false;
+      _scopes.clear(); _detailId = null;
       _error = null; _sourceError = null; _sources = null; _busy = true;
     });
     await _loadSources();
@@ -173,13 +170,13 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     }
     setState(() { _busy = true; _error = null; });
     try {
-      final secret = await widget.api.create(name: name, days: _days,
+      final issued = await widget.api.create(name: name, days: _days,
         scopes: {..._scopes, if (_source != 0) 'mcp:records:ingest',
           if (_source == 0 && _todayTasks) 'tasks:read', if (_source == 0 && _todayReview) 'review:read'},
         issueRequestId: _issueRequestId!,
         inbox: _inbox, sourceId: _source == 0 ? null : _source);
       if (!mounted || _invalid) return;
-      setState(() { _secret = secret; _copied = false; _editing = false; _unknown = false; _retrySame = false; _name.clear(); });
+      setState(() { _secret = issued.secret; _issued = issued.metadata; _copied = false; _editing = false; _unknown = false; _retrySame = false; _history = false; _name.clear(); });
     } on AccessTokenUnconfirmed {
       if (mounted && !_invalid) setState(() {
         _unknown = true; _retrySame = false; _error = '签发结果未确认，请核对请求 ID，不要重新创建。';
@@ -201,7 +198,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
       setState(() {
         _rows = rows;
         if (matches.isNotEmpty) {
-          _expanded.add(matches.first.id); _editing = false; _unknown = false; _retrySame = false; _error = null;
+          _detailId = matches.first.id; _history = matches.first.status != '有效'; _editing = false; _unknown = false; _retrySame = false; _error = null;
           _recoveryNote = '已找到签发记录，明文无法恢复；如未保存，请撤销该令牌再创建。';
         } else {
           _retrySame = true; _error = '尚未找到签发记录，可使用原请求重试，不会重复签发。';
@@ -221,7 +218,10 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     setState(() { _busy = true; _error = null; });
     try {
       await widget.api.revoke(row.id);
-      if (mounted && !_invalid) await _load();
+      if (mounted && !_invalid) {
+        setState(() => _detailId = null);
+        await _load();
+      }
     } on AccessTokenUnconfirmed {
       if (mounted && !_invalid) setState(() {
         _unknown = true; _error = '撤销结果未确认，请重新读取列表核对。';
@@ -254,7 +254,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
         cancelText: '继续查看', confirmText: '关闭');
       if (!mounted || yes != true) return;
     }
-    setState(() { _secret = null; _copied = false; _error = null; });
+    setState(() { _secret = null; _issued = null; _copied = false; _error = null; });
     await _load();
   }
 
@@ -285,6 +285,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
       if (_invalid) { _pop(); return; }
       if (_secret != null) { await _finishSecret(); return; }
       if (_editing) { await _cancelEdit(); return; }
+      if (_detailId != null) { setState(() => _detailId = null); return; }
       _pop();
     } finally { _closing = false; }
   }
@@ -306,87 +307,323 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   Widget _message(String value) => Text(value, style: SlowlightTypography.caption(context)
       .copyWith(color: Theme.of(context).colorScheme.error));
 
+
+  bool get _mobile {
+    final platform = Theme.of(context).platform;
+    return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+  }
+
+  bool get _writable => !_busy && !_unknown && !_invalid && _error == null;
+  AccessTokenMetadata? get _detail {
+    for (final row in _rows ?? const <AccessTokenMetadata>[]) {
+      if (row.id == _detailId) return row;
+    }
+    return null;
+  }
+
+  String get _title => _invalid ? '访问令牌' : _secret != null ? '令牌已创建'
+      : _editing ? '创建令牌' : _detail != null ? '令牌详情' : '访问令牌';
+
+  Widget _caption(String value) => Text(value,
+      style: SlowlightTypography.caption(context).copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant));
+
+  Widget _status(AccessTokenMetadata row) => FxChip(label: row.status,
+      variant: row.status == '有效' ? FxChipVariant.outline : FxChipVariant.secondary,
+      icon: row.status == '有效' ? LucideIcons.check : null);
+
+  Future<void> _openDetail(AccessTokenMetadata row) async {
+    setState(() => _detailId = row.id);
+    if (row.sourceId != null && _sources == null && !_busy) await _loadSources();
+  }
+
+  Widget _rowActions(AccessTokenMetadata row) => Wrap(
+    alignment: WrapAlignment.end, spacing: SlowlightSpacing.xs,
+    crossAxisAlignment: WrapCrossAlignment.center, children: [
+      FxButton(key: ValueKey('access_token.detail.${row.id}'), label: '详情',
+        variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+        onPressed: _busy ? null : () => _openDetail(row)),
+      if (row.revokedAt == null)
+        FxButton(key: ValueKey('access_token.revoke.${row.id}'), label: '撤销',
+          variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+          foregroundColor: Theme.of(context).colorScheme.error,
+          onPressed: _writable ? () => _revoke(row) : null),
+    ]);
+
+  Widget _tableCell(Widget child, {bool header = false}) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: SlowlightSpacing.xs,
+      vertical: header ? SlowlightSpacing.md : SlowlightSpacing.xl),
+    child: child);
+
+  Widget _desktopList(List<AccessTokenMetadata> rows) => Table(
+    key: const ValueKey('access_token.table'),
+    columnWidths: const {0: FlexColumnWidth(1.65), 1: FlexColumnWidth(.8),
+      2: FlexColumnWidth(1.1), 3: FlexColumnWidth(1.1),
+      4: FlexColumnWidth(1.0), 5: FlexColumnWidth(1.1)},
+    defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+    border: TableBorder(horizontalInside: BorderSide(color: fxDivider(context))),
+    children: [
+      TableRow(decoration: BoxDecoration(color: fxSubtleSurface(context)),
+        children: [for (final label in ['令牌名称','状态','创建时间','到期时间','最近授权','操作'])
+          _tableCell(_caption(label), header: true)]),
+      for (final row in rows) TableRow(children: [
+        _tableCell(Text(row.name, style: SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600))),
+        _tableCell(Align(alignment: Alignment.centerLeft, child: _status(row))),
+        _tableCell(_caption(_date(row.createdAt, '—'))),
+        _tableCell(_caption(_date(row.expiresAt, '永久'))),
+        _tableCell(_caption(_date(row.lastUsedAt, '暂无记录'))),
+        _tableCell(_rowActions(row)),
+      ]),
+    ]);
+
+  Widget _compactList(List<AccessTokenMetadata> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final row in rows) ...[
+        Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            FxSectionHeader(title: row.name, titleStyle: SlowlightTypography.body(context)
+              .copyWith(fontWeight: FontWeight.w600), trailingWidget: _status(row)),
+            const SizedBox(height: SlowlightSpacing.xs),
+            _caption('创建时间：${_date(row.createdAt, '—')}'),
+            _caption('到期时间：${_date(row.expiresAt, '永久')}'),
+            _caption('最近授权：${_date(row.lastUsedAt, '暂无记录')}'),
+            const SizedBox(height: SlowlightSpacing.xs),
+            _rowActions(row),
+          ])),
+        FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+      ],
+    ]);
+
   Widget _list() {
     final rows = _rows;
+    final active = rows?.where((row) => row.status == '有效').toList() ?? <AccessTokenMetadata>[];
+    final history = rows?.where((row) => row.status != '有效').toList() ?? <AccessTokenMetadata>[];
+    final shown = _history ? history : active;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_recoveryNote != null) Text(_recoveryNote!, style: SlowlightTypography.caption(context)),
+      if (rows != null) Align(alignment: Alignment.centerLeft, child: FxSegmented(
+        labels: ['有效 ${active.length}', '历史 ${history.length}'],
+        selectedIndex: _history ? 1 : 0,
+        onChanged: (index) => setState(() => _history = index == 1))),
+      if (rows != null) const SizedBox(height: SlowlightSpacing.md),
+      if (_recoveryNote != null) _caption(_recoveryNote!),
       if (_busy && rows == null) const Padding(padding: EdgeInsets.all(SlowlightSpacing.xl),
         child: FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.habit, count: 2))),
       if (_error != null) ...[
         _message(rows == null ? _error! : '上次列表 · $_error'),
         FxButton(label: '重新读取', variant: FxButtonVariant.outline, onPressed: _busy ? null : _load),
       ],
-      if (rows != null && rows.isEmpty && !_busy && _error == null)
-        const FxEmptyState(icon: LucideIcons.keyRound, title: '暂无访问令牌',
-          padding: EdgeInsets.symmetric(vertical: SlowlightSpacing.xl)),
-      if (rows != null && rows.isNotEmpty) ...[
-        for (final row in rows) ...[
-          FxListTile(density: FxListTileDensity.detailed, title: row.name,
-            subtitle: '${row.status} · ${_date(row.expiresAt, '永久')}\n最近授权：${_date(row.lastUsedAt, '暂无记录')}',
-            trailing: Icon(_expanded.contains(row.id) ? LucideIcons.chevronDown : LucideIcons.chevronRight),
-            onTap: () => setState(() { if (!_expanded.add(row.id)) _expanded.remove(row.id); })),
-          if (_expanded.contains(row.id)) ...[
-            if (row.issueRequestId != null) SelectableText('签发请求：${row.issueRequestId}', style: SlowlightTypography.caption(context)),
-            if (row.sourceId != null) Text('绑定来源 #${row.sourceId}', style: SlowlightTypography.caption(context)),
-            Text(row.scopes.map(_scopeLabel).join('、'), style: SlowlightTypography.caption(context)),
-            if (row.revokedAt == null)
-              Align(alignment: Alignment.centerRight, child: FxButton(label: '撤销', variant: FxButtonVariant.destructive,
-                size: FxButtonSize.sm, onPressed: _busy || _error != null || _unknown ? null : () => _revoke(row))),
-          ],
-          FxSeparator.horizontal(height: 1),
-        ],
-      ],
+      if (rows != null && shown.isEmpty && !_busy && _error == null)
+        FxEmptyState(icon: LucideIcons.keyRound, title: _history ? '暂无历史令牌' : '暂无有效令牌',
+          padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.page)),
+      if (shown.isNotEmpty) LayoutBuilder(builder: (context, constraints) =>
+        !_mobile && constraints.maxWidth >= 560
+          ? _desktopList(shown) : _compactList(shown)),
     ]);
   }
 
+  String _sourceName(int? id) {
+    if (id == null) return '不绑定来源';
+    for (final row in _sources ?? <({int id, String name})>[]) {
+      if (row.id == id) return '${row.name} (#$id)';
+    }
+    return '来源 #$id';
+  }
+
+  Widget _detailField(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _caption(label), const SizedBox(height: SlowlightSpacing.xs),
+      SelectableText(value, style: SlowlightTypography.body(context)),
+    ]);
+
+  Widget _detailBody(AccessTokenMetadata row) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (_recoveryNote != null) _caption(_recoveryNote!),
+      if (_error != null) ...[
+        _message(_error!),
+        FxButton(label: '重新读取', variant: FxButtonVariant.outline, onPressed: _busy ? null : _load),
+      ],
+      FxSectionHeader(title: row.name, titleStyle: SlowlightTypography.cardTitle(context), trailingWidget: _status(row)),
+      const SizedBox(height: SlowlightSpacing.md),
+      LayoutBuilder(builder: (context, constraints) {
+        final width = !_mobile && constraints.maxWidth >= 420
+          ? (constraints.maxWidth - SlowlightSpacing.xxxl) / 2 : constraints.maxWidth;
+        return Wrap(spacing: SlowlightSpacing.xxxl, runSpacing: SlowlightSpacing.xl, children: [
+          for (final entry in [
+            ('创建时间', _date(row.createdAt, '—')),
+            ('到期时间', _date(row.expiresAt, '永久')),
+            ('最近授权', _date(row.lastUsedAt, '暂无记录')),
+            ('撤销时间', _date(row.revokedAt, '未撤销')),
+            ('数据来源', _sourceName(row.sourceId)),
+            if (row.issueRequestId != null) ('签发请求', row.issueRequestId!),
+          ]) SizedBox(width: width, child: _detailField(entry.$1, entry.$2)),
+        ]);
+      }),
+      if (_sourceError != null) ...[
+        _caption(_sourceError!),
+        FxButton(label: '重新读取来源', size: FxButtonSize.sm,
+          variant: FxButtonVariant.outline, onPressed: _busy ? null : _loadSources),
+      ],
+      const SizedBox(height: SlowlightSpacing.xxxl),
+      const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+      const SizedBox(height: SlowlightSpacing.md),
+      const FxSectionHeader(title: '授权范围'),
+      Wrap(spacing: SlowlightSpacing.xs, runSpacing: SlowlightSpacing.xs, children: [
+        for (final scope in row.scopes) FxChip(label: _scopeLabel(scope)),
+      ]),
+      const SizedBox(height: SlowlightSpacing.md),
+      _caption('明文不可再次查看。'),
+    ]);
+
+  // The feature owns the permission layout, not new visual controls.
+  // All available scopes are derived from the existing server-aligned catalog.
+  static const _sections = <String, List<String>>{
+    '任务与习惯': ['tasks','lists','tags','habits','sessions'],
+    '记录与回顾': ['system-tags','tag-links','reflections','inbox','review','analytics','outputs','summaries'],
+    '其他业务': ['reminder','tag-impact','undo-receipts','rest-facts','record-config'],
+  };
+  static const _ops = ['read','write','delete'];
+
+  List<({String title, List<({String name,List<String?> keys})> rows})> get _permissionGroups {
+    final result = <({String title, List<({String name,List<String?> keys})> rows})>[];
+    for (final section in _sections.entries) {
+      final items = <({String name,List<String?> keys})>[];
+      for (final id in section.value) {
+        final module = accessTokenGroups[id]!;
+        final keys = <String?>[for (final op in _ops)
+          if (module.$2.contains(op) && (_source == 0 || _sourceScopes.contains('mcp:$id:$op')))
+            'mcp:$id:$op' else null];
+        if (keys.any((key) => key != null)) items.add((name: module.$1, keys: keys));
+      }
+      if (items.isNotEmpty) result.add((title: section.key, rows: items));
+    }
+    if (_source == 0) result.add((title: '快捷权限', rows: [
+      (name: '今日任务', keys: <String?>['tasks:read',null,null]),
+      (name: '今日回顾', keys: <String?>['review:read',null,null]),
+      (name: '收集箱新增', keys: <String?>[null,'inbox:write',null]),
+    ]));
+    return result;
+  }
+
+  bool _selected(String key) => switch (key) {
+    'tasks:read' => _todayTasks, 'review:read' => _todayReview,
+    'inbox:write' => _inbox, _ => _scopes.contains(key),
+  };
+
+  void _setScope(String key, bool value) {
+    switch (key) {
+      case 'tasks:read': _todayTasks = value; break;
+      case 'review:read': _todayReview = value; break;
+      case 'inbox:write': _inbox = value; break;
+      default: if (value) { _scopes.add(key); } else { _scopes.remove(key); }
+    }
+  }
+
+  int get _permissionCount => _permissionGroups.expand((group) => group.rows)
+      .expand((row) => row.keys).whereType<String>().where(_selected).length + (_source != 0 ? 1 : 0);
+
+  void _bulkPermission({required bool readsOnly}) {
+    setState(() {
+      for (final group in _permissionGroups) {
+        for (final row in group.rows) {
+          for (var i = 0; i < row.keys.length; i++) {
+            final key = row.keys[i];
+            if (key != null && (!readsOnly || i == 0)) _setScope(key, readsOnly);
+          }
+        }
+      }
+    });
+  }
+
+  Widget _permissionCell(String name, String? key, int index, double width, bool enabled) {
+    final height = _mobile ? SlowlightControlSize.minTouchTarget : SlowlightControlSize.buttonSm;
+    if (key == null) return SizedBox(width: width, child: Center(child: _caption('—')));
+    final selected = _selected(key);
+    return SizedBox(width: width, child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height),
+      child: FxInkWell(canRequestFocus: false, excludeFromSemantics: true,
+        onTap: enabled ? () => setState(() => _setScope(key, !selected)) : null,
+        child: Center(child: Semantics(
+          label: '$name ${['读取','写入','删除'][index]}',
+          child: FxCheckbox(key: ValueKey('access_token.scope.$key'), value: selected,
+            enabled: enabled, onChanged: (v) => setState(() => _setScope(key, v))))))));
+  }
+
+  Widget _permissionMatrix(bool enabled) => LayoutBuilder(builder: (context, constraints) {
+    final width = (constraints.maxWidth * .16).clamp(
+      _mobile ? SlowlightControlSize.minTouchTarget : 32.0, 120.0).toDouble();
+    final groups = _permissionGroups;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ColoredBox(color: fxSubtleSurface(context), child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
+        child: Row(children: [
+          Expanded(child: _caption('业务模块')),
+          for (final label in ['读取','写入','删除'])
+            SizedBox(width: width, child: Center(child: _caption(label))),
+        ]))),
+      for (final group in groups) ...[
+        FxSectionHeader(title: group.title),
+        for (final row in group.rows) ...[
+          Row(children: [
+            Expanded(child: Text(row.name, style: SlowlightTypography.body(context))),
+            for (var i = 0; i < row.keys.length; i++)
+              _permissionCell(row.name, row.keys[i], i, width, enabled),
+          ]),
+          const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+        ],
+      ],
+    ]);
+  });
+
   Widget _form() {
     final enabled = !_busy && !_unknown;
+    final name = FxInput(key: const ValueKey('access_token.name'), label: '名称',
+      controller: _name, maxLength: 100, enabled: enabled);
+    final expiry = FxFormField(label: '有效期', child: FxSelect<int>(value: _days, enabled: enabled,
+      options: const [FxSelectOption(value:30,label:'30 天'), FxSelectOption(value:90,label:'90 天'),
+        FxSelectOption(value:365,label:'365 天'), FxSelectOption(value:0,label:'永久')],
+      onChanged: (v) { if (v != null) setState(() => _days = v); }));
+    final source = FxFormField(label: '数据来源', child: FxSelect<int>(value: _source, enabled: enabled,
+      options: [const FxSelectOption(value:0,label:'不绑定来源'),
+        for(final s in _sources ?? <({int id, String name})>[]) FxSelectOption(value:s.id,label:s.name)],
+      onChanged: (v) { if (v != null) setState(() {
+        _source = v; _inbox = false; _scopes.clear();
+        if (_source == 0) { _todayTasks = true; _todayReview = true; }
+      }); }));
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('创建令牌', style: SlowlightTypography.cardTitle(context)),
-      const SizedBox(height: SlowlightSpacing.md),
-      FxInput(key: const ValueKey('access_token.name'), label: '名称', controller: _name, maxLength: 100, enabled: enabled),
-      const SizedBox(height: SlowlightSpacing.md),
-      FxFormField(label: '有效期', child: FxSelect<int>(value: _days, enabled: enabled,
-        options: const [FxSelectOption(value:30,label:'30 天'), FxSelectOption(value:90,label:'90 天'),
-          FxSelectOption(value:365,label:'365 天'), FxSelectOption(value:0,label:'永久')],
-        onChanged: (v) { if (v != null) setState(() => _days = v); })),
-      if (_days == 0) Text('长期有效，直至撤销或账号失效。', style: SlowlightTypography.caption(context)),
-      const SizedBox(height: SlowlightSpacing.md),
-      FxFormField(label: '数据来源', child: FxSelect<int>(value: _source, enabled: enabled,
-        options: [const FxSelectOption(value:0,label:'不绑定来源'),
-          for(final s in _sources ?? <({int id, String name})>[]) FxSelectOption(value:s.id,label:s.name)],
-        onChanged: (v) { if (v != null) setState(() { _source = v; _inbox = false; _scopes.clear(); }); })),
+      LayoutBuilder(builder: (context, constraints) {
+        if (!_mobile && constraints.maxWidth >= 480) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 5, child: name), const SizedBox(width: SlowlightSpacing.xl),
+            Expanded(flex: 3, child: expiry), const SizedBox(width: SlowlightSpacing.xl),
+            Expanded(flex: 4, child: source),
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          name, const SizedBox(height: SlowlightSpacing.md),
+          if (constraints.maxWidth >= 260 && MediaQuery.textScalerOf(context).scale(14) <= 18.2)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: expiry), const SizedBox(width: SlowlightSpacing.md), Expanded(child: source),
+            ])
+          else ...[expiry, const SizedBox(height: SlowlightSpacing.md), source],
+        ]);
+      }),
+      if (_days == 0) _caption('长期有效，直至撤销或账号失效。'),
       if (_sourceError != null) ...[
         _message(_sourceError!),
         FxButton(label: '重新读取来源', variant: FxButtonVariant.outline, size: FxButtonSize.sm,
           onPressed: enabled ? _loadSources : null),
       ],
-      Text(_source == 0 ? '按需选择最小权限。' : '仅允许访问绑定来源的记录接口。',
-        style: SlowlightTypography.caption(context)),
-      if (_source == 0) ...[
-        FxCheckbox(value: _todayTasks, enabled: enabled, label: '今日任务读取', onChanged: (v) => setState(() => _todayTasks = v)),
-        FxCheckbox(value: _todayReview, enabled: enabled, label: '今日回顾读取', onChanged: (v) => setState(() => _todayReview = v)),
-      ],
-      if (_source == 0) FxCheckbox(value: _inbox, enabled: enabled, label: '收集箱新增',
-        onChanged: (v) => setState(() => _inbox = v)),
-      FxListTile(title: '业务权限（按需选择）', density: FxListTileDensity.compact,
-        trailing: Icon(_permissions ? LucideIcons.chevronDown : LucideIcons.chevronRight),
-        onTap: () => setState(() => _permissions = !_permissions)),
-      if (_permissions)
-        for (final group in accessTokenGroups.entries)
-          if (_source == 0 || group.value.$2.any((op) => _sourceScopes.contains('mcp:${group.key}:$op')))
-            Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
-              child: Wrap(spacing: SlowlightSpacing.md, runSpacing: SlowlightSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  Text(group.value.$1, style: SlowlightTypography.body(context)),
-                  for (final op in group.value.$2)
-                    if (_source == 0 || _sourceScopes.contains('mcp:${group.key}:$op'))
-                      FxCheckbox(value: _scopes.contains('mcp:${group.key}:$op'), enabled: enabled,
-                        label: _operations[op], onChanged: (v) => setState(() {
-                          final scope = 'mcp:${group.key}:$op';
-                          if (v) { _scopes.add(scope); } else { _scopes.remove(scope); }
-                        })),
-                ])),
+      if (_source != 0) _caption('包含绑定来源的记录接入权限。'),
+      const SizedBox(height: SlowlightSpacing.xl),
+      FxActionBar(leading: Text('授权范围 · 已选 $_permissionCount 项', style: SlowlightTypography.body(context)
+          .copyWith(fontWeight: FontWeight.w600)), actions: [
+        FxButton(label: '全选读取', variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+          onPressed: enabled ? () => _bulkPermission(readsOnly: true) : null),
+        FxButton(label: '清空', variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+          onPressed: enabled ? () => _bulkPermission(readsOnly: false) : null),
+      ]),
+      const SizedBox(height: SlowlightSpacing.xs),
+      _permissionMatrix(enabled),
       if (_error != null) _message(_error!),
       if (_unknown) ...[
         SelectableText('签发请求：$_issueRequestId', style: SlowlightTypography.caption(context)),
@@ -396,38 +633,64 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   }
 
   Widget _receipt() => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Text('令牌已创建', style: SlowlightTypography.cardTitle(context)),
-    const SizedBox(height: SlowlightSpacing.md),
-    const Text('明文仅显示一次，请妥善保存。关闭后无法再次查看。'),
-    const SizedBox(height: SlowlightSpacing.md),
-    FxCard(expanded: true, padding: const EdgeInsets.all(SlowlightSpacing.md), child: SelectableText(_secret!,
+    if (_issued != null) ...[
+      FxSectionHeader(title: _issued!.name, titleStyle: SlowlightTypography.cardTitle(context), trailingWidget: _status(_issued!)),
+      _caption('创建时间：${_date(_issued!.createdAt, '—')}'),
+      _caption('到期时间：${_date(_issued!.expiresAt, '永久')}'),
+      const SizedBox(height: SlowlightSpacing.xl),
+    ],
+    Text('请立即保存令牌', style: SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600)),
+    _caption('完整明文仅显示此次，关闭后无法再次查看。'),
+    const SizedBox(height: SlowlightSpacing.xl),
+    FxCard(expanded: true, padding: const EdgeInsets.all(SlowlightSpacing.xl), child: SelectableText(_secret!,
       key: const ValueKey('access_token.secret'))),
     const SizedBox(height: SlowlightSpacing.md),
-    FxButton(label: _copied ? '已复制 · 再次复制' : '复制令牌', variant: FxButtonVariant.outline, onPressed: _copy),
+    FxButton(label: _copied ? '已复制 · 再次复制' : '复制令牌',
+      variant: FxButtonVariant.outline, onPressed: _copy),
     if (_error != null) _message(_error!),
   ]);
 
+  List<Widget> _footer() => [
+    if (_invalid) FxButton(label: '关闭', onPressed: _busy ? null : _pop)
+    else if (_secret != null) FxButton(label: '完成', onPressed: _finishSecret)
+    else if (_editing) ...[
+      FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
+        onPressed: _busy ? null : _cancelEdit),
+      FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建令牌',
+        onPressed: _busy || (_unknown && !_retrySame) ? null : _create),
+    ] else if (_detail != null) ...[
+      FxButton(label: '返回', variant: FxButtonVariant.outline,
+        onPressed: _busy ? null : () => setState(() => _detailId = null)),
+      if (_detail!.revokedAt == null)
+        FxButton(label: '撤销令牌', variant: FxButtonVariant.destructive,
+          onPressed: _writable ? () => _revoke(_detail!) : null),
+    ] else FxButton(label: '关闭', variant: FxButtonVariant.outline,
+      onPressed: _busy ? null : _close),
+  ];
+
   @override
   Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = (height - keyboard - (_mobile ? 80 : 96))
+      .clamp(0.0, height * .84).toDouble();
+    final detail = _detail;
+    final list = !_invalid && _secret == null && !_editing && detail == null;
     return PopScope(canPop: _allowPop, onPopInvokedWithResult: (didPop, _) { if (!didPop) _close(); },
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .48),
-          child: SingleChildScrollView(child: _invalid ? _message(_error!) :
-            _secret != null ? _receipt() : _editing ? _form() : _list())),
-        const SizedBox(height: SlowlightSpacing.md),
-        FxDialogActions(actions: [
-          if (_invalid) FxButton(label: '关闭', onPressed: _busy ? null : _pop)
-          else if (_secret != null) FxButton(label: '完成', onPressed: _finishSecret)
-          else if (_editing) ...[
-            FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
-              onPressed: _busy ? null : _cancelEdit),
-            FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建',
-              onPressed: _busy || (_unknown && !_retrySame) ? null : _create),
-          ] else ...[
-            FxButton(label: '关闭', variant: FxButtonVariant.outline, onPressed: _busy ? null : _close),
-            FxButton(label: '创建令牌', onPressed: _busy || _unknown || _error != null || _rows == null ? null : _new),
-          ],
-        ]),
-      ]));
+      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          FxSectionHeader(title: _title, titleStyle: SlowlightTypography.componentDialogTitle(context),
+            trailingWidget: list ? FxButton(key: const ValueKey('access_token.new'), label: '创建令牌',
+              onPressed: _writable && _rows != null ? _new : null) : null),
+          const SizedBox(height: SlowlightSpacing.md),
+          Flexible(child: SingleChildScrollView(
+            key: ValueKey(_invalid ? 'invalid' : _secret != null ? 'receipt' : _editing ? 'form' : detail != null ? 'detail.${detail.id}' : 'list'),
+            child: _invalid ? _message(_error!) :
+              _secret != null ? _receipt() : _editing ? _form() : detail != null ? _detailBody(detail) : _list())),
+          const SizedBox(height: SlowlightSpacing.md),
+          const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+          const SizedBox(height: SlowlightSpacing.md),
+          FxDialogActions(actions: _footer()),
+        ])));
   }
 }
