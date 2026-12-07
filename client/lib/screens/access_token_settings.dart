@@ -722,6 +722,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FxSectionHeader(title: _title, titleStyle: SlowlightTypography.componentDialogTitle(context),
             trailingWidget: list ? FxButton(key: const ValueKey('access_token.new'), label: '创建令牌',
+              icon: LucideIcons.plus,
               onPressed: _writable && _rows != null ? _new : null) : null),
           const SizedBox(height: SlowlightSpacing.md),
           Flexible(child: SingleChildScrollView(

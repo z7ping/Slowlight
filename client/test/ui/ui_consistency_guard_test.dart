@@ -105,7 +105,26 @@ void main() {
     expect(picker.contains('LucideIcons.chevronRight'), isTrue);
   });
 
-  test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉', () async {
+  test('创建、编辑、删除入口沿用统一 Lucide 操作语义', () async {
+    final dashboard = await File('lib/widgets/dashboard/dashboard_body.dart').readAsString();
+    final tokens = await File('lib/screens/access_token_settings.dart').readAsString();
+    final webhook = await File('lib/screens/webhook_screen.dart').readAsString();
+    final ai = await File('lib/screens/ai_settings_screen.dart').readAsString();
+    final habit = await File('lib/screens/habit_tool_screen.dart').readAsString();
+    final records = await File('lib/widgets/record_dialogs.dart').readAsString();
+    final daily = await File('lib/screens/daily_todo_screen_sections.dart').readAsString();
+    expect(dashboard.contains('icon: LucideIcons.plus'), isTrue);
+    expect(tokens.contains('icon: LucideIcons.plus'), isTrue);
+    expect(webhook.contains('icon: LucideIcons.plus'), isTrue);
+    expect(webhook.contains('Icon(LucideIcons.trash2'), isTrue);
+    expect(ai.contains('icon: LucideIcons.trash2'), isTrue);
+    expect(habit.contains('Icon(LucideIcons.trash2'), isTrue);
+    expect(records.contains('icon:LucideIcons.trash2'), isTrue);
+    expect(records.contains('icon:LucideIcons.pencil'), isTrue);
+    expect(daily.contains('icon: LucideIcons.pencil'), isTrue);
+  });
+
+  test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉',
     final shared = await File('lib/widgets/tag_choice_field.dart').readAsString();
     expect(shared.contains('FxChoiceChip('), isTrue);
     for (final path in [

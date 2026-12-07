@@ -485,10 +485,10 @@ class _RecordDetailState extends State<_RecordDetail>{
               ]))),
           const SizedBox(height:SlowlightSpacing.md),
           FxDialogActions(
-            leading:row==null?null:FxButton(label:'删除',variant:FxButtonVariant.ghost,onPressed:_writable?_delete:null),
+            leading:row==null?null:FxButton(label:'删除',icon:LucideIcons.trash2,variant:FxButtonVariant.ghost,onPressed:_writable?_delete:null),
             actions:[
               FxButton(label:'关闭',variant:FxButtonVariant.outline,onPressed:_busy?null:_finish),
-              if(row!=null)FxButton(label:'编辑',onPressed:_writable?_edit:null),
+              if(row!=null)FxButton(label:'编辑',icon:LucideIcons.pencil,onPressed:_writable?_edit:null),
             ]),
         ])));
   }
