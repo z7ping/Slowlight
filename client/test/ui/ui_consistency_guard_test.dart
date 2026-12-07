@@ -196,6 +196,7 @@ void main() {
     expect(records.contains('confirmIcon:LucideIcons.trash2'), isTrue);
     expect(records.contains('icon:LucideIcons.x'), isTrue);
     expect(records.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(records.contains('icon:_unknown?LucideIcons.chevronLeft:null'), isTrue);
     expect(config.contains('icon:LucideIcons.plus'), isTrue);
     expect(config.contains('icon:LucideIcons.x'), isTrue);
     expect(config.contains('icon:_unknown||_refreshRequired?LucideIcons.chevronLeft:null'), isTrue);
