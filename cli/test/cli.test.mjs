@@ -277,3 +277,22 @@ test('MCP stdio 握手、工具返回和权限错误使用结构化结果', { ti
   assert.deepEqual(await closed, [0, null]);
   assert.equal(stderr, '');
 });
+
+test('长期令牌签发使用明确有效期，永久列表正确显示', async context => {
+  const requests = [];
+  const record = {id: 7, name: 'agent', scopes: ['tasks:read'], expires_at: null, revoked_at: null};
+  const { command } = await withServer(context, async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    requests.push(raw ? JSON.parse(raw) : null);
+    res.writeHead(req.method === 'POST' ? 201 : 200, {'Content-Type':'application/json'});
+    res.end(JSON.stringify(req.method === 'POST' ? {...record, expires_at: requests.at(-1).expires_in_days === 0 ? null : '2030-01-01T00:00:00Z', token: integrationToken} : [record]));
+  });
+  const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
+  const result = JSON.parse((await command(['tokens','create','agent','--expires-in','never','--json'],env)).stdout);
+  assert.equal(result.expires_at, null);
+  assert.equal(requests[0].expires_in_days, 0);
+  assert.match((await command(['tokens','list'],env)).stdout,/永久/);
+  await command(['tokens','create','agent','--expires-in','365','--json'],env);
+  assert.equal(requests[2].expires_in_days, 365);
+});

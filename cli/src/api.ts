@@ -25,12 +25,14 @@ type TokenMetadata = {
   scopes: string[];
   record_source_id?: number;
   created_at: string;
-  expires_at: string;
+  expires_at: string | null;
+  last_used_at?: string | null;
   revoked_at: string | null;
 };
 
 export const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const integrationPrefix = 'sl_int_';
+const validExpiry = (value: unknown): value is string | null => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 
 // Only forward known business errors. Legacy handlers sometimes include raw
 // database errors or reflected input, so arbitrary server strings stay private.
@@ -155,9 +157,9 @@ export class SlowlightApi {
     return tasks ?? [];
   }
 
-  async addToInbox(title: string, requestId: string, signal?: AbortSignal): Promise<InboxReceipt>;
-  async addToInbox(title: string, requestId?: string, signal?: AbortSignal): Promise<Task | InboxReceipt>;
-  async addToInbox(title: string, requestId?: string, signal?: AbortSignal): Promise<Task | InboxReceipt> {
+  async addToInbox(title: string, requestId: string, signal?: AbortSignal, timeoutMs?: number): Promise<InboxReceipt>;
+  async addToInbox(title: string, requestId?: string, signal?: AbortSignal, timeoutMs?: number): Promise<Task | InboxReceipt>;
+  async addToInbox(title: string, requestId?: string, signal?: AbortSignal, timeoutMs?: number): Promise<Task | InboxReceipt> {
     if (requestId !== undefined && (!this.usesIntegrationToken || !requestIdPattern.test(requestId))) {
       throw new SlowlightError('安全重试需要集成令牌和 UUID 格式的请求 ID。', 'invalid_request_id');
     }
@@ -166,7 +168,7 @@ export class SlowlightApi {
     }
 
     const task = await this.request<Task | InboxReceipt>('/inbox', {
-      method: 'POST', body: { title }, requestId, inboxWrite: true, signal,
+      method: 'POST', body: { title }, requestId, inboxWrite: true, signal, timeoutMs,
     });
     if (!Number.isSafeInteger(task?.id) || task.id < 1 ||
         (requestId && (!('request_id' in task) || task.request_id !== requestId.toLowerCase() ||
@@ -185,11 +187,12 @@ export class SlowlightApi {
     return review;
   }
 
-  async createToken(name: string, inboxWrite: boolean, scopes: string[] = [], recordSourceId?: number): Promise<TokenMetadata & { token: string }> {
+  async createToken(name: string, inboxWrite: boolean, scopes: string[] = [], recordSourceId?: number, expiresInDays?: number): Promise<TokenMetadata & { token: string }> {
     const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
-      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }) },
+      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }), ...(expiresInDays === undefined ? {} : { expires_in_days: expiresInDays }) },
     });
-    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || result.id <= 0 || (recordSourceId !== undefined && result.record_source_id !== recordSourceId)) {
+    if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || result.id <= 0 || (recordSourceId !== undefined && result.record_source_id !== recordSourceId) ||
+        !validExpiry(result.expires_at) || (expiresInDays === 0 ? result.expires_at !== null : result.expires_at === null)) {
       throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
     }
     return result;
@@ -197,7 +200,7 @@ export class SlowlightApi {
 
   async listTokens(): Promise<TokenMetadata[]> {
     const tokens = await this.request<TokenMetadata[]>('/auth/integration-tokens');
-    if (!Array.isArray(tokens)) {
+    if (!Array.isArray(tokens) || tokens.some(token => !token || !validExpiry(token.expires_at))) {
       throw new SlowlightError('令牌列表响应格式有误。', 'invalid_response');
     }
     return tokens;

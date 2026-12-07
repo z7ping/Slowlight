@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { requestIdPattern } from './api.js';
 import type { Command } from 'commander';
 import { cliApi } from './cli_session.js';
-import { apiRoutes, recordRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
+import { apiRoutes, routeCommand, routePath, type ApiRoute } from './routes.js';
 
 type Options = {
   query?: string[];
@@ -9,6 +11,7 @@ type Options = {
   bodyFile?: string;
   confirm?: boolean;
   timeout?: string;
+  requestId?: string;
 };
 
 function collect(value: string, previous: string[]): string[] {
@@ -114,13 +117,14 @@ export function registerApiCommands(program: Command, routes: readonly ApiRoute[
       groups.set(group, resource);
     }
     const callback = route.path === '/api/auth/github/callback';
-    const sessionInbox = route.method === 'POST' && route.path === '/api/inbox';
+    const inboxCreate = route.method === 'POST' && route.path === '/api/inbox';
     const command = resource.command(action)
-      .description(route.method + ' ' + route.path + ' [' + (sessionInbox ? 'session; integration: inbox add' : route.mcpScope?.startsWith('mcp:') ? 'session; MCP: ' + route.mcpScope : route.auth) + ']')
+      .description(route.method + ' ' + route.path + ' [' + (route.mcpScope ? 'session; integration: ' + route.mcpScope : route.auth) + ']')
       .option('--query <key=value>', '查询参数（可重复；敏感参数使用文件）', collect, [])
       .option('--query-file <file>', '查询参数 JSON 对象；- 表示标准输入')
       .option('--timeout <seconds>', '请求超时秒数（1–600，默认 8）', '8')
       .option('--json', '输出 JSON（默认）');
+    if (inboxCreate) command.option('--request-id <uuid>', '集成收集箱写入的稳定请求 ID');
     if (route.method !== 'GET') {
       command.option('--body-file <file>', '请求体 JSON 对象；- 表示标准输入');
     }
@@ -145,16 +149,27 @@ export function registerApiCommands(program: Command, routes: readonly ApiRoute[
         throw new Error('请求超时必须为 1 至 600 秒的整数。');
       }
       const path = routePath(route, values) + queryString(options);
-      const recordRoute = recordRoutes.includes(route);
-      const mode = recordRoute && route.auth === 'business'
-        ? (process.env.SLOWLIGHT_SESSION_TOKEN?.trim() && !process.env.SLOWLIGHT_TOKEN?.trim() ? 'session' : 'business')
-        : sessionInbox || route.auth === 'session' || route.mcpScope?.startsWith('mcp:')
-        ? 'session'
-        : route.auth === 'public' ? 'public'
-          : process.env.SLOWLIGHT_SESSION_TOKEN?.trim() ? 'session' : 'business';
+      const mode = route.auth;
+      if (mode === 'session' && process.env.SLOWLIGHT_TOKEN?.trim().startsWith('sl_int_') &&
+          !process.env.SLOWLIGHT_SESSION_TOKEN?.trim()) {
+        throw new Error('此接口仅允许账户会话。请清除 SLOWLIGHT_TOKEN 后使用登录会话，或显式设置 SLOWLIGHT_SESSION_TOKEN。');
+      }
       const body = options.bodyFile ? readObject(options.bodyFile) : undefined;
       guardBusinessWrite(route.method, route.path, body);
       const client = await cliApi(process.env, mode);
+      if (inboxCreate && client.usesIntegrationToken) {
+        if (options.query?.length || options.queryFile || !body || Object.keys(body).some(key => key !== 'title') ||
+            typeof body.title !== 'string' || !body.title.trim() || [...body.title.trim()].length > 500 || body.title.includes('\0')) {
+          throw new Error('集成收集箱写入只接受有效 title，不接受查询参数或其他字段。');
+        }
+        if (options.requestId !== undefined && !requestIdPattern.test(options.requestId)) {
+          throw new Error('请求 ID 必须为 UUID。');
+        }
+        const receipt = await client.addToInbox(body.title.trim(), (options.requestId ?? randomUUID()).toLowerCase(), undefined, timeout * 1000);
+        console.log(JSON.stringify({ status: 201, body: receipt }));
+        return;
+      }
+      if (options.requestId !== undefined) throw new Error('--request-id 仅用于集成令牌收集箱写入。');
       const result = await client.callRoute(route.method, path, body, callback, timeout * 1000);
       console.log(JSON.stringify(result));
     });

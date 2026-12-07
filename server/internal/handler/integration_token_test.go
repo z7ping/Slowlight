@@ -46,6 +46,7 @@ func TestIntegrationTokenLifecycle(t *testing.T) {
 	require.Equal(t, "no-store", issued.Header().Get("Cache-Control"))
 	require.NoError(t, json.Unmarshal(issued.Body.Bytes(), &created))
 	require.Equal(t, []string{ScopeTasksRead, ScopeReviewRead}, created.Scopes)
+	require.NotNil(t, created.ExpiresAt)
 	require.Equal(t, integrationTokenTTL, created.ExpiresAt.Sub(created.CreatedAt))
 	require.Len(t, created.Token, integrationTokenLength)
 	require.NotContains(t, issued.Body.String(), "token_hash")
@@ -53,15 +54,42 @@ func TestIntegrationTokenLifecycle(t *testing.T) {
 	require.NoError(t, db.First(&stored, created.ID).Error)
 	require.Equal(t, refreshHash(created.Token), stored.TokenHash)
 	require.NotEqual(t, created.Token, stored.TokenHash)
+	require.Nil(t, stored.LastUsedAt)
 
 	for _, endpoint := range []string{"/today", "/review"} {
 		ok := integrationRequest(t, r, "GET", endpoint, created.Token, "", 200)
 		require.JSONEq(t, `{"user_id":`+strconv.FormatUint(uint64(owner.ID), 10)+`}`, ok.Body.String())
 	}
+	require.NoError(t, db.First(&stored, created.ID).Error)
+	require.NotNil(t, stored.LastUsedAt)
+	firstUse := *stored.LastUsedAt
+	integrationRequest(t, r, "GET", "/today", created.Token, "", 200)
+	require.NoError(t, db.First(&stored, created.ID).Error)
+	require.Equal(t, firstUse, *stored.LastUsedAt)
 	integrationRequest(t, r, "POST", "/inbox", created.Token, "", 403)
 	integrationRequest(t, r, "GET", "/private", created.Token, "", 401)
 	integrationRequest(t, r, "GET", "/tokens", created.Token, "", 401)
 	integrationRequest(t, r, "GET", "/today", ownerSession, "", 200)
+
+	for _, days := range []int{0, 30, 90, 365} {
+		var grant struct { model.IntegrationToken; Token string `json:"token"` }
+		issued := integrationRequest(t, r, "POST", "/tokens", ownerSession, `{"name":"duration","expires_in_days":`+strconv.Itoa(days)+`}`, 201)
+		require.NoError(t, json.Unmarshal(issued.Body.Bytes(), &grant))
+		if days == 0 {
+			require.Nil(t, grant.ExpiresAt)
+		} else {
+			require.NotNil(t, grant.ExpiresAt)
+			require.Equal(t, time.Duration(days)*24*time.Hour, grant.ExpiresAt.Sub(grant.CreatedAt))
+		}
+		integrationRequest(t, r, "GET", "/today", grant.Token, "", 200)
+		integrationRequest(t, r, "POST", "/inbox", grant.Token, "", 403)
+		integrationRequest(t, r, "GET", "/tokens", grant.Token, "", 401)
+		integrationRequest(t, r, "DELETE", "/tokens/"+strconv.FormatUint(uint64(grant.ID),10), ownerSession, "", 204)
+		integrationRequest(t, r, "GET", "/today", grant.Token, "", 401)
+	}
+	for _, days := range []int{-1, 1, 366, 99999} {
+		integrationRequest(t, r, "POST", "/tokens", ownerSession, `{"name":"invalid","expires_in_days":`+strconv.Itoa(days)+`}`, 400)
+	}
 
 	path := "/tokens/" + strconv.FormatUint(uint64(created.ID), 10)
 	list := integrationRequest(t, r, "GET", "/tokens", ownerSession, "", 200)
