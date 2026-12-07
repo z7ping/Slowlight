@@ -118,6 +118,8 @@ func InitDB() (*gorm.DB, error) {
 		&model.HabitOccurrenceCancellation{},
         &model.HabitGoalRevision{},
 		&model.UserConfig{},
+		&model.DailyKnowledgeItem{},
+		&model.DailyKnowledgeDecision{},
 		&model.DailyTodoTarget{},
 		&model.DailyTodoBinding{},
 		&model.DailyTodoAttempt{},
