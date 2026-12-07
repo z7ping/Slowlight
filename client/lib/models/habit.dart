@@ -193,10 +193,20 @@ class Habit {
           return '';
         }
       }
-      return HabitScheduleRule.fromJson(
+      final rule = HabitScheduleRule.fromJson(
         scheduleRule,
         legacyFrequency: frequency,
-      ).summary;
+      );
+      if (rule.validationError == null && rule.kind == 'goal' &&
+          rule.unit == 'day' && goalPeriod == 'day' && goalValue > 0) {
+        final unit = switch (goalMetric) {
+          'count' => recordUnit,
+          'duration' => '分钟',
+          _ => '次',
+        };
+        return '每天${goalMetric == 'events' ? '完成' : '累计'}$goalValue$unit';
+      }
+      return rule.summary;
     }
     switch (frequency) {
       case 'daily':

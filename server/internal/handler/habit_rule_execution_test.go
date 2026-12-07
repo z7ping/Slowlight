@@ -5,6 +5,24 @@ import (
  "time"
 )
 
+func TestV3DailyGoalPeriod(t *testing.T) {
+ loc:=time.FixedZone("CST",8*3600)
+ rule:=&habitRuleExecution{Kind:"goal",Unit:"day",Every:1,TargetCount:1,
+  AnchorDate:"2026-10-23",AnchorTime:"08:00",SameDayMultiple:true}
+ for _,d:=range []int{23,24} {
+  now:=time.Date(2026,10,d,9,0,0,0,loc)
+  got,err:=habitRuleOccurrence(rule,now,now.Format("2006-01-02"),"event:daily-record-id","")
+  if err!=nil||got.PeriodStart!=now.Format("2006-01-02")||
+     got.PeriodEnd!=now.AddDate(0,0,1).Format("2006-01-02")||!got.SameDayMultiple {
+   t.Fatalf("daily goal: %+v %v",got,err)
+  }
+ }
+ rule.Every=2
+ if _,err:=habitRuleOccurrence(rule,time.Date(2026,10,24,9,0,0,0,loc),"2026-10-24","event:daily-record-id","");err==nil{
+  t.Fatal("daily goal must use one civil day")
+ }
+}
+
 func TestV3OccurrenceAndGoalPeriods(t *testing.T) {
  loc := time.FixedZone("CST",8*3600)
  day := func(y int,m time.Month,d,h,min int)time.Time{return time.Date(y,m,d,h,min,0,0,loc)}
