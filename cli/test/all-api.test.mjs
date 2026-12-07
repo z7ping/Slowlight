@@ -241,6 +241,8 @@ test('new read-only capabilities have explicit scope and typed receipts', () => 
   }
   const def=name=>mcpRouteDefinition(mcpRoutes.find(r=>mcpToolName(r)===name));
   assert.equal(def('undo_receipt_list').inputSchema.safeParse({}).success,false);
+  assert.equal(def('record_types_list').inputSchema.safeParse({}).success,false);
+  assert.equal(def('record_types_list').inputSchema.safeParse({query:{kind:'output'}}).success,true);
   assert.equal(def('reminder_get_rest_facts').inputSchema.safeParse({query:{client_key:'rest-'+'a'.repeat(32)}}).success,true);
   assert.equal(def('tags_get_usage').outputSchema.safeParse({status:200,body:{tasks:0,habits:0,sessions:0,reflections:0}}).success,false);
   for(const path of ['/api/outputs','/api/summaries','/api/record-types','/api/record-sources','/api/reminder/rest-facts','/api/habits/:id/occurrences/import','/api/tags/undo']){

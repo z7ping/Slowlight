@@ -86,7 +86,7 @@ const restQuery = z.union([
 const querySchemas: Record<string, z.ZodType> = {
   undo_receipt_list: z.strictObject({kind: z.enum(['list','system_tag','tag']), token:z.string().regex(/^[0-9a-fA-F]{32}$/)}),
   reminder_get_rest_facts: restQuery,
-  record_types_list: partial({kind:z.enum(['output','summary'])}),
+  record_types_list: z.strictObject({kind:z.enum(['output','summary'])}),
   outputs_list: recordListQuery, summaries_list: recordListQuery,
   record_sources_get_records: sourceRecordLookup,
   tasks_list: partial({ list_id: id, is_completed: flag, include_cancelled: flag }),
@@ -242,7 +242,7 @@ export function mcpRouteDefinition(route: ApiRoute) {
   const response = responseSchemas[name];
   if (!response) throw new Error('缺少 MCP 响应契约：' + name);
   if (body) shape.body = body;
-  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete', 'record_sources_get_records', 'undo_receipt_list', 'reminder_get_rest_facts'].includes(name) ? query : query.optional();
+  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete', 'record_sources_get_records', 'undo_receipt_list', 'reminder_get_rest_facts', 'record_types_list'].includes(name) ? query : query.optional();
   if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
   return {
     name,
