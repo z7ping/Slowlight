@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/ai/ai_config_store.dart';
 import 'package:slowlight/ai/ai_models.dart';
@@ -253,6 +254,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ollama · 默认'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(FxButton, '添加配置'),
+        matching: find.byIcon(LucideIcons.plus),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('添加配置'));
     await tester.pump();
     expect(find.textContaining('编辑配置'), findsOneWidget);
