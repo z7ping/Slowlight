@@ -132,6 +132,24 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     }
   }
 
+  bool get canRefreshFromChange => mounted && !_editingHabit &&
+      !_controller.loading && _pendingHabitActions.isEmpty;
+
+  Future<void> refreshFromChange() async {
+    if (!canRefreshFromChange) return;
+    await _reloadHabitsAndSummary();
+    if (!mounted) return;
+    final id = _expandedHabitId;
+    if (id == null) return;
+    final matches = _controller.habits.where((h) => h.id == id);
+    if (_controller.error != null || matches.isEmpty) return;
+    try {
+      await Future.wait([_controller.loadLogs(id), _loadOccurrenceHistory(matches.first)]);
+    } catch (_) {
+      // Expanded history keeps its existing load/error state.
+    }
+  }
+
   Future<void> _reloadHabitsAndSummary() async {
     final revision = ++_habitReloadRevision;
     await _controller.load();

@@ -106,6 +106,13 @@ class TaskToolScreenState extends State<TaskToolScreen> {
             .every((index) => aTags[index] == bTags[index]);
   }
 
+  bool get canRefreshFromChange => mounted && !_refreshingTasks &&
+      !_createOpen && !_switchingDesktopTask && _pendingTaskIds.isEmpty;
+
+  Future<void> refreshFromChange() async {
+    if (canRefreshFromChange) await _load();
+  }
+
   Future<void> _load() async {
     final request = ++_loadVersion;
     final combinedLoader = widget.dataLoader != null;

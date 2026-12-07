@@ -124,6 +124,9 @@ class CloudChangeStream with WidgetsBindingObserver {
                 _lastFallback = DateTime.now();
                 DataChangeEvents().revalidate();
                 break;
+              case 'workspace.changed':
+                DataChangeEvents().publish(DataChangeDomain.workspace);
+                break;
               case 'daily_knowledge.changed':
                 DataChangeEvents().publish(DataChangeDomain.dailyKnowledge);
                 break;

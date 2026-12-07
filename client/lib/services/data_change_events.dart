@@ -1,6 +1,6 @@
 import 'dart:async';
 
-enum DataChangeDomain { dailyKnowledge }
+enum DataChangeDomain { dailyKnowledge, workspace }
 
 /// In-process invalidations; repositories remain the authoritative read path.
 class DataChangeEvents {
