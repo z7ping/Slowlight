@@ -1,0 +1,75 @@
+name: Flutter 601 diagnostics (analyze and tests)
+
+on:
+  push:
+    branches: ['verify/flutter-601']
+    paths: ['.github/workflows/flutter-601-diagnostics.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    name: Flutter diagnostics (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            sdk: '3.29.3'
+          - variant: candidate
+            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            sdk: '3.44.9'
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Capture static analysis
+        shell: bash
+        run: |
+          mkdir -p build/upgrade-diagnostics
+          set +e
+          flutter analyze --no-fatal-warnings --no-fatal-infos > build/upgrade-diagnostics/analyze.log 2>&1
+          status=$?
+          printf '%s\n' "$status" > build/upgrade-diagnostics/analyze.exit
+          cat build/upgrade-diagnostics/analyze.log
+          exit 0
+      - name: Capture Flutter tests
+        shell: bash
+        run: |
+          set +e
+          flutter test > build/upgrade-diagnostics/flutter-test.log 2>&1
+          status=$?
+          printf '%s\n' "$status" > build/upgrade-diagnostics/flutter-test.exit
+          cat build/upgrade-diagnostics/flutter-test.log
+          exit 0
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-601-diagnostics-${{ matrix.variant }}
+          path: client/build/upgrade-diagnostics/*
+          if-no-files-found: error
+      - name: Report actual exit codes
+        if: always()
+        shell: bash
+        run: |
+          analyze=$(cat build/upgrade-diagnostics/analyze.exit)
+          tests=$(cat build/upgrade-diagnostics/flutter-test.exit)
+          echo "flutter analyze exit code: $analyze"
+          echo "flutter test exit code: $tests"
+          if [ "$analyze" -ne 0 ] || [ "$tests" -ne 0 ]; then exit 1; fi
