@@ -85,6 +85,14 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# GDI overlay only: keep the two static 400 instances outside Flutter assets so
+# Android and Web packages carry only the three variable UI font resources.
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts/native/Inter-400.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts/native/NotoSansSC-400.ttf"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/slowlight_native_fonts"
+  COMPONENT Runtime)
+
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
