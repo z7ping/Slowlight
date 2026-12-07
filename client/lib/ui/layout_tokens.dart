@@ -46,6 +46,11 @@ abstract final class SlowlightDialogWidth {
   static const double fullTask = 680;
 }
 
+/// UI-14 Windows Dialog 标题栏关闭按钮的可见尺寸。
+abstract final class SlowlightDialogCloseButton {
+  static const double size = 30;
+}
+
 /// 平台密度只在这一层解析，Fx 组件消费已经解析后的可视/触控尺寸，
 /// 不再各自判断 Windows / Android。
 abstract final class SlowlightPlatformDensity {
