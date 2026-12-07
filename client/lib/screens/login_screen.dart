@@ -925,6 +925,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 : _githubCredentialsSaved
                     ? '返回欢迎页'
                     : '取消授权等待',
+            icon: _githubCredentialsSaved ? LucideIcons.chevronLeft : null,
             variant: FxButtonVariant.link,
             expanded: true,
             onPressed: _isLoading ? null : _stopGitHubWaiting,
