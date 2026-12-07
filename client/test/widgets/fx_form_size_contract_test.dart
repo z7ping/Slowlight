@@ -14,7 +14,7 @@ void main() {
     await tester.pumpWidget(buildFxTestHost(home: Scaffold(
       body: ValueListenableBuilder<bool>(
         valueListenable: available,
-        builder: (_, exists, _) => FxSelect<String>(
+        builder: (_, exists, child) => FxSelect<String>(
           value: 'old',
           options: [
             if (exists) const FxSelectOption(value: 'old', label: '旧选项'),
