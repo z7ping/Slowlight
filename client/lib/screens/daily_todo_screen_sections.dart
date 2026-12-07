@@ -243,7 +243,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       return '字段名称尚未读取';
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      FxSectionHeader(title: '已保存的映射', trailingWidget: FxButton(label: '编辑', size: FxButtonSize.sm,
+      FxSectionHeader(title: '已保存的映射', trailingWidget: FxButton(label: '编辑', icon: LucideIcons.pencil, size: FxButtonSize.sm,
         variant: FxButtonVariant.ghost, onPressed: _busy || _writeUncertain || _table.isEmpty ? null : () => _changeTab(1))),
       if (_targetId == null) _caption('尚未保存配置')
       else for (final role in ['title','date','status'])
