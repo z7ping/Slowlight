@@ -47,10 +47,10 @@ func (h *ChangeHub) WorkspaceChanges() gin.HandlerFunc {
  return func(c *gin.Context) {
   _, tracked := workspaceWriteRoutes[c.Request.Method+" "+c.FullPath()]
   c.Next()
-  if !tracked || c.IsAborted() || len(c.Errors) != 0 || !c.Writer.Written() {
+  status := c.Writer.Status()
+  if !tracked || c.IsAborted() || len(c.Errors) != 0 || (!c.Writer.Written() && status != 204) {
    return
   }
-  status := c.Writer.Status()
   if status >= 200 && status < 300 && c.GetUint("userID") != 0 {
    h.publish(c.GetUint("userID"), workspaceChanged)
   }
