@@ -49,21 +49,8 @@ const accessTokenGroups = <String, (String, List<String>)>{
   'record-config': ('成果与总结配置', ['read']),
   'knowledge': ('每日一知内容推送', ['write']),
 };
-const _operations = {'read':'读','write':'写','delete':'删'};
 const _sourceScopes = {'mcp:outputs:read','mcp:summaries:read','mcp:tag-links:write',
   'mcp:tags:read','mcp:tasks:read','mcp:habits:read','mcp:sessions:read'};
-
-String _scopeLabel(String scope) {
-  if (scope == 'tasks:read') return '今日任务';
-  if (scope == 'review:read') return '今日回顾';
-  if (scope == 'inbox:write') return '收集箱新增';
-  if (scope == 'mcp:records:ingest') return '来源记录读写';
-  final parts = scope.split(':');
-  if (parts.length == 3 && accessTokenGroups.containsKey(parts[1])) {
-    return '${accessTokenGroups[parts[1]]!.$1} · ${_operations[parts[2]] ?? parts[2]}';
-  }
-  return scope;
-}
 
 class AccessTokenPanel extends StatefulWidget {
   const AccessTokenPanel({super.key, required this.api});
@@ -78,7 +65,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
   List<({int id, String name})>? _sources;
   final _scopes = <String>{};
   int? _detailId;
-  bool _history = false;
+  bool _history = false, _showAdvanced = false;
   AccessTokenMetadata? _issued;
   int _days = 30, _source = 0;
   bool _todayTasks = true, _todayReview = true, _retrySame = false;
@@ -199,7 +186,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       setState(() {
         _rows = rows;
         if (matches.isNotEmpty) {
-          _detailId = matches.first.id; _history = matches.first.status != '有效'; _editing = false; _unknown = false; _retrySame = false; _error = null;
+          _detailId = matches.first.id; _showAdvanced = false; _history = matches.first.status != '有效'; _editing = false; _unknown = false; _retrySame = false; _error = null;
           _recoveryNote = '已找到签发记录，明文无法恢复；如未保存，请撤销该令牌再创建。';
         } else {
           _retrySame = true; _error = '尚未找到签发记录，可使用原请求重试，不会重复签发。';
@@ -334,13 +321,12 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       icon: row.status == '有效' ? LucideIcons.check : null);
 
   Future<void> _openDetail(AccessTokenMetadata row) async {
-    setState(() => _detailId = row.id);
+    setState(() { _detailId = row.id; _showAdvanced = false; });
     if (row.sourceId != null && _sources == null && !_busy) await _loadSources();
   }
 
-  Widget _rowActions(AccessTokenMetadata row) => Wrap(
-    alignment: WrapAlignment.end, spacing: SlowlightSpacing.xs,
-    crossAxisAlignment: WrapCrossAlignment.center, children: [
+  Widget _rowActions(AccessTokenMetadata row, {bool desktop = false}) {
+    final actions = <Widget>[
       FxButton(key: ValueKey('access_token.detail.${row.id}'), label: '详情',
         variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
         onPressed: _busy ? null : () => _openDetail(row)),
@@ -349,31 +335,47 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
           variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
           foregroundColor: Theme.of(context).colorScheme.error,
           onPressed: _writable ? () => _revoke(row) : null),
+    ];
+    if (desktop) return Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+      for (var i = 0; i < actions.length; i++) ...[
+        if (i > 0) const SizedBox(width: SlowlightSpacing.xs),
+        actions[i],
+      ],
     ]);
+    return Wrap(alignment: WrapAlignment.end, spacing: SlowlightSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center, children: actions);
+  }
 
-  Widget _tableCell(Widget child, {bool header = false}) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: SlowlightSpacing.xs,
-      vertical: header ? SlowlightSpacing.md : SlowlightSpacing.xl),
-    child: child);
+  Widget _tableCell(Widget child, {bool header = false, Key? key}) => Padding(
+    key: key,
+    padding: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xs,
+      vertical: SlowlightSpacing.md),
+    child: ConstrainedBox(constraints: BoxConstraints(
+      minHeight: header ? 0 : SlowlightControlSize.buttonSm),
+      child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: child)));
+
+  Widget _tableTime(DateTime? value, String absent) =>
+      _caption(_date(value, absent).replaceFirst(' ', '\n'));
 
   Widget _desktopList(List<AccessTokenMetadata> rows) => Table(
     key: const ValueKey('access_token.table'),
-    columnWidths: const {0: FlexColumnWidth(1.65), 1: FlexColumnWidth(.8),
-      2: FlexColumnWidth(1.1), 3: FlexColumnWidth(1.1),
-      4: FlexColumnWidth(1.0), 5: FlexColumnWidth(1.1)},
+    columnWidths: const {0: FlexColumnWidth(), 1: FixedColumnWidth(76),
+      2: FixedColumnWidth(92), 3: FixedColumnWidth(92),
+      4: FixedColumnWidth(92), 5: FixedColumnWidth(124)},
     defaultVerticalAlignment: TableCellVerticalAlignment.middle,
     border: TableBorder(horizontalInside: BorderSide(color: fxDivider(context))),
     children: [
       TableRow(decoration: BoxDecoration(color: fxSubtleSurface(context)),
         children: [for (final label in ['令牌名称','状态','创建时间','到期时间','最近授权','操作'])
-          _tableCell(_caption(label), header: true)]),
+          _tableCell(label == '操作' ? Align(alignment: Alignment.centerRight, child: _caption(label)) : _caption(label),
+            header: true, key: label == '令牌名称' ? const ValueKey('access_token.table.header') : null)]),
       for (final row in rows) TableRow(children: [
         _tableCell(Text(row.name, style: SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600))),
         _tableCell(Align(alignment: Alignment.centerLeft, child: _status(row))),
-        _tableCell(_caption(_date(row.createdAt, '—'))),
-        _tableCell(_caption(_date(row.expiresAt, '永久'))),
-        _tableCell(_caption(_date(row.lastUsedAt, '暂无记录'))),
-        _tableCell(_rowActions(row)),
+        _tableCell(_tableTime(row.createdAt, '—')),
+        _tableCell(_tableTime(row.expiresAt, '永久')),
+        _tableCell(_tableTime(row.lastUsedAt, '暂无记录')),
+        _tableCell(_rowActions(row, desktop: true)),
       ]),
     ]);
 
@@ -423,7 +425,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
         FxEmptyState(icon: LucideIcons.keyRound, title: _history ? '暂无历史令牌' : '暂无有效令牌',
           padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.page)),
       if (shown.isNotEmpty) LayoutBuilder(builder: (context, constraints) =>
-        !_mobile && constraints.maxWidth >= 560
+        !_mobile && constraints.maxWidth >= 600 && MediaQuery.textScalerOf(context).scale(14) <= 16.1
           ? _desktopList(shown) : _compactList(shown)),
     ]);
   }
@@ -461,7 +463,6 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
             ('最近授权', _date(row.lastUsedAt, '暂无记录')),
             ('撤销时间', _date(row.revokedAt, '未撤销')),
             ('数据来源', _sourceName(row.sourceId)),
-            if (row.issueRequestId != null) ('签发请求', row.issueRequestId!),
           ]) SizedBox(width: width, child: _detailField(entry.$1, entry.$2)),
         ]);
       }),
@@ -473,10 +474,23 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       const SizedBox(height: SlowlightSpacing.xxxl),
       const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
       const SizedBox(height: SlowlightSpacing.md),
-      const FxSectionHeader(title: '授权范围'),
-      Wrap(spacing: SlowlightSpacing.xs, runSpacing: SlowlightSpacing.xs, children: [
-        for (final scope in row.scopes) FxChip(label: _scopeLabel(scope)),
-      ]),
+      FxSectionHeader(title: '授权范围', trailing: '已授权 ${row.scopes.toSet().length} 项 · 只读'),
+      _caption('✓ 已授权　○ 未授权　— 不适用'),
+      if (row.sourceId != null) _caption('绑定来源记录接入：${row.scopes.contains('mcp:records:ingest') ? '已授权' : '未授权'}'),
+      const SizedBox(height: SlowlightSpacing.md),
+      _permissionMatrix(readOnly: row),
+      if (_otherScopes(row).isNotEmpty) ...[
+        const SizedBox(height: SlowlightSpacing.md),
+        _detailField('其他已授权权限', _otherScopes(row).join('、')),
+      ],
+      if (row.issueRequestId != null) ...[
+        const SizedBox(height: SlowlightSpacing.md),
+        Align(alignment: Alignment.centerLeft, child: Semantics(expanded: _showAdvanced,
+          child: FxButton(label: '高级信息', size: FxButtonSize.sm,
+            variant: FxButtonVariant.ghost, icon: _showAdvanced ? LucideIcons.chevronDown : LucideIcons.chevronRight,
+            onPressed: () => setState(() => _showAdvanced = !_showAdvanced)))),
+        if (_showAdvanced) _detailField('签发请求', row.issueRequestId!),
+      ],
       const SizedBox(height: SlowlightSpacing.md),
       _caption('明文不可再次查看。'),
     ]);
@@ -486,29 +500,38 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
   static const _sections = <String, List<String>>{
     '任务与习惯': ['tasks','lists','tags','habits','sessions'],
     '记录与回顾': ['system-tags','tag-links','reflections','inbox','review','analytics','outputs','summaries'],
-    '其他业务': ['reminder','tag-impact','undo-receipts','rest-facts','record-config'],
+    '其他业务': ['reminder','tag-impact','undo-receipts','rest-facts','record-config','knowledge'],
   };
   static const _ops = ['read','write','delete'];
 
-  List<({String title, List<({String name,List<String?> keys})> rows})> get _permissionGroups {
+  List<({String title, List<({String name,List<String?> keys})> rows})> _permissionGroupsFor(bool bound) {
     final result = <({String title, List<({String name,List<String?> keys})> rows})>[];
     for (final section in _sections.entries) {
       final items = <({String name,List<String?> keys})>[];
       for (final id in section.value) {
         final module = accessTokenGroups[id]!;
         final keys = <String?>[for (final op in _ops)
-          if (module.$2.contains(op) && (_source == 0 || _sourceScopes.contains('mcp:$id:$op')))
+          if (module.$2.contains(op) && (!bound || _sourceScopes.contains('mcp:$id:$op')))
             'mcp:$id:$op' else null];
         if (keys.any((key) => key != null)) items.add((name: module.$1, keys: keys));
       }
       if (items.isNotEmpty) result.add((title: section.key, rows: items));
     }
-    if (_source == 0) result.add((title: '快捷权限', rows: [
+    if (!bound) result.add((title: '快捷权限', rows: [
       (name: '今日任务', keys: <String?>['tasks:read',null,null]),
       (name: '今日回顾', keys: <String?>['review:read',null,null]),
       (name: '收集箱新增', keys: <String?>[null,'inbox:write',null]),
     ]));
     return result;
+  }
+
+  List<({String title, List<({String name,List<String?> keys})> rows})> get _permissionGroups => _permissionGroupsFor(_source != 0);
+
+  List<String> _otherScopes(AccessTokenMetadata row) {
+    final known = _permissionGroupsFor(row.sourceId != null).expand((group) => group.rows)
+      .expand((item) => item.keys).whereType<String>().toSet();
+    if (row.sourceId != null) known.add('mcp:records:ingest');
+    return row.scopes.toSet().difference(known).toList();
   }
 
   bool _selected(String key) => switch (key) {
@@ -541,9 +564,19 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     });
   }
 
-  Widget _permissionCell(String name, String? key, int index, double width, bool enabled) {
+  Widget _permissionCell(String name, String? key, int index, double width, bool enabled, Set<String>? grants) {
     final height = _mobile ? SlowlightControlSize.minTouchTarget : SlowlightControlSize.buttonSm;
-    if (key == null) return SizedBox(width: width, child: Center(child: _caption('—')));
+    if (key == null) return SizedBox(width: width, child: Semantics(label: '不适用', child: Center(child: _caption('—'))));
+    if (grants != null) {
+      final granted = grants.contains(key);
+      final colors = Theme.of(context).colorScheme;
+      return SizedBox(width: width, height: height, child: Center(child: Semantics(
+        key: ValueKey('access_token.grant.$key'),
+        label: '$name ${['读取','写入','删除'][index]} · ${granted ? '已授权' : '未授权'}',
+        child: Icon(granted ? LucideIcons.check : LucideIcons.circle,
+          size: SlowlightIconSize.sm,
+          color: granted ? colors.onSurface : colors.onSurfaceVariant))));
+    }
     final selected = _selected(key);
     return SizedBox(width: width, child: ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
@@ -555,10 +588,11 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
             enabled: enabled, onChanged: (v) => setState(() => _setScope(key, v))))))));
   }
 
-  Widget _permissionMatrix(bool enabled) => LayoutBuilder(builder: (context, constraints) {
+  Widget _permissionMatrix({bool enabled = false, AccessTokenMetadata? readOnly}) => LayoutBuilder(builder: (context, constraints) {
     final width = (constraints.maxWidth * .16).clamp(
       _mobile ? SlowlightControlSize.minTouchTarget : 32.0, 120.0).toDouble();
-    final groups = _permissionGroups;
+    final groups = _permissionGroupsFor(readOnly != null ? readOnly.sourceId != null : _source != 0);
+    final grants = readOnly?.scopes.toSet();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ColoredBox(color: fxSubtleSurface(context), child: Padding(
         padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
@@ -573,7 +607,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
           Row(children: [
             Expanded(child: Text(row.name, style: SlowlightTypography.body(context))),
             for (var i = 0; i < row.keys.length; i++)
-              _permissionCell(row.name, row.keys[i], i, width, enabled),
+              _permissionCell(row.name, row.keys[i], i, width, enabled, grants),
           ]),
           const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
         ],
@@ -633,7 +667,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       ]),
       const SizedBox(height: SlowlightSpacing.xs),
       if (_unknown) SelectableText('签发请求：$_issueRequestId', style: SlowlightTypography.caption(context)),
-      _permissionMatrix(enabled),
+      _permissionMatrix(enabled: enabled),
     ]);
   }
 
