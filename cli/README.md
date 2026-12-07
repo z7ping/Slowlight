@@ -38,7 +38,7 @@ $cli = '.\node_modules\.bin\slowlight-cli.cmd'
 - `api list` 为实时随包发布的命令目录，列出方法、路径、参数和授权类型。基础 CRUD 使用 list/get/create/update/delete，其他操作带 HTTP 方法前缀；每个子命令均支持 `--help`。
 - 完整 API 模式以 HTTP 协议为边界，JSON 请求体和查询字段使用当前服务端 handler 的契约，不额外假设字段、默认值或业务成功。上述文件名是示例，请按对应接口准备 JSON 对象。查询支持重复 `--query key=value` 或 `--query-file`（JSON 对象，数组对应重复键）。
 - 写入、认证动作及手动 OAuth callback 需要显式 `--confirm`。`--body-file -` 或 `--query-file -` 从标准输入读取 JSON；不可同时使用两个标准输入。敏感字段（密码、refresh token、OAuth code 等）不要写入命令行或提交到仓库，优先使用标准输入。登录/签发响应可能含敏感凭据，不要公开输出。
-- 公共接口无需登录。账户接口使用 CLI 登录保存的会话，也可用 `SLOWLIGHT_SESSION_TOKEN` 临时覆盖。集成令牌权限没有扩大，两个兼容读接口可继续使用 `SLOWLIGHT_TOKEN`；集成收集箱写入仍使用原 `inbox add` 的幂等流程。完整模式 `api inbox create` 仅接受账户 JWT。
+- 公共接口无需登录。账户接口使用 CLI 登录保存的会话，也可用 `SLOWLIGHT_SESSION_TOKEN` 临时覆盖。业务路由使用显式 `SLOWLIGHT_TOKEN` 优先，否则使用账户会话；只允许服务器已有 scope 授权的接口，不扩大旧令牌权限。集成收集箱的 `api inbox create` 和 `inbox add` 共用幂等写入；重试必须沿用 `--request-id`。仅账户会话接口在配置集成令牌时不会悄悄使用本机登录，请清除 `SLOWLIGHT_TOKEN` 或显式设置账户会话。手动配置凭据时须同时设置 `SLOWLIGHT_URL`，防止将自托管令牌误发至默认服务器；专用 `tokens create/list/revoke` 仍明确使用账户会话。
 - 长耗时接口可以使用 `--timeout 120`（秒，1–600，默认 8）；超时不会自动重试。
 - 输出为 JSON 对象 `{status, body}`，HTTP 2xx 不等于业务全部成功；检查响应体中的状态。非 2xx 返回非零退出码及安全错误摘要，写入结果未知时先查证，不自动重试。GitHub callback 仅用于协议调试，正常登录使用 `slowlight-cli login`；手动回调只接受查询文件，并返回重定向 Location，不自动跟随。
 - CLI 覆盖表示能按当前路由调用，不代表服务端尚未开放的集成操作已经启用，也不代表离线 SQLite 或 Flutter 本地功能由 CLI 接管。
@@ -77,7 +77,7 @@ slowlight-cli logout
 
 ## 签发、使用和撤销集成令牌
 
-`tokens create` 签发 30 天有效的令牌，默认包含 `tasks:read` 与 `review:read`。传入 `--inbox-write` 才授予收集箱写入权限。签发结果只返回一次明文，`tokens list` 只列出名称、ID、权限和有效期等元数据。
+`tokens create` 默认签发 30 天有效的令牌，也可使用 `--expires-in 90`、`--expires-in 365` 或 `--expires-in never`（永久，直至撤销或账号失效）。自动化应为每个工具分别创建令牌、按需授权；永久令牌建议存入宿主密钥库，不写入仓库或日志。默认包含 `tasks:read` 与 `review:read`。传入 `--inbox-write` 才授予收集箱写入权限。签发结果只返回一次明文，`tokens list` 只列出名称、ID、权限和有效期等元数据。`expires_at: null` 表示永久有效；`last_used_at` 是最近记录的成功授权时间（最多每 5 分钟写入一次），不是完整审计日志。
 
 ```powershell
 $integration = & $cli tokens create 'Codex 只读' --json | ConvertFrom-Json
@@ -120,7 +120,7 @@ MCP 工具与 CLI 共用 `src/routes.ts` 和 HTTP 客户端。当前登记 78 �
 
 每个工具带路径参数、查询/请求体 Schema、权限与读写标记；例如 `tasks_list`、`tasks_get`、`tasks_create`、`habits_post_checkin`、`reflections_create`。新增工具的结构化输出为 `{status, body}`，每个工具有独立业务响应契约，保留额外合法字段。写入回执不符返回 `write_unconfirmed`；仅转发白名单内的业务错误信息，避免泄漏底层数据库或凭据。原有三个工具返回结构不变。写操作需要 `confirm: true` 表达明确执行意图（不是独立的人机授权证明），删除和不可逆操作应先向用户核对影响；未知结果先读回核对，不自动重试。习惯打卡必须提供稳定 `client_key`（16–64 字节，不含首尾空白），反思提交提供稳定请求标识；同一记录重试沿用原参数与标识。专注开始必须启用 `require_inactive`，变更须携带真实会话 ID/revision；任务完成必须走专用条件更新接口，普通创建和更新不得携带完成状态。上述约束同时由服务端集成授权层强制校验。观察标签删除必须核对四类关联数量并拥有受影响资源的写权限、标签关联写权限及普通标签删除权限；撤销需普通标签写权限及相同关联权限。权限不能跨模块推导；写权限不含删除权限。清单级联删除还需要任务删除权限及已核对的 expected_tasks；撤销清单删除还需要任务写权限。
 
-完整 CLI 仍使用账户会话调用新增业务接口，并在任务完成、打卡、专注变更入口执行同样的安全条件检查；MCP 使用集成令牌。覆盖门禁校验 Go 路由、CLI 目录、MCP 工具及 scope 白名单一致，另外校验 stdio 返回与后端权限隔离。此范围为云端接口，不能操作本机 SQLite、桌面窗口或 Android 本地状态。
+完整 CLI 的集成授权业务接口支持账户会话和集成令牌，并在任务完成、打卡、专注变更入口执行同样的安全条件检查；MCP 仍使用集成令牌。覆盖门禁校验 Go 路由、CLI 目录、MCP 工具及 scope 白名单一致，另外校验 stdio 返回与后端权限隔离。此范围为云端接口，不能操作本机 SQLite、桌面窗口或 Android 本地状态。
 
 ## 在 Codex 中配置 MCP
 

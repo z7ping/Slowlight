@@ -132,14 +132,19 @@ func TestRecordSourceGuardRechecksRevocation(t *testing.T) {
 	owner:=createTestUser(t,db)
 	source,err:=saveRecordSource(db,owner.ID,0,0,"source",false)
 	require.NoError(t,err)
+	expiresAt:=time.Now().Add(time.Hour)
 	token:=model.IntegrationToken{UserID:owner.ID,TokenHash:refreshHash("record-source-guard-test"),Name:"test",
-		Scopes:[]string{ScopeRecordIngest},RecordSourceID:&source.ID,ExpiresAt:time.Now().Add(time.Hour)}
+		Scopes:[]string{ScopeRecordIngest},RecordSourceID:&source.ID,ExpiresAt:&expiresAt}
 	require.NoError(t,db.Create(&token).Error)
 	c,_:=gin.CreateTestContext(nil)
 	c.Set("userID",owner.ID)
 	c.Set(integrationContextKey,true)
 	c.Set(recordIntegrationTokenKey,token)
 	guard:=sourceGuard(c,source.ID)
+	require.NoError(t,recordTransaction(db,owner.ID,func(tx *gorm.DB,_ *time.Location)error{return guard(tx)}))
+	require.NoError(t,db.Model(&token).Update("expires_at",time.Now().Add(-time.Minute)).Error)
+	require.ErrorIs(t,recordTransaction(db,owner.ID,func(tx *gorm.DB,_ *time.Location)error{return guard(tx)}),errRecordTokenInactive)
+	require.NoError(t,db.Model(&token).Update("expires_at",nil).Error)
 	require.NoError(t,recordTransaction(db,owner.ID,func(tx *gorm.DB,_ *time.Location)error{return guard(tx)}))
 	require.NoError(t,db.Model(&token).Update("revoked_at",time.Now()).Error)
 	require.ErrorIs(t,recordTransaction(db,owner.ID,func(tx *gorm.DB,_ *time.Location)error{return guard(tx)}),errRecordTokenInactive)
