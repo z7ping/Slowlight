@@ -78,6 +78,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   List<ReflectionEntry> _reflections = const [];
   // A question is not safe to submit until saved responses were checked.
   bool _reflectionsChecked = false;
+  final Map<String,ReflectionEntry> _questionResponses={};
   List<_TodayHabitFact> _todayHabitFacts = const [];
   int _viewIndex = 0;
   bool _legacyOpen = false;
@@ -122,6 +123,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   @override
   void didUpdateWidget(covariant TodayReviewScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(_legacyLoaded&&widget.active&&(!oldWidget.active||widget.refreshTick!=oldWidget.refreshTick))unawaited(_load());
     if (widget.focusRequestId != oldWidget.focusRequestId) {
       _lastQueuedFocusRequest = null;
       if (widget.focusObservation != null) {
@@ -202,6 +204,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
         _refreshError = null;
         _loading = false;
       });
+      unawaited(_loadQuestionResponses(version,review));
     } catch (error) {
       if (!mounted || version != _loadVersion) return;
       setState(() {
@@ -272,18 +275,44 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       if (!mounted || version != _loadVersion) return;
       setState(() {
         _reflections = entries;
-        _reflectionsChecked = true;
-        _reflectionUnavailable = const [];
+        // Recent history is only for display, never proof of an absent reply.
+        _reflectionUnavailable = _reflectionUnavailable.where((s)=>s!='历史记录').toList();
       });
     } catch (_) {
       if (!mounted || version != _loadVersion) return;
       // Keep already confirmed saved responses; failure is not empty.
       setState(() {
-        _reflectionsChecked = false;
-        _reflectionUnavailable = const ['回应记录'];
+        _reflectionUnavailable = {..._reflectionUnavailable,'历史记录'}.toList();
       });
     }
   }
+
+  Future<void> _loadQuestionResponses(int version,Map<String,dynamic> review) async {
+    try{
+      final confirmed=<String,ReflectionEntry>{};
+      for(final question in (review['questions'] as List? ?? const []).whereType<Map>()){
+        final id=question['id']?.toString()??'';
+        if(id.isEmpty)throw StateError('问题身份未确认');
+        final entry=await _reflectionRepository.findTodayQuestionResponse(id);
+        if(entry!=null)confirmed[id]=entry;
+      }
+      if(!mounted||version!=_loadVersion)return;
+      setState((){
+        _questionResponses..clear()..addAll(confirmed);
+        _answered..clear()..addAll(confirmed.keys);
+        _reflectionsChecked=true;
+        _reflectionUnavailable=_reflectionUnavailable.where((s)=>s!='回应记录').toList();
+      });
+    }catch(_){
+      if(!mounted||version!=_loadVersion)return;
+      setState((){_reflectionsChecked=false;_reflectionUnavailable={..._reflectionUnavailable,'回应记录'}.toList();});
+    }
+  }
+
+  List<ReflectionEntry> get _visibleReflections => {
+    for(final entry in _reflections) entry.id:entry,
+    for(final entry in _questionResponses.values)entry.id:entry,
+  }.values.toList();
 
   Future<void> _loadHabitDetails(int version) async {
     final unavailable = <String>[];
@@ -622,18 +651,16 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       _review['patterns'] as Map? ?? const {},
     );
     final today = DateTime.now();
-    final hasReflections = _reflections.any(
+    final hasReflections = _visibleReflections.any(
       (entry) =>
-          entry.entryType == 'reflection' && _sameDay(entry.createdAt, today),
+          entry.entryType == 'reflection' && (_sameDay(entry.createdAt, today)||_questionResponses.values.any((r)=>r.id==entry.id)),
     );
     final questions = (_review['questions'] as List? ?? const [])
         .whereType<Map>()
         .map((q) => Map<String, dynamic>.from(q))
         .where((q) {
           final id = q['id']?.toString() ?? '';
-          return !_answered.contains(_questionKey(q)) &&
-              (id.isEmpty ||
-                  !_reflections.any((entry) => entry.questionId == id));
+          return !_answered.contains(_questionKey(q)) && !_questionResponses.containsKey(id);
         })
         .take(1)
         .toList(growable: false);
@@ -1444,7 +1471,10 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                           if (_unknownAnswers.contains(key))
                             _uncertainSaveNotice(
                               '回应保存结果未确认，输入内容仍保留。请先在「我的理解」中核对。',
-                              () => setState(() => _unknownAnswers.remove(key)),
+                              () async {
+                                await _loadQuestionResponses(_loadVersion,_review);
+                                if(mounted&&_reflectionsChecked)setState(()=>_unknownAnswers.remove(key));
+                              },
                             ),
                         ],
                       ],
@@ -1503,9 +1533,9 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
 
   Widget _reflectionsCard() {
     final today = DateTime.now();
-    final entries = _reflections
+    final entries = _visibleReflections
         .where((entry) =>
-            entry.entryType == 'reflection' && _sameDay(entry.createdAt, today))
+            entry.entryType == 'reflection' && (_sameDay(entry.createdAt, today)||_questionResponses.values.any((r)=>r.id==entry.id)))
         .take(5)
         .toList(growable: false);
     return FxCard(
@@ -1549,7 +1579,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _clockTime(entry.createdAt),
+                        '${_clockTime(entry.createdAt)}${entry.id < 0 ? ' · 待同步' : ''}',
                         style: SlowlightTypography.caption(context).copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -1588,10 +1618,12 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       setState(() {
         _reflections = [saved, ..._reflections].take(30).toList();
         _answered.add(key);
+        _questionResponses[key]=saved;
         _expanded.remove(key);
         _unknownAnswers.remove(key);
         controller.clear();
       });
+      widget.onRecordsChanged?.call();
       FxNotice.showContent(
           context, Text(saved.id < 0 ? '回应已保存在本机，等待云端同步' : '回应已保存'));
     } catch (_) {

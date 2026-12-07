@@ -11,6 +11,7 @@ import '../models/reflection_entry.dart';
 import '../models/review_window.dart';
 import '../services/auth_service.dart';
 import '../services/api/reflection_api.dart';
+import '../services/api/review_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
 import '../utils/habit_record_key.dart';
@@ -63,6 +64,50 @@ class ReflectionRepository {
       });
   }
 
+  /// An exact same-account, same-day lookup, not an inference from a capped
+  /// recent history list. Older responses to a repeating rule do not suppress it.
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
+    final generation=DataModeManager().generation;
+    final window=await ReviewApi.resolveWindow(ReviewPeriod.today);
+    return _findTodayQuestionResponse(questionId,window,generation);
+  }
+
+  static bool _matchesQuestion(ReflectionEntry entry,String questionId,ReviewWindow window) =>
+      entry.id!=0&&entry.entryType=='reflection'&&entry.questionId==questionId&&
+      entry.content.trim().isNotEmpty&&window.utcRange.contains(entry.createdAt);
+
+  Future<ReflectionEntry?> _findTodayQuestionResponse(String questionId,ReviewWindow window,int generation) async {
+    if(questionId.trim().isEmpty)throw ArgumentError('问题身份缺失');
+    await _assertScope(window,generation);
+    final start=window.utcRange.localStart.toUtc(),end=window.utcRange.localEnd.toUtc();
+    if(!window.isCloud){
+      await LocalProductCoreSchema.ensureReady();
+      final db=await LocalDb().database;
+      final rows=await db.query('reflections',where:"deleted_at IS NULL AND entry_type = 'reflection' AND question_id = ? AND created_at >= ? AND created_at < ?",
+        whereArgs:[questionId,start.toIso8601String(),end.toIso8601String()],orderBy:'created_at DESC, id DESC',limit:1);
+      await _assertScope(window,generation);
+      return rows.isEmpty?null:_fromLocalRow(rows.first);
+    }
+    final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:window.accountId,start:start,end:end);
+    await _assertScope(window,generation);
+    List<ReflectionEntry> remote;
+    try{
+      remote=await ReflectionApi.recent(limit:1,questionId:questionId,startAt:start,endAt:end,expectedAccountId:window.accountId);
+    }catch(error){
+      await _assertScope(window,generation);
+      if(pending!=null&&_matchesQuestion(pending,questionId,window)&&_isTransientNetworkError(error))return pending;
+      rethrow;
+    }
+    await _assertScope(window,generation);
+    if(remote.length>1||remote.any((entry)=>entry.id<=0||!_matchesQuestion(entry,questionId,window))){
+      throw const FormatException('今日回应查询结果未确认');
+    }
+    await _cloudCache.cacheRemote(remote,expectedAccountId:window.accountId);
+    await _assertScope(window,generation);
+    if(remote.isNotEmpty)return remote.first;
+    return pending;
+  }
+
   Future<ReflectionEntry> _create({
     required String content,
     String entryType='reflection',String? questionId,String? dimensionKey,
@@ -71,6 +116,11 @@ class ReflectionRepository {
   }) async {
     final generation=DataModeManager().generation;
     if(scope!=null)await _assertScope(scope,generation);
+    final isQuestion=scope==null&&entryType=='reflection'&&(questionId?.isNotEmpty??false)&&
+        (context['source']=='today'||context['source']=='review');
+    final questionWindow=isQuestion?await ReviewApi.resolveWindow(ReviewPeriod.today):null;
+    final effectiveScope=scope??questionWindow;
+    if(effectiveScope!=null)await _assertScope(effectiveScope,generation);
     final normalized = content.trim();
     if (normalized.isEmpty) throw ArgumentError('反思内容不能为空');
     if (tagIds.length > 64 || tagIds.any((id) => id <= 0)) {
@@ -79,8 +129,17 @@ class ReflectionRepository {
     final uniqueTagIds = tagIds.toSet().toList(growable: false);
     // One opaque identity must survive a lost direct POST response and its
     // offline queued replay; the server already deduplicates client_request_id.
-    final clientRequestId = ReflectionApi.periodClientRequestId(questionId) ??
-        'reflection:${createHabitRecordKey()}';
+    final clientRequestId = questionWindow!=null?'question:${questionWindow.firstDay}:$questionId':
+        ReflectionApi.periodClientRequestId(questionId) ?? 'reflection:${createHabitRecordKey()}';
+    if(questionWindow!=null){
+      if(clientRequestId.length>100)throw StateError('问题身份过长');
+      final existing=await _findTodayQuestionResponse(questionId!,questionWindow,generation);
+      if(existing!=null){
+        if(existing.content!=normalized)throw StateError('今天已有回应，请先核对');
+        return existing;
+      }
+      context={...context,'question_day':questionWindow.firstDay};
+    }
     final type = _normalizeEntryType(entryType);
     final key = _normalizeDimensionKey(dimensionKey);
     if (DataModeManager().isLocal) {
@@ -90,7 +149,7 @@ class ReflectionRepository {
         questionId: questionId,
         dimensionKey: key,
         context: context,
-        tagIds: uniqueTagIds,scope:scope,generation:generation,
+        tagIds: uniqueTagIds,scope:effectiveScope,generation:generation,questionWindow:questionWindow,
       );
     }
 
@@ -102,18 +161,21 @@ class ReflectionRepository {
         dimensionKey: key,
         context: context,
         tagIds: uniqueTagIds,
-        clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
+        clientRequestId: clientRequestId,expectedAccountId:effectiveScope?.accountId,
       );
-      if(scope!=null)await _assertScope(scope,generation);
+      if(effectiveScope!=null)await _assertScope(effectiveScope,generation);
       if(scope!=null&&(!_matchesReview(remote,scope)||remote.content!=normalized||remote.id<=0)){
         throw const FormatException('保存回应回执未确认');
       }
-      await _cloudCache.cacheRemote([remote],expectedAccountId:scope?.accountId);
-      if(scope!=null)await _assertScope(scope,generation);
+      if(questionWindow!=null&&(!_matchesQuestion(remote,questionId!,questionWindow)||remote.content!=normalized||remote.id<=0)){
+        throw const FormatException('今日回应回执未确认');
+      }
+      await _cloudCache.cacheRemote([remote],expectedAccountId:effectiveScope?.accountId);
+      if(effectiveScope!=null)await _assertScope(effectiveScope,generation);
       return remote;
     } catch (error) {
       if (!_isTransientNetworkError(error)) rethrow;
-      if(scope!=null)await _assertScope(scope,generation);
+      if(effectiveScope!=null)await _assertScope(effectiveScope,generation);
       final pending = await _cloudCache.createPending(
         content: normalized,
         entryType: type,
@@ -121,9 +183,9 @@ class ReflectionRepository {
         dimensionKey: key,
         context: context,
         tagIds: uniqueTagIds,
-        clientRequestId: clientRequestId,expectedAccountId:scope?.accountId,
+        clientRequestId: clientRequestId,expectedAccountId:effectiveScope?.accountId,
       );
-      if(scope!=null)await _assertScope(scope,generation);
+      if(effectiveScope!=null)await _assertScope(effectiveScope,generation);
       await CloudSyncCoordinator().refreshStandalonePendingCount();
       unawaited(CloudSyncCoordinator().syncNow());
       return pending;
@@ -420,13 +482,18 @@ class ReflectionRepository {
     String? dimensionKey,
     required Map<String, dynamic> context,
     required List<int> tagIds,
-    ReviewWindow? scope,required int generation,
+    ReviewWindow? scope,required int generation,ReviewWindow? questionWindow,
   }) async {
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
     final now = DateTime.now().toUtc().toIso8601String();
     return db.transaction((txn) async {
       if(scope!=null)await _assertScope(scope,generation);
+      if(questionWindow!=null){
+        final rows=await txn.query('reflections',where:"deleted_at IS NULL AND entry_type = 'reflection' AND question_id = ? AND created_at >= ? AND created_at < ?",
+          whereArgs:[questionId,questionWindow.utcRange.startUtc,questionWindow.utcRange.endUtc],orderBy:'created_at DESC, id DESC',limit:1);
+        if(rows.isNotEmpty){final found=_fromLocalRow(rows.first);if(found.content!=content)throw StateError('今天已有回应，请先核对');return found;}
+      }
       if(ReflectionApi.periodClientRequestId(questionId)!=null){
         final rows=await txn.query('reflections',where:"deleted_at IS NULL AND entry_type = ? AND question_id = ?",
           whereArgs:[entryType,questionId],orderBy:'created_at DESC, id DESC',limit:1);

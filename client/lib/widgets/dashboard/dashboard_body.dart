@@ -15,6 +15,7 @@ import '../../models/task.dart';
 import '../../models/today_timeline_item.dart';
 import '../../models/record_draft.dart';
 import '../../repositories/record_repository.dart';
+import '../../repositories/reflection_repository.dart';
 import '../../services/api/analytics_api.dart';
 import '../../services/api/review_api.dart';
 import '../../services/data_service.dart';
@@ -55,6 +56,8 @@ class DashboardBody extends StatefulWidget {
   final bool habitsError;
   final bool listsError;
   final ValueChanged<Insight>? onInsightAction;
+  final VoidCallback? onResponseSaved;
+  final ReflectionRepository? reflectionRepository;
   final int refreshTick;
   final Future<Map<String, dynamic>> Function()? dimensionLoader;
   final Future<Map<String, dynamic>> Function()? reviewLoader;
@@ -89,6 +92,8 @@ class DashboardBody extends StatefulWidget {
     this.habitsError = false,
     this.listsError = false,
     this.onInsightAction,
+    this.onResponseSaved,
+    this.reflectionRepository,
     this.refreshTick = 0,
     this.dimensionLoader,
     this.reviewLoader,
@@ -119,6 +124,8 @@ class _DashboardBodyState extends State<DashboardBody> {
   List<Insight> _insights = const [];
   Map<String, dynamic> _facts = const {};
   final Set<String> _ignored = {};
+  bool _questionChecked=false,_questionCheckFailed=false,_responding=false;
+  ReflectionRepository get _responses => widget.reflectionRepository??ReflectionRepository();
   int? _revealedTaskId;
   // Reparent the same deck state on resize; never reread or reset the queue.
   final _knowledgeKey = GlobalKey<DailyKnowledgeSectionState>();
@@ -193,7 +200,6 @@ class _DashboardBodyState extends State<DashboardBody> {
         final data = await (widget.reviewLoader ?? ReviewApi.getTodayReview)();
         insights = (data['questions'] as List? ?? const [])
             .whereType<Map>()
-            .take(1)
             .map((item) => Insight.fromJson(Map<String, dynamic>.from(item)))
             .toList(growable: false);
         facts = data['facts'] is Map
@@ -209,8 +215,24 @@ class _DashboardBodyState extends State<DashboardBody> {
         if (insights != null) {
           _insights = insights;
           _facts = facts ?? <String, dynamic>{};
+          _questionChecked=insights.isEmpty;
+          _questionCheckFailed=false;
         }
       });
+      if(insights!=null&&insights.isNotEmpty){
+        try{
+          final answered=<String>{};
+          for(final item in insights){
+            if(item.id.isEmpty)throw StateError('问题身份未确认');
+            if(await _responses.findTodayQuestionResponse(item.id)!=null)answered.add(item.id);
+          }
+          if(!mounted||version!=_loadVersion)return;
+          setState((){_ignored..clear()..addAll(answered);_questionChecked=true;});
+        }catch(_){
+          if(!mounted||version!=_loadVersion)return;
+          setState((){_questionChecked=false;_questionCheckFailed=true;});
+        }
+      }
     }
 
     Future<void> loadTimeline() async {
@@ -1587,7 +1609,7 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   bool get _shouldShowQuestion =>
       _reviewLoading ||
-      _reviewLoadFailed ||
+      _reviewLoadFailed || _questionCheckFailed ||
       _insights.any((item) => !_ignored.contains(item.id));
 
   Widget _questionCard() {
@@ -1600,7 +1622,7 @@ class _DashboardBodyState extends State<DashboardBody> {
     return _card(
       FxInkWell(
         borderRadius: BorderRadius.circular(SlowlightRadius.lg),
-        onTap: _reviewLoadFailed || insight == null
+        onTap: _reviewLoadFailed || !_questionChecked || _responding || insight == null
             ? null
             : () => _respond(insight),
         child: Column(
@@ -1631,7 +1653,13 @@ class _DashboardBodyState extends State<DashboardBody> {
                       insight == null ? FontWeight.w400 : FontWeight.w600,
                 ),
               ),
-            if (insight != null && !_reviewLoadFailed) ...[
+            if (!_reviewLoadFailed && !_questionChecked && insight != null) ...[
+              const SizedBox(height: SlowlightSpacing.xs),
+              if(_questionCheckFailed)
+                _partialUnavailable('回应记录未核对成功，请重试')
+              else Text('正在核对已保存的回应…',style:SlowlightTypography.caption(context)),
+            ],
+            if (insight != null && !_reviewLoadFailed && _questionChecked) ...[
               const SizedBox(height: 8),
               Text(
                 '点击去回应 →',
@@ -1652,15 +1680,16 @@ class _DashboardBodyState extends State<DashboardBody> {
       widget.onInsightAction?.call(insight);
       return;
     }
-    final saved = await ReflectionComposer.show(
-      context,
-      questionId: insight.id.isEmpty ? null : insight.id,
-      prompt: insight.content,
-      contextData: {'question_type': insight.type, 'source': 'today'},
-    );
-    if (saved && mounted && insight.id.isNotEmpty) {
-      setState(() => _ignored.add(insight.id));
-    }
+    if(_responding||!_questionChecked||_ignored.contains(insight.id))return;
+    setState(()=>_responding=true);
+    try{
+      final saved = await ReflectionComposer.show(context,questionId:insight.id,prompt:insight.content,
+        contextData:{'question_type':insight.type,'question_prompt':insight.content,'source':'today'});
+      if(!mounted)return;
+      if(saved){setState(()=>_ignored.add(insight.id));widget.onResponseSaved?.call();}
+      // A closed dialog may have had an uncertain write outcome.
+      await _load();
+    }finally{if(mounted)setState(()=>_responding=false);}
   }
 
   // 空状态保留单一全局主入口；这里仅提供就近的轻量下一步链接。
