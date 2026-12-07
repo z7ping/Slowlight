@@ -178,16 +178,16 @@ class FxDialog {
           gap: 0,
           scrollable: false,
           title: title != null
-              ? Padding(
-                  key: const ValueKey('fx.dialog.title'),
-                  padding: EdgeInsets.fromLTRB(
-                    SlowlightSpacing.xxxl,
-                    SlowlightSpacing.md,
-                    closeReserve,
-                    SlowlightSpacing.md,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 46),
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 46),
+                  child: Padding(
+                    key: const ValueKey('fx.dialog.title'),
+                    padding: EdgeInsets.fromLTRB(
+                      SlowlightSpacing.xxxl,
+                      SlowlightSpacing.md,
+                      closeReserve,
+                      SlowlightSpacing.md,
+                    ),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(title, style: _titleStyle(ctx)),
