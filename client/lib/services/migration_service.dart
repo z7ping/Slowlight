@@ -41,6 +41,9 @@ class MigrationPlan {
         counts.putIfAbsent(table, () => 0);
       }
     }
+    if (!snapshot.containsKey('fact_domain')) {
+      for (final table in MigrationService.factTables) { counts.putIfAbsent(table, () => 0); }
+    }
     return counts;
   }
 }
@@ -72,12 +75,64 @@ class MigrationService {
   // These real local data domains have no complete migration wire contract.
   // Never silently omit them from a supposedly complete Local → Cloud import.
   static const _unsupportedTables = <String, String>{
-    'behavior_events': '行为事件',
-    'habit_occurrence_cancellations': '已取消排期',
     'reminder_sessions': '电脑休息记录',
     'daily_knowledge_items': '每日一知',
     'daily_knowledge_decisions': '每日一知操作记录',
   };
+
+  static const factTables = ['behavior_events','habit_occurrence_cancellations'];
+
+  static Future<Map<String,dynamic>?> readFactDomain(DatabaseExecutor db, {required bool preserveCoreHistory}) async {
+    final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        .map((row) => row['name']).toSet();
+    final events = tables.contains('behavior_events')
+        ? await db.query('behavior_events',columns:['id','event_type','entity_type','entity_id','system_tag_id','duration_min','occurred_at','metadata','is_deleted','created_at'],orderBy:'id ASC')
+        : <Map<String,Object?>>[];
+    final exceptions = tables.contains('habit_occurrence_cancellations')
+        ? await db.query('habit_occurrence_cancellations',orderBy:'habit_id ASC, occurrence_key ASC')
+        : <Map<String,Object?>>[];
+    if (!preserveCoreHistory && events.isEmpty && exceptions.isEmpty) return null;
+    return {'version':1,'behavior_events':[
+      for (final row in events) {...row,'is_deleted':row['is_deleted']==1},
+    ],'habit_occurrence_cancellations':[
+      for (final row in exceptions) {...row,'cancelled':row['cancelled']==1},
+    ]};
+  }
+
+  static void requireFactCounts(Map<String,dynamic> snapshot,Object? rawCounts) {
+    final domain = snapshot['fact_domain'];
+    if (domain == null) return;
+    if (domain is! Map || domain['version'] != 1 || rawCounts is! Map) {
+      throw StateError('行为事件迁移协议未确认');
+    }
+    for (final table in factTables) {
+      final rows=domain[table];
+      if (rows is! List || rawCounts[table]!=rows.length) {
+        throw StateError('云端未确认完整 $table 迁移范围');
+      }
+    }
+  }
+
+  static void requireFactReceipt(Map<String,dynamic> snapshot,Map rawMap,Object? created) {
+    requireFactCounts(snapshot,created);
+    final domain=snapshot['fact_domain'];
+    if (domain is! Map) return;
+    final events=rawMap['behavior_events'];
+    requireExactMapping(domain['behavior_events'] as List,events);
+    if (events is! Map || events.values.any((v)=>v is! int||v<=0)) {
+      throw StateError('行为事件回执未确认');
+    }
+    final rows=domain['habit_occurrence_cancellations'] as List;
+    final keys=rows.map((row){
+      final r=row as Map;
+      return '${r['habit_id']}:${r['occurrence_key']}';
+    }).toSet();
+    final exceptions=rawMap['habit_occurrence_cancellations'];
+    if (keys.length!=rows.length||exceptions is! Map||exceptions.length!=keys.length||
+      keys.any((k)=>exceptions[k] is! int||(exceptions[k] as int)<=0)) {
+      throw StateError('排期例外回执未确认');
+    }
+  }
 
   static const observationTables = [
     'reflections', 'habit_tags', 'work_session_tags', 'reflection_tags',
@@ -191,6 +246,7 @@ class MigrationService {
     }
     requireCoreCounts(snapshot, preview['summary']);
     requireObservationCounts(snapshot, preview['summary']);
+    requireFactCounts(snapshot, preview['summary']);
     if (preview['preview_version'] is! String ||
         (preview['preview_version'] as String).isEmpty) {
       throw const FormatException('服务端迁移预览版本缺失，请升级服务端');
@@ -392,6 +448,7 @@ class MigrationService {
     }
     requireCoreCounts(snapshot, created);
     requireObservationReceipt(snapshot, rawMap, created);
+    requireFactReceipt(snapshot, rawMap, created);
     for (final table in _coreTables) {
       final entries = snapshot[table] as List? ?? const [];
       final mapping = rawMap[table];
@@ -578,6 +635,10 @@ class MigrationService {
       final goalRevisions = await txn.query('habit_goal_revisions',
           orderBy: 'habit_id ASC, revision ASC');
       final sessions = await txn.query('work_sessions', orderBy: 'id ASC');
+      if (sessions.any((r)=>r['ended_at']==null || r['ended_at']=='')) {
+        throw StateError('存在尚未结束的专注会话，请先结束后重新检查');
+      }
+      final factDomain = await readFactDomain(txn,preserveCoreHistory: habits.isNotEmpty||tasks.isNotEmpty||habitLogs.isNotEmpty||sessions.isNotEmpty||systemTags.isNotEmpty);
       final observationDomain = await readObservationDomain(txn);
       final recordDomain = await RecordSchema.migrationSnapshot(txn, {
         'task': tasks.map((row) => row['id'] as int).toSet(),
@@ -589,11 +650,12 @@ class MigrationService {
         'source_id': sourceID,
         'lists': lists.map(_list).toList(),
         'tags': tags.map(_tag).toList(),
-        'system_tags': systemTags.map(_tag).toList(),
+        'system_tags': systemTags.map((row)=>_tag(row,systemTag:factDomain!=null)).toList(),
         'habits': habits.map((row) => _habit(
           row,
           goalRevisions.where((revision) => revision['habit_id'] == row['id'])
               .toList(growable: false),
+          preserveHistory: factDomain!=null,
         )).toList(),
         if (hierarchy.isNotEmpty)
           'task_hierarchy': {'version': 1, 'links': hierarchy},
@@ -604,14 +666,15 @@ class MigrationService {
                     .where((link) => link['task_id'] == row['id'])
                     .map((link) => link['tag_id'])
                     .whereType<int>()
-                    .toList(), hierarchy: hierarchy.isNotEmpty))
+                    .toList(), hierarchy: hierarchy.isNotEmpty, preserveHistory: factDomain!=null))
             .toList(),
         'subtasks': subtasks.map((row) =>
             _subtask(row, hierarchy: hierarchy.isNotEmpty)).toList(),
-        'habit_logs': habitLogs.map(_log).toList(),
-        'sessions': sessions.map(_session).toList(),
+        'habit_logs': habitLogs.map((row)=>_log(row,preserveHistory:factDomain!=null)).toList(),
+        'sessions': sessions.map((row)=>_session(row,preserveHistory:factDomain!=null)).toList(),
         if (recordDomain != null) 'record_domain': recordDomain,
         if (observationDomain != null) 'observation_domain': observationDomain,
+        if (factDomain != null) 'fact_domain': factDomain,
       };
   }
 
@@ -623,7 +686,8 @@ class MigrationService {
         'is_inbox': row['is_inbox'] == 1,
       };
 
-  Map<String, dynamic> _tag(Map<String, Object?> row) => {
+  Map<String, dynamic> _tag(Map<String, Object?> row,{bool systemTag=false}) => {
+        if(systemTag)...{'dimension_key':row['dimension_key']??'', 'sort_order':row['sort_order']??0,'is_default':row['is_default']==1},
         'id': row['id'],
         'name': row['name'],
         'icon': row['icon'],
@@ -631,7 +695,8 @@ class MigrationService {
       };
 
   Map<String, dynamic> _habit(Map<String, Object?> row,
-      List<Map<String, Object?>> versions) => {
+      List<Map<String, Object?>> versions,{bool preserveHistory=false}) => {
+        if(preserveHistory)...{'created_at':row['created_at'],'updated_at':row['updated_at']},
         'id': row['id'],
         'name': row['name'],
         'icon': row['icon'],
@@ -659,11 +724,9 @@ class MigrationService {
       };
 
   Map<String, dynamic> _task(Map<String, Object?> row, List<int> tagIds,
-      {bool hierarchy = false}) => {
-        if (hierarchy) ...{
-          'created_at': row['created_at'], 'updated_at': row['updated_at'],
-          'related_quest_id': row['related_quest_id'],
-        },
+      {bool hierarchy = false,bool preserveHistory=false}) => {
+        if (hierarchy||preserveHistory) ...{'created_at':row['created_at'],'updated_at':row['updated_at']},
+        if(hierarchy) 'related_quest_id':row['related_quest_id'],
         'id': row['id'],
         'list_id': row['list_id'],
         'title': row['title'],
@@ -690,7 +753,8 @@ class MigrationService {
         'tag_ids': tagIds,
       };
 
-  Map<String, dynamic> _log(Map<String, Object?> row) => {
+  Map<String, dynamic> _log(Map<String, Object?> row,{bool preserveHistory=false}) => {
+        if(preserveHistory)...{'created_at':row['created_at'],'client_key':row['client_key']},
         'id': row['id'],
         'habit_id': row['habit_id'],
         'task_id': row['task_id'],
@@ -713,7 +777,12 @@ class MigrationService {
         'sort_order': row['sort_order']
       };
 
-  Map<String, dynamic> _session(Map<String, Object?> row) => {
+  Map<String, dynamic> _session(Map<String, Object?> row,{bool preserveHistory=false}) => {
+        if(preserveHistory)...{
+          'created_at':row['created_at'],'target_minutes':row['target_minutes']??0,
+          'naturally_completed':row['naturally_completed']==1,'paused_at':row['paused_at'],
+          'paused_duration_sec':row['paused_duration_sec']??0,'revision':row['revision']??0,
+        },
         'id': row['id'],
         'session_type': row['session_type'] ?? row['type'] ?? 'work',
         'task_id': row['task_id'],

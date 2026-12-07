@@ -55,6 +55,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     'sessions',
     ...RecordSchema.migrationTables,
     ...MigrationService.observationTables,
+    ...MigrationService.factTables,
   ];
   static const _labels = [
     '清单',
@@ -77,6 +78,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     '习惯标签',
     '专注标签',
     '反思标签',
+    '行为事件',
+    '排期例外',
   ];
   static const _policies = [
     ('cloud', '保留云端', '复用云端同名实体，关联数据按映射迁移'),
@@ -144,7 +147,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         'SELECT COUNT(*) AS count FROM work_sessions',
         for (final table in RecordSchema.migrationTables)
           'SELECT COUNT(*) AS count FROM $table',
-        for (final table in MigrationService.observationTables)
+        for (final table in [...MigrationService.observationTables,...MigrationService.factTables])
           localTables.contains(table) ? 'SELECT COUNT(*) AS count FROM $table' : 'SELECT 0 AS count',
       ];
       final rows = await Future.wait(queries.map(db.rawQuery));
