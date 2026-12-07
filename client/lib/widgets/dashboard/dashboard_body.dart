@@ -978,6 +978,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                       Text('今天暂时没有任务',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
+                      if (widget.onQuickAdd != null)
+                        Text('可使用右下角 ＋ 添加任务。',
+                          style: SlowlightTypography.caption(context)),
                     ],
                   ),
                 )
@@ -991,6 +994,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                       Text('今天暂时没有任务',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
+                      if (widget.onQuickAdd != null)
+                        Text('可从上方添加任务。',
+                          style: SlowlightTypography.caption(context)),
                     ],
                   ),
                 )
@@ -1239,7 +1245,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('还没有习惯记录',
+                      Text('还没有创建习惯',
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
                       if (widget.onCreateHabit != null ||
@@ -1255,7 +1261,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                   ),
                 )
               : _emptyWithNext(
-                  '还没有习惯记录',
+                  '还没有创建习惯',
                   '添加习惯',
                   widget.onCreateHabit ?? widget.onViewAllHabits,
                 )
