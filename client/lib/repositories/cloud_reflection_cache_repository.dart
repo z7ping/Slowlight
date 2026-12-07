@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 
 import '../db/cloud_cache_db.dart';
 import '../models/reflection_entry.dart';
+import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 
 /// Cloud Data Mode 下 Reflection / Observation 的追加型缓存。
 ///
@@ -32,7 +34,10 @@ class CloudReflectionCacheRepository {
     String? clientRequestId,
     int? expectedAccountId,
   }) async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
     final db = await _databaseFor(expectedAccountId);
+    final account = _cache.currentAccountId;
     final now = DateTime.now().toUtc().toIso8601String();
     late int localId;
     ReflectionEntry? existingPending;
@@ -76,6 +81,10 @@ class CloudReflectionCacheRepository {
       );
     });
     if(existingPending!=null)return existingPending!;
+    if (mode.isCloud && mode.generation == generation && account != null &&
+        _cache.currentAccountId == account && db.isOpen) {
+      DataChangeEvents().publish(DataChangeDomain.workspace);
+    }
     return ReflectionEntry(
       id: -localId,
       entryType: entryType,
