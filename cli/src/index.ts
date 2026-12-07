@@ -71,6 +71,11 @@ tokens.command('create')
     if (!['30', '90', '365'].includes(value)) throw new InvalidArgumentError('有效期必须为 30、90、365 或 never。');
     return Number(value);
   })
+  .option('--no-default-reads', '不自动授予今日任务和今日回顾读取权限')
+  .option('--request-id <uuid>', '签发请求 ID；核对或重试时保持不变', (value: string) => {
+    if (!requestIdPattern.test(value)) throw new InvalidArgumentError('签发请求 ID 必须为 UUID。');
+    return value.toLowerCase();
+  })
   .option('--inbox-write', '同时授予收集箱写入权限')
   .option('--record-source <id>', '绑定来源 ID', (value: string) => {
     const id = Number(value);
@@ -78,18 +83,18 @@ tokens.command('create')
     return id;
   })
   .option('--scope <scope>', '增加业务权限，可重复；使用 tokens scopes 查看', (value: string, previous: string[]) => {
-    if (!value.startsWith('mcp:') || !apiRoutes.some(route => route.mcpScope === value)) {
+    if (!['tasks:read', 'review:read'].includes(value) && (!value.startsWith('mcp:') || !apiRoutes.some(route => route.mcpScope === value))) {
       throw new InvalidArgumentError('未知业务权限，请运行 tokens scopes。');
     }
     return [...previous, value];
   }, [])
   .option('--json', '输出 JSON，包含明文令牌')
-  .action(async (name: string, { inboxWrite, json, scope, recordSource, expiresIn }: { inboxWrite?: boolean; json?: boolean; scope?: string[]; recordSource?: number; expiresIn?: number }) => {
+  .action(async (name: string, { inboxWrite, json, scope, recordSource, expiresIn, defaultReads, requestId }: { inboxWrite?: boolean; json?: boolean; scope?: string[]; recordSource?: number; expiresIn?: number; defaultReads?: boolean; requestId?: string }) => {
     if (recordSource !== undefined && (inboxWrite || !scope?.includes('mcp:records:ingest'))) {
       throw new Error('来源令牌须绑定来源且授予 mcp:records:ingest，不可授予收集箱写入。');
     }
     if (scope?.includes('mcp:records:ingest') && recordSource === undefined) throw new Error('来源写入必须绑定 --record-source。');
-    const token = await (await cliApi(process.env, 'session')).createToken(name, inboxWrite === true, scope ?? [], recordSource, expiresIn);
+    const token = await (await cliApi(process.env, 'session')).createToken(name, inboxWrite === true, scope ?? [], recordSource, expiresIn, defaultReads === false ? false : undefined, requestId);
     output(token, json, () => [
       `已创建集成令牌 #${token.id}，权限 ${token.scopes.join('、')}，有效期 ${token.expires_at ?? '永久'}`,
       '请立即妥善保存以下令牌，明文只显示一次。',
@@ -112,7 +117,7 @@ tokens.command('list')
     output(list, json, () => list.length
       ? list.map(token => {
         const state = token.revoked_at ? '已撤销' : token.expires_at !== null && Date.parse(token.expires_at) <= Date.now() ? '已到期' : '有效';
-        return `#${token.id} ${token.name} · ${state}${token.record_source_id ? ` · 来源 #${token.record_source_id}` : ''} · ${token.scopes.join('、')} · 有效期 ${token.expires_at ?? '永久'} · 最近授权 ${token.last_used_at ?? '暂无记录'}`;
+        return `#${token.id} ${token.name} · ${state}${token.record_source_id ? ` · 来源 #${token.record_source_id}` : ''} · ${token.scopes.join('、')} · 有效期 ${token.expires_at ?? '永久'} · 最近授权 ${token.last_used_at ?? '暂无记录'}${token.issue_request_id ? ' · 签发请求 ' + token.issue_request_id : ''}`;
       }).join('\n')
       : '暂无集成令牌。');
   });

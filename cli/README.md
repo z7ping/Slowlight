@@ -158,3 +158,5 @@ env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 - 本地 Flutter 文件导入由 LocalRecordImportService 解析已选文件字节、准备不可变计划并显式确认后写入本机 SQLite；CLI/MCP 仍为云端客户端，不直接操作本地数据库。文件选择 UI 留待页面融合阶段。
 
 Flutter 页面入口仍由后续 P3 接入；API/CLI/MCP 代码已注册，实际部署与运行验收由用户执行。
+
+签发最小权限：`tokens create Agent --no-default-reads --scope tasks:read` 仅授予今日任务读取。未显式关闭默认读取的旧调用仍兼容。新版 CLI 自动生成签发请求 UUID；未知结果先 `tokens list --json` 核对 `issue_request_id`，重试必须复用 `--request-id`。同一账号同一请求最多创建一个令牌，已签发返回 409，不重新显示明文；需要新凭据时撤销已找到的令牌再创建。服务端须先升级。

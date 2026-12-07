@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../services/api/access_token_api.dart';
 import '../services/data_mode_manager.dart';
 import '../ui/fx.dart';
+import '../utils/habit_record_key.dart';
 
 /// Same account feature on desktop (dialog) and Android (sheet).
 Future<void> showAccessTokens(BuildContext context, int accountId) async {
@@ -78,6 +79,8 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   final _scopes = <String>{};
   final _expanded = <int>{};
   int _days = 30, _source = 0;
+  bool _todayTasks = true, _todayReview = true, _retrySame = false;
+  String? _issueRequestId, _recoveryNote;
   bool _inbox = false, _editing = false, _permissions = false;
   bool _busy = false, _unknown = false, _invalid = false, _allowPop = false, _closing = false;
   String? _secret, _error, _sourceError;
@@ -115,7 +118,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     try {
       final rows = await widget.api.list();
       if (!mounted || _invalid) return;
-      setState(() { _rows = rows; _unknown = false; });
+      setState(() { _rows = rows; _unknown = false; _retrySame = false; });
     } catch (e) {
       if (mounted && !_invalid) setState(() => _error = _safeError(e, '读取未确认，请重新读取。'));
     } finally {
@@ -127,7 +130,10 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
     if (_busy || _invalid || _rows == null || _error != null || _unknown) return;
     setState(() {
       _editing = true; _name.clear(); _days = 30; _source = 0;
-      _inbox = false; _scopes.clear(); _permissions = false;
+      _inbox = false; _todayTasks = true; _todayReview = true; _retrySame = false; _recoveryNote = null;
+      final key = createHabitRecordKey();
+      _issueRequestId = '${key.substring(0,8)}-${key.substring(8,12)}-${key.substring(12,16)}-${key.substring(16,20)}-${key.substring(20)}';
+      _scopes.clear(); _permissions = false;
       _error = null; _sourceError = null; _sources = null; _busy = true;
     });
     await _loadSources();
@@ -153,27 +159,53 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   }
 
   Future<void> _create() async {
-    if (_busy || _unknown || _invalid) return;
+    if (_busy || (_unknown && !_retrySame) || _invalid) return;
     final name = _name.text.trim();
     if (name.isEmpty || name.runes.length > 100 || name.contains('\u0000')) {
       setState(() => _error = '名称须为 1–100 个字符。'); return;
     }
+    if (_source == 0 && !_todayTasks && !_todayReview && !_inbox && _scopes.isEmpty) {
+      setState(() => _error = '至少选择一项权限。'); return;
+    }
     setState(() { _busy = true; _error = null; });
     try {
       final secret = await widget.api.create(name: name, days: _days,
-        scopes: {..._scopes, if (_source != 0) 'mcp:records:ingest'},
+        scopes: {..._scopes, if (_source != 0) 'mcp:records:ingest',
+          if (_source == 0 && _todayTasks) 'tasks:read', if (_source == 0 && _todayReview) 'review:read'},
+        issueRequestId: _issueRequestId!,
         inbox: _inbox, sourceId: _source == 0 ? null : _source);
       if (!mounted || _invalid) return;
-      setState(() { _secret = secret; _copied = false; _editing = false; _name.clear(); });
+      setState(() { _secret = secret; _copied = false; _editing = false; _unknown = false; _retrySame = false; _name.clear(); });
     } on AccessTokenUnconfirmed {
       if (mounted && !_invalid) setState(() {
-        _unknown = true; _error = '签发结果未确认，请返回列表核对，不要重复创建。';
+        _unknown = true; _retrySame = false; _error = '签发结果未确认，请核对请求 ID，不要重新创建。';
       });
     } catch (e) {
       if (mounted && !_invalid) setState(() => _error = _safeError(e, '签发未完成，输入已保留。'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _reconcileIssue() async {
+    if (_busy || _invalid || !_unknown || _issueRequestId == null) return;
+    setState(() => _busy = true);
+    try {
+      final rows = await widget.api.list();
+      if (!mounted || _invalid) return;
+      final matches = rows.where((row) => row.issueRequestId == _issueRequestId).toList();
+      setState(() {
+        _rows = rows;
+        if (matches.isNotEmpty) {
+          _expanded.add(matches.first.id); _editing = false; _unknown = false; _retrySame = false; _error = null;
+          _recoveryNote = '已找到签发记录，明文无法恢复；如未保存，请撤销该令牌再创建。';
+        } else {
+          _retrySame = true; _error = '尚未找到签发记录，可使用原请求重试，不会重复签发。';
+        }
+      });
+    } catch (_) {
+      if (mounted && !_invalid) setState(() { _retrySame = false; _error = '核对未确认，请再次读取。'; });
+    } finally { if (mounted) setState(() => _busy = false); }
   }
 
   Future<void> _revoke(AccessTokenMetadata row) async {
@@ -224,7 +256,14 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
 
   Future<void> _cancelEdit() async {
     if (_busy) return;
-    if (!_unknown && (_name.text.isNotEmpty || _days != 30 || _scopes.isNotEmpty || _source != 0 || _inbox)) {
+    if (_unknown) {
+      final yes = await FxDialog.confirm(context: context, title: '离开未确认的签发？',
+        content: '请保存请求 ID：$_issueRequestId。稍后核对列表，避免重复签发。',
+        cancelText: '继续核对', confirmText: '返回列表');
+      if (!mounted || yes != true) return;
+      _recoveryNote = '未确认的签发请求：$_issueRequestId。请核对列表后再签发。';
+    }
+    if (!_unknown && (_name.text.isNotEmpty || _days != 30 || _scopes.isNotEmpty || _source != 0 || _inbox || !_todayTasks || !_todayReview)) {
       final yes = await FxDialog.confirm(context: context, title: '放弃未保存的令牌？',
         content: '返回列表将丢弃本次输入。', cancelText: '继续编辑', confirmText: '放弃修改',
         destructive: true, draftDiscard: true);
@@ -266,6 +305,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
   Widget _list() {
     final rows = _rows;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_recoveryNote != null) Text(_recoveryNote!, style: SlowlightTypography.caption(context)),
       if (_busy && rows == null) const Padding(padding: EdgeInsets.all(SlowlightSpacing.xl),
         child: FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.habit, count: 2))),
       if (_error != null) ...[
@@ -282,6 +322,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
             trailing: Icon(_expanded.contains(row.id) ? LucideIcons.chevronDown : LucideIcons.chevronRight),
             onTap: () => setState(() { if (!_expanded.add(row.id)) _expanded.remove(row.id); })),
           if (_expanded.contains(row.id)) ...[
+            if (row.issueRequestId != null) SelectableText('签发请求：${row.issueRequestId}', style: SlowlightTypography.caption(context)),
             if (row.sourceId != null) Text('绑定来源 #${row.sourceId}', style: SlowlightTypography.caption(context)),
             Text(row.scopes.map(_scopeLabel).join('、'), style: SlowlightTypography.caption(context)),
             if (row.revokedAt == null)
@@ -316,8 +357,12 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
         FxButton(label: '重新读取来源', variant: FxButtonVariant.outline, size: FxButtonSize.sm,
           onPressed: enabled ? _loadSources : null),
       ],
-      Text(_source == 0 ? '默认读取今日任务、今日回顾。' : '仅允许访问绑定来源的记录接口。',
+      Text(_source == 0 ? '按需选择最小权限。' : '仅允许访问绑定来源的记录接口。',
         style: SlowlightTypography.caption(context)),
+      if (_source == 0) ...[
+        FxCheckbox(value: _todayTasks, enabled: enabled, label: '今日任务读取', onChanged: (v) => setState(() => _todayTasks = v)),
+        FxCheckbox(value: _todayReview, enabled: enabled, label: '今日回顾读取', onChanged: (v) => setState(() => _todayReview = v)),
+      ],
       if (_source == 0) FxCheckbox(value: _inbox, enabled: enabled, label: '收集箱新增',
         onChanged: (v) => setState(() => _inbox = v)),
       FxListTile(title: '业务权限（按需选择）', density: FxListTileDensity.compact,
@@ -339,6 +384,10 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
                         })),
                 ])),
       if (_error != null) _message(_error!),
+      if (_unknown) ...[
+        SelectableText('签发请求：$_issueRequestId', style: SlowlightTypography.caption(context)),
+        FxButton(label: '核对签发', variant: FxButtonVariant.outline, onPressed: _busy ? null : _reconcileIssue),
+      ],
     ]);
   }
 
@@ -366,10 +415,10 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
           if (_invalid) FxButton(label: '关闭', onPressed: _busy ? null : _pop)
           else if (_secret != null) FxButton(label: '完成', onPressed: _finishSecret)
           else if (_editing) ...[
-            FxButton(label: _unknown ? '返回核对' : '取消', variant: FxButtonVariant.outline,
+            FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
               onPressed: _busy ? null : _cancelEdit),
-            FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : '创建',
-              onPressed: _busy || _unknown ? null : _create),
+            FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建',
+              onPressed: _busy || (_unknown && !_retrySame) ? null : _create),
           ] else ...[
             FxButton(label: '关闭', variant: FxButtonVariant.outline, onPressed: _busy ? null : _close),
             FxButton(label: '创建令牌', onPressed: _busy || _unknown || _error != null || _rows == null ? null : _new),
