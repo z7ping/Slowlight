@@ -12,7 +12,7 @@ PT_LOAD = 1
 
 
 def elf_load_segments(data: bytes, name: str) -> list[tuple[int, int, int]]:
-    if len(data) < 52 or data[:4] != b"\\x7fELF":
+    if len(data) < 52 or data[:4] != b"\x7fELF":
         raise ValueError(f"{name}: invalid ELF shared library")
     elf_class, encoding = data[4], data[5]
     endian = "<" if encoding == 1 else ">" if encoding == 2 else None
@@ -94,7 +94,7 @@ def verify(apk_path: Path) -> int:
     if checked == 0:
         raise ValueError(f"{apk_path}: no native shared libraries found")
     if failures:
-        raise SystemExit("\\n".join(failures))
+        raise SystemExit("\n".join(failures))
     print(f"{apk_path}: {checked} native libraries pass 16 KiB ELF/ZIP alignment checks.")
     return checked
 
