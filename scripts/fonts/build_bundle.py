@@ -27,7 +27,7 @@ SOURCES = {
 
 
 def git_blob(data: bytes) -> str:
-    return hashlib.sha1(f"blob {len(data)}\\0".encode() + data).hexdigest()
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
 
 
 def sha256(path: Path) -> str:
@@ -136,9 +136,9 @@ def main() -> None:
         "NotoSansSC": save_native_static(sources["NotoSansSC"], native_dir / "NotoSansSC-400.ttf", 400),
     }
     header = (
-        "#pragma once\\n"
-        + f"constexpr wchar_t kInterFamily[] = L{json.dumps(native_families['Inter'])};\\n"
-        + f"constexpr wchar_t kNotoSansSCFamily[] = L{json.dumps(native_families['NotoSansSC'])};\\n"
+        "#pragma once\n"
+        + f"constexpr wchar_t kInterFamily[] = L{json.dumps(native_families['Inter'])};\n"
+        + f"constexpr wchar_t kNotoSansSCFamily[] = L{json.dumps(native_families['NotoSansSC'])};\n"
     )
     (native_dir / "native_font_families.h").write_text(header, encoding="utf-8")
 
@@ -146,7 +146,7 @@ def main() -> None:
         if path.is_file():
             rel = path.relative_to(OUT).as_posix()
             metadata["assets"][rel] = {"sha256": sha256(path), "size_bytes": path.stat().st_size}
-    (OUT / "manifest.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    (OUT / "manifest.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     total = sum(item["size_bytes"] for item in metadata["assets"].values())
     print(f"Generated {len(metadata['assets'])} assets; total={total:,} bytes.")
