@@ -27,7 +27,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -59,10 +59,16 @@ jobs:
           name: resolved-lock-${{ matrix.variant }}
           path: client/pubspec.lock
           if-no-files-found: error
-      - name: Prepare bundled UI fonts
+      - name: Verify bundled UI fonts
         id: fonts
         working-directory: .
-        run: python scripts/fonts/prepare.py
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "baseline" ]; then
+            python scripts/fonts/prepare.py
+          else
+            python scripts/fonts/verify.py
+          fi
       - name: Run static analysis
         shell: bash
         run: |
@@ -130,7 +136,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -152,9 +158,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare bundled UI fonts
+      - name: Verify bundled UI fonts
         working-directory: .
-        run: python scripts/fonts/prepare.py
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "baseline" ]; then
+            python scripts/fonts/prepare.py
+          else
+            python scripts/fonts/verify.py
+          fi
       - name: Resolve dependencies
         run: flutter pub get
       - name: Record lockfile change (probe only)
@@ -171,6 +183,13 @@ jobs:
           for f in build/app/outputs/flutter-apk/*.apk; do
             if [ -f "$f" ]; then stat -c '%n %s bytes' "$f"; fi
           done
+      - name: Upload Android APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks-${{ matrix.variant }}
+          path: client/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: warn
 
   web-build:
     name: Web release build (${{ matrix.variant }})
@@ -187,7 +206,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -204,15 +223,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare bundled UI fonts
+      - name: Verify bundled UI fonts
         working-directory: .
-        run: python scripts/fonts/prepare.py
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "baseline" ]; then
+            python scripts/fonts/prepare.py
+          else
+            python scripts/fonts/verify.py
+          fi
       - name: Resolve dependencies
         run: flutter pub get
       - name: Build web
         run: flutter build web --release
       - name: Record Web resource sizes
         run: python -c "from pathlib import Path; p=Path('build/web'); print('web total bytes:', sum(f.stat().st_size for f in p.rglob('*') if f.is_file()))"
+      - name: Upload Web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build-${{ matrix.variant }}
+          path: client/build/web
+          if-no-files-found: error
 
   build-and-package:
     name: Build and package Windows (${{ matrix.variant }})
@@ -226,7 +257,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -243,9 +274,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare bundled UI fonts
+      - name: Verify bundled UI fonts
         working-directory: .
-        run: python scripts/fonts/prepare.py
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = "baseline" ]; then
+            python scripts/fonts/prepare.py
+          else
+            python scripts/fonts/verify.py
+          fi
       - name: Resolve dependencies
         working-directory: client
         run: flutter pub get
