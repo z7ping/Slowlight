@@ -1042,11 +1042,16 @@ class TaskToolScreenState extends State<TaskToolScreen> {
 
   Widget _emptyState() => FxEmptyState(
     icon: LucideIcons.listTodo,
-    title: switch (_segment) {
+    title: _loadFailed || _listLoadFailed ? '任务读取未确认' : switch (_segment) {
+      0 => '今天暂时没有任务',
       2 => '还没有已完成任务',
       3 => '还没有已取消任务',
       _ => '这里暂时没有任务',
     },
+    subtitle: _loadFailed || _listLoadFailed || _segment > 1
+        ? ''
+        : _all.isEmpty ? '可使用新建任务入口开始记录。'
+        : _segment == 0 ? '可切换全部任务查看其他安排。' : '',
   );
 
   Widget _desktopEmptyDetail() {

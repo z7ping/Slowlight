@@ -402,7 +402,8 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                     child: items.isEmpty
                         ? Center(
                             child: Text(
-                              '暂无任务',
+                              '暂无任务\n选中后点 ＋',
+                              textAlign: TextAlign.center,
                               style: SlowlightTypography.caption(context)
                                   .copyWith(color: colors.onSurfaceVariant),
                             ),
@@ -512,7 +513,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
             Expanded(
               child: Center(
                 child: Text(
-                  '这里暂时没有任务',
+                  '这里暂时没有任务\n点右上角 ＋ 添加本象限任务',
                   textAlign: TextAlign.center,
                   style: SlowlightTypography.caption(context)
                       .copyWith(color: theme.colorScheme.onSurfaceVariant),
