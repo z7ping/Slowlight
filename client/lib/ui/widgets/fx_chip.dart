@@ -58,8 +58,13 @@ class FxChip extends StatelessWidget {
         ),
         if (onDeleted != null) ...[
           const SizedBox(width: SlowlightSpacing.xs),
-          FxGestureDetector(
+          Semantics(
+            button: true,
+            label: '移除$label',
+            child: FxInkWell(
             onTap: onDeleted,
+            borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+            focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: .16),
             child: SizedBox(
               width: deleteTargetSize,
               height: deleteTargetSize,
@@ -70,6 +75,7 @@ class FxChip extends StatelessWidget {
                   color: color,
                 ),
               ),
+            ),
             ),
           ),
         ],
@@ -149,7 +155,12 @@ class FxChip extends StatelessWidget {
           child: badge,
         );
       }
-      badge = FxGestureDetector(onTap: onTap, child: badge);
+      badge = FxInkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(borderRadius ?? SlowlightRadius.pill),
+        focusColor: scheme.primary.withValues(alpha: .12),
+        child: badge,
+      );
     }
     return badge;
   }
@@ -180,7 +191,10 @@ class FxChoiceChip extends StatelessWidget {
     final scheme = theme.colorScheme;
     final selectedColor = selectionColor ?? activePalette.accent;
     final selectedAlpha = theme.brightness == Brightness.dark ? .22 : .13;
-    return FxChip(
+    return Semantics(
+      selected: selected,
+      button: onTap != null,
+      child: FxChip(
       label: label,
       icon: icon,
       variant: FxChipVariant.outline,
@@ -191,6 +205,7 @@ class FxChoiceChip extends StatelessWidget {
       borderColor: selected ? selectedColor : scheme.outline,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       onTap: onTap,
+      ),
     );
   }
 }

@@ -846,6 +846,14 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     await _loadTodayStats();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) && _ripple.isAnimating) {
+      _ripple.value = 1;
+    }
+  }
+
   void _showCompletion(String message) {
     setState(() => _completionMessage = message);
     if (MediaQuery.disableAnimationsOf(context)) {

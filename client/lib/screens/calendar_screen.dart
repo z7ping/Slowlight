@@ -791,7 +791,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (panelContext != null) {
         Scrollable.ensureVisible(
           panelContext,
-          duration: const Duration(milliseconds: 220),
+          duration: MediaQuery.disableAnimationsOf(panelContext)
+              ? Duration.zero : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: .12,
         );
