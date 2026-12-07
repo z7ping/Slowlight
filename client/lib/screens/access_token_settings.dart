@@ -48,6 +48,10 @@ const accessTokenGroups = <String, (String, List<String>)>{
   'analytics': ('统计', ['read']),
   'outputs': ('成果', ['read']),
   'summaries': ('总结', ['read']),
+  'tag-impact': ('标签删除影响', ['read']),
+  'undo-receipts': ('删除回执核对', ['read']),
+  'rest-facts': ('休息历史', ['read']),
+  'record-config': ('成果与总结配置', ['read']),
 };
 const _operations = {'read':'读','write':'写','delete':'删'};
 const _sourceScopes = {'mcp:outputs:read','mcp:summaries:read','mcp:tag-links:write',

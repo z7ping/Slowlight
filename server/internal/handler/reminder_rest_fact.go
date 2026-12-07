@@ -112,6 +112,11 @@ func (h *ReminderHandler) ListRestFacts(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	account := c.GetUint("userID")
 	requested, err := strconv.ParseUint(c.Query("account_id"), 10, 64)
+	// Agents need not discover an account ID: the authenticated owner is authoritative.
+	// Keep explicit assertions mandatory for existing device-session callers.
+	if c.GetBool(integrationContextKey) && !c.Request.URL.Query().Has("account_id") {
+		requested, err = uint64(account), nil
+	}
 	if err != nil || requested == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "invalid_rest_account"})
 		return

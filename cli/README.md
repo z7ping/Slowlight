@@ -109,14 +109,14 @@ Remove-Item Env:SLOWLIGHT_SESSION_TOKEN
 
 ## MCP 业务工具与授权
 
-MCP 工具与 CLI 共用 `src/routes.ts` 和 HTTP 客户端。当前登记 78 个工具（原有 3 个 + 75 个业务工具），覆盖任务/子任务、清单、标签/关联、习惯/打卡、专注、休息、观察/反思、回顾、统计与收集箱。其余路由（健康/版本、账号认证、令牌管理、同步/迁移、第三方集成/配置及撤销回执查询）只保留 CLI；不向 MCP 暴露任意 HTTP 请求入口。
+MCP 工具与 CLI 共用 `src/routes.ts` 和 HTTP 客户端。当前登记 92 个工具（原有 3 个 + 89 个业务工具），覆盖任务/子任务、清单、标签/关联、习惯/打卡、专注、休息、观察/反思、回顾、统计与收集箱。其余路由（健康/版本、账号认证、令牌管理、同步/迁移、第三方集成/配置及设备事实上传）只保留账户会话 CLI；不向 MCP 暴露任意 HTTP 请求入口。
 
 ```powershell
 & $cli tokens scopes
 & $cli tokens create 'Codex 业务' --scope mcp:tasks:read --scope mcp:habits:read --scope mcp:habits:write --json
 ```
 
-新权限为 `mcp:<资源>:read|write|delete`，按工具所需的实际权限逐项授权，共 27 种新增权限。旧令牌权限不变：默认仍只有今日任务/回顾读取；收集箱新增需 `--inbox-write`。升级服务端和 CLI 后重新签发并替换令牌，旧令牌不会自动获得新增权限。不要使用账号 JWT 启动 MCP。工具目录可见不等于拥有权限，服务器逐次校验账号归属、令牌、到期、撤销和 scope，未授权返回 403。
+新权限为 `mcp:<资源>:read|write|delete`，按工具所需的实际权限逐项授权，共 34 种额外业务权限。旧令牌权限不变：默认仍只有今日任务/回顾读取；收集箱新增需 `--inbox-write`。升级服务端和 CLI 后重新签发并替换令牌，旧令牌不会自动获得新增权限。不要使用账号 JWT 启动 MCP。工具目录可见不等于拥有权限，服务器逐次校验账号归属、令牌、到期、撤销和 scope，未授权返回 403。
 
 每个工具带路径参数、查询/请求体 Schema、权限与读写标记；例如 `tasks_list`、`tasks_get`、`tasks_create`、`habits_post_checkin`、`reflections_create`。新增工具的结构化输出为 `{status, body}`，每个工具有独立业务响应契约，保留额外合法字段。写入回执不符返回 `write_unconfirmed`；仅转发白名单内的业务错误信息，避免泄漏底层数据库或凭据。原有三个工具返回结构不变。写操作需要 `confirm: true` 表达明确执行意图（不是独立的人机授权证明），删除和不可逆操作应先向用户核对影响；未知结果先读回核对，不自动重试。习惯打卡必须提供稳定 `client_key`（16–64 字节，不含首尾空白），反思提交提供稳定请求标识；同一记录重试沿用原参数与标识。专注开始必须启用 `require_inactive`，变更须携带真实会话 ID/revision；任务完成必须走专用条件更新接口，普通创建和更新不得携带完成状态。上述约束同时由服务端集成授权层强制校验。观察标签删除必须核对四类关联数量并拥有受影响资源的写权限、标签关联写权限及普通标签删除权限；撤销需普通标签写权限及相同关联权限。权限不能跨模块推导；写权限不含删除权限。清单级联删除还需要任务删除权限及已核对的 expected_tasks；撤销清单删除还需要任务写权限。
 
@@ -149,14 +149,18 @@ env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 
 ## 成果与总结接入
 
-服务端已注册 27 条记录、配置及同步回执路由，CLI 默认提供对应命令与 6 个受控 MCP 工具。需要更新至支持这些接口的服务端版本；旧服务器不支持时不要将 404 解释为成功或空数据。
+服务端已注册 27 条记录、配置及同步回执路由，CLI 默认提供对应命令与 8 个受控 MCP 工具。需要更新至支持这些接口的服务端版本；旧服务器不支持时不要将 404 解释为成功或空数据。
 
-- `api list --json`列出新增命令；配置与普通写操作使用账户会话，记录来源接入可使用绑定来源的 `SLOWLIGHT_TOKEN`，普通读取按明确 scope。
+- `api list --json`列出新增命令；配置修改与普通写操作使用账户会话，记录来源接入可使用绑定来源的 `SLOWLIGHT_TOKEN`，普通读取按明确 scope。
 - 账户会话可用 `tokens create <名称> --record-source <来源ID> --scope mcp:records:ingest --json` 签发来源绑定令牌。它不继承账号默认权限，不可管理任务、习惯或其他来源。初始补充另需相应授权。签发时指定真实来源 ID；不自动创建来源。不可把明文令牌输出到公开日志。
 - `records import <来源ID> <文件> --confirm`（文件为 `-` 可读 stdin）读取 UTF-8 JSON 对象 `{"items":[...]}`，最多 100 项、4 MiB。每项包含稳定 external_id、kind、type_id 与该 kind 的源字段；更改已有内容需要 expected_source_revision。来源由命令指定，文件不得包含 source_id/user_id。逐项回执核对索引、来源、kind、外部 ID、版本及计数；部分失败/未知/未执行返回非零退出码并保留结构化回执。不自动分批或重试；大文件由调用方明确拆分。结果未知先以 `api record-sources get-records <来源ID> --query-file <文件>`（查询文件含 external_id）核对。
-- MCP 新增 outputs_list/get、summaries_list/get、record_sources_get_records/put_records；来源写入需要 confirm:true，未知结果先核对。批量导入、普通写入、配置及令牌管理不暴露为 MCP 工具。工具可见不代表有授权。
+- MCP 新增 outputs_list/get、summaries_list/get、record_sources_get_records/put_records；来源写入需要 confirm:true，未知结果先核对。批量导入、普通写入、配置修改及令牌管理不暴露为 MCP 工具；类型与来源列表可单独授予读取权限。工具可见不代表有授权。
 - 本地 Flutter 文件导入由 LocalRecordImportService 解析已选文件字节、准备不可变计划并显式确认后写入本机 SQLite；CLI/MCP 仍为云端客户端，不直接操作本地数据库。文件选择 UI 留待页面融合阶段。
 
 Flutter 页面入口仍由后续 P3 接入；API/CLI/MCP 代码已注册，实际部署与运行验收由用户执行。
 
 签发最小权限：`tokens create Agent --no-default-reads --scope tasks:read` 仅授予今日任务读取。未显式关闭默认读取的旧调用仍兼容。新版 CLI 自动生成签发请求 UUID；未知结果先 `tokens list --json` 核对 `issue_request_id`，重试必须复用 `--request-id`。同一账号同一请求最多创建一个令牌，已签发返回 409，不重新显示明文；需要新凭据时撤销已找到的令牌再创建。服务端须先升级。
+
+### 扩展只读授权（最小权限）
+
+新增 5 个读取接口，使用独立 scope；历史令牌不自动获得权限：`mcp:tag-impact:read`（普通标签六类删除影响）、`mcp:undo-receipts:read`（已知撤销凭据核对）、`mcp:rest-facts:read`（休息历史）、`mcp:record-config:read`（成果/总结类型与来源列表）。休息历史集成调用可省略 account_id，若提供则必须匹配；设备会话仍必须提供账号断言。普通标签完整删除撤销、设备事实上传、习惯历史迁移、成果/总结本地编辑及配置修改仍为账户会话。Agent 写入成果/总结应继续使用来源绑定能力，不绕过来源身份、版本和补充字段边界。

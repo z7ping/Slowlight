@@ -120,15 +120,15 @@ func (h *RecordSourceHandler) saveSource(edit bool)gin.HandlerFunc{
 	}
 }
 
-// Opt-in integration scopes only permit ordinary reads. Every configuration
-// and manual/local mutation remains a user session operation.
+// Opt-in integration scopes permit record and configuration reads only.
+// Configuration and manual/local mutations remain user-session operations.
 func RegisterRecordCRUDRoutes(r *gin.Engine,tokens *IntegrationTokenHandler,h *RecordSourceHandler){
 	auth:=AuthMiddleware()
 	RegisterRecordIntentRoutes(r,h)
-	r.GET("/api/record-types",auth,recordConfigAccount,h.types)
+	r.GET("/api/record-types",tokens.Authorize("mcp:record-config:read"),recordConfigAccount,h.types)
 	r.POST("/api/record-types",auth,recordConfigAccount,h.saveType(false))
 	r.PUT("/api/record-types/:id",auth,recordConfigAccount,h.saveType(true))
-	r.GET("/api/record-sources",auth,recordConfigAccount,h.sources)
+	r.GET("/api/record-sources",tokens.Authorize("mcp:record-config:read"),recordConfigAccount,h.sources)
 	r.POST("/api/record-sources",auth,recordConfigAccount,h.saveSource(false))
 	r.PUT("/api/record-sources/:id",auth,recordConfigAccount,h.saveSource(true))
 	r.GET("/api/outputs",tokens.Authorize("mcp:outputs:read"),h.listRecords(model.RecordKindOutput))
