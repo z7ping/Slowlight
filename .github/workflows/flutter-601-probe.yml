@@ -27,7 +27,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -64,15 +64,31 @@ jobs:
         working-directory: .
         run: python scripts/fonts/prepare.py
       - name: Run static analysis
-        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+        shell: bash
+        run: |
+          mkdir -p build/upgrade-diagnostics
+          set +e
+          flutter analyze --no-fatal-warnings --no-fatal-infos > build/upgrade-diagnostics/analyze.log 2>&1
+          status=$?
+          cat build/upgrade-diagnostics/analyze.log
+          printf '%s\n' "$status" > build/upgrade-diagnostics/analyze.exit
+          exit "$status"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: 设计一致性契约
-        if: steps.fonts.outcome == 'success' && !cancelled()
+        if: always() && steps.fonts.outcome == 'success'
+        shell: bash
         run: |
-          python -m unittest discover -s ../scripts/design -p 'test_*.py'
-          python ../scripts/design/check.py --report build/design-check/report.json
+          mkdir -p build/upgrade-diagnostics
+          set +e
+          python -m unittest discover -s ../scripts/design -p 'test_*.py' > build/upgrade-diagnostics/design.log 2>&1
+          status=$?
+          python ../scripts/design/check.py --report build/design-check/report.json >> build/upgrade-diagnostics/design.log 2>&1
+          check_status=$?
+          cat build/upgrade-diagnostics/design.log
+          printf 'unittest=%s check=%s\n' "$status" "$check_status" > build/upgrade-diagnostics/design.exit
+          if [ "$status" -ne 0 ] || [ "$check_status" -ne 0 ]; then exit 1; fi
       - name: 保留设计契约检查结果
         if: always()
         uses: actions/upload-artifact@v4
@@ -81,8 +97,23 @@ jobs:
           path: client/build/design-check/report.*
           if-no-files-found: warn
       - name: Run tests
-        if: steps.fonts.outcome == 'success' && !cancelled()
-        run: flutter test
+        if: always() && steps.fonts.outcome == 'success'
+        shell: bash
+        run: |
+          mkdir -p build/upgrade-diagnostics
+          set +e
+          flutter test > build/upgrade-diagnostics/flutter-test.log 2>&1
+          status=$?
+          cat build/upgrade-diagnostics/flutter-test.log
+          printf '%s\n' "$status" > build/upgrade-diagnostics/flutter-test.exit
+          exit "$status"
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-601-diagnostics-${{ matrix.variant }}
+          path: client/build/upgrade-diagnostics/*
+          if-no-files-found: warn
 
   android-build:
     name: Android debug build (${{ matrix.variant }})
@@ -99,7 +130,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -156,7 +187,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -195,7 +226,7 @@ jobs:
             ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
