@@ -70,6 +70,7 @@ class HabitEditorDialog extends StatefulWidget {
   final Future<void> Function(HabitEditorValue)? onSubmit;
   final HabitEditorValue? initialValue;
   final ValueChanged<HabitEditorValue>? onUnconfirmed;
+  final VoidCallback? onReceiptReviewed;
   final Future<String?> Function()? loadEarliestLogDate;
 
   const HabitEditorDialog(
@@ -78,6 +79,7 @@ class HabitEditorDialog extends StatefulWidget {
       this.onSubmit,
       this.initialValue,
       this.onUnconfirmed,
+      this.onReceiptReviewed,
       this.loadEarliestLogDate});
 
   static Future<HabitEditorValue?> show(BuildContext context,
@@ -85,6 +87,7 @@ class HabitEditorDialog extends StatefulWidget {
       Future<void> Function(HabitEditorValue)? onSubmit,
       HabitEditorValue? initialValue,
       ValueChanged<HabitEditorValue>? onUnconfirmed,
+      VoidCallback? onReceiptReviewed,
       Future<String?> Function()? loadEarliestLogDate}) {
     final editorKey = GlobalKey<_HabitEditorDialogState>();
     Widget editor(BuildContext _) => HabitEditorDialog(
@@ -93,6 +96,7 @@ class HabitEditorDialog extends StatefulWidget {
           onSubmit: onSubmit,
           initialValue: initialValue,
           onUnconfirmed: onUnconfirmed,
+          onReceiptReviewed: onReceiptReviewed,
           loadEarliestLogDate: loadEarliestLogDate,
         );
     final platform = Theme.of(context).platform;
@@ -174,6 +178,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
   // Switching to a mode that cannot schedule reminders must not erase the
   // previous mode's unsubmitted reminder choice.
   final Map<String, String> _modeReminderModes = {};
+  final Map<String, String> _modeReminderTimes = {};
   late String _mode;
   late String _unit;
   late String _hourMode;
@@ -310,13 +315,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     _generateTask = habit?.generateTask ?? false;
     _showCheckinDialog = habit?.showCheckinDialog ?? false;
 
-    final reminderAt = habit?.reminderAt ?? const <String, dynamic>{};
-    final hour = reminderAt['hour'] as int?;
-    final minute = reminderAt['minute'] as int?;
+    final reminderAt = draft?.reminderAt ?? habit?.reminderAt ?? const <String, dynamic>{};
+    final hour = reminderAt['hour'];
+    final minute = reminderAt['minute'];
     final enabled = reminderAt['enabled'];
     if (enabled != false &&
-        hour != null &&
-        minute != null &&
+        hour is int &&
+        minute is int &&
         hour >= 0 &&
         hour <= 23 &&
         minute >= 0 &&
@@ -344,12 +349,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       _specificTime = _parseTime(draft.specificTime);
       _generateTask = draft.generateTask;
       _showCheckinDialog = draft.showCheckinDialog;
-      _reminder = draft.reminderAt['enabled'] == true
-          ? TimeOfDay(
-              hour: draft.reminderAt['hour'] as int,
-              minute: draft.reminderAt['minute'] as int)
-          : null;
-      _resultUnknown = true;
+       _resultUnknown = true;
       _validationError = '已恢复上次未确认的草稿。请核对列表；确认未保存后再允许重新保存。';
     }
     // A persisted V3 rule is authoritative, including when its legacy
@@ -358,11 +358,17 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     final hasRule = (draft?.scheduleRule ?? habit?.scheduleRule ?? const {}).isNotEmpty;
     if (hasRule) {
       _reminder = _parseTime(rule.reminderTime);
-    } else if (_reminder != null) {
-      _reminderMode = 'daily';
-      _reminderTimeFallback = _formatTime(_reminder!);
+    } else {
+      if (_specificTime != null) {
+        _anchorTimeFallback = _formatTime(_specificTime!);
+      }
+      if (_reminder != null) {
+        _reminderMode = 'daily';
+        _reminderTimeFallback = _formatTime(_reminder!);
+      }
     }
     _modeReminderModes[_mode] = _reminderMode;
+    _modeReminderTimes[_mode] = _reminderTimeFallback;
     // An empty stored rule uses the legacy frequency. Defaults in the editor
     // are a starting point for a new rule, rather than a pending migration.
     if (habit?.scheduleRule.isEmpty == true &&
@@ -485,6 +491,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     _modeUnits,
     _modeEvery,
     _modeReminderModes,
+    _modeReminderTimes,
     _hourMode,
     _reminderMode,
     _anchorTimeFallback,
@@ -546,26 +553,48 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     });
   }
 
+  void _rememberMode() {
+    _modeUnits[_mode] = _unit;
+    _modeEvery[_mode] = _every.text;
+    _modeReminderModes[_mode] = _reminderMode;
+    _modeReminderTimes[_mode] = _reminderTimeFallback;
+  }
+
+  void _restoreModeReminder() {
+    _reminderMode = _modeReminderModes[_mode] ?? _reminderMode;
+    if (_mode == 'goal' && _reminderMode == 'schedule') {
+      _reminderMode = 'daily';
+    }
+    _reminderTimeFallback = _modeReminderTimes[_mode] ?? _reminderTimeFallback;
+    _reminder = _parseTime(_reminderTimeFallback);
+    _modeReminderModes[_mode] = _reminderMode;
+    _modeReminderTimes[_mode] = _reminderTimeFallback;
+  }
+
+  void _markReceiptReviewed() {
+    // The user has explicitly confirmed that replay is safe. An old saved
+    // recovery draft must not reappear after a subsequent cancellation.
+    widget.onReceiptReviewed?.call();
+    setState(() {
+      _resultUnknown = false;
+      _validationError = null;
+    });
+  }
+
   void _applyTemplate(Map<String, String> template) {
     setState(() {
       _name.text = template['name'] ?? '';
       _icon = template['icon'] ?? '✅';
       _color = template['color'] ?? '#52c41a';
       _frequency = 'daily';
-      _modeUnits[_mode] = _unit;
-      _modeEvery[_mode] = _every.text;
-      _modeReminderModes[_mode] = _reminderMode;
+      _rememberMode();
       _mode = template['mode'] ?? 'interval';
       _unit = template['unit'] ?? 'day';
       _every.text = template['every'] ?? '1';
       _targetCount.text = template['target'] ?? '3';
       _modeUnits[_mode] = _unit;
       _modeEvery[_mode] = _every.text;
-      _reminderMode = _modeReminderModes[_mode] ?? _reminderMode;
-      if (_mode == 'goal' && _reminderMode == 'schedule') {
-        _reminderMode = 'daily';
-      }
-      _modeReminderModes[_mode] = _reminderMode;
+      _restoreModeReminder();
       if (_mode == 'specific') _weekdays = [1, 3, 5];
       _recordType = template['record_type'] ?? 'check';
       _recordTimeLabel.text = template['record_time_label'] ?? '';
@@ -596,7 +625,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     kind: _mode, unit: _unit,
     every: _dailyGoal ? 1 : int.tryParse(_every.text.trim()) ?? 0,
     anchorDate: _anchorDate.text.trim(),
-    anchorTime: _specificTime == null ? _anchorTimeFallback : _formatTime(_specificTime!),
+    anchorTime: _anchorTimeFallback,
     hourMode: _hourMode,
     windowStart: _formatTime(_windowStart),
     windowEnd: _formatTime(_windowEnd),
@@ -1087,10 +1116,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                               label: '已核对，允许重新保存',
                               expanded: true,
                               variant: FxButtonVariant.outline,
-                              onPressed: () => setState(() {
-                                _resultUnknown = false;
-                                _validationError = null;
-                              }),
+                              onPressed: _markReceiptReviewed,
                             ),
                             const SizedBox(height: SlowlightSpacing.md),
                           ],
@@ -1119,10 +1145,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                             FxButton(
                               label: '已核对，允许重新保存',
                               variant: FxButtonVariant.outline,
-                              onPressed: () => setState(() {
-                                _resultUnknown = false;
-                                _validationError = null;
-                              }),
+                              onPressed: _markReceiptReviewed,
                             ),
                           FxButton(
                             label: _submitting
@@ -1236,17 +1259,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             labels: const ['固定间隔', '指定日期', '周期目标'],
             selectedIndex: const ['interval', 'specific', 'goal'].indexOf(_mode),
             onChanged: (v) => setState(() {
-              _modeUnits[_mode] = _unit;
-              _modeEvery[_mode] = _every.text;
-              _modeReminderModes[_mode] = _reminderMode;
-              _mode = const ['interval', 'specific', 'goal'][v];
+              final next = const ['interval', 'specific', 'goal'][v];
+              if (next == _mode) return;
+              _rememberMode();
+              _mode = next;
               _unit = _modeUnits[_mode] ?? 'week';
               _every.text = _modeEvery[_mode] ?? '1';
-              _reminderMode = _modeReminderModes[_mode] ?? _reminderMode;
-              if (_mode == 'goal' && _reminderMode == 'schedule') {
-                _reminderMode = 'daily';
-              }
-              _modeReminderModes[_mode] = _reminderMode;
+              _restoreModeReminder();
             }),
             backgroundColor: fxSubtleSurface(context),
             selectedColor: fxSurface(context),
@@ -1427,7 +1446,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
           title: '起算／执行时间',
           // Reflect effective V3 schedule time without overwriting an empty
           // legacy specific_time field during an unrelated edit.
-          value: _specificTime ?? _parseTime(_anchorTimeFallback),
+          value: _parseTime(_anchorTimeFallback),
           onChanged: (v) => setState(() {
             _specificTime = v;
             _anchorTimeFallback = v == null ? '08:00' : _formatTime(v);
