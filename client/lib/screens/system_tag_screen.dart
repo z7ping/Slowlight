@@ -360,10 +360,21 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
               unawaited(_confirmDelete(tag));
             }
           },
-          itemBuilder: (_) => [
-            const FxMenuItem(value: 0, child: Text('编辑标签')),
+          itemBuilder: (menuContext) => [
+            const FxMenuItem(
+              value: 0,
+              icon: LucideIcons.pencil,
+              child: Text('编辑标签'),
+            ),
             if (!tag.isDefault)
-              const FxMenuItem(value: 1, child: Text('删除标签')),
+              FxMenuItem(
+                value: 1,
+                icon: LucideIcons.trash2,
+                textStyle: TextStyle(
+                  color: Theme.of(menuContext).colorScheme.error,
+                ),
+                child: const Text('删除标签'),
+              ),
           ],
           child: const SizedBox(
             width: 44, height: 44,
@@ -732,6 +743,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
         title: '删除标签并解除关联？',
         content: '删除「${tag.name}」？$detail',
         confirmText: '删除标签',
+        confirmIcon: LucideIcons.trash2,
         cancelText: '保留标签',
         destructive: true,
         barrierDismissible: false,
