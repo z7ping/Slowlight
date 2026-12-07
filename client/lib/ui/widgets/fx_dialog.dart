@@ -9,7 +9,6 @@ import 'fx_button.dart';
 import 'fx_card.dart';
 import 'fx_icon_button.dart';
 
-/// FxDialog — 统一弹窗入口。
 enum FxDialogVariant {
   confirm(SlowlightDialogWidth.confirm),
   quick(SlowlightDialogWidth.quick),
@@ -19,6 +18,7 @@ enum FxDialogVariant {
   final double width;
 }
 
+/// FxDialog — 统一弹窗入口。
 class FxDialog {
   static const Color barrierColor = SlowlightSemanticColor.dialogBarrier;
 
@@ -85,6 +85,7 @@ class FxDialog {
   static TextStyle _descriptionStyle(BuildContext context) =>
       SlowlightTypography.secondary(context).copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
+      fontWeight: FontWeight.w400,
       );
 
   static Future<T?> show<T>({
