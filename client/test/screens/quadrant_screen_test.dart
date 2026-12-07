@@ -225,7 +225,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(writes, 1);
     expect(find.text('整理本周的阅读笔记'), findsNothing);
-    expect(find.text('暂无任务'), findsNWidgets(4));
+    expect(find.text('暂无任务\n选中后点 ＋'), findsNWidgets(4));
     expect(find.byKey(const ValueKey('quadrant-add')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -379,7 +379,7 @@ void main() {
     expect(find.byKey(const ValueKey('quadrant-add')), findsOneWidget);
     expect(find.byKey(const ValueKey('quadrant-add-urgent_important')), findsNothing);
     expect(find.byKey(const ValueKey('quadrant-add-important')), findsNothing);
-    expect(find.text('暂无任务'), findsNWidgets(4));
+    expect(find.text('暂无任务\n选中后点 ＋'), findsNWidgets(4));
     expect(find.text('任务分布'), findsNothing);
     expect(find.text('按优先级安排'), findsNothing);
     expect(find.text('点击象限选中 · 长按任务移动'), findsNothing);

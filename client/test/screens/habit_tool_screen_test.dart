@@ -836,6 +836,7 @@ void main() {
     expect(find.text('0 个习惯 · 今日 0 个有记录'), findsOneWidget);
     expect(find.text('添加习惯'), findsOneWidget);
     expect(find.text('创建第一个习惯'), findsOneWidget);
+    expect(find.text('还没有创建习惯'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
@@ -1190,7 +1191,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('习惯加载失败'), findsOneWidget);
     expect(find.text('重新加载'), findsOneWidget);
-    expect(find.text('还没有习惯记录'), findsNothing);
+    expect(find.text('还没有创建习惯'), findsNothing);
     await disposeFxTestHost(tester);
   });
 
