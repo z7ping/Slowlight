@@ -72,6 +72,7 @@ Future<void> _pumpHost(WidgetTester tester,Widget workspace,{
 void main(){
   testWidgets('wrong overview period and timeline selection cannot publish facts', (tester) async {
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,
       loadOverview:(w)async=>_overview(await _window(ReviewPeriod.week),99),
       openTimeline:(w,{String? kind,int? tagId})async=>
@@ -97,6 +98,7 @@ void main(){
     final pending=Completer<ReviewOverview>();
     ReviewWindow? oldWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w){
@@ -131,6 +133,7 @@ void main(){
     (tester) async{
     var calls=0;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async=>_overview(w,0),
@@ -161,6 +164,7 @@ void main(){
     (tester) async{
     String? opened;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(tool)=>opened=tool,resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async=>ReviewOverview(w,null,ReviewExtendedFacts.unavailable),
@@ -184,6 +188,7 @@ void main(){
     (tester) async{
     final calls=<ReviewWindow>[];
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w)async{
@@ -221,6 +226,7 @@ void main(){
     final prior=Completer<ReviewOverview>();
     ReviewWindow? priorWindow;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
       loadOverview:(w){
@@ -267,6 +273,7 @@ void main(){
     var writes=0;
     ReflectionEntry? persisted;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),
       loadOverview:(w)async=>_overview(w,0),
@@ -319,6 +326,7 @@ void main(){
     final late=Completer<ReviewTrend>();
     ReviewWindow? old;
     await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
       onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
       loadTags:(_)async=>const <Tag>[],loadResponse:(_)async=>null,
       loadOverview:(w)async=>_overview(w,0),
@@ -341,6 +349,41 @@ void main(){
     late.complete(_trend(old!,99));
     await tester.pumpAndSettle();
     expect(find.descendant(of:panel,matching:find.text('99')),findsNothing);
+    expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('main daily workspace shows persisted reply and never duplicates a known question', (tester) async {
+    ReflectionEntry? saved;
+    var writes=0;
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
+      loadOverview:(w)async=>_overview(w,2),
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+      loadTodayQuestions:()async=>{'questions':[{'id':'q1','content':'今天想记住什么？','day':'2026-12-05'}]},
+      loadQuestionResponse:(id,{expectedDay})async=>saved,
+      saveQuestionResponse:(id,day,prompt,content)async{
+        writes++;
+        return saved=ReflectionEntry(id:81,entryType:'reflection',questionId:id,content:content,
+          createdAt:DateTime(2026,12,5),context:{'question_day':day,'question_prompt':prompt});
+      },
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    expect(find.text('今天想记住什么？'),findsOneWidget);
+    final draft=find.byKey(const ValueKey(('review.daily.draft','q1')));
+    await tester.enterText(draft,'保留的回应');
+    final save=find.byKey(const ValueKey(('review.daily.save','q1')));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(writes,1);
+    expect(find.text('保留的回应'),findsOneWidget);
+    expect(save,findsNothing);
+    await tester.tap(find.byKey(const ValueKey('review.period.refresh')));
+    await tester.pumpAndSettle();
+    expect(find.text('保留的回应'),findsOneWidget);
+    expect(save,findsNothing);
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });
