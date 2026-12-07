@@ -209,6 +209,55 @@ func (s MigrationSnapshot) Summary() map[string]int {
 	return counts
 }
 
+// validateMigrationCore rejects incomplete source graphs before either preview
+// or execute. Receipt recovery continues to use the original snapshot fingerprint.
+var errMigrationIncomplete = errors.New("迁移快照包含无效记录或未解析关联，未提交任何数据")
+
+func migrationIdentitySet[T any](rows []T, id func(T) uint) (map[uint]bool, error) {
+  result := make(map[uint]bool, len(rows))
+  for _, row := range rows {
+    key := id(row)
+    if key == 0 || result[key] { return nil, errMigrationIncomplete }
+    result[key] = true
+  }
+  return result, nil
+}
+
+func (s MigrationSnapshot) validateCore() error {
+  lists,err:=migrationIdentitySet(s.Lists,func(r MigrationList)uint{return r.LocalID});if err!=nil{return err}
+  tags,err:=migrationIdentitySet(s.Tags,func(r MigrationTag)uint{return r.LocalID});if err!=nil{return err}
+  system,err:=migrationIdentitySet(s.SystemTags,func(r MigrationTag)uint{return r.LocalID});if err!=nil{return err}
+  habits,err:=migrationIdentitySet(s.Habits,func(r MigrationHabit)uint{return r.LocalID});if err!=nil{return err}
+  tasks,err:=migrationIdentitySet(s.Tasks,func(r MigrationTask)uint{return r.LocalID});if err!=nil{return err}
+  if _,err:=migrationIdentitySet(s.Subtasks,func(r MigrationSubtask)uint{return r.LocalID});err!=nil{return err}
+  if _,err:=migrationIdentitySet(s.HabitLogs,func(r MigrationLog)uint{return r.LocalID});err!=nil{return err}
+  if _,err:=migrationIdentitySet(s.Sessions,func(r MigrationSession)uint{return r.LocalID});err!=nil{return err}
+  ref:=func(ids map[uint]bool,id *uint)bool{return id==nil||ids[*id]}
+  named:=func(name string)bool{return strings.TrimSpace(name)!=""}
+  instant:=func(raw string)bool{if raw==""{return true};_,e:=time.Parse(time.RFC3339Nano,raw);return e==nil}
+  for _,r:=range s.Lists{if !named(r.Name){return errMigrationIncomplete}}
+  for _,r:=range s.Tags{if !named(r.Name){return errMigrationIncomplete}}
+  for _,r:=range s.SystemTags{if !named(r.Name){return errMigrationIncomplete}}
+  for _,r:=range s.Habits{if !named(r.Name)||!ref(system,r.SystemTagID){return errMigrationIncomplete}}
+  for _,r:=range s.Tasks{
+    if !named(r.Title)||!lists[r.ListID]||!ref(system,r.SystemTagID)||!instant(r.CompletedAt)||
+      (r.DueDate!=""&&migrationFlexibleTime(r.DueDate)==nil)||(r.ReminderAt!=""&&migrationFlexibleTime(r.ReminderAt)==nil)||
+      (r.RelatedQuestID!=nil&&(s.TaskHierarchy==nil||!ref(tasks,r.RelatedQuestID))){return errMigrationIncomplete}
+    for _,id:=range r.TagIDs{if !tags[id]{return errMigrationIncomplete}}
+  }
+  for _,r:=range s.Subtasks{if !named(r.Title)||!tasks[r.TaskID]{return errMigrationIncomplete}}
+  for _,r:=range s.HabitLogs{
+    d,e:=time.Parse("2006-01-02",r.Date)
+    if e!=nil||d.Format("2006-01-02")!=r.Date||!habits[r.HabitID]||!ref(tasks,r.TaskID){return errMigrationIncomplete}
+  }
+  for _,r:=range s.Sessions{
+    start,e:=time.Parse(time.RFC3339Nano,r.StartedAt)
+    if e!=nil||!named(r.SessionType)||!ref(tasks,r.TaskID)||!ref(system,r.SystemTagID){return errMigrationIncomplete}
+    if r.EndedAt!=""{end,e:=time.Parse(time.RFC3339Nano,r.EndedAt);if e!=nil||end.Before(start){return errMigrationIncomplete}}
+  }
+  return nil
+}
+
 // migrationPreviewVersion binds a snapshot and the observed target conflicts.
 // Recompute within the execution transaction to reject changes since preview.
 func migrationPreviewVersion(snapshot MigrationSnapshot, conflicts []MigrationConflict) string {
@@ -269,6 +318,10 @@ func (h *MigrationHandler) PreviewMigration(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "迁移数据格式无效"})
 		return
 	}
+	if err := snapshot.validateCore(); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": errMigrationIncomplete.Error(), "can_execute": false})
+		return
+	}
 	if snapshot.TaskHierarchy != nil && !h.hierarchyEnabled {
 		c.JSON(http.StatusConflict, gin.H{"error": "云端父子任务协议尚未启用，已保留本地数据", "can_execute": false})
 		return
@@ -287,6 +340,9 @@ func (h *MigrationHandler) PreviewMigration(c *gin.Context) {
         userID, snapshot.SourceID, fingerprint).First(&existing).Error; err == nil {
         c.JSON(http.StatusConflict, gin.H{"error": "该本地数据源已有迁移记录，请先核对云端数据再重新迁移", "can_execute": false})
         return
+    } else if !errors.Is(err, gorm.ErrRecordNotFound) {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "迁移历史读取失败，请重新检查", "can_execute": false})
+        return
     }
 	c.JSON(http.StatusOK, gin.H{"summary": snapshot.Summary(), "conflicts": conflicts, "preview_version": migrationPreviewVersion(snapshot, conflicts), "can_execute": true})
 }
@@ -298,6 +354,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 	var snapshot MigrationSnapshot
 	if err := c.ShouldBindJSON(&snapshot); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "迁移数据格式无效"})
+		return
+	}
+	if err := snapshot.validateCore(); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": errMigrationIncomplete.Error(), "can_execute": false})
 		return
 	}
 	if snapshot.TaskHierarchy != nil && !h.hierarchyEnabled {
@@ -690,6 +750,11 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			sessionCount++
 		}
 		created = map[string]int{"lists": len(listIDs), "tags": len(tagIDs), "system_tags": len(systemTagIDs), "habits": len(habitIDs), "tasks": len(taskIDs), "subtasks": len(subtaskIDs), "habit_logs": logCount, "sessions": sessionCount}
+        // Never report success for a partially mapped legacy or modern snapshot.
+        if len(logIDs) != logCount || len(sessionIDs) != sessionCount { return errMigrationIncomplete }
+        for key, count := range snapshot.Summary() {
+            if actual, ok := created[key]; ok && actual != count { return errMigrationIncomplete }
+        }
 		mapped := gin.H{"lists": listIDs, "tags": tagIDs, "system_tags": systemTagIDs, "habits": habitIDs, "tasks": taskIDs, "subtasks": subtaskIDs, "habit_logs": logIDs, "sessions": sessionIDs}
 		if snapshot.TaskHierarchy != nil {
 			mapped["hierarchy_aliases"] = hierarchyAliasIDs
@@ -721,6 +786,10 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 		return tx.Create(&report).Error
 	})
 	if err != nil {
+		if errors.Is(err, errMigrationIncomplete) {
+			c.JSON(http.StatusConflict, gin.H{"error": errMigrationIncomplete.Error(), "can_execute": false})
+			return
+		}
 		if errors.Is(err, errUnresolvedConflict) || errors.Is(err, errStalePreview) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "conflicts": conflicts})
 			return
