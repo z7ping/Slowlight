@@ -303,6 +303,7 @@ class RecordRepository {
     await _valid();
     await CloudSyncCoordinator().refreshStandalonePendingCount();
     await _valid();
+    DataChangeEvents().publish(DataChangeDomain.records);
     return (localId:id,queued:true);
   }
 
