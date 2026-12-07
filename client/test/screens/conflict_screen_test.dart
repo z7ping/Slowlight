@@ -105,6 +105,28 @@ void main() {
   });
 
 
+  testWidgets('S14 服务端版本不可读时两种冲突选择均禁用', (tester) async {
+    final row = <String, dynamic>{
+      '_entity_type': 'tasks', 'id': 8, 'server_id': 20,
+      'title': '待核对任务',
+    };
+    await tester.pumpWidget(buildFxTestHost(
+      home: ConflictScreen(
+        conflictsLoader: () async => [row],
+        remotePreviewLoader: (_, __) async => null,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FxButton>(
+      find.widgetWithText(FxButton, '保留本地版本'),
+    ).onPressed, isNull);
+    expect(tester.widget<FxButton>(
+      find.widgetWithText(FxButton, '使用服务端版本'),
+    ).onPressed, isNull);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('S14 回执异常必须先重新核对，不能直接重复写入', (tester) async {
     var writes = 0;
     var reads = 0;
