@@ -8,6 +8,13 @@
 - 涉及分支、HEAD、PR、CI、Release 等易变事实时，必须实时核验。
 - 内部工作状态、私人知识库和本机环境信息不得作为公开仓库事实源。
 
+## 研发与产品知识入口
+
+- 通用研发方法复用 agent-swe-skills 的 execute-project-task，按任务风险裁剪。
+- 有内部资料访问权限时，从 product-internal/products.yaml 定位 slowlight/，读取其 AGENTS.md、agent-swe/knowledge/00_知识索引.md 及相关有效知识；续作读取唯一 agent-swe/work-state.yaml。UI 任务按内部 DESIGN.md 定位主原型与专题。无法访问时明确未核实范围，不将当前代码冒充批准设计。
+- 本仓库 ROADMAP.md 为公开产品方向唯一权威。工作项及合并状态实时查 GitHub/Git，内部状态只作续作定位。
+- 合并前核对最新目标分支及相关功能，保持既有修复。仅剩用户验收且获明确授权的开发项可关闭；已知缺陷、数据安全风险和发布安全门禁不因关闭或合并消失。
+
 ## 精确工程事实
 
 同一精确工程事实只保留一个主要权威来源：
