@@ -488,6 +488,28 @@ void main() {
     expect(coordinator.isSyncing.value, isFalse);
   });
 
+  test('缺失本地观察的补交意图仍报告未知，不丢弃原请求身份', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await db.insert('sync_intents', {
+      'entity_type': 'reflections', 'entity_local_id': 999999,
+      'intent': 'create', 'value': '{"client_request_id":"original-request"}',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    await http.runWithClient(() async {
+      expect(await CloudSyncCoordinator().syncNow(), isFalse);
+      expect(CloudSyncCoordinator().lastRunEvidence?.unknown, 1);
+      final row = (await db.query('sync_intents')).single;
+      expect(row['value'], '{"client_request_id":"original-request"}');
+      final report = await CloudSyncCoordinator().reconcileSentCompletions();
+      expect(report.unknown, 1);
+      expect(report.verified, 0);
+    }, () => MockClient((request) async {
+      expect(request.method, 'GET');
+      return emptyCloudPull(request);
+    }));
+  });
+
   test('已发送的任务完成意图缺失本地任务时保留未知回执', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;
@@ -584,6 +606,45 @@ void main() {
       'updated_at': now,
     });
   }
+
+  test('仅权威任务不存在回执可确认普通删除，代理 404 保留队列', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final listId = await db.insert('lists', {
+      'server_id': 500, 'name': '清单',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final id = await db.insert('tasks', {
+      'server_id': 901, 'list_id': listId, 'title': '已请求删除',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+      'deleted_at': remoteTime, 'sync_status': 'conflict',
+    });
+    await db.insert('sync_queue', {
+      'entity_type': 'tasks', 'entity_local_id': id,
+      'entity_server_id': 901, 'operation': 'delete',
+      'retry_count': 1, 'last_error': 'TimeoutException: no receipt',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    var authoritative = false;
+    await http.runWithClient(() async {
+      final unknown = await SyncService().reconcileFailedWrites();
+      expect(unknown.unknown, 1);
+      expect(await db.query('sync_queue'), hasLength(1));
+      authoritative = true;
+      final confirmed = await SyncService().reconcileFailedWrites();
+      expect(confirmed.verified, 1);
+      expect(await db.query('sync_queue'), isEmpty);
+      final row = (await db.query('tasks')).single;
+      expect(row['deleted_at'], remoteTime);
+      expect(row['sync_status'], 'synced');
+    }, () => MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, endsWith('/tasks/901'));
+      return authoritative
+          ? jsonResponse({'error': '任务不存在'}, 404)
+          : http.Response('route not found', 404);
+    }));
+  });
 
   test('回执核对拒绝错误账号凭据，不以其他账号的空列表确认删除', () async {
     await prepareCloud();

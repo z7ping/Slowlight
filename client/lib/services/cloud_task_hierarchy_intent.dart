@@ -187,15 +187,27 @@ class CloudTaskHierarchyIntent {
   }
 
   Future<({int attempted, int failed, int unknown, bool networkUnreachable})>
-      run() async {
+      run({bool readOnly = false}) async {
     final rows = await db.query('sync_intents',
         where: "entity_type = 'tasks' AND intent = ?", whereArgs: [kind]);
     var attempted = 0, failed = 0, unknown = 0;
     var networkUnreachable = false;
     for (final row in rows) {
       if (!await valid()) break;
+      Map<String, dynamic> pendingValue;
+      try {
+        pendingValue = _decode(row['value']);
+        if (!const ['pending', 'sent'].contains(pendingValue['state'])) {
+          throw const FormatException('父子关系意图状态无效');
+        }
+      } catch (_) {
+        // Invalid persisted evidence must not abort unrelated sync work.
+        attempted++;
+        failed++;
+        continue;
+      }
+      if (readOnly && pendingValue['state'] != 'sent') continue;
       attempted++;
-      final pendingValue = _decode(row['value']);
       // An explicitly reviewed unsent conflict cannot become a new write
       // because the server happens to return to the old state later.
       // Sent intents may still reconcile a matching receipt via GET only.
@@ -219,7 +231,11 @@ class CloudTaskHierarchyIntent {
       final pending = await db.query('sync_intents',
           where: "entity_type = 'tasks' AND intent = ?", whereArgs: [kind]);
       for (final row in pending) {
-        if (_decode(row['value'])['state'] == 'sent') unknown++;
+        try {
+          if (_decode(row['value'])['state'] != 'pending') unknown++;
+        } catch (_) {
+          unknown++;
+        }
       }
     }
     return (attempted: attempted, failed: failed, unknown: unknown,
