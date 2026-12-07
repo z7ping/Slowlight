@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/controllers/habit_controller.dart';
 import 'package:slowlight/models/habit.dart';
 import 'package:slowlight/models/habit_checkin_error.dart';
@@ -1083,6 +1084,28 @@ void main() {
     expect(find.text('最近记录'), findsOneWidget);
     expect(find.text('补卡'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('习惯更多操作中的删除使用统一 trash 图标', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.physicalSize = const Size(1080, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: HabitToolScreen(repository: _SampleHabitRepo())),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('habits.details.1')));
+    await tester.pumpAndSettle();
+    final menu = find.byWidgetPredicate(
+      (widget) => widget is FxMenu<String> && widget.tooltip == '更多操作',
+    );
+    expect(menu, findsWidgets);
+    await tester.tap(menu.first);
+    await tester.pumpAndSettle();
+    expect(find.text('删除习惯'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.trash2), findsOneWidget);
     await disposeFxTestHost(tester);
   });
 

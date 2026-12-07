@@ -318,7 +318,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
                   ? FxEmptyState(
                       icon: LucideIcons.link2,
                       title: '还没有事件回调',
-                      action: FxButton(label: '添加事件回调',
+                      action: FxButton(label: '添加事件回调', icon: LucideIcons.plus,
                         onPressed: _creating ? null : _addWebhook),
                     )
                   : _buildContent(),
@@ -438,7 +438,11 @@ class _WebhookScreenState extends State<WebhookScreen> {
         itemBuilder: (_) => const [
           FxMenuItem<int>(value: 0, child: Text('发送测试')),
           FxMenuItem<int>(value: 1,
-            child: Text('删除回调', style: TextStyle(color: AppTheme.error))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.trash2, size: SlowlightIconSize.sm, color: AppTheme.error),
+              const SizedBox(width: SlowlightSpacing.md),
+              const Text('删除回调', style: TextStyle(color: AppTheme.error)),
+            ])),
         ],
         child: const SizedBox(
           width: 44, height: 44,
