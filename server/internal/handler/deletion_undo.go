@@ -100,6 +100,7 @@ func validDeletionUndoToken(token string) bool {
 // This endpoint is read-only, account scoped and does not consume the token.
 func GetDeletionUndoReceipt(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
 		kind := c.Query("kind")
 		if kind != "list" && kind != "system_tag" && kind != "tag" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效撤销类型"})

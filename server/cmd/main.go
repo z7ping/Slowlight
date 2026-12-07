@@ -96,7 +96,7 @@ func main() {
 		api.POST("/auth/integration-tokens", integrationTokens.Create)
 		api.GET("/auth/integration-tokens", integrationTokens.List)
 		api.DELETE("/auth/integration-tokens/:id", integrationTokens.Revoke)
-		api.GET("/undo-receipt", handler.GetDeletionUndoReceipt(db))
+		r.GET("/api/undo-receipt", integrationTokens.Authorize("mcp:undo-receipts:read"), handler.GetDeletionUndoReceipt(db))
 
 		listHandler := handler.NewListHandler(db)
 		subtaskHandler := handler.NewSubtaskHandler(db, hierarchy)
@@ -118,7 +118,7 @@ func main() {
 		r.POST("/api/tags", integrationTokens.Authorize("mcp:tags:write"), tagHandler.CreateTag)
 		r.PUT("/api/tags/:id", integrationTokens.Authorize("mcp:tags:write"), tagHandler.UpdateTag)
 		r.DELETE("/api/tags/:id", integrationTokens.Authorize("mcp:tags:delete"), tagHandler.DeleteTag)
-		api.GET("/tags/:id/usage", tagHandler.GetDeletionImpact)
+		r.GET("/api/tags/:id/usage", integrationTokens.Authorize("mcp:tag-impact:read"), tagHandler.GetDeletionImpact)
 		api.POST("/tags/undo", tagHandler.UndoTagDelete)
 		r.GET("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:read"), tagLinksHandler.Get)
 		r.PUT("/api/tag-links/:entity/:id", integrationTokens.Authorize("mcp:tag-links:write"), tagLinksHandler.Put)
@@ -160,7 +160,7 @@ func main() {
 		r.GET("/api/reminder/stats", integrationTokens.Authorize("mcp:reminder:read"), reminderHandler.GetStats)
 		r.GET("/api/reminder/today", integrationTokens.Authorize("mcp:reminder:read"), reminderHandler.GetTodayStats)
 		api.POST("/reminder/rest-facts", reminderHandler.UploadRestFact)
-		api.GET("/reminder/rest-facts", reminderHandler.ListRestFacts)
+		r.GET("/api/reminder/rest-facts", integrationTokens.Authorize("mcp:rest-facts:read"), reminderHandler.ListRestFacts)
 
 		habitHandler := handler.NewHabitHandler(db)
 		r.GET("/api/habits", integrationTokens.Authorize("mcp:habits:read"), habitHandler.GetHabits)

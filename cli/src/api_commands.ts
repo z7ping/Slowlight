@@ -119,7 +119,7 @@ export function registerApiCommands(program: Command, routes: readonly ApiRoute[
     const callback = route.path === '/api/auth/github/callback';
     const inboxCreate = route.method === 'POST' && route.path === '/api/inbox';
     const command = resource.command(action)
-      .description(route.method + ' ' + route.path + ' [' + (route.mcpScope ? 'session; integration: ' + route.mcpScope : route.auth) + ']')
+      .description(route.method + ' ' + route.path + ' [' + (route.mcpScope ? 'session or integration: ' + route.mcpScope : route.auth) + ']')
       .option('--query <key=value>', '查询参数（可重复；敏感参数使用文件）', collect, [])
       .option('--query-file <file>', '查询参数 JSON 对象；- 表示标准输入')
       .option('--timeout <seconds>', '请求超时秒数（1–600，默认 8）', '8')

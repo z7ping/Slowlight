@@ -77,7 +77,16 @@ const bodySchemas: Record<string, z.ZodType> = {
   }),
   inbox_post_move: z.strictObject({ list_id: id }),
 };
+const restKey = z.string().regex(/^rest-[0-9a-f]{32}$/);
+const restAccount = { account_id: id.optional() };
+const restQuery = z.union([
+  z.strictObject({ ...restAccount, client_key: restKey }),
+  z.strictObject({ ...restAccount, from: z.iso.datetime({offset:true}), until: z.iso.datetime({offset:true}) }),
+]);
 const querySchemas: Record<string, z.ZodType> = {
+  undo_receipt_list: z.strictObject({kind: z.enum(['list','system_tag','tag']), token:z.string().regex(/^[0-9a-fA-F]{32}$/)}),
+  reminder_get_rest_facts: restQuery,
+  record_types_list: partial({kind:z.enum(['output','summary'])}),
   outputs_list: recordListQuery, summaries_list: recordListQuery,
   record_sources_get_records: sourceRecordLookup,
   tasks_list: partial({ list_id: id, is_completed: flag, include_cancelled: flag }),
@@ -115,7 +124,17 @@ const sessionStats = z.looseObject({ total_work_seconds: count, total_break_seco
 const reminderStats = z.looseObject({ total_work_seconds: count, total_rest_seconds: count, session_count: count, skip_count: count });
 const usage = z.looseObject({ tasks: count, habits: count, sessions: count, reflections: count });
 
+const restFact = z.looseObject({id, account_id:id, client_key:restKey, device_id:z.string().regex(/^[0-9a-f]{64}$/), started_at:text, ended_at:text, duration_seconds:id});
+const recordConfig = z.looseObject({id,name:text,revision:id,disabled_at:text.nullable()});
 const responseSchemas: Record<string, z.ZodType> = {
+  undo_receipt_list: z.looseObject({confirmed:z.literal(true)}),
+  tags_get_usage: usage.extend({outputs:count,summaries:count}),
+  reminder_get_rest_facts: z.union([
+    z.looseObject({version:z.literal(1),rest_fact:restFact}),
+    z.looseObject({version:z.literal(1),account_id:id,from:text,until:text,complete:z.literal(true),rows:z.array(restFact)}),
+  ]),
+  record_types_list: listOf(recordConfig.extend({kind:z.enum(['output','summary']),icon:text,color:text,sort_order:z.int()})),
+  record_sources_list: listOf(recordConfig),
   outputs_list: recordPageReceipt, summaries_list: recordPageReceipt,
   outputs_get: recordDetailReceipt, summaries_get: recordDetailReceipt,
   record_sources_get_records: sourceRecordReceipt, record_sources_put_records: sourceRecordReceipt,
@@ -163,6 +182,11 @@ const groups: Record<string, string> = {
   reflections: '观察和反思', analytics: '统计分析', inbox: '收集箱',
 };
 const descriptions: Record<string, string> = {
+  undo_receipt_list: '按已知撤销凭据核对删除是否已提交；不消费凭据，不恢复记录。',
+  tags_get_usage: '查询普通标签六类关联数量；不执行删除或撤销。',
+  reminder_get_rest_facts: '按稳定 client_key 或最多33天的时间窗读取当前账号休息事实；不推断旧会话。',
+  record_types_list: '读取成果与总结的类型及版本，不修改配置。',
+  record_sources_list: '读取当前账号来源身份及状态，不返回凭据或允许写入配置。',
   outputs_list: '查询成果分页，正文需按 ID 读取；仅限明确授权。',
   summaries_list: '查询总结分页，正文需按 ID 读取；仅限明确授权。',
   outputs_get: '按成果 ID 读取完整记录及关联。',
@@ -218,7 +242,7 @@ export function mcpRouteDefinition(route: ApiRoute) {
   const response = responseSchemas[name];
   if (!response) throw new Error('缺少 MCP 响应契约：' + name);
   if (body) shape.body = body;
-  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete', 'record_sources_get_records'].includes(name) ? query : query.optional();
+  if (query) shape.query = ['tasks_get_search', 'habits_get_search', 'system_tags_delete', 'record_sources_get_records', 'undo_receipt_list', 'reminder_get_rest_facts'].includes(name) ? query : query.optional();
   if (!readOnly) shape.confirm = z.literal(true).describe('仅当用户明确要求本次写入；删除及不可逆操作必须先向用户确认目标和影响');
   return {
     name,
