@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/ui/fx.dart';
 
 import '../support/fx_test_host.dart';
@@ -38,6 +39,7 @@ void main() {
               title: '删除任务',
               content: '确定删除吗？',
               confirmText: '删除',
+              confirmIcon: LucideIcons.trash2,
               destructive: true,
             )),
           ),
@@ -58,6 +60,7 @@ void main() {
 
     final barriers = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier));
     expect(find.byType(ModalBarrier), findsNWidgets(barrierBaseline + 1));
+    expect(find.byIcon(LucideIcons.trash2), findsOneWidget);
     expect(
       barriers.any((barrier) => barrier.color == FxDialog.barrierColor),
       isTrue,
