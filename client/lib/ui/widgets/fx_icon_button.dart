@@ -9,6 +9,8 @@ import 'fx_spinner.dart';
 
 enum FxIconButtonVariant { primary, ghost, outline }
 
+enum FxIconButtonSize { standard, dialogClose }
+
 /// FxIconButton — 统一图标按钮。
 ///
 /// 业务页面不直接依赖 Material IconButton；视觉由 shadcn_ui 的专用
@@ -22,6 +24,7 @@ class FxIconButton extends StatefulWidget {
   final FxIconButtonVariant variant;
   /// Smaller painted primary surface within the normal 44dp Android hit target.
   final bool compactPrimaryVisual;
+  final FxIconButtonSize size;
   final bool busy;
 
   const FxIconButton({
@@ -33,6 +36,7 @@ class FxIconButton extends StatefulWidget {
     this.foregroundColor,
     this.variant = FxIconButtonVariant.ghost,
     this.compactPrimaryVisual = false,
+    this.size = FxIconButtonSize.standard,
     this.busy = false,
   });
 
@@ -59,13 +63,21 @@ class _FxIconButtonState extends State<FxIconButton> {
 
   @override
   Widget build(BuildContext context) {
-    final visualSize = SlowlightPlatformDensity.iconButtonVisualSize;
+    final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
+    final visualSize = widget.size == FxIconButtonSize.dialogClose
+        ? (mobile
+            ? SlowlightControlSize.minTouchTarget
+            : SlowlightDialogCloseButton.size)
+        : SlowlightPlatformDensity.iconButtonVisualSize;
     const borderWidth = 1.0;
     // ShadIconButton 的 width/height 是按钮自身的最小尺寸。
     // Android 直接为按钮设置 44dp，不能减去绘制边框后只给 42dp。
-    // Windows 保留既有 28dp 内容尺寸与约 30dp 可见几何。
-    final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
-    final contentSize = mobile ? visualSize : visualSize - borderWidth * 2;
+    // Windows 普通图标按钮保留 28dp；Dialog 标题栏关闭按钮使用明确的 30dp 变体。
+    final contentSize = widget.size == FxIconButtonSize.dialogClose
+        ? visualSize
+        : mobile
+            ? visualSize
+            : visualSize - borderWidth * 2;
     // Keep the full gesture surface on Android. The focus stroke paints
     // outside its bounds without adding a layout inset to adjacent controls.
     final strokeAlign = mobile

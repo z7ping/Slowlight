@@ -46,7 +46,7 @@ void main() {
     );
   }
 
-  testWidgets('Windows FxDialog 保留 Shad 弹窗文字默认值并允许点击外部取消', (tester) async {
+  testWidgets('Windows FxDialog 使用 UI-14 标题、宽度、圆角和唯一关闭按钮', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -63,8 +63,35 @@ void main() {
       isTrue,
     );
 
-    expect(tester.widget<Text>(find.text('删除任务')).style, isNull);
-    expect(tester.widget<Text>(find.text('确定删除吗？')).style, isNull);
+    final dialog = fxDialogSurface(tester);
+    expect(
+      find.ancestor(
+        of: fxDialogSurfaceFinder(),
+        matching: find.byType(SafeArea),
+      ),
+      findsOneWidget,
+    );
+    expect(dialog.constraints?.minWidth, SlowlightDialogWidth.quick);
+    expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.quick);
+    expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
+    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
+    expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
+    expect(dialog.removeBorderRadiusWhenTiny, isFalse);
+    expect(dialog.closeIcon, isA<FxIconButton>());
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    final closeSurface = fxIconButtonSurface(tester);
+    expect(closeSurface.width, SlowlightDialogCloseButton.size);
+    expect(closeSurface.height, SlowlightDialogCloseButton.size);
+    final title = tester.widget<Text>(find.text('删除任务'));
+    final description = tester.widget<Text>(find.text('确定删除吗？'));
+    expect(title.style?.fontSize, SlowlightTypography.desktopDialogTitleSize);
+    expect(title.style?.fontWeight, FontWeight.w600);
+    expect(
+      description.style?.fontSize,
+      SlowlightTypography.desktopSecondarySize,
+    );
+    expect(description.style?.fontWeight, FontWeight.w400);
     for (final label in ['取消', '删除']) {
       expect(tester.widget<Text>(find.text(label)).style?.fontSize,
           SlowlightTypography.desktopButtonSize);
@@ -75,6 +102,35 @@ void main() {
 
     expect(find.text('删除任务'), findsNothing);
     expect(find.byType(ModalBarrier), findsNWidgets(barrierBaseline));
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('FxDialog fullTask 变体使用 680dp 标准宽度', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => FxButton(
+            label: '打开完整任务弹窗',
+            onPressed: () {
+              FxDialog.show<void>(
+                context: context,
+                title: '任务详情',
+                variant: FxDialogVariant.fullTask,
+                child: const Text('任务内容'),
+              );
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开完整任务弹窗'));
+    await tester.pumpAndSettle();
+    expect(fxDialogSurface(tester).constraints?.maxWidth,
+        SlowlightDialogWidth.fullTask);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
     await disposeFxTestHost(tester);
   });
 
@@ -224,6 +280,20 @@ void main() {
 
     await tester.tap(find.text('编辑草稿'));
     await tester.pumpAndSettle();
+    final dialog = fxDialogSurface(tester);
+    expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.confirm);
+    expect(dialog.scrollable, isFalse);
+    expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
+    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
+    expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑草稿'), findsOneWidget);
+    expect(find.text('放弃未保存的修改？'), findsNothing);
+    await tester.tap(find.text('编辑草稿'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fx.dialog.draftActions')), findsNothing);
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('放弃修改'), findsOneWidget);
@@ -243,6 +313,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final dialog = fxDialogSurface(tester);
+    expect(dialog.radius, BorderRadius.circular(SlowlightRadius.xl));
+    expect(dialog.scrollable, isFalse);
+    expect(dialog.closeIcon, isA<SizedBox>());
     expect(dialog.titleTextAlign, TextAlign.start);
     expect(dialog.descriptionTextAlign, TextAlign.start);
 

@@ -289,7 +289,7 @@ abstract final class SlowlightTypography {
           ? cardTitle(context).copyWith(fontWeight: FontWeight.w700)
           : Theme.of(context).textTheme.titleSmall!.copyWith(
                 fontSize: desktopDialogTitleSize,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               );
 
   static TextStyle componentPageTitle(BuildContext context) =>
