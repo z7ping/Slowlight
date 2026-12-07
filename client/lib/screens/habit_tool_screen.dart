@@ -1263,7 +1263,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                               itemBuilder: (_) => const [
                                 FxMenuItem(
                                   value: 'delete',
-                                  child: Text('删除习惯'),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    const Icon(LucideIcons.trash2, size: SlowlightIconSize.sm),
+                                    const SizedBox(width: SlowlightSpacing.sm),
+                                    const Text('删除习惯'),
+                                  ]),
                                 ),
                               ],
                               child: mobile
