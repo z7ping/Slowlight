@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "upstream": {
+    "repository": "google/fonts",
+    "commit": "4662aa00aa3cbe69de11428b65ead922c2ab9683",
+    "license": "OFL-1.1",
+    "files": {
+      "Inter": {
+        "path": "ofl/inter/Inter[opsz,wght].ttf",
+        "git_blob_sha1": "047c92f6e2212473dc436020afed689527076d44"
+      },
+      "Inter-Italic": {
+        "path": "ofl/inter/Inter-Italic[opsz,wght].ttf",
+        "git_blob_sha1": "c177578428248f08eedcc60e292acc6f414c2167"
+      },
+      "NotoSansSC": {
+        "path": "ofl/notosanssc/NotoSansSC[wght].ttf",
+        "git_blob_sha1": "fb0637bafbcd804fe32152370a1225990745b4bc"
+      }
+    }
+  },
+  "builder": {
+    "fonttools": "4.63.0"
+  },
+  "families": {
+    "Inter": {
+      "axes_before": {
+        "opsz": [
+          14.0,
+          14.0,
+          32.0
+        ],
+        "wght": [
+          100.0,
+          400.0,
+          900.0
+        ]
+      },
+      "axes_after": {
+        "wght": [
+          100.0,
+          400.0,
+          900.0
+        ]
+      }
+    },
+    "Inter-Italic": {
+      "axes_before": {
+        "opsz": [
+          14.0,
+          14.0,
+          32.0
+        ],
+        "wght": [
+          100.0,
+          400.0,
+          900.0
+        ]
+      },
+      "axes_after": {
+        "wght": [
+          100.0,
+          400.0,
+          900.0
+        ]
+      }
+    },
+    "NotoSansSC": {
+      "axes_before": {
+        "wght": [
+          100.0,
+          100.0,
+          900.0
+        ]
+      },
+      "axes_after": {
+        "wght": [
+          100.0,
+          100.0,
+          900.0
+        ]
+      }
+    }
+  },
+  "assets": {
+    "native/Inter-400.ttf": {
+      "sha256": "0b59f6b6fc9e8a9ad8032802d1797c4237d9288a3e7b7661517070627b577060",
+      "size_bytes": 341396
+    },
+    "native/NotoSansSC-400.ttf": {
+      "sha256": "eeb06b8a64fd04a2744d95579db1571b51027cda61ed78c62e4b730791525461",
+      "size_bytes": 10595932
+    },
+    "native/native_font_families.h": {
+      "sha256": "4e668c82713049fd5d5eb6d0cb0cf054e6aab519836bde5633786ad2794d5408",
+      "size_bytes": 115
+    },
+    "variable/Inter-Italic-VF.ttf": {
+      "sha256": "6de9a80cbce32d55ddde535978a6579a904651d4fd7c21192bb8ca55138ad0f0",
+      "size_bytes": 646436
+    },
+    "variable/Inter-VF.ttf": {
+      "sha256": "5dc65936f548f56a3c5d11bdeed2299730e3e6c03fee021140c1768bbd35466d",
+      "size_bytes": 634520
+    },
+    "variable/NotoSansSC-VF.ttf": {
+      "sha256": "344546d53d1d7f798ef20b83569c68c36175567358c7eb1d98f4de6139600c9d",
+      "size_bytes": 17772260
+    }
+  }
+}
