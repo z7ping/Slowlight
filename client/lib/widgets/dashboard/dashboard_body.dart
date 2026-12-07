@@ -979,6 +979,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                 if (widget.onQuickAdd != null)
                   FxButton(
                     label: '添加任务',
+                    icon: LucideIcons.plus,
                     variant: FxButtonVariant.outline,
                     size: FxButtonSize.sm,
                     onPressed: widget.onQuickAdd,
@@ -1276,6 +1277,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                           widget.onViewAllHabits != null)
                         FxButton(
                           label: '添加习惯',
+                          icon: LucideIcons.plus,
                           variant: FxButtonVariant.ghost,
                           size: FxButtonSize.sm,
                           onPressed:
@@ -1715,6 +1717,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             if (onNext != null)
               FxButton(
                 label: action,
+                icon: LucideIcons.plus,
                 variant: FxButtonVariant.link,
                 size: FxButtonSize.sm,
                 onPressed: onNext,
