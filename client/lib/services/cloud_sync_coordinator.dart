@@ -461,7 +461,10 @@ class CloudSyncCoordinator {
         final projectionChanged = await CloudRecordPull.pull(db, accountId, valid: valid);
         if (projectionChanged && await valid()) DataChangeEvents().publish(DataChangeDomain.records);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
-        if (!await RestFactSync().syncNow()) _recordPullFailed = true;
+        if (!await RestFactSync().syncNow(
+            expectedAccountId: accountId, expectedGeneration: modeGeneration)) {
+          _recordPullFailed = true;
+        }
       } catch (error) {
         if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) return false;
         _recordPullFailed = true;
