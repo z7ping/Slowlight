@@ -328,7 +328,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       ({int generation, int? account}) scope) async {
     try {
       await _requireEditorScope(scope);
-      final repository = widget.tagLinksRepository ?? TagLinksRepository(editorScope: scope);
+      final repository = widget.tagLinksRepository == null
+          ? TagLinksRepository(editorScope: scope) : _tagLinks;
       await repository.replaceFor(TagLinkedEntity.habit, habitId, ids);
       return true;
     } catch (e) {
