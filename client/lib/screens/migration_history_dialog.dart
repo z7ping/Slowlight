@@ -177,6 +177,7 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
               ),
               FxButton(
                 label: '关闭',
+                icon: LucideIcons.x,
                 variant: FxButtonVariant.outline,
                 onPressed:
                     () => Navigator.of(context, rootNavigator: true).pop(),
