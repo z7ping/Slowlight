@@ -377,6 +377,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
       title: '删除配置？',
       content: '删除「${_nameController.text}」后无法恢复。若正在使用此配置，AI 将同时关闭。',
       confirmText: '确认删除',
+      confirmIcon: LucideIcons.trash2,
       destructive: true,
     );
     if (confirmed != true || !mounted) return;
