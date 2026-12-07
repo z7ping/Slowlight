@@ -19,12 +19,14 @@ class ListManageScreen extends StatefulWidget {
   final Future<List<TodoList>> Function()? listsLoader;
   final Future<List<Task>> Function()? tasksLoader;
   final ValueListenable<int>? createRequest;
+  final int refreshTick;
 
   const ListManageScreen({
     super.key,
     this.listsLoader,
     this.tasksLoader,
     this.createRequest,
+    this.refreshTick = 0,
   });
 
   @override
@@ -80,6 +82,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
   @override
   void didUpdateWidget(covariant ListManageScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) unawaited(_loadLists());
     if (oldWidget.createRequest != widget.createRequest) {
       oldWidget.createRequest?.removeListener(_createFromHeader);
       widget.createRequest?.addListener(_createFromHeader);

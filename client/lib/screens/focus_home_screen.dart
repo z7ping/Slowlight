@@ -1256,16 +1256,19 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     HomeToolSection.quadrant => const QuadrantScreen(),
     HomeToolSection.calendar => _calendarContent(),
     HomeToolSection.lists => ListManageScreen(
+        refreshTick: _dashboardRefreshTick,
         createRequest: ResponsiveLayout.isDesktopOrWider(context)
             ? null : _listCreateRequest,
       ),
     HomeToolSection.observationTags => SystemTagScreen(
+        refreshTick: _dashboardRefreshTick,
         createRequest: ResponsiveLayout.isDesktopOrWider(context)
             ? null : _tagCreateRequest,
       ),
-    HomeToolSection.stats => StatsScreen(onNavigate: _navigateFromStats),
-    HomeToolSection.weeklyReview => const WeeklyReviewScreen(),
+    HomeToolSection.stats => StatsScreen(onNavigate: _navigateFromStats, refreshTick: _dashboardRefreshTick),
+    HomeToolSection.weeklyReview => WeeklyReviewScreen(refreshTick: _dashboardRefreshTick),
     HomeToolSection.timeDistribution => TimeDistributionScreen(
+      refreshTick: _dashboardRefreshTick,
       titleProvidedByShell: !ResponsiveLayout.isDesktopOrWider(context),
       onNavigate: _navigateFromTimeDistribution,
     ),

@@ -17,8 +17,9 @@ class SystemTagScreen extends StatefulWidget {
   // Optional test seam; production uses the same ObservationTagRepository.
   final ObservationTagRepository? repository;
   final ValueListenable<int>? createRequest;
+  final int refreshTick;
 
-  const SystemTagScreen({super.key, this.repository, this.createRequest});
+  const SystemTagScreen({super.key, this.repository, this.createRequest, this.refreshTick = 0});
 
   @override
   State<SystemTagScreen> createState() => _SystemTagScreenState();
@@ -53,6 +54,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
   @override
   void didUpdateWidget(covariant SystemTagScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) unawaited(_load());
     if (oldWidget.createRequest != widget.createRequest) {
       oldWidget.createRequest?.removeListener(_createFromHeader);
       widget.createRequest?.addListener(_createFromHeader);

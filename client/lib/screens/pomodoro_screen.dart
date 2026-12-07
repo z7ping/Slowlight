@@ -13,6 +13,7 @@ import '../repositories/tag_links_repository.dart';
 import '../services/data_service.dart';
 import '../services/auth_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import '../widgets/system_tag_picker.dart';
@@ -52,6 +53,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   bool _detailSelectionApplied = false;
 
   Timer? _timer;
+  Timer? _sessionChangeTimer;
+  StreamSubscription<DataChangeDomain>? _sessionChanges;
+  bool _sessionChangeRunning = false, _sessionChangePending = false;
   int _remainingSeconds = 25 * 60;
   // Immutable goal for the active session; restored from Local/Cloud storage.
   int _sessionTargetMinutes = 25;
@@ -86,6 +90,12 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     DataModeManager().addListener(_onModeChanged);
+    _sessionChanges = DataChangeEvents().changes.listen((domain) {
+      if (domain == DataChangeDomain.sessions) {
+        _sessionChangePending = true;
+        _scheduleSessionChange();
+      }
+    });
     _ripple = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
@@ -99,6 +109,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     DataModeManager().removeListener(_onModeChanged);
+    _sessionChangeTimer?.cancel();
+    unawaited(_sessionChanges?.cancel());
     _timer?.cancel();
     _ripple.dispose();
     super.dispose();
@@ -107,6 +119,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   void _onModeChanged() {
     if (!mounted) return;
     _timer?.cancel();
+    _sessionChangeTimer?.cancel();
+    _sessionChangeTimer = null;
+    _sessionChangePending = false;
     ++_statsRevision;
     ++_taskRevision;
     setState(() {
@@ -135,6 +150,32 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       // A second device may have changed or ended this session. Reconcile
       // before allowing any additional write after the app was backgrounded.
       unawaited(_retrySessionRestore());
+    }
+  }
+
+  void _scheduleSessionChange() {
+    if (!mounted || !_sessionChangePending || _sessionChangeRunning ||
+        _sessionChangeTimer?.isActive == true) return;
+    _sessionChangeTimer = Timer(const Duration(milliseconds: 350), () {
+      _sessionChangeTimer = null;
+      unawaited(_refreshSessionChange());
+    });
+  }
+
+  Future<void> _refreshSessionChange() async {
+    if (!mounted || !_sessionChangePending || _sessionChangeRunning) return;
+    if (_restoringSession || _finalizingSession || _sessionTransitioning ||
+        _endConfirmationOpen) {
+      _scheduleSessionChange();
+      return;
+    }
+    _sessionChangePending = false;
+    _sessionChangeRunning = true;
+    try {
+      await _retrySessionRestore();
+    } finally {
+      _sessionChangeRunning = false;
+      _scheduleSessionChange();
     }
   }
 
