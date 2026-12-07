@@ -13,7 +13,8 @@ class _TokenApi extends AccessTokenApi {
     AccessTokenMetadata(id: 1, name: 'Hermes', scopes: const ['tasks:read'],
       createdAt: DateTime(2026, 12, 7, 9, 30), expiresAt: null, revokedAt: null,
       lastUsedAt: null, sourceId: null),
-    AccessTokenMetadata(id: 2, name: '旧令牌', scopes: const ['tasks:read'],
+    AccessTokenMetadata(id: 2, name: '旧令牌', scopes: const ['tasks:read','mcp:knowledge:write','legacy:unknown'],
+      issueRequestId: '12345678-1234-4234-8234-123456789abc',
       createdAt: DateTime(2026, 12, 5, 9, 30), expiresAt: null,
       revokedAt: DateTime(2026, 12, 6, 10, 30), lastUsedAt: null, sourceId: null),
   ];
@@ -59,7 +60,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hermes'), findsOneWidget);
       expect(find.text('旧令牌'), findsNothing);
-      expect(find.textContaining('2026-12-07 09:30'), findsOneWidget);
+      expect(find.textContaining(mobile ? '2026-12-07 09:30' : '2026-12-07\n09:30'), findsOneWidget);
+      if (!mobile) {
+        final detail = find.byKey(const ValueKey('access_token.detail.1'));
+        final revoke = find.byKey(const ValueKey('access_token.revoke.1'));
+        expect(tester.getCenter(detail).dy, closeTo(tester.getCenter(revoke).dy, .1));
+        final table = tester.getSize(find.byKey(const ValueKey('access_token.table'))).height;
+        final header = tester.getSize(find.byKey(const ValueKey('access_token.table.header'))).height;
+        expect(table - header, inInclusiveRange(48, 56));
+      }
       await tester.tap(find.text('历史 1'));
       await tester.pumpAndSettle();
       expect(find.text('旧令牌'), findsOneWidget);
@@ -68,12 +77,25 @@ void main() {
       expect(find.text('令牌详情'), findsOneWidget);
       expect(find.text('撤销时间'), findsOneWidget);
       expect(find.text('2026-12-06 10:30'), findsOneWidget);
+      expect(find.byType(FxCheckbox), findsNothing);
+      final granted = find.byKey(const ValueKey('access_token.grant.mcp:knowledge:write'));
+      final denied = find.byKey(const ValueKey('access_token.grant.mcp:tasks:write'));
+      expect(tester.widget<Semantics>(granted).properties.label, contains('已授权'));
+      expect(tester.widget<Semantics>(denied).properties.label, contains('未授权'));
+      expect(find.text('legacy:unknown'), findsOneWidget);
+      expect(find.text('12345678-1234-4234-8234-123456789abc'), findsNothing);
+      final advanced = find.text('高级信息');
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      expect(find.text('12345678-1234-4234-8234-123456789abc'), findsOneWidget);
       await tester.tap(find.text('返回'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('access_token.new')));
       await tester.pumpAndSettle();
       expect(find.text('创建令牌'), findsNWidgets(2));
       expect(find.text('访问令牌'), findsNothing);
+      expect(find.byKey(const ValueKey('access_token.scope.mcp:knowledge:write')), findsOneWidget);
       final taskRead = find.byKey(const ValueKey('access_token.scope.mcp:tasks:read'));
       final habitRead = find.byKey(const ValueKey('access_token.scope.mcp:habits:read'));
       expect(tester.getCenter(taskRead).dx, closeTo(tester.getCenter(habitRead).dx, .1));
