@@ -82,7 +82,7 @@ class LocalQuestionEngine {
         throw StateError('今日提问保存未确认');
       }
     }
-    return questions;
+    return [for(final q in questions) {...q,'day':day}];
   }
 
   Future<Map<String, dynamic>?> _habitStreak(Database db) async {
