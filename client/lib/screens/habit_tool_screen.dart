@@ -817,6 +817,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       title: '删除习惯',
       content: '确定删除「${habit.name}」吗？',
       confirmText: '删除',
+      confirmIcon: LucideIcons.trash2,
       destructive: true,
     );
     if (confirmed != true || !mounted) return;
@@ -1263,11 +1264,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                               itemBuilder: (_) => const [
                                 FxMenuItem(
                                   value: 'delete',
-                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    const Icon(LucideIcons.trash2, size: SlowlightIconSize.sm),
-                                    const SizedBox(width: SlowlightSpacing.md),
-                                    const Text('删除习惯'),
-                                  ]),
+                                  icon: LucideIcons.trash2,
+                                  child: Text('删除习惯'),
                                 ),
                               ],
                               child: mobile
