@@ -69,15 +69,24 @@ Future<int> _fingerprintWidget(
   );
   await tester.pumpAndSettle();
   final boundary = tester.renderObject(find.byKey(key)) as RenderRepaintBoundary;
-  final image = await boundary.toImage(pixelRatio: 1);
-  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  image.dispose();
-
-  var hash = 0x811c9dc5;
-  for (final byte in data!.buffer.asUint8List()) {
-    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
-  }
-  return hash;
+  // Rasterization and pixel readback complete on engine threads, outside
+  // the widget test's fake clock.
+  final hash = await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) throw StateError('Font rasterization returned no pixels.');
+      var hash = 0x811c9dc5;
+      for (final byte in data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)) {
+        hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+      }
+      return hash;
+    } finally {
+      image.dispose();
+    }
+  });
+  expect(hash, isNotNull, reason: 'Font rasterization must complete');
+  return hash!;
 }
 
 void _expectFiveWeights(String family, Map<int, int> fingerprints) {
