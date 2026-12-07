@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/ui/fx.dart';
@@ -13,6 +14,24 @@ double _contrast(Color foreground, Color background) {
 }
 
 void main() {
+  testWidgets('Windows 选择标签支持键盘激活和选择语义', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final semantics = tester.ensureSemantics();
+    var calls = 0;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: FxChoiceChip(label: '工作', selected: true, onTap: () => calls++),
+    )));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(calls, 1);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+    await disposeFxTestHost(tester);
+  });
+
   for (final dark in [false, true]) {
     for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
       testWidgets('UI-01/10 chip foreground contrast $platform dark=$dark', (tester) async {
