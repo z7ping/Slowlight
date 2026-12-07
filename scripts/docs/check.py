@@ -96,9 +96,77 @@ def check_generated_markers() -> list[str]:
     return errors
 
 
+# Every registered write-method route must be classified. Read-only POSTs
+# and configuration/outbound actions are intentionally not workspace events.
+def check_realtime_routes() -> list[str]:
+    registered = {
+        f"{method} {path}"
+        for method, path in re.findall(r"^\| (POST|PUT|PATCH|DELETE) \| `([^`]+)` \|$", generate.render_api_routes(), re.M)
+    }
+    source = (ROOT / "server/internal/handler/workspace_change_middleware.go").read_text(encoding="utf-8")
+    tracked = set(re.findall(r'"((?:POST|PUT|PATCH|DELETE) /api/[^"]+)":\s*\{\}', source))
+    direct = {"POST /api/daily-knowledge", "PUT /api/daily-knowledge/:id/state"}
+    excluded = {
+        "POST /api/auth/github/start",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/github/poll",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/github/device/status",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/github/device/start",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/github/device/link/start",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/github/link/start",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/register",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/login",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/refresh",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/logout",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/cli/start",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/cli/poll",  # auth/account configuration; existing auth lifecycle
+        "PATCH /api/auth/profile",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/password/setup",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/password/change",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/cli/approve",  # auth/account configuration; existing auth lifecycle
+        "POST /api/auth/integration-tokens",  # auth/account configuration; existing auth lifecycle
+        "DELETE /api/auth/integration-tokens/:id",  # auth/account configuration; existing auth lifecycle
+        "PUT /api/reminder/config",  # device-local reminder policy, no shared activity fact
+        "POST /api/migration/preview",  # read-only preview or committed receipt recovery
+        "POST /api/migration/recover",  # read-only preview or committed receipt recovery
+        "POST /api/integration/:platform/config",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/create-template",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/connect-existing",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-all",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-tasks",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-sessions",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-reminders",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-tags",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/import",  # outbound export/configuration; inbound import disabled
+        "POST /api/integration/:platform/sync-calendar",  # outbound export/configuration; inbound import disabled
+        "POST /api/feishu/daily-todo/inspect",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/config",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/preview",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/execute",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/auto",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/reconcile",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/recover",  # outbound projection, configuration or execution metadata
+        "POST /api/feishu/daily-todo/templates",  # outbound projection, configuration or execution metadata
+        "POST /api/webhooks",  # external webhook configuration/test
+        "PUT /api/webhooks/:id",  # external webhook configuration/test
+        "DELETE /api/webhooks/:id",  # external webhook configuration/test
+        "POST /api/webhooks/:id/test",  # external webhook configuration/test
+        "POST /api/caldav/config",  # connection configuration/test, no task write
+        "POST /api/caldav/test",  # connection configuration/test, no task write
+    }
+    errors = []
+    if registered - tracked - direct - excluded:
+        errors.append("实时事件路由未分类: " + ", ".join(sorted(registered - tracked - direct - excluded)))
+    if (tracked | direct | excluded) - registered:
+        errors.append("实时事件路由已不存在: " + ", ".join(sorted((tracked | direct | excluded) - registered)))
+    if (tracked | direct) & excluded:
+        errors.append("实时事件路由重复排除")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     errors.extend(check_generated())
+    errors.extend(check_realtime_routes())
     errors.extend(check_env_example())
     errors.extend(check_markdown_links())
     errors.extend(check_generated_markers())

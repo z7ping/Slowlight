@@ -38,6 +38,9 @@ func (h *ChangeHub) subscribe(account uint) (<-chan string, func(), bool) {
  }, true
 }
 
+// NotifyWorkspace is the shared boundary for committed non-HTTP writers.
+func (h *ChangeHub) NotifyWorkspace(account uint) { h.publish(account, workspaceChanged) }
+
 func (h *ChangeHub) publish(account uint, topic string) {
  if h == nil { return }
  h.mu.Lock()
