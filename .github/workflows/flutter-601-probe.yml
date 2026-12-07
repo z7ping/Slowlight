@@ -176,6 +176,10 @@ jobs:
       - name: Build Android release APK (local debug signing, not for distribution)
         if: success()
         run: flutter build apk --release
+      - name: Verify Android 16 KB page-size compatibility
+        if: success()
+        working-directory: .
+        run: python scripts/android/check_16k_alignment.py client/build/app/outputs/flutter-apk/app-release.apk
       - name: Record APK sizes
         if: always()
         shell: bash
