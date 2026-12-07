@@ -171,7 +171,7 @@ void main(){
     final metric=find.byKey(const ValueKey('review.period.metric.task_completed'));
     expect(find.descendant(of:metric,matching:find.text('—')),findsOneWidget);
     expect(find.descendant(of:metric,matching:find.text('0')),findsNothing);
-    final legacy=find.widgetWithText(FxButton,'近 30 天');
+    final legacy=find.widgetWithText(FxButton,'近 30 天任务');
     await tester.ensureVisible(legacy);
     await tester.tap(legacy);
     await tester.pumpAndSettle();
