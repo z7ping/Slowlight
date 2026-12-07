@@ -66,8 +66,13 @@ void main() {
     expect(first[1]['content'], contains('和你预期的一样吗'));
 
     final second = await engine.generate(db);
-    expect(second.where((q) => q['id'] == 'task_backlog_7d'), isEmpty);
-    expect(second.where((q) => q['id'] == 'completion_rate_weekly'), isEmpty);
+    expect(second, equals(first));
+    final concurrent = await Future.wait([engine.generate(db),engine.generate(db)]);
+    expect(concurrent[0], equals(first));
+    expect(concurrent[1], equals(first));
+    final tomorrow = await LocalQuestionEngine(now: () => fixedNow.add(const Duration(days:1))).generate(db);
+    expect(tomorrow.where((q) => q['id'] == 'task_backlog_7d'), isEmpty);
+    expect(tomorrow.where((q) => q['id'] == 'completion_rate_weekly'), isEmpty);
   });
 
   test('新习惯问题只描述事实并提问，不直接给建议', () async {
