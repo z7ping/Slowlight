@@ -39,6 +39,37 @@ class _Repo implements DailyKnowledgeRepository {
 }
 
 void main() {
+  testWidgets('Windows reading module uses available lines and keeps its height', (tester) async {
+    final repo = _Repo();
+    final prior = repo.rows[1]!;
+    repo.rows[1] = DailyKnowledgeItem(id: prior.id, draft: DailyKnowledgeDraft(
+      source: 'test', externalId: '1', publishDay: prior.draft.publishDay,
+      title: '知识 1', category: '测试', summary: List.filled(20, '这是需要充分展示的知识内容。').join(),
+      body: '正文', minutes: 2), saved: false, read: false, decision: '', revision: 1);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+      child: SizedBox(width: 340, child: DailyKnowledgeSection(
+        mobile: false, refreshTick: 0, openRepository: () async => repo))))));
+    await tester.pumpAndSettle();
+    final module = find.byKey(const ValueKey('today.section.knowledge'));
+    final preview = find.byKey(const ValueKey('knowledge.preview'));
+    expect(tester.getSize(module).height, 280);
+    expect(tester.widget<Text>(preview).maxLines, greaterThan(2));
+    expect(find.text('2 分钟阅读'), findsOneWidget);
+    expect(find.text('换一篇'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('知识 1')).dy,
+      lessThan(tester.getTopLeft(find.text('测试')).dy));
+    await tester.tap(find.byKey(const ValueKey('knowledge.skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('知识 2'), findsOneWidget);
+    expect(tester.getSize(module).height, 280);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(module).height, 280);
+    expect(find.text('知识 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   for (final mobile in [false, true]) {
     testWidgets('knowledge swipe and button undo mobile=$mobile', (tester) async {
       final repo = _Repo();
