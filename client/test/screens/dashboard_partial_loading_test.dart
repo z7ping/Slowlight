@@ -4,10 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/models/actual_rest.dart';
+import 'package:slowlight/models/reflection_entry.dart';
+import 'package:slowlight/repositories/reflection_repository.dart';
 import 'package:slowlight/models/today_timeline_item.dart';
 import 'package:slowlight/widgets/dashboard/dashboard_body.dart';
 
 import '../support/fx_test_host.dart';
+
+class _QuestionResponses extends ReflectionRepository {
+  bool fail=false;
+  ReflectionEntry? saved;
+  @override
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId,{String? expectedDay}) async {
+    if(fail)throw StateError('回应读取未确认');
+    return saved?.questionId==questionId?saved:null;
+  }
+}
 
 void main() {
   Widget host({
@@ -19,6 +31,7 @@ void main() {
         tasks: const [],
         habits: const [],
         dimensionLoader: dimensions,
+        reflectionRepository: _QuestionResponses(),
         reviewLoader: review,
         timelineLoader: () async => const [],
       ),
@@ -97,6 +110,7 @@ void main() {
               ],
             };
           },
+          reflectionRepository: _QuestionResponses(),
           reviewLoader: () async {
             if (++reviewReads > 1) {
               throw StateError('今日回顾刷新不可用');
@@ -189,4 +203,28 @@ void main() {
     expect(find.text('今日提问'), findsNothing);
     await disposeFxTestHost(tester);
   });
+  testWidgets('Today refresh reconciles a response saved in Review', (tester) async {
+    tester.view.physicalSize=const Size(1280,900);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.reset);
+    final repo=_QuestionResponses();
+    await tester.pumpWidget(buildFxTestHost(home:Scaffold(body:DashboardBody(
+      tasks:const[],habits:const[],reflectionRepository:repo,
+      timelineLoader:()async=>const[],dimensionLoader:()async=>{'dimensions':[]},
+      reviewLoader:()async=>{'facts':{},'questions':[{'id':'q1','content':'今日问题','type':'quiet_day'}]},
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('今日问题'),findsOneWidget);
+    expect(find.text('点击去回应 →'),findsOneWidget);
+    repo.saved=ReflectionEntry(id:20,entryType:'reflection',questionId:'q1',content:'已回应',createdAt:DateTime.now());
+    await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.text('今日问题'),findsNothing);
+    repo.fail=true;
+    await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.text('点击去回应 →'),findsNothing);
+    await disposeFxTestHost(tester);
+  });
+
 }

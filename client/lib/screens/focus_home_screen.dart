@@ -1150,6 +1150,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     onViewAllHabits: () => _openTool(HomeToolSection.habits),
     onCreateHabit: _createHabitFromToday,
     onViewReview: () => _openPrimary(HomePrimarySection.review),
+    onResponseSaved: _refreshRecordSurfaces,
     onQuickAdd: _quickAdd,
     onWriteObservation: _quickRecord,
     recordsEnabled: RecordRepository.available,

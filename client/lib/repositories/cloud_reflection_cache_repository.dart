@@ -37,10 +37,11 @@ class CloudReflectionCacheRepository {
     late int localId;
     ReflectionEntry? existingPending;
     await db.transaction((txn) async {
-      if(clientRequestId?.startsWith('period:')==true&&questionId!=null){
+      if((clientRequestId?.startsWith('period:')==true||clientRequestId?.startsWith('question:')==true)&&questionId!=null){
         final existing=await txn.query('reflections',
-          where: 'question_id = ? AND entry_type = ? AND sync_status = ?',
-          whereArgs:[questionId,entryType,'pending'],limit:1);
+          where: 'question_id = ? AND entry_type = ? AND sync_status = ?' +
+              (clientRequestId?.startsWith('question:')==true ? ' AND context_json LIKE ?' : ''),
+          whereArgs:[questionId,entryType,'pending',if(clientRequestId?.startsWith('question:')==true) '%"question_day":"${context['question_day']}"%'],limit:1);
         if(existing.isNotEmpty){
           final entry=_fromRow(existing.first);
           if(entry.content!=content)throw StateError('已有待同步回应，请先核对');
@@ -167,12 +168,13 @@ class CloudReflectionCacheRepository {
 
   /// Local pending submissions remain visible even when the exact Cloud
   /// period lookup returns no confirmed record.
-  Future<ReflectionEntry?> pendingByQuestionId(String questionId,{int? expectedAccountId}) async {
+  Future<ReflectionEntry?> pendingByQuestionId(String questionId,{int? expectedAccountId,DateTime? start,DateTime? end,String? questionDay}) async {
     final db = await _databaseFor(expectedAccountId);
     final rows = await db.query(
       'reflections',
-      where: 'question_id = ? AND entry_type = ? AND sync_status = ?',
-      whereArgs: [questionId, 'reflection', 'pending'],
+      where: 'question_id = ? AND entry_type = ? AND sync_status = ?' +
+          (start!=null&&end!=null&&questionDay!=null?" AND (context_json LIKE ? OR (context_json NOT LIKE '%\"question_day\"%' AND created_at >= ? AND created_at < ?))":''),
+      whereArgs: [questionId, 'reflection', 'pending',if(start!=null&&end!=null&&questionDay!=null)...['%"question_day":"$questionDay"%',start.toUtc().toIso8601String(),end.toUtc().toIso8601String()]],
       orderBy: 'created_at DESC, id DESC',
       limit: 1,
     );
