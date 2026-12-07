@@ -230,13 +230,20 @@ func updateExternalActionTarget(tx *gorm.DB,userID uint,key model.ActionExternal
 // A read-only, source-scoped reconciliation primitive for a lost write receipt.
 // Do not expose this until the source-bound action permissions are registered.
 func readExternalActionGuarded(db *gorm.DB,userID,sourceID uint,externalID string,guard recordSourceGuard)(actionCreateResult,error){
+ return readExternalActionKindGuarded(db,userID,sourceID,"",externalID,guard)
+}
+
+// The staged adapter supplies an exact kind; never inspect a different kind's
+// target (including its deletion status) with a single-kind capability.
+func readExternalActionKindGuarded(db *gorm.DB,userID,sourceID uint,kind,externalID string,guard recordSourceGuard)(actionCreateResult,error){
  var result actionCreateResult
- if sourceID==0||!validExternalRecordID(externalID){return result,errRecordInput}
+ if (kind!=""&&kind!="task"&&kind!="habit")||sourceID==0||!validExternalRecordID(externalID){return result,errRecordInput}
  err:=recordTransaction(db,userID,func(tx *gorm.DB,_ *time.Location)error{
   if guard!=nil{if err:=guard(tx);err!=nil{return err}}
   if _,err:=readExternalRecordSource(tx,userID,sourceID);err!=nil{return err}
   var key model.ActionExternalKey
   if err:=tx.Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,externalID).Take(&key).Error;err!=nil{return err}
+  if kind!=""&&key.Kind!=kind{return gorm.ErrRecordNotFound}
   if (key.Kind!="task"&&key.Kind!="habit")||key.TargetID==0||key.SourceRevision<1{return errRecordConflict}
   if err:=rejectRecordIdentityForAction(tx,userID,sourceID,externalID);err!=nil{return err}
   if _,err:=actionTargetVersion(tx,userID,key);err!=nil{return err}
