@@ -124,6 +124,88 @@ void main() {
     expect(daily.contains('icon: LucideIcons.pencil'), isTrue);
   });
 
+  test('UI-24 操作图标在公共组件、菜单和双端入口保持一致', () async {
+    final menu = await File('lib/ui/widgets/fx_menu.dart').readAsString();
+    final dialog = await File('lib/ui/widgets/fx_dialog.dart').readAsString();
+    final lists = await File('lib/screens/list_manage_screen.dart').readAsString();
+    final tags = await File('lib/screens/system_tag_screen.dart').readAsString();
+    final addTask = await File('lib/screens/add_task_screen.dart').readAsString();
+    final reflection = await File('lib/widgets/reflection_composer.dart').readAsString();
+    final login = await File('lib/screens/login_screen.dart').readAsString();
+    final taskCreate = await File('lib/screens/task_create_sheet.dart').readAsString();
+    final tokens = await File('lib/screens/access_token_settings.dart').readAsString();
+    final review = await File('lib/screens/today_review_screen.dart').readAsString();
+    final knowledge = await File('lib/widgets/dashboard/daily_knowledge_section.dart').readAsString();
+    final detail = await File('lib/widgets/task_detail_sheet.dart').readAsString();
+    final homeDetail = await File('lib/screens/home_task_detail_panel.dart').readAsString();
+    final webhook = await File('lib/screens/webhook_screen.dart').readAsString();
+    final habit = await File('lib/screens/habit_tool_screen.dart').readAsString();
+    final tile = await File('lib/widgets/task_tile.dart').readAsString();
+    final records = await File('lib/widgets/record_dialogs.dart').readAsString();
+    final config = await File('lib/widgets/record_configuration_dialog.dart').readAsString();
+    final history = await File('lib/screens/migration_history_dialog.dart').readAsString();
+    final calendar = await File('lib/screens/calendar_screen.dart').readAsString();
+    final importDialog = await File('lib/widgets/local_record_import_dialog.dart').readAsString();
+    final migration = await File('lib/screens/migration_preview_dialog.dart').readAsString();
+    final checkin = await File('lib/widgets/habit_checkin_dialog.dart').readAsString();
+    final habitEditor = await File('lib/widgets/habit_editor_dialog.dart').readAsString();
+    final feishu = await File('lib/screens/feishu_screen_sections.dart').readAsString();
+
+    expect(menu.contains('final IconData? icon;'), isTrue);
+    expect(menu.contains('Icon(icon, size: SlowlightIconSize.sm'), isTrue);
+    expect(menu.contains('SizedBox(width: SlowlightSpacing.md)'), isTrue);
+    expect(dialog.contains('IconData? confirmIcon'), isTrue);
+    expect(dialog.contains('icon: confirmIcon'), isTrue);
+
+    for (final source in [lists, tags]) {
+      expect(source.contains('icon: LucideIcons.pencil'), isTrue);
+      expect(source.contains('icon: LucideIcons.trash2'), isTrue);
+    }
+    expect(lists.contains('icon: LucideIcons.x'), isTrue);
+    expect(addTask.contains('icon: LucideIcons.trash2'), isTrue);
+    expect(reflection.contains("label: '新建标签'"), isTrue);
+    expect(reflection.contains("label: '＋ 新建标签'"), isFalse);
+    expect(reflection.contains('icon: LucideIcons.plus'), isTrue);
+
+    expect(login.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(login.contains('LucideIcons.arrowLeft'), isFalse);
+    expect(taskCreate.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(taskCreate.contains('LucideIcons.arrowLeft'), isFalse);
+    expect(tokens.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(tokens.contains('LucideIcons.x'), isTrue);
+    expect(review.contains('icon:LucideIcons.chevronLeft'), isTrue);
+    expect(knowledge.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(knowledge.contains('LucideIcons.x'), isTrue);
+
+    expect(detail.contains('confirmIcon: LucideIcons.trash2'), isTrue);
+    expect(detail.contains('icon: LucideIcons.plus'), isTrue);
+    expect(detail.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(homeDetail.contains('LucideIcons.x'), isTrue);
+    expect(homeDetail.contains('Icons.close'), isFalse);
+    expect(homeDetail.contains('confirmIcon: LucideIcons.trash2'), isTrue);
+    expect(webhook.contains('confirmIcon: LucideIcons.trash2'), isTrue);
+    expect(webhook.contains('icon: LucideIcons.x'), isTrue);
+    expect(habit.contains('confirmIcon: LucideIcons.trash2'), isTrue);
+    expect(habit.contains('icon: LucideIcons.trash2'), isTrue);
+    expect(tile.contains('confirmIcon: LucideIcons.trash2'), isTrue);
+    expect(records.contains('confirmIcon:LucideIcons.trash2'), isTrue);
+    expect(records.contains('icon:LucideIcons.x'), isTrue);
+    expect(records.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(config.contains('icon:LucideIcons.plus'), isTrue);
+    expect(config.contains('icon:LucideIcons.x'), isTrue);
+    expect(config.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(history.contains('icon: LucideIcons.x'), isTrue);
+    expect(calendar.contains('icon: LucideIcons.x'), isTrue);
+    expect(importDialog.contains('icon: _attempted ? LucideIcons.x : null'), isTrue);
+    expect(migration.contains('icon: icon'), isTrue);
+    expect(migration.contains('LucideIcons.chevronLeft'), isTrue);
+    expect(migration.contains('LucideIcons.x'), isTrue);
+    expect(checkin.contains('confirmIcon: unknown ? LucideIcons.chevronLeft : null'), isTrue);
+    expect(habitEditor.contains('confirmIcon: _resultUnknown ? LucideIcons.chevronLeft : null'), isTrue);
+    expect(feishu.contains("label: _isCreatingTemplate ? '创建中…' : '创建数据模板'"), isTrue);
+    expect(feishu.contains('icon: LucideIcons.plus'), isTrue);
+  });
+
   test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉',
     final shared = await File('lib/widgets/tag_choice_field.dart').readAsString();
     expect(shared.contains('FxChoiceChip('), isTrue);
