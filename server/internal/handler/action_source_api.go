@@ -82,11 +82,11 @@ func sourceActionReceipt(result actionCreateResult) gin.H {
 // DTO and authorization stay intact.
 func (h *RecordSourceHandler) stagedSourceImportItem(c *gin.Context, userID, sourceID uint, raw []byte, hierarchyEnabled bool) (gin.H, error) {
 	var object map[string]json.RawMessage
-	if len(raw) > maxRecordWriteBytes || decodeRecordObject(raw, &object) != nil {
+	if decodeRecordObject(raw, &object) != nil {
 		return nil, errRecordInput
 	}
 	var kind string
-	if err := json.Unmarshal(object["kind"], &kind); err != nil {
+	if rawKind, exists := object["kind"]; exists && json.Unmarshal(rawKind, &kind) != nil {
 		return nil, errRecordInput
 	}
 	if _, action := actionIngestScope(kind); action {
