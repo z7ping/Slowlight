@@ -38,6 +38,7 @@ type MigrationSnapshot struct {
 	Sessions       []MigrationSession `json:"sessions"`
 	RecordDomain *migrationRecordDomain `json:"record_domain,omitempty"`
 	ObservationDomain *migrationObservationDomain `json:"observation_domain,omitempty"`
+	FactDomain *migrationFactDomain `json:"fact_domain,omitempty"`
 	TaskHierarchy *migrationTaskHierarchy `json:"task_hierarchy,omitempty"`
 }
 // UnmarshalJSON rejects unsupported top-level snapshot fields before preview,
@@ -55,7 +56,7 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	for key := range fields {
 		switch strings.ToLower(key) {
 		case "source_id", "conflict_policy", "conflict_choices", "preview_version",
-			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain", "task_hierarchy", "observation_domain":
+			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain", "task_hierarchy", "observation_domain", "fact_domain":
 		default:
 			return errors.New("unsupported migration snapshot field")
 		}
@@ -74,11 +75,13 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	for key := range fields {
 		if strings.EqualFold(key,"record_domain") && s.RecordDomain == nil { return errRecordInput }
 		if strings.EqualFold(key,"observation_domain") && s.ObservationDomain == nil { return errMigrationIncomplete }
+		if strings.EqualFold(key,"fact_domain") && s.FactDomain == nil { return errMigrationIncomplete }
 	}
 	if s.RecordDomain != nil && s.SourceID == "" { return errRecordInput }
 	if err := s.TaskHierarchy.validate(*s); err != nil { return err }
 	if err := s.RecordDomain.validate(*s); err != nil { return err }
-	return s.ObservationDomain.validate(*s)
+	if err := s.ObservationDomain.validate(*s); err != nil { return err }
+	return s.FactDomain.validate(*s)
 }
 
 type MigrationSubtask struct {
@@ -99,12 +102,17 @@ type MigrationList struct {
 	IsInbox bool   `json:"is_inbox"`
 }
 type MigrationTag struct {
+	DimensionKey model.DimensionKey `json:"dimension_key,omitempty"`
+	SortOrder int `json:"sort_order,omitempty"`
+	IsDefault bool `json:"is_default,omitempty"`
 	LocalID uint   `json:"id"`
 	Name    string `json:"name"`
 	Icon    string `json:"icon"`
 	Color   string `json:"color"`
 }
 type MigrationHabit struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	LocalID           uint   `json:"id"`
 	Name              string `json:"name"`
 	Icon              string `json:"icon"`
@@ -169,6 +177,8 @@ type MigrationTask struct {
 	TagIDs          []uint `json:"tag_ids"`
 }
 type MigrationLog struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	ClientKey *string `json:"client_key,omitempty"`
 	LocalID     uint   `json:"id"`
 	HabitID     uint   `json:"habit_id"`
 	TaskID      *uint  `json:"task_id"`
@@ -181,6 +191,12 @@ type MigrationLog struct {
 	Note        string `json:"note"`
 }
 type MigrationSession struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	TargetMinutes int `json:"target_minutes,omitempty"`
+	NaturallyCompleted bool `json:"naturally_completed,omitempty"`
+	PausedAt *time.Time `json:"paused_at,omitempty"`
+	PausedDurationSec int `json:"paused_duration_sec,omitempty"`
+	Revision int `json:"revision,omitempty"`
 	LocalID     uint   `json:"id"`
 	SessionType string `json:"session_type"`
 	TaskID      *uint  `json:"task_id"`
@@ -210,6 +226,7 @@ func (s MigrationSnapshot) Summary() map[string]int {
 	counts := map[string]int{"lists": len(s.Lists), "tags": len(s.Tags), "system_tags": len(s.SystemTags), "habits": len(s.Habits), "tasks": len(s.Tasks), "subtasks": len(s.Subtasks), "habit_logs": len(s.HabitLogs), "sessions": len(s.Sessions)}
 	for key, count := range s.RecordDomain.counts() { counts[key] = count }
 	for key, count := range s.ObservationDomain.counts() { counts[key] = count }
+	for key, count := range s.FactDomain.counts() { counts[key] = count }
 	return counts
 }
 
@@ -424,7 +441,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
         }
 		// Serialize record-domain migration with other record writers as well as
 		// existing source receipt locking. Legacy requests keep their old path.
-		if snapshot.RecordDomain != nil || snapshot.ObservationDomain != nil {
+		if snapshot.RecordDomain != nil || snapshot.ObservationDomain != nil || snapshot.FactDomain != nil {
 			var account model.User
 			if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").Where("id = ?",userID).Take(&account).Error; err != nil { return err }
 		}
@@ -560,7 +577,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 				name, nameErr = h.migrationCopyName(tx, userID, "system_tags", item.Name)
 				if nameErr != nil { return nameErr }
 			}
-			row := model.SystemTag{UserID: userID, Name: name, Icon: item.Icon, Color: item.Color}
+			row := model.SystemTag{UserID: userID, Name: name, Icon: item.Icon, Color: item.Color, DimensionKey:item.DimensionKey, SortOrder:item.SortOrder, IsDefault:item.IsDefault}
 			if row.Icon == "" {
 				row.Icon = "🏷️"
 			}
@@ -586,6 +603,8 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 				if nameErr != nil { return nameErr }
 			}
 			row := model.Habit{UserID: userID, Name: name, Icon: item.Icon, Color: item.Color, Frequency: item.Frequency, ScheduleRule: item.ScheduleRule, RecordType: item.RecordType, RecordUnit: item.RecordUnit, RecordTimeLabel: item.RecordTimeLabel, AllowMultiplePerDay:item.AllowMultiplePerDay, GoalPeriod:item.GoalPeriod, GoalMetric:item.GoalMetric, GoalValue:item.GoalValue, TargetDays: item.TargetDays, PreferredPeriod: item.PreferredPeriod, DurationMin: item.DurationMin, GenerateTask: item.GenerateTask, ShowCheckinDialog: item.ShowCheckinDialog, SpecificTime: item.SpecificTime, ReminderAt: item.ReminderAt}
+			if item.CreatedAt != nil { row.CreatedAt = *item.CreatedAt }
+			if item.UpdatedAt != nil { row.UpdatedAt = *item.UpdatedAt }
 			if item.SystemTagID != nil && systemTagIDs[*item.SystemTagID] != 0 {
 				mapped := systemTagIDs[*item.SystemTagID]
 				row.SystemTagID = &mapped
@@ -722,6 +741,8 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 				}
 			}
 			row := model.HabitLog{HabitID: habitID, TaskID: taskID, Date: item.Date, OccurrenceKey: item.OccurrenceKey, OccurredAt: item.OccurredAt, CountValue: item.CountValue, Period: item.Period, DurationMin: item.DurationMin, Note: item.Note}
+			if item.CreatedAt != nil { row.CreatedAt = *item.CreatedAt }
+			row.ClientKey = item.ClientKey
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
@@ -733,7 +754,8 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			if err != nil || item.SessionType == "" {
 				continue
 			}
-			row := model.WorkSession{UserID: userID, SessionType: item.SessionType, StartedAt: startedAt, DurationSec: item.DurationSec, Device: item.Device}
+			row := model.WorkSession{UserID: userID, SessionType: item.SessionType, StartedAt: startedAt, DurationSec: item.DurationSec, Device: item.Device, TargetMinutes:item.TargetMinutes, NaturallyCompleted:item.NaturallyCompleted, PausedAt:item.PausedAt, PausedDurationSec:item.PausedDurationSec, Revision:item.Revision}
+			if item.CreatedAt != nil { row.CreatedAt = *item.CreatedAt }
 			if item.EndedAt != "" {
 				if endedAt, parseErr := time.Parse(time.RFC3339, item.EndedAt); parseErr == nil {
 					row.EndedAt = &endedAt
@@ -783,6 +805,12 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			if err != nil { return err }
 			for key, value := range obsIDs { mapped[key] = value }
 			for key, count := range snapshot.ObservationDomain.counts() { created[key] = count }
+		}
+		if snapshot.FactDomain != nil {
+			factIDs, err := importFactMigration(tx,userID,snapshot,map[string]map[uint]uint{"task":taskIDs,"habit":habitIDs,"session":sessionIDs,"system_tag":systemTagIDs,"habit_log":logIDs})
+			if err != nil { return err }
+			for key, value := range factIDs { mapped[key] = value }
+			for key, count := range snapshot.FactDomain.counts() { created[key] = count }
 		}
 		createdJSON, err := json.Marshal(created)
 		if err != nil { return err }
