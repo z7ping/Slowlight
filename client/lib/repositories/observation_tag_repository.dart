@@ -12,6 +12,7 @@ import '../models/dimension.dart';
 import '../models/observation_tag.dart';
 import '../services/api_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/deletion_undo_receipt.dart';
 import '../services/http_util.dart';
 import 'cloud_reference_cache_repository.dart';
@@ -144,7 +145,7 @@ class ObservationTagRepository {
       await LocalProductCoreSchema.ensureReady();
       final db = await LocalDb().database;
       final now = DateTime.now().toUtc().toIso8601String();
-      final created = await db.transaction((txn) async {
+      final created = await DataChangeEvents().afterLocalWrite(() => db.transaction((txn) async {
         final id = await txn.insert('system_tags', {
           'name': name.trim(), 'icon': icon, 'color': color,
           'dimension_key': key, 'is_default': 0,
@@ -155,7 +156,7 @@ class ObservationTagRepository {
         final rows = await txn.query('system_tags',
             where: 'id = ?', whereArgs: [id], limit: 1);
         return rows.first;
-      });
+      }));
       return ObservationTag.fromJson(Map<String, dynamic>.from(created));
     }
 
@@ -180,7 +181,7 @@ class ObservationTagRepository {
       await LocalProductCoreSchema.ensureReady();
       final db = await LocalDb().database;
       final now = DateTime.now().toUtc().toIso8601String();
-      final updated = await db.transaction((txn) async {
+      final updated = await DataChangeEvents().afterLocalWrite(() => db.transaction((txn) async {
         final count = await txn.update('system_tags', {
           'name': name.trim(), 'icon': icon, 'color': color,
           'dimension_key': key, 'updated_at': now,
@@ -191,7 +192,7 @@ class ObservationTagRepository {
         final rows = await txn.query('system_tags',
             where: 'id = ?', whereArgs: [tag.id], limit: 1);
         return rows.first;
-      });
+      }));
       return ObservationTag.fromJson(Map<String, dynamic>.from(updated));
     }
 
@@ -332,11 +333,11 @@ class ObservationTagRepository {
     ObservationTag tag, {required ObservationTagUsage expectedImpact}
   ) async {
     if (DataModeManager().isLocal) {
-      final snapshot = await _deleteLocal(
+      final snapshot = await DataChangeEvents().afterLocalWrite(() => _deleteLocal(
         tag, expectedImpact: expectedImpact, undoable: true,
-      );
+      ));
       return ObservationTagDeletionUndo(
-        () => _undoLocalTag(snapshot!),
+        () => DataChangeEvents().afterLocalWrite(() => _undoLocalTag(snapshot!)),
       );
     }
     final token = newDeletionUndoToken();
@@ -376,7 +377,7 @@ class ObservationTagRepository {
   ) async {
     if (tag.isDefault) throw StateError('默认观察标签不可删除');
     if (DataModeManager().isLocal) {
-      await _deleteLocal(tag, expectedImpact: expectedImpact, undoable: false);
+      await DataChangeEvents().afterLocalWrite(() => _deleteLocal(tag, expectedImpact: expectedImpact, undoable: false));
       return;
     }
     await _cloudRequest('DELETE', _deletePath(tag, expectedImpact));

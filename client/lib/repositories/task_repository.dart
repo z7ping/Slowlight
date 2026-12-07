@@ -171,7 +171,7 @@ class TaskRepository {
 
   Future<Task> setCancellation(Task task) => _withReminder(() async {
     if (DataModeManager().isLocal) {
-      return LocalTaskRepository().setCancellation(task);
+      return DataChangeEvents().afterLocalWrite(() => LocalTaskRepository().setCancellation(task));
     }
     if (task.id <= 0 || task.updatedAt == null) {
       throw const TaskCancellationUnavailable();
