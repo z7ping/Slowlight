@@ -23,6 +23,21 @@ Finder _spinnerRotation() => find.descendant(
 );
 
 void main() {
+  testWidgets('无边框输入聚焦反馈遵循减少动画', (tester) async {
+    await tester.pumpWidget(_host(
+      const FxInput(plain: true, placeholder: '任务标题'),
+      reduceMotion: true,
+    ));
+    final containers = tester.widgetList<AnimatedContainer>(
+      find.descendant(of: find.byType(FxInput), matching: find.byType(AnimatedContainer)),
+    );
+    expect(containers.any((w) => w.duration == Duration.zero), isTrue);
+    await tester.tap(find.byType(EditableText));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X15 减少动态效果时统一转圈 Loading 静止且仍有状态语义',
       (tester) async {
     final semantics = tester.ensureSemantics();
