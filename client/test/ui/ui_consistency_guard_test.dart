@@ -212,6 +212,30 @@ void main() {
     expect(feishu.contains('icon: LucideIcons.plus'), isTrue);
   });
 
+  test('生产操作入口不使用字符箭头或 Material 操作图标替代 Lucide', () async {
+    final offenders = <String>[];
+    final roots = ['lib/screens', 'lib/widgets', 'lib/ui/widgets'];
+    final forbiddenLabelGlyph = RegExp(r"(?:label|tooltip)\\s*:\\s*['\"][^'\"]*[＋×✕←‹→›]");
+    final materialOperationIcon = RegExp(
+      r'Icons\\.(?:close|delete_outline|delete|edit|add|arrow_back)\\b',
+    );
+    final legacyBackIcon = RegExp(r'LucideIcons\\.arrowLeft\\b');
+
+    for (final root in roots) {
+      await for (final entity in Directory(root).list(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final source = await entity.readAsString();
+        if (forbiddenLabelGlyph.hasMatch(source) ||
+            materialOperationIcon.hasMatch(source) ||
+            legacyBackIcon.hasMatch(source)) {
+          offenders.add(entity.path);
+        }
+      }
+    }
+
+    expect(offenders, isEmpty, reason: offenders.join('\\n'));
+  });
+
   test('所有标签入口由 TagChoiceField 唯一承载 FxChoiceChip 选择视觉',
     final shared = await File('lib/widgets/tag_choice_field.dart').readAsString();
     expect(shared.contains('FxChoiceChip('), isTrue);
