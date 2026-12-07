@@ -48,7 +48,10 @@ class HabitOccurrence {
     final dateText=HabitScheduleRule.dayKey(today);
     if(r.kind=='goal'){
       DateTime begin,end;
-      if(r.unit=='week'){
+      if(r.unit=='day'){
+        begin=DateTime(today.year,today.month,today.day);
+        end=DateTime(today.year,today.month,today.day+1);
+      }else if(r.unit=='week'){
         final monday=DateTime(anchor.year,anchor.month,anchor.day-anchor.weekday+1);
         final weeks=civilDiff(today,monday)~/7;
         begin=DateTime(monday.year,monday.month,monday.day+(weeks~/r.every)*r.every*7);
