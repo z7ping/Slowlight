@@ -14,7 +14,7 @@ import (
  "slowlight/internal/model"
 )
 
-type DailyKnowledgeHandler struct { DB *gorm.DB }
+type DailyKnowledgeHandler struct { DB *gorm.DB; Events *ChangeHub }
 
 func NewDailyKnowledgeHandler(db *gorm.DB) *DailyKnowledgeHandler {
  return &DailyKnowledgeHandler{DB:db.Session(&gorm.Session{Logger:diagnostics.NewDBLogger()})}
@@ -70,7 +70,7 @@ func (h *DailyKnowledgeHandler) Create(c *gin.Context) {
  })
  if err!=nil{respondRecordSourceError(c,err);return}
  // An ingestion token may submit content, never inspect personal read/favorite state.
- result:="unchanged";if status==http.StatusCreated{result="created"}
+ result:="unchanged";if status==http.StatusCreated{result="created";h.Events.publish(user,knowledgeChanged)}
  c.JSON(status,gin.H{"id":row.ID,"source":row.Source,"external_id":row.ExternalID,"status":result})
 }
 type knowledgeRow struct {
@@ -141,6 +141,7 @@ func (h *DailyKnowledgeHandler) SetState(c *gin.Context){
  if err!=nil||bodyErr!=nil||decodeRecordObject(raw,&v)!=nil||!validKnowledgeState(v){respondRecordSourceError(c,errRecordInput);return}
  user:=c.GetUint("userID")
  var result knowledgeRow
+ changed:=false
  err=recordTransaction(h.DB.WithContext(c.Request.Context()),user,func(tx *gorm.DB,_ *time.Location)error{
   prior,err:=knowledgeByID(tx,user,id,v.Day);if err!=nil{return err}
   if prior.Revision!=v.ExpectedRevision{return errRecordConflict}
@@ -152,8 +153,9 @@ func (h *DailyKnowledgeHandler) SetState(c *gin.Context){
   if *v.Decision==""{
    if err:=tx.Where("user_id = ? AND item_id = ? AND day = ?",user,id,v.Day).Delete(&model.DailyKnowledgeDecision{}).Error;err!=nil{return err}
   }else if err:=tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"item_id"},{Name:"day"}},DoUpdates:clause.AssignmentColumns([]string{"decision"})}).Create(&decision).Error;err!=nil{return err}
-  result,err=knowledgeByID(tx,user,id,v.Day);return err
+  result,err=knowledgeByID(tx,user,id,v.Day);changed=err==nil;return err
  })
  if err!=nil{respondRecordSourceError(c,err);return}
+ if changed{h.Events.publish(user,knowledgeChanged)}
  c.JSON(http.StatusOK,result)
 }

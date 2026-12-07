@@ -82,12 +82,15 @@ func main() {
 	r.GET("/api/tasks/today", integrationTokens.Authorize(handler.ScopeTasksRead), taskHandler.GetTodayTasks)
 	r.GET("/api/review/today", integrationTokens.Authorize(handler.ScopeReviewRead), reviewHandler.GetTodayReview)
 	r.POST("/api/inbox", integrationTokens.Authorize(handler.ScopeInboxWrite), inboxHandler.QuickAdd)
+	changes := handler.NewChangeHub()
 	knowledgeHandler := handler.NewDailyKnowledgeHandler(db)
+	knowledgeHandler.Events = changes
 	r.POST("/api/daily-knowledge", integrationTokens.Authorize("mcp:knowledge:write"), knowledgeHandler.Account, knowledgeHandler.Create)
 
 	api := r.Group("/api")
 	api.Use(handler.AuthMiddleware())
 	{
+		api.GET("/events", knowledgeHandler.Account, changes.Stream)
 		api.GET("/daily-knowledge", knowledgeHandler.Account, knowledgeHandler.List)
 		api.GET("/daily-knowledge/:id", knowledgeHandler.Account, knowledgeHandler.Get)
 		api.PUT("/daily-knowledge/:id/state", knowledgeHandler.Account, knowledgeHandler.SetState)
