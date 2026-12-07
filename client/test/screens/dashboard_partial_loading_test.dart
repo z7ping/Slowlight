@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -23,6 +24,26 @@ class _QuestionResponses extends ReflectionRepository {
 }
 
 void main() {
+  Widget host({
+    required Future<Map<String, dynamic>> Function() dimensions,
+    required Future<Map<String, dynamic>> Function() review,
+    VoidCallback? onQuickAdd,
+    VoidCallback? onCreateHabit,
+  }) => buildFxTestHost(
+    home: Scaffold(
+      body: DashboardBody(
+        tasks: const [],
+        habits: const [],
+        dimensionLoader: dimensions,
+        reflectionRepository: _QuestionResponses(),
+        reviewLoader: review,
+        timelineLoader: () async => const [],
+        onQuickAdd: onQuickAdd,
+        onCreateHabit: onCreateHabit,
+      ),
+    ),
+  );
+
   testWidgets('今日任务与习惯创建入口使用统一 plus 图标', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -44,26 +65,6 @@ void main() {
     }
     await disposeFxTestHost(tester);
   });
-
-  Widget host({
-    required Future<Map<String, dynamic>> Function() dimensions,
-    required Future<Map<String, dynamic>> Function() review,
-    VoidCallback? onQuickAdd,
-    VoidCallback? onCreateHabit,
-  }) => buildFxTestHost(
-    home: Scaffold(
-      body: DashboardBody(
-        tasks: const [],
-        habits: const [],
-        dimensionLoader: dimensions,
-        reflectionRepository: _QuestionResponses(),
-        reviewLoader: review,
-        timelineLoader: () async => const [],
-        onQuickAdd: onQuickAdd,
-        onCreateHabit: onCreateHabit,
-      ),
-    ),
-  );
 
   testWidgets('附加请求仍在加载时，已加载的任务习惯与新增入口不被遮蔽', (tester) async {
     final slowDimensions = Completer<Map<String, dynamic>>();
