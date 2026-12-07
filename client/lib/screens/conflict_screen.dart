@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/sync_service.dart';
+import '../services/auth_service.dart';
+import '../services/data_mode_manager.dart';
 import '../theme/app_theme.dart';
 import '../models/read_state.dart';
 import '../ui/fx.dart';
@@ -41,6 +43,17 @@ class _ConflictScreenState extends State<ConflictScreen> {
   bool get _refreshing => _read.loading;
   bool _resolving = false;
   bool _resolutionNeedsRecheck = false;
+  ({int accountId, int generation})? _displayScope;
+  int _loadRevision = 0;
+
+  Future<bool> _scopeCurrent(
+      ({int accountId, int generation})? scope) async {
+    if (widget.conflictsLoader != null) return true;
+    return scope != null && DataModeManager().isCloud &&
+        DataModeManager().generation == scope.generation &&
+        (await AuthService.getUser())?.id == scope.accountId &&
+        DataModeManager().generation == scope.generation;
+  }
 
   @override
   void initState() {
@@ -50,11 +63,24 @@ class _ConflictScreenState extends State<ConflictScreen> {
 
   Future<void> _loadConflicts() async {
     if (!mounted) return;
-    final version = _read.begin('conflicts');
-    setState(() {});
+    final loadRevision = ++_loadRevision;
+    final generation = DataModeManager().generation;
+    final accountId = widget.conflictsLoader == null
+        ? (await AuthService.getUser())?.id : null;
+    if (!mounted || loadRevision != _loadRevision) return;
+    final scope = accountId == null
+        ? null : (accountId: accountId, generation: generation);
+    final version = _read.begin(scope ?? 'conflicts');
+    setState(() => _displayScope = scope);
     late final List<Map<String, dynamic>> rows;
     try {
-      rows = await (widget.conflictsLoader?.call() ?? _sync.getAllConflicts());
+      if (!await _scopeCurrent(scope)) {
+        throw StateError('云端账号已变化，请重新核对');
+      }
+      rows = await (widget.conflictsLoader?.call() ?? _sync.getAllConflicts(
+        expectedAccountId: scope?.accountId,
+        expectedGeneration: scope?.generation,
+      ));
       if (!mounted || !_read.accepts(version)) return;
     } catch (error) {
       if (!mounted || !_read.accepts(version)) return;
@@ -75,7 +101,9 @@ class _ConflictScreenState extends State<ConflictScreen> {
           if (widget.remotePreviewLoader != null) {
             remote = await widget.remotePreviewLoader!(type, local);
           } else {
-            remote = await _sync.fetchConflictRemote(type, local);
+            remote = await _sync.fetchConflictRemote(type, local,
+                expectedAccountId: scope?.accountId,
+                expectedGeneration: scope?.generation);
           }
         } catch (_) {
           // 离线时仍显示本地冲突，不伪装成无冲突。
@@ -85,7 +113,17 @@ class _ConflictScreenState extends State<ConflictScreen> {
         entityType: type, local: local, remote: remote,
       ));
     }
+    final valid = await _scopeCurrent(scope);
     if (!mounted || !_read.accepts(version)) return;
+    if (!valid) {
+      setState(() {
+        _read.reset();
+        final next = _read.begin('scope-changed');
+        _read.fail(next, StateError('云端账号已变化，请重新核对'));
+        _displayScope = null;
+      });
+      return;
+    }
     setState(() {
       _read.complete(version, previews,
           partial: previews.any((item) => item.remote == null));
@@ -323,6 +361,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
                             ? null
                             : () => _resolveConflict(
                                 id, entityType: entityType, keepLocal: true,
+                                expectedServerId: local['server_id'] as int?,
                               ),
                   ),
                   FxButton(
@@ -332,6 +371,7 @@ class _ConflictScreenState extends State<ConflictScreen> {
                             ? null
                             : () => _resolveConflict(
                                 id, entityType: entityType, keepLocal: false,
+                                expectedServerId: local['server_id'] as int?,
                               ),
                   ),
                 ],
@@ -480,18 +520,32 @@ class _ConflictScreenState extends State<ConflictScreen> {
   Future<void> _resolveConflict(int localId, {
     required String entityType,
     required bool keepLocal,
+    int? expectedServerId,
   }) async {
     // Both choices modify the same conflict. Lock every resolution action
     // synchronously before awaiting the source; overlapping writes could
     // otherwise accept two contradictory user decisions.
     if (_resolving || _refreshing || _resolutionNeedsRecheck || _loadFailed) return;
+    final scope = _displayScope;
     setState(() => _resolving = true);
     try {
+      if (!await _scopeCurrent(scope)) {
+        await _loadConflicts();
+        return;
+      }
       final resolved = await (widget.conflictResolver?.call(
         localId, entityType: entityType, keepLocal: keepLocal,
       ) ?? _sync.resolveConflict(
         localId, entityType: entityType, keepLocal: keepLocal,
+        expectedAccountId: scope?.accountId,
+        expectedGeneration: scope?.generation,
+        expectedServerId: expectedServerId,
       ));
+      if (!mounted) return;
+      if (!await _scopeCurrent(scope)) {
+        await _loadConflicts();
+        return;
+      }
       if (!mounted) return;
       FxNotice.showContent(
         context,

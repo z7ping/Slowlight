@@ -461,6 +461,27 @@ void main() {
     }));
   });
 
+  test('已发送的任务完成意图缺失本地任务时保留未知回执', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    await db.insert('sync_intents', {
+      'entity_type': 'tasks', 'entity_local_id': 999999,
+      'intent': 'completion', 'value': '1:sent',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    var requests = 0;
+    await http.runWithClient(() async {
+      final report = await CloudSyncCoordinator().reconcileSentCompletions();
+      expect(report.verified, 0);
+      expect(report.unknown, 1);
+      expect((await db.query('sync_intents')).single['value'], '1:sent');
+    }, () => MockClient((_) async {
+      requests++;
+      return jsonResponse({'error': 'unexpected'}, 500);
+    }));
+    expect(requests, 0);
+  });
+
   test('P1-11 任一清单的任务读取失败不推进 Cloud Pull 游标', () async {
     await signInCloudUser();
     await DataModeManager().setCloud();
@@ -1262,6 +1283,38 @@ void main() {
     expect(await db.query('sync_queue'), hasLength(1));
     expect((await db.query('lists', where: 'id = ?',
       whereArgs: [listId])).single['sync_status'], 'pending');
+  });
+
+  test('旧账号冲突快照不能查询或修改当前账号同 ID 记录', () async {
+    await prepareCloud();
+    final db = await CloudCacheDb().database;
+    final id = await db.insert('lists', {
+      'name': '当前账号', 'server_id': 991, 'sync_status': 'conflict',
+      'created_at': remoteTime, 'updated_at': remoteTime,
+    });
+    final generation = DataModeManager().generation;
+    final row = Map<String, dynamic>.from((await db.query('lists')).single);
+    var requests = 0;
+    await http.runWithClient(() async {
+      await expectLater(SyncService().getAllConflicts(
+          expectedAccountId: cloudUserId + 1,
+          expectedGeneration: generation), throwsStateError);
+      await expectLater(SyncService().fetchConflictRemote('lists', row,
+          expectedAccountId: cloudUserId + 1,
+          expectedGeneration: generation), throwsStateError);
+      expect(await SyncService().resolveConflict(id, entityType: 'lists',
+          keepLocal: true, expectedAccountId: cloudUserId + 1,
+          expectedGeneration: generation, expectedServerId: 991), isFalse);
+      expect(await SyncService().resolveConflict(id, entityType: 'lists',
+          keepLocal: true, expectedAccountId: cloudUserId,
+          expectedGeneration: generation, expectedServerId: 992), isFalse);
+    }, () => MockClient((_) async {
+      requests++;
+      return jsonResponse({'error': 'unexpected'}, 500);
+    }));
+    expect(requests, 0);
+    expect(await db.query('sync_queue'), isEmpty);
+    expect((await db.query('lists')).single['sync_status'], 'conflict');
   });
 
   test('X09 远端核对期间不允许后台/手动同步重放同一队列', () async {
