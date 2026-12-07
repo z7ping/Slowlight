@@ -241,16 +241,21 @@ class RestFactSync {
     return SyncReconciliationReport(verified:verified,conflicts:conflicts,unknown:unknown);
   }
 
-  Future<SyncReconciliationReport> reconcile() async {
+  Future<SyncReconciliationReport> reconcile({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     if (!_preview) return const SyncReconciliationReport(verified:0,conflicts:0,unknown:0);
     if (_inFlight != null || _reconciling || !DataModeManager().isCloud) {
       throw StateError('休息同步正在执行或账号已变化');
     }
     _reconciling=true;
-    final generation=DataModeManager().generation;
+    final generation=expectedGeneration ?? DataModeManager().generation;
     try {
       final account=await AuthService.captureCloudAccountId();
-      if (account==null) throw StateError('云端账号未确认');
+      if (account==null || (expectedAccountId != null && account != expectedAccountId) ||
+          generation != DataModeManager().generation) {
+        throw StateError('云端账号未确认或已变化');
+      }
       Future<bool> valid() async => DataModeManager().isCloud &&
           DataModeManager().generation==generation &&
           await AuthService.captureCloudAccountId()==account &&
@@ -281,16 +286,27 @@ class RestFactSync {
 
   /// Single-flight, bounded preview upload. Unknown outcomes remain pending;
   /// exact replay is safe because the server commits by account/client key.
-  Future<bool> syncNow() {
-    if (!_preview || !DataModeManager().isCloud || _reconciling) return Future.value(false);
-    return _inFlight ??= _sync().whenComplete(() => _inFlight = null);
+  Future<bool> syncNow({
+    int? expectedAccountId, int? expectedGeneration,
+  }) {
+    if (!_preview || !DataModeManager().isCloud || _reconciling ||
+        (expectedGeneration != null &&
+            expectedGeneration != DataModeManager().generation)) {
+      return Future.value(false);
+    }
+    return _inFlight ??= _sync(
+        expectedAccountId: expectedAccountId,
+        expectedGeneration: expectedGeneration).whenComplete(() => _inFlight = null);
   }
 
-  Future<bool> _sync() async {
-    final generation = DataModeManager().generation;
+  Future<bool> _sync({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
+    final generation = expectedGeneration ?? DataModeManager().generation;
     try {
       final account = await AuthService.captureCloudAccountId();
-      if (account == null) return false;
+      if (account == null || (expectedAccountId != null && account != expectedAccountId) ||
+          generation != DataModeManager().generation) return false;
       Future<bool> valid() async => DataModeManager().isCloud &&
           DataModeManager().generation == generation &&
           await AuthService.captureCloudAccountId() == account &&
