@@ -1,0 +1,51 @@
+name: Flutter 601 font bundle generation (one-off)
+
+# Generates the pinned bundle once and commits only the verified assets to the feature branch.
+on:
+  push:
+    branches: ['verify/flutter-601']
+    paths: ['.github/workflows/flutter-601-font-build.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build-font-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: upgrade/flutter-3.44
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate existing static baseline (measurement only)
+        run: python scripts/fonts/prepare.py
+      - name: Measure existing static bundle
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("client/assets/fonts/generated")
+          files = list(p.glob("*.ttf"))
+          print("existing static font files:", len(files))
+          print("existing static font bytes:", sum(f.stat().st_size for f in files))
+          PY
+      - name: Install pinned fontTools
+        run: python -m pip install --disable-pip-version-check fonttools==4.63.0
+      - name: Generate variable + native fallback bundle
+        run: python scripts/fonts/build_bundle.py
+      - name: Verify bundle offline
+        run: python scripts/fonts/verify.py
+      - name: Commit only the new bundle
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add client/assets/fonts/variable client/assets/fonts/native client/assets/fonts/manifest.json
+          git diff --cached --check
+          git commit -m "build(fonts): bundle variable UI fonts and GDI fallbacks (#601)"
+          git push origin HEAD:upgrade/flutter-3.44
