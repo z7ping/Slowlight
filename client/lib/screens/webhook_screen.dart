@@ -440,7 +440,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
           FxMenuItem<int>(value: 1,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(LucideIcons.trash2, size: SlowlightIconSize.sm, color: AppTheme.error),
-              const SizedBox(width: SlowlightSpacing.sm),
+              const SizedBox(width: SlowlightSpacing.md),
               const Text('删除回调', style: TextStyle(color: AppTheme.error)),
             ])),
         ],
