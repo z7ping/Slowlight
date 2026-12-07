@@ -22,7 +22,7 @@ jobs:
       matrix:
         include:
           - variant: candidate
-            ref: 'dfb76eb49bda23039b76e6b29a5abfff9003adae'
+            ref: '0134cac981a0ccad312656d49eadf2def51f2cf7'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -44,9 +44,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare bundled UI fonts
+      - name: Verify bundled UI fonts
         working-directory: .
-        run: python scripts/fonts/prepare.py
+        run: python scripts/fonts/verify.py
       - name: Resolve dependencies
         run: flutter pub get
       - name: Record lockfile change (probe only)
