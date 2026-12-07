@@ -507,7 +507,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: FxButton(
           key: const ValueKey('login.back'),
           label: '返回',
-          icon: LucideIcons.arrowLeft,
+          icon: LucideIcons.chevronLeft,
           variant: FxButtonVariant.ghost,
           size: FxButtonSize.sm,
           onPressed: _isLoading
@@ -621,6 +621,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
             FxButton(
               label: '返回',
+              icon: LucideIcons.chevronLeft,
               variant: FxButtonVariant.ghost,
               expanded: true,
               onPressed: () => Navigator.of(dialogContext).pop(),
@@ -740,7 +741,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: FxButton(
                     key: const ValueKey('login.back'),
                     label: '返回',
-                    icon: LucideIcons.arrowLeft,
+                    icon: LucideIcons.chevronLeft,
                     size: FxButtonSize.sm,
                     variant: FxButtonVariant.ghost,
                     onPressed: _stopGitHubWaiting,
@@ -879,6 +880,7 @@ class _LoginScreenState extends State<LoginScreen> {
             FxButton(
               key: const ValueKey('login.github_reopen'),
               label: '返回 GitHub 授权页',
+              icon: LucideIcons.chevronLeft,
               variant: FxButtonVariant.outline,
               expanded: true,
               onPressed: () async {
@@ -1116,6 +1118,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: SlowlightSpacing.md),
           FxButton(
             label: '返回登录',
+            icon: LucideIcons.chevronLeft,
             variant: FxButtonVariant.link,
             expanded: true,
             onPressed: _isLoading ? null : () => _open(_LoginView.welcome),
