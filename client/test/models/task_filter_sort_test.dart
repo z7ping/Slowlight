@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/models/task_filter_sort.dart';
-import 'package:slowlight/screens/day_view_screen.dart';
 
 Task _task(int id, String title, {
   DateTime? dueDate,
@@ -53,21 +52,20 @@ void main() {
     }
   });
 
-  test('X03 日视图严格使用 Sheet 的排序和已完成状态筛选', () {
+  test('X03 共享任务筛选模型使用选定排序和已完成状态筛选', () {
     final items = [
-      _task(1, '乙：完成', completed: true),
-      _task(2, '乙：待办'),
-      _task(3, '甲：完成', completed: true),
-      _task(4, '甲：待办'),
+      _task(1, 'B：完成', completed: true),
+      _task(2, 'B：待办'),
+      _task(3, 'A：完成', completed: true),
+      _task(4, 'A：待办'),
     ];
-    final all = DayViewScreenState.filterTasksForDay(items, const TaskFilterSort(
+    final all = items.applyFilterSort(const TaskFilterSort(
       sortBy: TaskSortBy.title,
       sortDirection: SortDirection.asc,
     ));
-    expect(all.map((task) => task.id).toList(), [4, 2, 3, 1]);
+    expect(all.map((task) => task.id).toList(), [3, 4, 1, 2]);
 
-    final completed = DayViewScreenState.filterTasksForDay(
-      items,
+    final completed = items.applyFilterSort(
       const TaskFilterSort(
         sortBy: TaskSortBy.title,
         sortDirection: SortDirection.desc,
@@ -76,21 +74,20 @@ void main() {
     );
     expect(completed.map((task) => task.id).toList(), [1, 3]);
 
-    final pending = DayViewScreenState.filterTasksForDay(
-      items,
+    final pending = items.applyFilterSort(
       const TaskFilterSort(filterCompleted: false),
     );
     expect(pending.map((task) => task.id).toList(), [2, 4]);
   });
 
-  test('X03 日视图四象限优先级与选定排序一致', () {
+  test('X03 共享任务筛选模型四象限优先级与选定排序一致', () {
     final items = [
       _task(1, '普通', priority: 'none'),
       _task(2, '重要不紧急', priority: 'important'),
       _task(3, '重要且紧急', priority: 'urgent_important'),
       _task(4, '紧急不重要', priority: 'urgent'),
     ];
-    final sorted = DayViewScreenState.filterTasksForDay(items,
+    final sorted = items.applyFilterSort(
       const TaskFilterSort(
         sortBy: TaskSortBy.priority,
         sortDirection: SortDirection.desc,
