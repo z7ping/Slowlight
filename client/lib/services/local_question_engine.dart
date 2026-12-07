@@ -15,8 +15,41 @@ class LocalQuestionEngine {
 
   LocalQuestionEngine({DateTime Function()? now}) : _now = now ?? DateTime.now;
 
-  Future<List<Map<String, dynamic>>> generate(Database db) async {
-    final recentIds = await _recentQuestionIds();
+  // Serialize reads from Today and Review sharing the same local database.
+  static Future<void> _historyTail = Future<void>.value();
+
+  Future<List<Map<String, dynamic>>> generate(Database db) {
+    final next = _historyTail.then((_) => _generateDaily(db));
+    _historyTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+
+  Future<List<Map<String, dynamic>>> _generateDaily(Database db) async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = <Map<String, dynamic>>[];
+    final raw = prefs.getString(_historyKey);
+    if (raw != null && raw.isNotEmpty) {
+      history.addAll((jsonDecode(raw) as List).whereType<Map<String,dynamic>>());
+    }
+    final now = _now();
+    final day = LocalTimeBoundary.dateKey(now.toLocal());
+    final recentIds = <String>{};
+    final seen = <String>{};
+    final questions = <Map<String,dynamic>>[];
+    for (final item in history) {
+      final at = DateTime.tryParse(item['asked_at']?.toString() ?? '')?.toLocal();
+      final id = item['id']?.toString() ?? '';
+      if (at == null || id.isEmpty) continue;
+      if (LocalTimeBoundary.dateKey(at) == day) {
+        if (item['content'] is String && (item['content'] as String).isNotEmpty &&
+            item['type'] is String && (item['type'] as String).isNotEmpty &&
+            questions.length < 2 && seen.add(id)) {
+          questions.add(_q(id, item['content'] as String, item['type'] as String));
+        }
+      } else if (at.isAfter(now.subtract(const Duration(days:7))) && !at.isAfter(now)) {
+        recentIds.add(id);
+      }
+    }
     final rules = <Future<Map<String, dynamic>?> Function()>[
       () => _habitStreak(db),
       () => _frequencyChange(db),
@@ -28,16 +61,27 @@ class LocalQuestionEngine {
       () => _quietDay(db),
     ];
 
-    final questions = <Map<String, dynamic>>[];
+    final additions = <Map<String,dynamic>>[];
     for (final rule in rules) {
       if (questions.length >= 2) break;
       final question = await rule();
       if (question == null) continue;
       final id = question['id'] as String;
-      if (recentIds.contains(id)) continue;
+      if (recentIds.contains(id) || !seen.add(id)) continue;
       questions.add(question);
+      additions.add(question);
     }
-    await _saveHistory(questions);
+    if (additions.isNotEmpty) {
+      history.removeWhere((item) {
+        final at = DateTime.tryParse(item['asked_at']?.toString() ?? '')?.toLocal();
+        return at == null || at.isBefore(now.subtract(const Duration(days:30))) ||
+          (LocalTimeBoundary.dateKey(at) == day && item['content'] == null && seen.contains(item['id']));
+      });
+      for (final q in additions) { history.add({...q, 'asked_at': now.toUtc().toIso8601String()}); }
+      if (!await prefs.setString(_historyKey,jsonEncode(history))) {
+        throw StateError('今日提问保存未确认');
+      }
+    }
     return questions;
   }
 
@@ -302,47 +346,4 @@ class LocalQuestionEngine {
     return rows.isNotEmpty;
   }
 
-  Future<Set<String>> _recentQuestionIds() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_historyKey);
-    if (raw == null || raw.isEmpty) return <String>{};
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      final cutoff = _now().subtract(const Duration(days: 7));
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .where((item) {
-            final askedAt = DateTime.tryParse(item['asked_at'] as String? ?? '');
-            return askedAt != null && askedAt.toLocal().isAfter(cutoff);
-          })
-          .map((item) => item['id'] as String? ?? '')
-          .where((id) => id.isNotEmpty)
-          .toSet();
-    } catch (_) {
-      return <String>{};
-    }
-  }
-
-  Future<void> _saveHistory(List<Map<String, dynamic>> questions) async {
-    if (questions.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_historyKey);
-    final history = <Map<String, dynamic>>[];
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw) as List<dynamic>;
-        history.addAll(decoded.whereType<Map<String, dynamic>>());
-      } catch (_) {}
-    }
-    final cutoff = _now().subtract(const Duration(days: 30));
-    history.removeWhere((item) {
-      final askedAt = DateTime.tryParse(item['asked_at'] as String? ?? '');
-      return askedAt == null || askedAt.toLocal().isBefore(cutoff);
-    });
-    final askedAt = _now().toUtc().toIso8601String();
-    for (final question in questions) {
-      history.add({'id': question['id'], 'asked_at': askedAt});
-    }
-    await prefs.setString(_historyKey, jsonEncode(history));
-  }
 }

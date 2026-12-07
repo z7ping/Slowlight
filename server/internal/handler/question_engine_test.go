@@ -190,17 +190,13 @@ func TestQuestionEngine_Deduplication(t *testing.T) {
 	engine := NewQuestionEngine(tx2)
 	q1 := engine.Generate(user.ID, time.Now().Location())
 
-	// 第二次生成应该去重
+	// Today and Review reads must be identical on the same civil day.
 	q2 := engine.Generate(user.ID, time.Now().Location())
-
-	// q2 中不应该再有和 q1 相同 ID 的问题
-	for _, q := range q2 {
-		for _, prev := range q1 {
-			if q.ID == prev.ID {
-				t.Errorf("问题 %s 在 7 天内不应重复出现", q.ID)
-			}
-		}
-	}
+	if len(q1)==0||len(q1)!=len(q2){t.Fatalf("unstable prompts: %v %v",q1,q2)}
+	for i,q:=range q1{if q!=q2[i]{t.Fatalf("same-day prompt changed: %v %v",q,q2[i])}}
+	engine.Now=engine.Now.AddDate(0,0,1)
+	q3:=engine.Generate(user.ID,time.Now().Location())
+	for _,q:=range q3{for _,prev:=range q1{if q.ID==prev.ID{t.Fatalf("next-day cooldown bypassed: %s",q.ID)}}}
 }
 
 func TestQuestionEngine_HistorySavedToUserConfig(t *testing.T) {
