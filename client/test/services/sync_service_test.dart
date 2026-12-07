@@ -461,6 +461,33 @@ void main() {
     }));
   });
 
+  test('旧同步弹层的账号或模式作用域不得启动新一轮同步和核对', () async {
+    await prepareCloud();
+    final generation = DataModeManager().generation;
+    final coordinator = CloudSyncCoordinator();
+    var requests = 0;
+    await http.runWithClient(() async {
+      for (final scope in [
+        (account: cloudUserId + 1, generation: generation),
+        (account: cloudUserId, generation: generation - 1),
+      ]) {
+        expect(await coordinator.syncNow(expectedAccountId: scope.account,
+            expectedGeneration: scope.generation), isFalse);
+        await expectLater(coordinator.reconcileSentCompletions(
+            expectedAccountId: scope.account,
+            expectedGeneration: scope.generation), throwsStateError);
+        await expectLater(SyncService().getPendingFailures(
+            expectedAccountId: scope.account,
+            expectedGeneration: scope.generation), throwsStateError);
+      }
+    }, () => MockClient((_) async {
+      requests++;
+      return jsonResponse({'error': 'unexpected'}, 500);
+    }));
+    expect(requests, 0);
+    expect(coordinator.isSyncing.value, isFalse);
+  });
+
   test('已发送的任务完成意图缺失本地任务时保留未知回执', () async {
     await prepareCloud();
     final db = await CloudCacheDb().database;

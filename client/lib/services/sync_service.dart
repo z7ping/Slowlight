@@ -213,8 +213,17 @@ class SyncService extends ChangeNotifier {
 
   /// Read-only failure scope for X09. Never clears or replays queued writes.
   /// The queue is per-account through CloudCacheDb.
-  Future<List<SyncPendingFailure>> getPendingFailures() async {
+  Future<List<SyncPendingFailure>> getPendingFailures({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
+    _requireCloudMode();
+    final generation = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+    if (accountId == null || !await _scopeMatches(accountId, generation)) {
+      throw StateError('云端账号已变化，请重新核对');
+    }
     final db = await _db.database;
+    await _requireQueueScope(db, accountId, generation);
     final rows = await db.query(
       'sync_queue',
       columns: [
@@ -224,6 +233,7 @@ class SyncService extends ChangeNotifier {
       where: "retry_count > 0 OR (last_error IS NOT NULL AND last_error != '')",
       orderBy: 'updated_at DESC, id DESC',
     );
+    await _requireQueueScope(db, accountId, generation);
     return rows.map((row) => SyncPendingFailure(
       entityType: row['entity_type'] as String? ?? 'unknown',
       entityLocalId: row['entity_local_id'] as int? ?? 0,
