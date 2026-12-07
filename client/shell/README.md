@@ -14,6 +14,8 @@
 
 ## 快速开始
 
+本地构建使用 `client/pubspec.yaml` 中 `environment.flutter` 固定的 SDK 版本，与 GitHub Actions 共用同一版本来源。执行 `flutter --version` 核对本地 SDK 后再构建。
+
 ```bash
 # 1. 构建
 cd client

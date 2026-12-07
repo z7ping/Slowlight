@@ -106,7 +106,7 @@ Slowlight 更关心：
 
 ### 运行 Flutter 客户端
 
-准备 Flutter `3.29.3`，然后：
+准备 [`client/pubspec.yaml`](client/pubspec.yaml) 的 `environment.flutter` 指定的 Flutter SDK 版本，然后：
 
 ```bash
 git clone https://github.com/z7ping/Slowlight.git

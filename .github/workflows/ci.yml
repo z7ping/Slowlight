@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.3'
+          flutter-version-file: client/pubspec.yaml
           channel: stable
           cache: true
       - uses: actions/setup-python@v5
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.3'
+          flutter-version-file: client/pubspec.yaml
           channel: stable
           cache: true
       - uses: actions/setup-java@v4
@@ -105,7 +105,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.3'
+          flutter-version-file: client/pubspec.yaml
           channel: stable
           cache: true
       - uses: actions/setup-python@v5
