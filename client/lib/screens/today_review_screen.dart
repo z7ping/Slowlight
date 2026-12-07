@@ -310,8 +310,8 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
   }
 
   List<ReflectionEntry> get _visibleReflections => {
-    for(final entry in _reflections) entry.id:entry,
     for(final entry in _questionResponses.values)entry.id:entry,
+    for(final entry in _reflections) if(!_questionResponses.values.any((q)=>q.questionId!=null&&q.questionId==entry.questionId&&entry.id<0&&q.id>0))entry.id:entry,
   }.values.toList();
 
   Future<void> _loadHabitDetails(int version) async {

@@ -168,13 +168,13 @@ class CloudReflectionCacheRepository {
 
   /// Local pending submissions remain visible even when the exact Cloud
   /// period lookup returns no confirmed record.
-  Future<ReflectionEntry?> pendingByQuestionId(String questionId,{int? expectedAccountId,DateTime? start,DateTime? end}) async {
+  Future<ReflectionEntry?> pendingByQuestionId(String questionId,{int? expectedAccountId,DateTime? start,DateTime? end,String? questionDay}) async {
     final db = await _databaseFor(expectedAccountId);
     final rows = await db.query(
       'reflections',
       where: 'question_id = ? AND entry_type = ? AND sync_status = ?' +
-          (start!=null&&end!=null?' AND created_at >= ? AND created_at < ?':''),
-      whereArgs: [questionId, 'reflection', 'pending',if(start!=null&&end!=null)...[start.toUtc().toIso8601String(),end.toUtc().toIso8601String()]],
+          (start!=null&&end!=null&&questionDay!=null?" AND (context_json LIKE ? OR (context_json NOT LIKE '%\"question_day\"%' AND created_at >= ? AND created_at < ?))":''),
+      whereArgs: [questionId, 'reflection', 'pending',if(start!=null&&end!=null&&questionDay!=null)...['%"question_day":"$questionDay"%',start.toUtc().toIso8601String(),end.toUtc().toIso8601String()]],
       orderBy: 'created_at DESC, id DESC',
       limit: 1,
     );
