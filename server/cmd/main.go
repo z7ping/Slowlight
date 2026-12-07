@@ -75,7 +75,11 @@ func main() {
 	r.POST("/api/auth/cli/start", authHandler.StartCLILogin)
 	r.POST("/api/auth/cli/poll", authHandler.PollCLILogin)
 
-	integrationTokens := handler.NewIntegrationTokenHandler(db)
+	actionIngest := handler.SourceActionIngestConfig{
+		Enabled: os.Getenv("SLOWLIGHT_ACTION_INGEST_ENABLED") == "1",
+		HierarchyEnabled: hierarchy,
+	}
+	integrationTokens := handler.NewIntegrationTokenHandler(db, actionIngest.Enabled)
 	taskHandler := handler.NewTaskHandler(db, hierarchy)
 	reviewHandler := handler.NewReviewHandler(db)
 	inboxHandler := handler.NewInboxHandler(db, hierarchy)
