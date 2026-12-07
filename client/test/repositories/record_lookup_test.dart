@@ -38,10 +38,10 @@ void main() {
   test('record lookup matches visible fields and paginates stable identities', () async {
     final repo = await RecordRepository.open();
     final output = (await repo.saveType(kind: RecordKind.output,
-        name: '文章分类')).localId;
+        name: '文章分类')).localId!;
     final summary = (await repo.saveType(kind: RecordKind.summary,
-        name: '总结分类')).localId;
-    final source = (await repo.saveSource(name: '外部来源')).localId;
+        name: '总结分类')).localId!;
+    final source = (await repo.saveSource(name: '外部来源')).localId!;
     final tag = await LocalTagRepository().create(name: '归档标签', color: '#112233');
     final local = LocalRecordRepository.forTest(await LocalDb().database);
     final one = await repo.createManual(RecordKind.output, 'p33-output-a',
@@ -100,8 +100,8 @@ void main() {
 
   test('local overview combines native counts and valid period facts without cloud data', () async {
     final repo=await RecordRepository.open();
-    final output=(await repo.saveType(kind:RecordKind.output,name:'文章')).localId;
-    final summary=(await repo.saveType(kind:RecordKind.summary,name:'总结')).localId;
+    final output=(await repo.saveType(kind:RecordKind.output,name:'文章')).localId!;
+    final summary=(await repo.saveType(kind:RecordKind.summary,name:'总结')).localId!;
     await repo.createManual(RecordKind.output,'overview-output',
         RecordDraft(typeId:output,title:'成果',occurredDate:'2020-02-01'));
     await repo.createManual(RecordKind.summary,'overview-summary',
