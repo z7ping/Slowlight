@@ -216,7 +216,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     if(!_current(version)||window.period!=ReviewPeriod.today)return;
     final generation=DataModeManager().generation;
     bool valid()=>_current(version)&&generation==DataModeManager().generation;
-    setState((){_questionsLoading=true;_questionsFailed=false;});
+    setState((){
+      _questionsLoading=true;_questionsFailed=false;
+      for(final q in _questions){final state=_questionState(window,q['id'] as String);if(!state.saving)state.checked=false;}
+    });
     try{
       final data=await widget.loadTodayQuestions();
       if(!valid())return;
@@ -233,10 +236,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       }
       setState((){
         _questions=prompts;
-        for(final q in prompts){_questionState(window,q['id'] as String).checked=false;}
+        for(final q in prompts){final state=_questionState(window,q['id'] as String);if(!state.saving)state.checked=false;}
       });
       for(final q in prompts){
         final id=q['id'] as String,state=_questionState(window,id);
+        if(state.saving)continue;
         final revision=++state.revision;
         try{
           final saved=await (widget.loadQuestionResponse??_responseRepository.findTodayQuestionResponse)(id,expectedDay:window.firstDay);
@@ -255,7 +259,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Future<void> _saveQuestion(ReviewWindow window,Map<String,dynamic> q,_PeriodResponseState state) async {
     final id=q['id'] as String,content=state.draft.text.trim();
     if(!widget.active||_resolving||_questionsLoading||_window==null||!_sameWindow(_window!,window)||
-      !state.checked||state.saving||state.unknown||state.saved!=null||content.isEmpty)return;
+      _questionsFailed||!state.checked||state.saving||state.unknown||state.saved!=null||content.isEmpty)return;
     final generation=DataModeManager().generation,revision=++state.revision;
     bool valid()=>mounted&&generation==DataModeManager().generation&&state.revision==revision;
     setState((){state.saving=true;state.checked=false;});
@@ -266,10 +270,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         }));
       if(!valid())return;
       if(saved.id==0||saved.questionId!=id||saved.content!=content)throw const FormatException('回应回执未确认');
-      setState((){state.saved=saved;state.checked=true;state.unknown=false;state.draft.clear();});
+      setState((){state.saved=saved;state.checked=true;state.unknown=false;state.saving=false;state.draft.clear();});
       widget.onRecordsChanged?.call();
     }catch(_){if(valid())setState(()=>state.unknown=true);}
-    finally{if(valid())setState(()=>state.saving=false);}
+    finally{if(mounted&&state.revision==revision)setState(()=>state.saving=false);}
   }
 
   Widget _dailyQuestionsPanel(){
@@ -286,7 +290,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           _quiet('回应记录未核对成功，请重试。'),
           _action('重新核对',_questionsLoading?null:()=>_readQuestions(_epoch,window)),
         ],
-        for(final q in _questions)_questionCard(window,q),
+        for(var i=0;i<_questions.length;i++)...[
+          if(i>0)const SizedBox(height:SlowlightSpacing.md),
+          _questionCard(window,_questions[i]),
+        ],
       ]));
   }
 
@@ -312,7 +319,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           else Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
             valueListenable:state.draft,builder:(context,value,_)=>FxButton(
               key:ValueKey(('review.daily.save',id)),label:state.saving?'保存中…':'保存回应',
-              size:FxButtonSize.sm,onPressed:state.saving||_questionsLoading||!state.checked||value.text.trim().isEmpty?
+              size:FxButtonSize.sm,onPressed:state.saving||_questionsLoading||_questionsFailed||!state.checked||value.text.trim().isEmpty?
                 null:()=>_saveQuestion(window,q,state)))),
         ],
       ]));
@@ -375,7 +382,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     final state=_responseFor(window),saved=state.saved;
     final busy=state.loading||state.saving;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const FxSectionHeader(title:'留给本期的思考'),
+      FxSectionHeader(title:window.period==ReviewPeriod.today?'留给今天的一句话':'留给本期的思考'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(window.includesFuture)_quiet('包含未来日期，暂不能保存本期回应。')
