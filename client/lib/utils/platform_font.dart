@@ -5,6 +5,14 @@ import 'package:flutter/foundation.dart';
 /// Flutter 默认字体是 Roboto，在 Windows 上看着不原生。
 /// 这个工具自动检测系统字体，让界面跟系统一致。
 class PlatformFont {
+  static const defaultFontFamily = 'Inter';
+  static const cjkFontFamily = 'Noto Sans SC';
+
+  static List<String> fallbackFor(String? family) => [
+    if (family != defaultFontFamily) defaultFontFamily,
+    if (family != cjkFontFamily) cjkFontFamily,
+  ];
+
   /// 获取平台默认字体家族
   /// 返回 null 表示用 Flutter 内置默认
   static String? get systemFontFamily {

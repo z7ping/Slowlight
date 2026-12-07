@@ -27,6 +27,12 @@ jobs:
           flutter-version: '3.29.3'
           channel: stable
           cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
       - name: Resolve dependencies
         run: flutter pub get
       - name: Verify lockfile is committed
@@ -74,6 +80,12 @@ jobs:
           distribution: zulu
           java-version: '17'
           cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
       - name: Resolve dependencies
         run: flutter pub get
       - name: Verify lockfile is committed
@@ -96,6 +108,12 @@ jobs:
           flutter-version: '3.29.3'
           channel: stable
           cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
       - name: Resolve dependencies
         run: flutter pub get
       - name: Build web

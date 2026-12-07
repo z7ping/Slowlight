@@ -34,6 +34,15 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Simple Icons 项目许可证：[CC0 1.0](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)。
 - 品牌图标、商标权利与使用限制仍以 GitHub 品牌政策为准；该标记仅用作 GitHub 登录入口的身份识别，不表示 GitHub 对 Slowlight 的认可。
 
+## Inter / Noto Sans SC
+
+客户端内嵌 Inter 和 Noto Sans SC 的静态字重，由 Google Fonts 固定提交 `4662aa00aa3cbe69de11428b65ead922c2ab9683` 的原始可变字体生成；不在运行时下载。字体仍为 SIL Open Font License 1.1。
+
+- [Inter OFL](client/assets/fonts/Inter-OFL.txt)
+- [Noto Sans SC OFL](client/assets/fonts/NotoSansSC-OFL.txt)
+
+两个授权文本随应用资源分发，并注册到 Flutter LicenseRegistry。
+
 ## 其它第三方依赖
 
 Flutter / Dart、Go 与其余包管理器依赖仍保留各自上游许可证。发布二进制时如增加需要额外归属、NOTICE 或再分发文本的组件，应同步更新本文件或应用内统一的“开源许可证”页面。
