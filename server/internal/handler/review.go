@@ -228,7 +228,11 @@ func (h *ReviewHandler) GetTodayReview(c *gin.Context) {
 	)
 
 	engine := NewQuestionEngine(h.DB)
-	questions := engine.Generate(userID, loc)
+	questions, err := engine.GenerateChecked(userID, loc)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error":"今日提问读取未确认"})
+		return
+	}
 
 	c.JSON(http.StatusOK, TodayReview{
 		Facts:     facts,

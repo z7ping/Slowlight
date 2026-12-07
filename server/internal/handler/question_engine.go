@@ -30,6 +30,11 @@ func NewQuestionEngine(db *gorm.DB) *QuestionEngine {
 
 // Generate returns the same daily prompts across Today and Review reads.
 func (qe *QuestionEngine) Generate(userID uint, loc *time.Location) []Question {
+ questions,_:=qe.GenerateChecked(userID,loc)
+ return questions
+}
+
+func (qe *QuestionEngine) GenerateChecked(userID uint, loc *time.Location) ([]Question,error) {
  questions := make([]Question, 0)
  err:=qe.DB.Transaction(func(tx *gorm.DB)error{
   // Serialize the first daily snapshot across concurrent reads/devices.
@@ -40,8 +45,8 @@ func (qe *QuestionEngine) Generate(userID uint, loc *time.Location) []Question {
   questions,err=engine.generateDaily(userID,loc)
   return err
  })
- if err!=nil{return []Question{}}
- return questions
+ if err!=nil{return nil,err}
+ return questions,nil
 }
 
 type questionHistoryItem struct {
