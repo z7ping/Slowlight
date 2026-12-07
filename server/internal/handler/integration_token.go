@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -272,6 +273,8 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		Scopes     []string `json:"scopes"`
 		RecordSourceID *uint `json:"record_source_id"`
 		ExpiresInDays *int `json:"expires_in_days"`
+		IncludeDefaultReads *bool `json:"include_default_reads"`
+		IssueRequestID *string `json:"issue_request_id"`
 	}
 	if err := decodeIntegrationJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "集成令牌参数无效"})
@@ -296,7 +299,18 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		return
 	}
 
-	scopes := []string{ScopeTasksRead, ScopeReviewRead}
+	if req.IssueRequestID != nil {
+		id := strings.ToLower(*req.IssueRequestID)
+		if !inboxRequestIDPattern.MatchString(id) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "签发请求 ID 必须为 UUID"})
+			return
+		}
+		req.IssueRequestID = &id
+	}
+	scopes := []string{}
+	if req.IncludeDefaultReads == nil || *req.IncludeDefaultReads {
+		scopes = append(scopes, ScopeTasksRead, ScopeReviewRead)
+	}
 	if req.RecordSourceID != nil {
 		if *req.RecordSourceID == 0 || req.InboxWrite || !slices.Contains(req.Scopes, ScopeRecordIngest) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "来源令牌必须绑定来源并明确授予写入权限，不能使用收集箱权限"})
@@ -308,7 +322,7 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		scopes = append(scopes, ScopeInboxWrite)
 	}
 	for _, scope := range req.Scopes {
-		if !allowedAdditionalIntegrationScopes[scope] ||
+		if !(allowedAdditionalIntegrationScopes[scope] || scope == ScopeTasksRead || scope == ScopeReviewRead) ||
 			(req.RecordSourceID != nil && !allowedSourceBoundScope(scope)) ||
 			(req.RecordSourceID == nil && scope == ScopeRecordIngest) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的集成权限"})
@@ -319,6 +333,10 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		}
 	}
 
+	if len(scopes) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "至少选择一项权限"})
+		return
+	}
 	db := h.accountDB(c)
 	if db == nil {
 		return
@@ -339,22 +357,37 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 	token := model.IntegrationToken{
 		UserID:    c.GetUint("userID"),
 		TokenHash: refreshHash(value),
+		IssueRequestID: req.IssueRequestID,
 		Name:      name,
 		Scopes:    scopes,
 		RecordSourceID: req.RecordSourceID,
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
+	alreadyIssued := errors.New("integration issue request already used")
+	insert := func(tx *gorm.DB) error {
+		if token.IssueRequestID == nil { return tx.Create(&token).Error }
+		result := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "user_id"}, {Name: "issue_request_id"}}, DoNothing: true,
+		}).Create(&token)
+		if result.Error != nil { return result.Error }
+		if result.RowsAffected == 0 { return alreadyIssued }
+		return nil
+	}
 	save := func() error {
-		if token.RecordSourceID == nil { return db.Create(&token).Error }
+		if token.RecordSourceID == nil { return insert(db) }
 		return recordTransaction(db, token.UserID, func(tx *gorm.DB, _ *time.Location) error {
 			source, err := readExternalRecordSource(tx, token.UserID, *token.RecordSourceID)
 			if err != nil { return err }
 			if source.DisabledAt != nil { return errRecordSourceDisabled }
-			return tx.Create(&token).Error
+			return insert(tx)
 		})
 	}
 	if err := save(); err != nil {
+		if errors.Is(err, alreadyIssued) {
+			c.JSON(http.StatusConflict, gin.H{"error": "该请求已签发，请核对列表；明文不可再次获取", "code": "token_already_issued", "issue_request_id": req.IssueRequestID})
+			return
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, errRecordSourceDisabled) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "来源不存在或已停用"})
 			return

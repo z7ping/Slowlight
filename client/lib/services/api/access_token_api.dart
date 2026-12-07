@@ -96,19 +96,19 @@ class AccessTokenApi {
   }
 
   Future<String> create({required String name, required int days,
-      required Set<String> scopes, required bool inbox, int? sourceId}) async {
+      required Set<String> scopes, required bool inbox, required String issueRequestId, int? sourceId}) async {
     final response = await _request('POST', '/auth/integration-tokens', body: {
       'name': name, 'expires_in_days': days, 'inbox_write': inbox,
-      'scopes': scopes.toList(), if (sourceId != null) 'record_source_id': sourceId,
+      'scopes': scopes.toList(), 'include_default_reads': false, 'issue_request_id': issueRequestId, if (sourceId != null) 'record_source_id': sourceId,
     });
     try {
       final raw = jsonDecode(response.body);
       final metadata = AccessTokenMetadata.fromJson(raw);
       final expectedScopes = sourceId == null
-        ? {'tasks:read', 'review:read', if (inbox) 'inbox:write', ...scopes}
+        ? {if (inbox) 'inbox:write', ...scopes}
         : scopes;
       final secret = (raw as Map)['token'];
-      if (metadata.name != name || metadata.sourceId != sourceId ||
+      if (metadata.name != name || metadata.sourceId != sourceId || metadata.issueRequestId != issueRequestId ||
           metadata.revokedAt != null || (days == 0) != (metadata.expiresAt == null) ||
           !metadata.scopes.toSet().containsAll(expectedScopes) ||
           !expectedScopes.containsAll(metadata.scopes) ||
@@ -141,17 +141,20 @@ class AccessTokenUnconfirmed implements Exception {
 class AccessTokenMetadata {
   const AccessTokenMetadata({required this.id, required this.name,
     required this.scopes, required this.expiresAt, required this.revokedAt,
-    required this.lastUsedAt, required this.sourceId});
+    required this.lastUsedAt, required this.sourceId, this.issueRequestId});
   final int id;
   final String name;
   final List<String> scopes;
   final DateTime? expiresAt, revokedAt, lastUsedAt;
   final int? sourceId;
+  final String? issueRequestId;
 
   factory AccessTokenMetadata.fromJson(Object? raw) {
     if (raw is! Map || raw['id'] is! int || (raw['id'] as int) <= 0 ||
         raw['name'] is! String || raw['scopes'] is! List ||
         (raw['scopes'] as List).any((s) => s is! String) ||
+        (raw['issue_request_id'] != null && (raw['issue_request_id'] is! String ||
+          !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
         !raw.containsKey('expires_at') || !raw.containsKey('revoked_at') ||
         (raw['record_source_id'] != null &&
             (raw['record_source_id'] is! int || (raw['record_source_id'] as int) <= 0))) {
@@ -168,7 +171,30 @@ class AccessTokenMetadata {
     return AccessTokenMetadata(id: raw['id'] as int, name: raw['name'] as String,
       scopes: List<String>.unmodifiable(raw['scopes'] as List), expiresAt: date('expires_at'),
       revokedAt: date('revoked_at'), lastUsedAt: date('last_used_at'),
-      sourceId: raw['record_source_id'] as int?);
+      sourceId: raw['record_source_id'] as int?, issueRequestId: raw['issue_request_id'] as String?);
+  }
+
+  String get status => revokedAt != null ? '已撤销' :
+    expiresAt != null && !expiresAt!.isAfter(DateTime.now()) ? '已到期' : '有效';
+}
+).hasMatch(raw['issue_request_id'] as String))) ||
+        !raw.containsKey('expires_at') || !raw.containsKey('revoked_at') ||
+        (raw['record_source_id'] != null &&
+            (raw['record_source_id'] is! int || (raw['record_source_id'] as int) <= 0))) {
+      throw const FormatException('令牌元数据格式无效');
+    }
+    DateTime? date(String key) {
+      final value = raw[key];
+      if (value == null) return null;
+      if (value is! String) throw const FormatException('令牌时间格式无效');
+      final parsed = DateTime.tryParse(value);
+      if (parsed == null) throw const FormatException('令牌时间格式无效');
+      return parsed;
+    }
+    return AccessTokenMetadata(id: raw['id'] as int, name: raw['name'] as String,
+      scopes: List<String>.unmodifiable(raw['scopes'] as List), expiresAt: date('expires_at'),
+      revokedAt: date('revoked_at'), lastUsedAt: date('last_used_at'),
+      sourceId: raw['record_source_id'] as int?, issueRequestId: raw['issue_request_id'] as String?);
   }
 
   String get status => revokedAt != null ? '已撤销' :

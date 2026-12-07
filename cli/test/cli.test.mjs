@@ -174,7 +174,7 @@ test('令牌管理使用独立会话凭据，签发、列表、撤销保持输�
     for await (const chunk of req) raw += chunk;
     responses.push([req.method, req.url, req.headers.authorization, raw ? JSON.parse(raw) : null]);
     res.setHeader('Content-Type', 'application/json');
-    if (req.method === 'POST') res.writeHead(201).end(JSON.stringify({ ...record, token: integrationToken }));
+    if (req.method === 'POST') res.writeHead(201).end(JSON.stringify({ ...record, token: integrationToken, issue_request_id: JSON.parse(raw).issue_request_id }));
     if (req.method === 'GET') res.end(JSON.stringify([record]));
     if (req.method === 'DELETE') res.writeHead(204).end();
   });
@@ -183,7 +183,7 @@ test('令牌管理使用独立会话凭据，签发、列表、撤销保持输�
   assert.deepEqual(JSON.parse((await command(['tokens', 'list', '--json'], env)).stdout), [record]);
   assert.match((await command(['tokens', 'revoke', '2'], env)).stdout, /已撤销/);
   assert.deepEqual(responses, [
-    ['POST', '/api/auth/integration-tokens', 'Bearer management-session', { name: 'Codex', inbox_write: true }],
+    ['POST', '/api/auth/integration-tokens', 'Bearer management-session', { name: 'Codex', inbox_write: true, issue_request_id: responses[0][3].issue_request_id }],
     ['GET', '/api/auth/integration-tokens', 'Bearer management-session', null],
     ['DELETE', '/api/auth/integration-tokens/2', 'Bearer management-session', null],
   ]);
@@ -286,7 +286,7 @@ test('长期令牌签发使用明确有效期，永久列表正确显示', async
     for await (const chunk of req) raw += chunk;
     requests.push(raw ? JSON.parse(raw) : null);
     res.writeHead(req.method === 'POST' ? 201 : 200, {'Content-Type':'application/json'});
-    res.end(JSON.stringify(req.method === 'POST' ? {...record, expires_at: requests.at(-1).expires_in_days === 0 ? null : '2030-01-01T00:00:00Z', token: integrationToken} : [record]));
+    res.end(JSON.stringify(req.method === 'POST' ? {...record, issue_request_id: requests.at(-1).issue_request_id, expires_at: requests.at(-1).expires_in_days === 0 ? null : '2030-01-01T00:00:00Z', token: integrationToken} : [record]));
   });
   const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
   const result = JSON.parse((await command(['tokens','create','agent','--expires-in','never','--json'],env)).stdout);
@@ -295,4 +295,32 @@ test('长期令牌签发使用明确有效期，永久列表正确显示', async
   assert.match((await command(['tokens','list'],env)).stdout,/永久/);
   await command(['tokens','create','agent','--expires-in','365','--json'],env);
   assert.equal(requests[2].expires_in_days, 365);
+  const id = '12345678-1234-4234-8234-123456789abc';
+  await command(['tokens','create','agent','--no-default-reads','--scope','tasks:read','--request-id',id,'--json'],env);
+  assert.equal(requests[3].include_default_reads,false);
+  assert.equal(requests[3].issue_request_id,id);
+  assert.deepEqual(requests[3].scopes,['tasks:read']);
+});
+
+test('签发响应丢失后保留稳定请求 ID；409 不再次显示明文', async context => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const requests = [];
+  const { command } = await withServer(context, async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    requests.push(JSON.parse(raw));
+    if (requests.length === 1) { req.socket.destroy(); return; }
+    res.writeHead(409, {'Content-Type':'application/json'}).end('{}');
+  });
+  const args = ['tokens','create','agent','--request-id',id];
+  const env = {SLOWLIGHT_SESSION_TOKEN:'management-session'};
+  for (let i=0;i<2;i++) {
+    await assert.rejects(command(args,env), error => {
+      assert.match(error.stderr, new RegExp(id));
+      assert.ok(!error.stdout.includes('sl_int_'));
+      return true;
+    });
+  }
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests[0],requests[1]);
 });
