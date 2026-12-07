@@ -175,15 +175,20 @@ class CloudSyncCoordinator {
   ///
   /// 如果同步期间又有写入请求触发 syncNow，不丢弃该请求，而是在当前轮结束后
   /// 串行再跑一轮。这样既避免并发 push/pull，也避免新写入被迫等下一个 5 分钟周期。
-  Future<bool> syncNow() async {
-    if (!DataModeManager().isCloud) return false;
+  Future<bool> syncNow({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
+    final generation = _generation;
+    final modeGeneration = expectedGeneration ?? DataModeManager().generation;
+    final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
+    if (accountId == null || !await _isRunValid(accountId: accountId,
+        generation: generation, modeGeneration: modeGeneration)) return false;
     if (isSyncing.value) {
       _rerunRequested = true;
       return false;
     }
 
     isSyncing.value = true;
-    final generation = _generation;
     var result = false;
     try {
       do {
@@ -191,14 +196,16 @@ class CloudSyncCoordinator {
         lastIntentRun.value = null;
         _intentNetworkUnreachable = false;
         _preflightRun = null;
-        result = await _runOnce(generation);
+        result = await _runOnce(generation, accountId, modeGeneration);
       } while (_rerunRequested &&
-          generation == _generation &&
-          DataModeManager().isCloud);
-      if (generation != _generation) return false;
+          await _isRunValid(accountId: accountId, generation: generation,
+              modeGeneration: modeGeneration));
+      if (!await _isRunValid(accountId: accountId, generation: generation,
+          modeGeneration: modeGeneration)) return false;
       await refreshStandalonePendingCount();
       return result &&
-          generation == _generation &&
+          await _isRunValid(accountId: accountId, generation: generation,
+              modeGeneration: modeGeneration) &&
           !standalonePendingUnknown.value &&
           standalonePendingCount.value == 0 &&
           SyncService().pendingCount == 0;
@@ -212,17 +219,19 @@ class CloudSyncCoordinator {
   }
 
   /// Check sent completion intents without issuing any mutation to the API.
-  Future<SyncReconciliationReport> reconcileSentCompletions() async {
+  Future<SyncReconciliationReport> reconcileSentCompletions({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     if (!DataModeManager().isCloud || isSyncing.value) {
       throw StateError('同步正在执行，请完成后再核对');
     }
     isSyncing.value = true;
     final generation = _generation;
-    final modeGeneration = DataModeManager().generation;
+    final modeGeneration = expectedGeneration ?? DataModeManager().generation;
     var verified = 0;
     var unknown = 0;
     try {
-      final accountId = (await AuthService.getUser())?.id;
+      final accountId = expectedAccountId ?? (await AuthService.getUser())?.id;
       if (accountId == null ||
           !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('云端账号不可用，请重新核对');
@@ -301,15 +310,17 @@ class CloudSyncCoordinator {
     }
   }
 
-  Future<SyncReconciliationReport> reconcileSentRecords() async {
+  Future<SyncReconciliationReport> reconcileSentRecords({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     if (!_recordsPreview || !DataModeManager().isCloud || isSyncing.value) {
       throw StateError('记录核对不可用或同步正在执行');
     }
     isSyncing.value=true;
     final generation=_generation;
-    final modeGeneration = DataModeManager().generation;
+    final modeGeneration = expectedGeneration ?? DataModeManager().generation;
     try{
-      final accountId=(await AuthService.getUser())?.id;
+      final accountId=expectedAccountId ?? (await AuthService.getUser())?.id;
       if(accountId==null || !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)){
         throw StateError('云端账号不可用');
       }
@@ -321,7 +332,8 @@ class CloudSyncCoordinator {
       await CloudRecordCapability.requirePreview(accountId, valid: valid);
       final report=await CloudRecordIntentSync(store).reconcileSent();
       await store.requireValid();
-      final rests=await RestFactSync().reconcile();
+      final rests=await RestFactSync().reconcile(
+          expectedAccountId: accountId, expectedGeneration: modeGeneration);
       await store.requireValid();
       await refreshStandalonePendingCount();
       await store.requireValid();
@@ -333,11 +345,9 @@ class CloudSyncCoordinator {
     }
   }
 
-  Future<bool> _runOnce(int generation) async {
-    final modeGeneration = DataModeManager().generation;
-    final accountId = (await AuthService.getUser())?.id;
-    if (accountId == null ||
-        accountId <= 0 ||
+  Future<bool> _runOnce(int generation, int accountId,
+      int modeGeneration) async {
+    if (accountId <= 0 ||
         !await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
       return false;
     }
@@ -451,7 +461,10 @@ class CloudSyncCoordinator {
         final projectionChanged = await CloudRecordPull.pull(db, accountId, valid: valid);
         if (projectionChanged && await valid()) DataChangeEvents().publish(DataChangeDomain.records);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
-        if (!await RestFactSync().syncNow()) _recordPullFailed = true;
+        if (!await RestFactSync().syncNow(
+            expectedAccountId: accountId, expectedGeneration: modeGeneration)) {
+          _recordPullFailed = true;
+        }
       } catch (error) {
         if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) return false;
         _recordPullFailed = true;
