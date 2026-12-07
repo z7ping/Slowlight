@@ -74,7 +74,21 @@ void main() {
     expect(dialog.constraints?.minWidth, SlowlightDialogWidth.quick);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.quick);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
-    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.padding, EdgeInsets.zero);
+    expect(dialog.scrollable, isFalse);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('fx.dialog.title'))).height,
+      46,
+    );
+    expect(
+      tester.widget<Padding>(find.byKey(const ValueKey('fx.dialog.body'))).padding,
+      const EdgeInsets.fromLTRB(
+        SlowlightSpacing.xxxl,
+        SlowlightSpacing.xl,
+        SlowlightSpacing.xxxl,
+        SlowlightSpacing.xl,
+      ),
+    );
     expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
     expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
     expect(dialog.removeBorderRadiusWhenTiny, isFalse);
@@ -102,6 +116,117 @@ void main() {
 
     expect(find.text('删除任务'), findsNothing);
     expect(find.byType(ModalBarrier), findsNWidgets(barrierBaseline));
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('FxDialog 正文独立滚动且 Footer 固定', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => FxButton(
+            label: '打开滚动弹窗',
+            onPressed: () {
+              FxDialog.show<void>(
+                context: context,
+                title: '长内容弹窗',
+                maxHeight: 360,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: List.generate(
+                    40,
+                    (index) => Text('正文项目 ${index + 1}'),
+                  ),
+                ),
+                actions: FxDialogActions(
+                  actions: [
+                    FxButton(
+                      label: '取消',
+                      variant: FxButtonVariant.outline,
+                      onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                    ),
+                    FxButton(
+                      label: '保存',
+                      onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开滚动弹窗'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
+    final titleTop = tester.getTopLeft(
+      find.byKey(const ValueKey('fx.dialog.title')),
+    ).dy;
+    final footerTop = tester.getTopLeft(
+      find.byKey(const ValueKey('fx.dialog.footer')),
+    ).dy;
+    await tester.drag(
+      find.byKey(const ValueKey('fx.dialog.body.scroll')),
+      const Offset(0, -240),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('fx.dialog.title'))).dy,
+      titleTop,
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('fx.dialog.footer'))).dy,
+      footerTop,
+    );
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('FxDialog dismiss guard blocks X until the draft allows exit', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    var allowDismiss = false;
+    var requests = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => FxButton(
+            label: '打开受保护弹窗',
+            onPressed: () {
+              FxDialog.show<void>(
+                context: context,
+                title: '未保存的草稿',
+                child: const Text('草稿内容'),
+                barrierDismissible: true,
+                onDismissRequested: () async {
+                  requests++;
+                  return allowDismiss;
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开受保护弹窗'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.text('草稿内容'), findsOneWidget);
+    allowDismiss = true;
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.text('草稿内容'), findsNothing);
     await disposeFxTestHost(tester);
   });
 
