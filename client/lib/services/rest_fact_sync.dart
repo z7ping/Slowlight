@@ -241,16 +241,21 @@ class RestFactSync {
     return SyncReconciliationReport(verified:verified,conflicts:conflicts,unknown:unknown);
   }
 
-  Future<SyncReconciliationReport> reconcile() async {
+  Future<SyncReconciliationReport> reconcile({
+    int? expectedAccountId, int? expectedGeneration,
+  }) async {
     if (!_preview) return const SyncReconciliationReport(verified:0,conflicts:0,unknown:0);
     if (_inFlight != null || _reconciling || !DataModeManager().isCloud) {
       throw StateError('休息同步正在执行或账号已变化');
     }
     _reconciling=true;
-    final generation=DataModeManager().generation;
+    final generation=expectedGeneration ?? DataModeManager().generation;
     try {
       final account=await AuthService.captureCloudAccountId();
-      if (account==null) throw StateError('云端账号未确认');
+      if (account==null || (expectedAccountId != null && account != expectedAccountId) ||
+          generation != DataModeManager().generation) {
+        throw StateError('云端账号未确认或已变化');
+      }
       Future<bool> valid() async => DataModeManager().isCloud &&
           DataModeManager().generation==generation &&
           await AuthService.captureCloudAccountId()==account &&

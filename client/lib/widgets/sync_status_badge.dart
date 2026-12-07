@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../screens/conflict_screen.dart';
 import '../services/cloud_sync_coordinator.dart';
+import '../services/auth_service.dart';
 import '../services/data_mode_manager.dart';
 import '../services/sync_service.dart';
 import '../ui/fx.dart';
@@ -305,16 +306,57 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
   // A successful read-only reconciliation can unlock a new explicit attempt;
   // a stale global error by itself is not proof that queued writes are unsafe.
   bool _verifiedRetrySafe = false;
+  late final Future<({int accountId, int generation})?> _openingScope;
+  bool _scopeExpired = false;
+
+  Future<({int accountId, int generation})?> _captureScope() async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    final id = (await AuthService.getUser())?.id;
+    if (id == null || !mode.isCloud || generation != mode.generation) return null;
+    return (accountId: id, generation: generation);
+  }
+
+  Future<({int accountId, int generation})> _requireOpeningScope() async {
+    final scope = await _openingScope;
+    if (scope == null || !DataModeManager().isCloud ||
+        DataModeManager().generation != scope.generation ||
+        (await AuthService.getUser())?.id != scope.accountId ||
+        DataModeManager().generation != scope.generation) {
+      if (mounted && !_scopeExpired) {
+        setState(() {
+          _scopeExpired = true;
+          _verifiedRetrySafe = false;
+          _feedback = '账号或数据模式已变化，请关闭后重新打开同步状态。';
+        });
+      }
+      throw StateError('同步状态所属账号已变化');
+    }
+    return scope;
+  }
+
+  Future<List<Map<String, dynamic>>> _readConflicts() async {
+    final scope = await _requireOpeningScope();
+    return widget.sync.getAllConflicts(expectedAccountId: scope.accountId,
+        expectedGeneration: scope.generation);
+  }
+
+  Future<List<SyncPendingFailure>> _readFailures() async {
+    final scope = await _requireOpeningScope();
+    return widget.sync.getPendingFailures(expectedAccountId: scope.accountId,
+        expectedGeneration: scope.generation);
+  }
 
   @override
   void initState() {
     super.initState();
-    _conflicts = widget.sync.getAllConflicts();
-    _failures = widget.sync.getPendingFailures();
+    _openingScope = _captureScope();
+    _conflicts = _readConflicts();
+    _failures = _readFailures();
   }
 
   Future<void> _verifyOnly() async {
-    if (_retrying) return;
+    if (_retrying || _scopeExpired) return;
     setState(() {
       _retrying = true;
       _verifiedRetrySafe = false;
@@ -323,14 +365,20 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
     try {
       // Only remote GETs and local queue bookkeeping for provably applied
       // writes. Never reissue a failed or ambiguous remote mutation.
-      final reconciliation = await widget.sync.reconcileFailedWrites();
-      final completions = await CloudSyncCoordinator().reconcileSentCompletions();
+      final scope = await _requireOpeningScope();
+      final reconciliation = await widget.sync.reconcileFailedWrites(
+          expectedAccountId: scope.accountId, expectedGeneration: scope.generation);
+      final completions = await CloudSyncCoordinator().reconcileSentCompletions(
+          expectedAccountId: scope.accountId, expectedGeneration: scope.generation);
       final records = const bool.fromEnvironment('SLOWLIGHT_RECORDS_PREVIEW')
-          ? await CloudSyncCoordinator().reconcileSentRecords()
+          ? await CloudSyncCoordinator().reconcileSentRecords(
+              expectedAccountId: scope.accountId, expectedGeneration: scope.generation)
           : const SyncReconciliationReport(verified:0,conflicts:0,unknown:0);
-      final conflicts = await widget.sync.getAllConflicts();
-      final failures = await widget.sync.getPendingFailures();
+      final conflicts = await _readConflicts();
+      final failures = await _readFailures();
+      await _requireOpeningScope();
       await CloudSyncCoordinator().refreshStandalonePendingCount();
+      await _requireOpeningScope();
       if (!mounted) return;
       setState(() {
         _conflicts = Future.value(conflicts);
@@ -349,10 +397,10 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
             '本次没有重复提交写入。';
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _scopeExpired) return;
       setState(() {
         _requestError = error.toString();
-        _failures = widget.sync.getPendingFailures();
+        _failures = _readFailures();
         _conflictReadFailed = true;
         _verifiedRetrySafe = false;
         _feedback = '核对失败，结果仍未确认；没有重新提交数据。';
@@ -363,7 +411,8 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
   }
 
   Future<void> _retry() async {
-    if (_retrying || CloudSyncCoordinator().status == SyncStatusEnum.syncing) return;
+    if (_retrying || _scopeExpired ||
+        CloudSyncCoordinator().status == SyncStatusEnum.syncing) return;
     final verified = _verifiedRetrySafe;
     if (!verified &&
         (CloudSyncCoordinator().status != SyncStatusEnum.idle ||
@@ -380,8 +429,10 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
     try {
       // Re-read immediately before sending: a previously closed conflict
       // panel may have left a stale zero-conflicts snapshot on screen.
-      final before = await widget.sync.getAllConflicts();
-      final failedRows = await widget.sync.getPendingFailures();
+      final scope = await _requireOpeningScope();
+      final before = await _readConflicts();
+      final failedRows = await _readFailures();
+      await _requireOpeningScope();
       if (!mounted) return;
       if (before.isNotEmpty || failedRows.isNotEmpty ||
           CloudSyncCoordinator().status == SyncStatusEnum.syncing ||
@@ -403,9 +454,11 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
         });
         return;
       }
-      final completed = await CloudSyncCoordinator().syncNow();
-      final conflicts = await widget.sync.getAllConflicts();
-      final failures = await widget.sync.getPendingFailures();
+      final completed = await CloudSyncCoordinator().syncNow(
+          expectedAccountId: scope.accountId, expectedGeneration: scope.generation);
+      final conflicts = await _readConflicts();
+      final failures = await _readFailures();
+      await _requireOpeningScope();
       if (!mounted) return;
       final pending = widget.sync.pendingCount +
           CloudSyncCoordinator().standalonePendingCount.value;
@@ -431,10 +484,10 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
             : '同步请求已执行，仍有待处理项或结果尚未确认。';
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _scopeExpired) return;
       setState(() {
         _requestError = error.toString();
-        _failures = widget.sync.getPendingFailures();
+        _failures = _readFailures();
         _conflictReadFailed = true;
         _verifiedRetrySafe = false;
         _feedback = '同步请求未完成，请查看技术详情。';
@@ -720,9 +773,15 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
                           label: '解决 $count 个冲突',
                           icon: LucideIcons.triangleAlert,
                           variant: FxButtonVariant.outline,
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            widget.onConflicts();
+                          onPressed: _scopeExpired ? null : () async {
+                            try {
+                              await _requireOpeningScope();
+                              if (!context.mounted) return;
+                              Navigator.of(context).pop();
+                              widget.onConflicts();
+                            } catch (_) {
+                              // The old dialog cannot navigate into a new account.
+                            }
                           },
                         ),
                       ),
@@ -759,7 +818,7 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
                               expanded: true,
                               icon: busy ? LucideIcons.timer
                                   : canSync ? LucideIcons.refreshCw : LucideIcons.shieldCheck,
-                              onPressed: busy ? null
+                              onPressed: busy || _scopeExpired ? null
                                   : canSync ? _retry : _verifyOnly,
                             );
                         return Row(
