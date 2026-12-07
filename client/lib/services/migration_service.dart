@@ -50,8 +50,59 @@ class MigrationExecutionException implements Exception {
   String toString() => message;
 }
 
+class MigrationCoverageBlocked implements Exception {
+  final Map<String, int> counts;
+  const MigrationCoverageBlocked(this.counts);
+  @override
+  String toString() => '本机包含尚不支持迁移的数据：${counts.entries.map((e) => '${e.key} ${e.value} 条').join('、')}。本地数据全部保留，未提交迁移。';
+}
+
 /// 本地数据合并的客户端边界：先生成快照并请求只读预览，执行操作不在此阶段发生。
 class MigrationService {
+  static const _coreTables = [
+    'lists', 'tags', 'system_tags', 'habits', 'tasks',
+    'subtasks', 'habit_logs', 'sessions',
+  ];
+
+  // These real local data domains have no complete migration wire contract.
+  // Never silently omit them from a supposedly complete Local → Cloud import.
+  static const _unsupportedTables = <String, String>{
+    'reflections': '反思与观察',
+    'behavior_events': '行为事件',
+    'habit_tags': '习惯标签关联',
+    'work_session_tags': '专注标签关联',
+    'reflection_tags': '反思标签关联',
+    'habit_occurrence_cancellations': '已取消排期',
+    'reminder_sessions': '电脑休息记录',
+    'daily_knowledge_items': '每日一知',
+    'daily_knowledge_decisions': '每日一知操作记录',
+  };
+
+  static Future<void> requireSupportedCoverage(DatabaseExecutor db) async {
+    final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        .map((row) => row['name']).toSet();
+    final omitted = <String, int>{};
+    for (final entry in _unsupportedTables.entries) {
+      if (!tables.contains(entry.key)) continue;
+      final count = (await db.rawQuery('SELECT COUNT(*) AS count FROM ${entry.key}')).single['count'];
+      if (count is! int || count < 0) {
+        throw StateError('本机迁移范围读取未确认');
+      }
+      if (count > 0) omitted[entry.value] = count;
+    }
+    if (omitted.isNotEmpty) throw MigrationCoverageBlocked(Map.unmodifiable(omitted));
+  }
+
+  static void requireCoreCounts(Map<String, dynamic> snapshot, Object? rawCounts) {
+    if (rawCounts is! Map) throw StateError('云端迁移统计缺失');
+    for (final table in _coreTables) {
+      final rows = snapshot[table];
+      if (rows is! List || rawCounts[table] != rows.length) {
+        throw StateError('云端未确认完整 $table 迁移范围');
+      }
+    }
+  }
+
   Future<Map<String, dynamic>> preview() async {
     return (await prepare()).preview;
   }
@@ -65,6 +116,10 @@ class MigrationService {
         expectedAccountId: identity.userId,
         beforeSend: () => _verifyCloudIdentity(identity));
     await _verifyCloudIdentity(identity);
+    if (preview['can_execute'] != true) {
+      throw StateError('云端未确认可执行迁移，请重新检查');
+    }
+    requireCoreCounts(snapshot, preview['summary']);
     if (preview['preview_version'] is! String ||
         (preview['preview_version'] as String).isEmpty) {
       throw const FormatException('服务端迁移预览版本缺失，请升级服务端');
@@ -87,6 +142,9 @@ class MigrationService {
     MigrationPlan plan,
     Map<String, String> choices,
   ) async {
+    if (plan.preview['can_execute'] != true) {
+      throw StateError('当前预览未确认可执行迁移');
+    }
     if (plan.authToken != await AuthService.getToken()) {
       throw StateError('云端账号已变化，请重新预览迁移');
     }
@@ -261,10 +319,8 @@ class MigrationService {
     if (rawMap is! Map) {
       throw StateError('云端未返回可恢复的迁移 ID 映射');
     }
-    for (final table in const [
-      'lists', 'tags', 'system_tags', 'habits', 'tasks',
-      'subtasks', 'habit_logs', 'sessions',
-    ]) {
+    requireCoreCounts(snapshot, created);
+    for (final table in _coreTables) {
       final entries = snapshot[table] as List? ?? const [];
       final mapping = rawMap[table];
       requireExactMapping(entries, mapping);
@@ -427,6 +483,7 @@ class MigrationService {
   }
 
   Future<Map<String, dynamic>> _readSnapshot(Transaction txn, String sourceID) async {
+      await requireSupportedCoverage(txn);
       final lists = await txn.query('lists', where: 'deleted_at IS NULL', orderBy: 'id ASC');
       final tags = await txn.query('tags', orderBy: 'id ASC');
       final systemTags = await txn.query('system_tags', orderBy: 'id ASC');
