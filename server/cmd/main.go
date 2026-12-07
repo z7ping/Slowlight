@@ -279,8 +279,8 @@ func main() {
 	handler.RegisterRecordCRUDRoutes(r, integrationTokens, recordHandler)
 	handler.RegisterRecordSourceRoutes(r, integrationTokens, recordHandler)
 
-	caldav.StartCron(db, 5*time.Minute)
-	caldav.SyncOnStartup(db)
+	caldav.StartCron(db, 5*time.Minute, changes.NotifyWorkspace)
+	caldav.SyncOnStartup(db, changes.NotifyWorkspace)
 	handler.StartInboxReceiptCleanup(db)
 	handler.StartDailyTodoCron(db)
 
