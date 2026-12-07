@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/dimension.dart';
 import '../models/observation_tag.dart';
@@ -109,6 +110,7 @@ class ReflectionComposer {
               ? '本次保存可能已经成功，请先到回顾核对，避免再次创建重复记录。'
               : '本次观察尚未保存，关闭后会丢失填写的内容。',
           confirmText: resultUnknown ? '返回核对' : '放弃修改',
+          confirmIcon: resultUnknown ? LucideIcons.chevronLeft : null,
           destructive: !resultUnknown,
           draftDiscard: !resultUnknown,
         );
@@ -469,7 +471,8 @@ class ReflectionComposer {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FxButton(
-                    label: '＋ 新建标签',
+                    label: '新建标签',
+                    icon: LucideIcons.plus,
                     variant: FxButtonVariant.ghost,
                     size: FxButtonSize.sm,
                     onPressed: saving
@@ -860,6 +863,7 @@ class ReflectionComposer {
                 ? '这次保存可能已经成功，请先到回顾核对，避免再次创建重复记录。'
                 : '关闭后会丢失本次尚未保存的内容。',
             confirmText: resultUnknown ? '返回核对' : '放弃修改',
+            confirmIcon: resultUnknown ? LucideIcons.chevronLeft : null,
             destructive: !resultUnknown,
           draftDiscard: !resultUnknown,
           );
