@@ -80,7 +80,10 @@ void main() {
     final description = tester.widget<Text>(find.text('确定删除吗？'));
     expect(title.style?.fontSize, SlowlightTypography.desktopDialogTitleSize);
     expect(title.style?.fontWeight, FontWeight.w600);
-    expect(description.style?.fontSize, SlowlightTypography.desktopSecondarySize);
+    expect(
+      description.style?.fontSize,
+      SlowlightTypography.desktopSecondarySize,
+    );
     expect(description.style?.fontWeight, FontWeight.w400);
     for (final label in ['取消', '删除']) {
       expect(tester.widget<Text>(find.text(label)).style?.fontSize,
