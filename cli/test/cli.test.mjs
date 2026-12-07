@@ -146,21 +146,35 @@ test('集成写入断开时保留请求 ID，手动重试发送原 ID', async co
 test('令牌签发和撤销丢失回执或返回 500 时不盲目重试', async context => {
   const seen = [];
   const { command } = await withServer(context, async (req, res) => {
-    for await (const _chunk of req) { /* receive full request */ }
-    seen.push(req.method);
-    if (req.method === 'POST') res.destroy();
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    seen.push({ method: req.method, body: raw ? JSON.parse(raw) : null });
+    if (seen.length === 1) res.destroy();
     else res.writeHead(500).end();
   });
   const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
-  for (const args of [['tokens', 'create', 'Codex', '--inbox-write', '--json'],
-    ['tokens', 'revoke', '2']]) {
-    await assert.rejects(command(args, env), error => {
+  // Signing has its own recovery contract: reconcile the exact request ID.
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(command(['tokens', 'create', 'Codex', '--inbox-write', '--json'], env), error => {
+      assert.equal(seen.length, i + 1);
+      const id = seen[i].body.issue_request_id;
+      assert.match(id, /^[0-9a-f-]{36}$/);
       assert.equal(error.stdout, '');
-      assert.match(error.stderr, /写入结果未确认/);
+      assert.match(error.stderr, /签发结果未确认/);
+      assert.match(error.stderr, /tokens list --json 核对 issue_request_id/);
+      assert.ok(error.stderr.includes('--request-id ' + id));
+      assert.ok(!error.stderr.includes('management-session'));
       return true;
     });
   }
-  assert.deepEqual(seen, ['POST', 'DELETE']);
+  // Revocation retains the generic uncertain-write recovery contract.
+  await assert.rejects(command(['tokens', 'revoke', '2'], env), error => {
+    assert.equal(error.stdout, '');
+    assert.match(error.stderr, /写入结果未确认/);
+    assert.match(error.stderr, /先查询核对，不要盲目重试/);
+    return true;
+  });
+  assert.deepEqual(seen.map(request => request.method), ['POST', 'POST', 'DELETE']);
 });
 
 test('令牌管理使用独立会话凭据，签发、列表、撤销保持输出契约', async context => {
