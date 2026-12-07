@@ -223,6 +223,7 @@ class TaskTile extends StatelessWidget {
                   title: '确认删除',
                   content: '确定删除「${task.title}」吗？',
                   confirmText: '删除',
+                  confirmIcon: LucideIcons.trash2,
                   destructive: true,
                 );
               },
@@ -559,6 +560,7 @@ class TaskTile extends StatelessWidget {
                     title: '确认删除',
                     content: '确定删除「${task.title}」吗？',
                     confirmText: '删除',
+                    confirmIcon: LucideIcons.trash2,
                     destructive: true,
                   );
                   if (confirm == true) onDelete();
