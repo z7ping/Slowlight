@@ -83,7 +83,8 @@ class HabitScheduleRule {
           weekdays.any((day)=>day<1||day>7)))return '星期选择不正确';
       if(unit=='month'&&(monthDays.any((day)=>day<1||day>31)||
           monthDays.isEmpty&&!lastDay))return '月份日期选择不正确';
-    } else if(!['week','month'].contains(unit)||targetCount<1||targetCount>99) {
+    } else if(!['day','week','month'].contains(unit)||
+        (unit=='day'&&every!=1)||targetCount<1||targetCount>99) {
       return '周期目标不正确';
     }
     if(!['off','schedule','daily'].contains(reminderMode)||!clock(reminderTime)||

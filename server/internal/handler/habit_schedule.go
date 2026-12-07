@@ -83,7 +83,7 @@ func validateHabitSchedule(value interface{}) (string, error) {
 			for _,v := range rule.MonthDays {if v<1||v>31{return "", errors.New("月份日期错误")}}
 		}
 	case "goal":
-		if rule.Every > 24 || (rule.Unit!="week"&&rule.Unit!="month") || rule.TargetCount<1 || rule.TargetCount>99 {
+		if rule.Every > 24 || (rule.Unit!="day"&&rule.Unit!="week"&&rule.Unit!="month") || (rule.Unit=="day"&&rule.Every!=1) || rule.TargetCount<1 || rule.TargetCount>99 {
 			return "", errors.New("周期目标不正确")
 		}
 		if rule.ReminderMode == "schedule" { return "", errors.New("周期目标不支持计划时点提醒") }
