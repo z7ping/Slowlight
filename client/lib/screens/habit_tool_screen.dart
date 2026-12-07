@@ -13,6 +13,8 @@ import '../repositories/tag_links_repository.dart';
 import '../services/notification_service.dart';
 import '../services/data_mode_manager.dart';
 import '../services/auth_service.dart';
+import '../services/cloud_api_service.dart';
+import '../services/local_api_service.dart';
 import '../utils/local_time_boundary.dart';
 import '../services/api/review_api.dart';
 import '../theme/app_theme.dart';
@@ -106,6 +108,13 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       throw StateError('习惯数据来源未确认，请重新打开编辑器');
     }
     return (generation: generation, account: account);
+  }
+
+  HabitRepository? _editorWriteRepository(({int generation, int? account}) scope) {
+    if (widget.repository != null) return widget.repository;
+    return HabitRepository(dataSource: scope.account == null
+        ? LocalApiService()
+        : CloudApiService(habitEditorScope: scope));
   }
 
   Future<bool> _editorScopeMatches(({int generation, int? account}) scope) async {
@@ -319,7 +328,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       ({int generation, int? account}) scope) async {
     try {
       await _requireEditorScope(scope);
-      await _tagLinks.replaceFor(TagLinkedEntity.habit, habitId, ids);
+      final repository = widget.tagLinksRepository ?? TagLinksRepository(editorScope: scope);
+      await repository.replaceFor(TagLinkedEntity.habit, habitId, ids);
       return true;
     } catch (e) {
       if (mounted) {
@@ -350,6 +360,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       Future<void> save(HabitEditorValue value) async {
         await _requireEditorScope(scope);
         final created = await _controller.create(
+          writeRepository: _editorWriteRepository(scope),
           name: value.name,
           icon: value.icon,
           color: value.color,
@@ -430,6 +441,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         await _requireEditorScope(scope);
         await _controller.update(
           habit,
+          writeRepository: _editorWriteRepository(scope),
           name: value.name,
           icon: value.icon,
           color: value.color,

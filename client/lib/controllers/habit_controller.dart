@@ -142,6 +142,7 @@ class HabitController extends ChangeNotifier {
   }
 
   Future<Habit> create({
+    HabitRepository? writeRepository,
     required String name,
     String icon = '✅',
     String color = '#52c41a',
@@ -163,7 +164,7 @@ class HabitController extends ChangeNotifier {
     String specificTime = '',
     Map<String, dynamic>? reminderAt,
   }) async {
-    final created = await _repository.create(
+    final created = await (writeRepository ?? _repository).create(
       name: name,
       icon: icon,
       color: color,
@@ -191,6 +192,7 @@ class HabitController extends ChangeNotifier {
 
   Future<void> update(
     Habit habit, {
+    HabitRepository? writeRepository,
     String? name,
     String? icon,
     String? color,
@@ -213,7 +215,7 @@ class HabitController extends ChangeNotifier {
     String? specificTime,
     Map<String, dynamic>? reminderAt,
   }) async {
-    await _repository.update(
+    await (writeRepository ?? _repository).update(
       habit,
       name: name,
       icon: icon,
