@@ -71,6 +71,10 @@ void main() {
     expect(saveButton.left, greaterThan(testButton.right));
     expect(saveButton.right, closeTo(editor.right, 1));
     expect(saveButton.width, lessThan(160));
+    final delete = find.widgetWithText(FxButton, '删除');
+    expect(delete, findsOneWidget);
+    expect(find.descendant(of: delete, matching: find.byIcon(LucideIcons.trash2)),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
