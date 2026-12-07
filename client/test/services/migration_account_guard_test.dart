@@ -8,15 +8,25 @@ void main() {
     final db = await databaseFactoryFfiNoIsolate.openDatabase(inMemoryDatabasePath);
     try {
       await db.execute('CREATE TABLE reminder_sessions (id INTEGER PRIMARY KEY)');
-      await db.execute('CREATE TABLE behavior_events (id INTEGER PRIMARY KEY)');
+      await db.execute('CREATE TABLE daily_knowledge_items (id INTEGER PRIMARY KEY)');
       await MigrationService.requireSupportedCoverage(db);
       await db.insert('reminder_sessions', {'id': 1});
-      await db.insert('behavior_events', {'id': 2});
+      await db.insert('daily_knowledge_items', {'id': 2});
       await expectLater(db.transaction((txn) => MigrationService.requireSupportedCoverage(txn)),
-        throwsA(isA<MigrationCoverageBlocked>().having((e) => e.counts, 'counts', {'电脑休息记录': 1, '行为事件': 1})));
+        throwsA(isA<MigrationCoverageBlocked>().having((e) => e.counts, 'counts', {'电脑休息记录': 1, '每日一知': 1})));
       expect((await db.query('reminder_sessions')).length, 1);
-      expect((await db.query('behavior_events')).length, 1);
+      expect((await db.query('daily_knowledge_items')).length, 1);
     } finally { await db.close(); }
+  });
+
+  test('行为事件及排期复合身份回执缺失时拒绝成功', () {
+    final snapshot=<String,dynamic>{'fact_domain':{'version':1,'behavior_events':[{'id':2}],
+      'habit_occurrence_cancellations':[{'habit_id':3,'occurrence_key':'day:2026-11-04'}]}};
+    final counts={'behavior_events':1,'habit_occurrence_cancellations':1};
+    final receipt=<String,dynamic>{'behavior_events':{'2':20},'habit_occurrence_cancellations':{'3:day:2026-11-04':30}};
+    expect(()=>MigrationService.requireFactReceipt(snapshot,receipt,counts),returnsNormally);
+    expect(()=>MigrationService.requireFactReceipt(snapshot,{...receipt,'habit_occurrence_cancellations':{}},counts),throwsStateError);
+    expect(()=>MigrationService.requireFactReceipt(snapshot,receipt,{...counts,'behavior_events':0}),throwsStateError);
   });
 
   test('反思关联回执必须覆盖精确本地关系且使用远端标签身份', () {
