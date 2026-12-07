@@ -48,5 +48,3 @@ app.*.map.json
 /android/app/release
 build/
 
-# Deterministic build-time font instances (scripts/fonts/prepare.py).
-/assets/fonts/generated/
