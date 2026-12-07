@@ -70,7 +70,7 @@ func sourceTokenFromContext(c *gin.Context) (model.IntegrationToken,bool) {
 
 // Recheck the persisted credential in each write/read transaction. A revocation
 // waits for an already authorized transaction, but blocks all subsequent ones.
-func sourceGuard(c *gin.Context, sourceID uint) recordSourceGuard {
+func sourceGuard(c *gin.Context, sourceID uint, extraScopes ...string) recordSourceGuard {
 	if !c.GetBool(integrationContextKey) { return nil }
 	return func(tx *gorm.DB) error {
 		token,ok := sourceTokenFromContext(c)
@@ -84,6 +84,9 @@ func sourceGuard(c *gin.Context, sourceID uint) recordSourceGuard {
 		if errors.Is(err,gorm.ErrRecordNotFound) { return errRecordTokenInactive }
 		if err != nil { return err }
 		if !slices.Contains(current.Scopes,ScopeRecordIngest) { return errRecordSourceForbidden }
+		for _, scope := range extraScopes {
+			if !slices.Contains(current.Scopes, scope) { return errRecordSourceForbidden }
+		}
 		return checkActiveRecordToken(tx,current,sourceID)
 	}
 }

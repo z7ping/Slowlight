@@ -51,6 +51,8 @@ func TestRecordSourceBoundAPI(t *testing.T) {
 	issue(foreign.ID,`["mcp:records:ingest"]`,404)
 	issue(a.ID,`["mcp:records:ingest","mcp:tasks:write"]`,400)
 	issue(a.ID,`["mcp:outputs:read"]`,400)
+	issue(a.ID,`["mcp:records:ingest","mcp:tasks:ingest"]`,400)
+	issue(a.ID,`["mcp:records:ingest","mcp:habits:ingest"]`,400)
 	integrationRequest(t,r,"POST","/tokens",session,`{"name":"unbound","scopes":["mcp:records:ingest"]}`,400)
 	token:=issue(a.ID,`["mcp:records:ingest","mcp:tasks:read"]`,201)
 	integrationRequest(t,r,"GET","/api/tasks/today",token,"",403)
@@ -59,6 +61,7 @@ func TestRecordSourceBoundAPI(t *testing.T) {
 	integrationRequest(t,r,"POST","/tokens",token,`{"name":"x"}`,401)
 	path:=fmt.Sprintf("/api/record-sources/%d/records",a.ID)
 	otherPath:=fmt.Sprintf("/api/record-sources/%d/records",b.ID)
+	integrationRequest(t,r,"PUT",path,token,`{"kind":"task","external_id":"staged","body":{"title":"x","list_id":1}}`,400)
 	integrationRequest(t,r,"GET",otherPath+"?external_id=x",token,"",403)
 	body:=func(key,title,extra string)string{return fmt.Sprintf(`{"kind":"summary","external_id":%q,"type_id":%d,"title":%q,"content_markdown":"text","period_start":"2026-01-01","period_end":"2026-01-02"%s}`,key,typ.ID,title,extra)}
 	integrationRequest(t,r,"PUT",path,token,body("bad","x",`,"user_id":99`),400)
