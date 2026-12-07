@@ -703,10 +703,15 @@ void main() {
     var requests = 0;
     await http.runWithClient(() async {
       await SyncService().syncBatch();
+      expect(SyncService().lastQueueRun?.attempted, 1);
+      expect(SyncService().lastQueueRun?.failed, 1);
+      expect(SyncService().lastQueueRun?.unknown, 1);
+      expect(SyncService().lastQueueRun?.processed, 0);
       final queued = (await db.query('sync_queue')).single;
       expect(queued['last_error'], contains('结果尚未确认'));
       expect((await db.query('lists')).single['sync_status'], 'conflict');
       await SyncService().syncBatch();
+      expect(SyncService().lastQueueRun?.unknown, 1);
       expect(await db.query('sync_queue'), hasLength(1));
     }, () => MockClient((request) async {
       requests++;
@@ -1005,6 +1010,7 @@ void main() {
     final evidence = SyncService().lastQueueRun;
     expect(evidence?.attempted, 2);
     expect(evidence?.failed, 2);
+    expect(evidence?.unknown, 0);
     expect(evidence?.processed, 0);
     expect(evidence?.partiallyProcessed, isFalse);
     expect((await SyncService().getPendingFailures()).length, 2);
@@ -1332,6 +1338,7 @@ void main() {
       'created_at': now, 'updated_at': now,
     });
     expect(await SyncService().manualSync(), isFalse);
+    expect(SyncService().lastQueueRun?.unknown, 1);
     expect((await db.query('lists', where: 'id = ?',
       whereArgs: [listId])).single['sync_status'], 'conflict');
     expect(await db.query('sync_queue'), hasLength(1));
