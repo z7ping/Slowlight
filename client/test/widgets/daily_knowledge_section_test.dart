@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/daily_knowledge.dart';
 import 'package:slowlight/models/record_draft.dart';
+import 'package:slowlight/services/data_change_events.dart';
 import 'package:slowlight/repositories/daily_knowledge_repository.dart';
 import 'package:slowlight/widgets/dashboard/daily_knowledge_section.dart';
 import '../support/fx_test_host.dart';
@@ -52,6 +53,22 @@ void main() {
       expect(find.text('知识 $id'), findsOneWidget);
       expect(find.text('暂无知识内容'), findsNothing);
     }
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+  testWidgets('change notification refreshes candidates without changing current', (tester) async {
+    final repo = _Repo()..rows.remove(2);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+      child: SizedBox(width: 340, child: DailyKnowledgeSection(
+        mobile: false, refreshTick: 0, openRepository: () async => repo))))));
+    await tester.pumpAndSettle();
+    repo.rows[2] = _Repo().rows[2]!;
+    DataChangeEvents().publish(DataChangeDomain.dailyKnowledge);
+    await tester.pumpAndSettle();
+    expect(find.text('知识 1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('knowledge.skip')));
+    await tester.pumpAndSettle();
+    expect(find.text('知识 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
