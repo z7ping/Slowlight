@@ -217,9 +217,11 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
       };
 
   Widget _button(String label,
-          {required VoidCallback? onPressed, bool primary = false}) =>
+          {required VoidCallback? onPressed, bool primary = false,
+          IconData? icon}) =>
       FxButton(
         label: label,
+        icon: icon,
         variant: primary ? FxButtonVariant.primary : FxButtonVariant.outline,
         onPressed: onPressed,
       );
@@ -648,14 +650,16 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         : _step == _MigrationStep.conflicts && _ready;
     final actions = <Widget>[
       if (_step == _MigrationStep.conflicts || _step == _MigrationStep.confirm)
-        _button('上一步', onPressed: _executing ? null : _previous),
+        _button('上一步', icon: LucideIcons.chevronLeft,
+            onPressed: _executing ? null : _previous),
       if (_step == _MigrationStep.inspect || _step == _MigrationStep.conflicts)
         _button('下一步', onPressed: canNext ? _next : null, primary: true),
       if (_step == _MigrationStep.confirm)
         _button(_executing ? '迁移中…' : '开始迁移',
             onPressed: _ready && !_executing ? _submit : null, primary: true),
       if (_step == _MigrationStep.result)
-        _button('关闭', onPressed: _reconciling ? null : _close),
+        _button('关闭', icon: LucideIcons.x,
+            onPressed: _reconciling ? null : _close),
     ];
     return Container(
       padding: const EdgeInsets.all(SlowlightSpacing.md),
