@@ -14,6 +14,7 @@ class FxMenuItem<T> extends StatelessWidget {
     super.key,
     this.value,
     required this.child,
+    this.icon,
     this.onTap,
     this.enabled = true,
     this.height = 40,
@@ -25,6 +26,7 @@ class FxMenuItem<T> extends StatelessWidget {
 
   final T? value;
   final Widget child;
+  final IconData? icon;
   final VoidCallback? onTap;
   final bool enabled;
   final double height;
@@ -36,8 +38,18 @@ class FxMenuItem<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = labelTextStyle?.resolve(const <WidgetState>{}) ?? textStyle;
-    if (style == null) return child;
-    return DefaultTextStyle.merge(style: style, child: child);
+    final content = icon == null
+        ? child
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(icon, size: SlowlightIconSize.sm, color: style?.color),
+              const SizedBox(width: SlowlightSpacing.md),
+              Expanded(child: child),
+            ],
+          );
+    if (style == null) return content;
+    return DefaultTextStyle.merge(style: style, child: content);
   }
 }
 
