@@ -210,9 +210,9 @@ test('every MCP response contract rejects missing or malformed receipts', () => 
   assert.equal(definition('habits_list').outputSchema.safeParse({status: 200, body: null}).success, true);
 });
 
-test('record live catalog has 27 routes and six restricted MCP tools', () => {
+test('record live catalog has 27 routes and eight restricted MCP tools', () => {
   assert.equal(recordRoutes.length,27);
-  assert.equal(recordMcpRoutes.length,6);
+  assert.equal(recordMcpRoutes.length,8);
   const names=apiRoutes.map(route=>{
     const {group,action}=routeCommand(route);return group+' '+action;
   });
@@ -226,4 +226,24 @@ test('record live catalog has 27 routes and six restricted MCP tools', () => {
   assert.equal(write.inputSchema.safeParse({id:1,body}).success,false);
   assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body}).success,true);
   assert.equal(write.inputSchema.safeParse({id:1,confirm:true,body:{...body,user_id:99}}).success,false);
+});
+
+test('new read-only capabilities have explicit scope and typed receipts', () => {
+  for (const [name,scope] of [
+    ['tags_get_usage','mcp:tag-impact:read'], ['undo_receipt_list','mcp:undo-receipts:read'],
+    ['reminder_get_rest_facts','mcp:rest-facts:read'], ['record_types_list','mcp:record-config:read'],
+    ['record_sources_list','mcp:record-config:read'],
+  ]) {
+    const route = mcpRoutes.find(r=>mcpToolName(r)===name);
+    assert.equal(route?.mcpScope,scope);
+    assert.equal(route.method,'GET');
+    assert.equal(mcpRouteDefinition(route).annotations.readOnlyHint,true);
+  }
+  const def=name=>mcpRouteDefinition(mcpRoutes.find(r=>mcpToolName(r)===name));
+  assert.equal(def('undo_receipt_list').inputSchema.safeParse({}).success,false);
+  assert.equal(def('reminder_get_rest_facts').inputSchema.safeParse({query:{client_key:'rest-'+'a'.repeat(32)}}).success,true);
+  assert.equal(def('tags_get_usage').outputSchema.safeParse({status:200,body:{tasks:0,habits:0,sessions:0,reflections:0}}).success,false);
+  for(const path of ['/api/outputs','/api/summaries','/api/record-types','/api/record-sources','/api/reminder/rest-facts','/api/habits/:id/occurrences/import','/api/tags/undo']){
+    assert.ok(apiRoutes.filter(r=>r.path===path&&r.method!=='GET').every(r=>r.auth==='session'));
+  }
 });
