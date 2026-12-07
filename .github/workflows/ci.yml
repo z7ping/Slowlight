@@ -156,6 +156,11 @@ jobs:
         run: npm ci
       - name: Run CLI and MCP tests
         run: npm test
+      - name: Pack and smoke install outside the repository
+        run: |
+          mkdir -p ../cli-package
+          npm pack --pack-destination ../cli-package
+          npm run smoke:package -- ../cli-package
 
   docs-check:
     name: Public docs checks

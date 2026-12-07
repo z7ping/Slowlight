@@ -2,17 +2,29 @@
 
 Slowlight CLI 提供完整云端 HTTP API 命令，并保留今日任务、回顾和收集箱等便捷命令。Codex 通过同一 npm 包启动本机 MCP 子进程，直接访问 Slowlight Server。需要 Node.js 22 或更新版本。集成令牌和 MCP 需要服务端已升级至支持集成授权的版本。
 
-## 打包和安装
+## 安装与升级（Windows / Linux / macOS）
 
-在源码的 `cli/` 目录运行 `npm ci`、`npm test` 和 `npm pack`，记下生成的 `.tgz` 路径。切换到独立空目录，在其中安装。
+Node.js 22+。npm 包正式发布后可直接安装，无需 Git、源码或 TypeScript 构建工具：
+
+```bash
+npm install -g @z7ping/slowlight-cli
+slowlight-cli --version
+slowlight-cli --help
+npm update -g @z7ping/slowlight-cli
+```
+
+临时运行：`npx --yes @z7ping/slowlight-cli --help`。生产自动化建议固定已验证的版本（`npm install -g @z7ping/slowlight-cli@<version>`），升级后重新启动 MCP 宿主。CLI 不在启动时自行安装更新。使用 `npm view @z7ping/slowlight-cli version` 检查 Registry 实际发行状态；首次发布前上述 Registry 安装不可用。
+
+也可下载 [CLI Package and npm Publish](https://github.com/z7ping/Slowlight/actions/workflows/cli-publish.yml) 成功运行的 `slowlight-cli-npm` artifact，解压后全局安装其中的 `.tgz`：
 
 ```powershell
-npm init -y
-npm install C:\path\to\z7ping-slowlight-cli-0.2.0.tgz
-$cli = '.\node_modules\.bin\slowlight-cli.cmd'
+npm install -g C:\path\to\z7ping-slowlight-cli-0.2.0.tgz
+$cli = 'slowlight-cli'
 & $cli --version
 & $cli --help
 ```
+
+后文 PowerShell 示例使用 `$cli = 'slowlight-cli'`；Linux/macOS 直接运行 `slowlight-cli` 并使用对应 Shell 的环境变量语法。开发者仍可在源码 `cli/` 中执行 `npm ci`、`npm test`、`npm pack`，再安装本地包。
 
 ## 完整 API 命令
 
@@ -124,12 +136,12 @@ MCP 工具与 CLI 共用 `src/routes.ts` 和 HTTP 客户端。当前登记 93 �
 
 ## 在 Codex 中配置 MCP
 
-把下面的路径替换为独立安装目录下实际存在的 `dist/index.js`。Windows 可将 `command` 写为 `node.exe` 的绝对路径。集成令牌留在启动 Codex 的环境中，配置只记录环境变量名。 [Codex MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+全局安装后，Linux/macOS 可用 `slowlight-cli` 作为 MCP 命令并传入 `mcp serve`。跨平台也可使用 Node 直接启动已安装的入口：通过 `npm root -g` 获取全局模块根目录，将下面的路径替换为实际存在的 `@z7ping/slowlight-cli/dist/index.js`；Windows 可将 `command` 写为 `node.exe` 的绝对路径，避免 .cmd 启动兼容问题。集成令牌留在启动 Codex 的环境中，配置只记录环境变量名。 [Codex MCP 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ```toml
 [mcp_servers.slowlight]
 command = "node"
-args = ["C:/tools/slowlight/node_modules/@z7ping/slowlight-cli/dist/index.js", "mcp", "serve"]
+args = ["C:/Users/YOUR_USER/AppData/Roaming/npm/node_modules/@z7ping/slowlight-cli/dist/index.js", "mcp", "serve"]
 env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 ```
 
@@ -167,6 +179,14 @@ Flutter 页面入口仍由后续 P3 接入；API/CLI/MCP 代码已注册，实�
 
 ### 每日一知
 
-云端内容推送：以登录会话或显式授权 `mcp:knowledge:write` 的非来源绑定令牌，执行 `slowlight-cli api daily-knowledge create --body-file knowledge.json`（具体参数见命令帮助），或使用 `POST /api/daily-knowledge`，MCP 工具为 `daily_knowledge_create`。内容身份为当前账号 + source + external_id；首次创建返回 created，完全相同重放返回 unchanged，身份相同内容不同返回 409。令牌不能读或修改收藏、已读、当日决定；个人状态接口保留登录授权。Local Data 使用独立 JSON 导入，CLI 不操作本机 SQLite。
+云端内容推送：以登录会话或显式授权 `mcp:knowledge:write` 的非来源绑定令牌，执行 `slowlight-cli api daily-knowledge create --confirm --body-file knowledge.json`（具体参数见命令帮助），或使用 `POST /api/daily-knowledge`，MCP 工具为 `daily_knowledge_create`。内容身份为当前账号 + source + external_id；首次创建返回 created，完全相同重放返回 unchanged，身份相同内容不同返回 409。令牌不能读或修改收藏、已读、当日决定；个人状态接口保留登录授权。Local Data 使用独立 JSON 导入，CLI 不操作本机 SQLite。
 
 JSON 字段：`source, external_id, publish_day (YYYY-MM-DD), title, category, summary, body (Markdown), source_url (可空), minutes (1–30)`。无内置演示内容。
+
+## 维护者：发行 CLI
+
+CLI 版本独立于 Flutter 预览版本，以 `cli/package.json` 和对应 lockfile 为准。使用 `npm version <patch|minor|major> --no-git-tag-version` 在 cli 目录计算并同步版本；通过正常 PR 合并后，在 main 上运行 [CLI Package and npm Publish](https://github.com/z7ping/Slowlight/actions/workflows/cli-publish.yml)。默认 publish=false：测试、打包、Windows/Linux/macOS 干净安装及入口 smoke，不发布。显式 publish=true 才在上述门禁成功后，将同一个 tarball 发布；普通版本使用 latest，预发布版本使用 next。不要重用已发行版本，不随每次 main 提交发包。
+
+首次发包前检查 `npm view @z7ping/slowlight-cli versions --json` 与 `npm whoami`，确认包名归属和版本未占用；若 npm 尚无此包，维护者登录 npm 后使用通过门禁的 tarball 首次 `npm publish <file.tgz> --access public --tag latest`（当前普通版本；预发布改为 next）。若失败或结果未知，先查 Registry，不重复发布。首次发布后，在 npm 包 Settings → Trusted publishing 配置 GitHub Actions：用户 z7ping，仓库 Slowlight，工作流 cli-publish.yml，环境 npm，允许 npm publish；在 GitHub Settings → Environments 配置 npm 环境仅允许 main。下一次递增版本后通过 workflow 验证 OIDC，勿添加长期 npm Token。详见 [npm Trusted publishing](https://docs.npmjs.com/trusted-publishers/)。
+
+发布权限与 Slowlight 用户业务令牌无关。npm 上验证实际版本与 dist-tag 后，才可声明 Registry 安装已开放。单独的应用预览 Release 不会触发 CLI 发布。

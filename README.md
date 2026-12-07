@@ -145,7 +145,7 @@ go run ./cmd
 
 ### 可选：使用 Slowlight CLI
 
-Slowlight CLI 提供完整 Cloud Data HTTP API 命令（`slowlight-cli api list` 查看目录），并保留今日任务、回顾和收集箱便捷命令。Node.js 22 及以上可从源码打包安装，也可用同一安装包为 Codex 提供本机 MCP。集成授权和使用示例见 [CLI 与 MCP 使用指南](cli/README.md)。
+Slowlight CLI 提供完整 Cloud Data HTTP API 命令（`slowlight-cli api list` 查看目录），并保留今日任务、回顾和收集箱便捷命令。Node.js 22 及以上。npm 发布后可直接 `npm install -g @z7ping/slowlight-cli`，也可使用 GitHub CLI 打包工作流的 `.tgz` 安装，无需拉取源码。同一个包提供 CLI 和本机 MCP；实际发行状态与升级说明见下方指南。集成授权和使用示例见 [CLI 与 MCP 使用指南](cli/README.md)。
 
 ## 云端优先与本地独立使用
 

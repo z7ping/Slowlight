@@ -17,7 +17,8 @@
     "build": "tsc -p tsconfig.json",
     "postbuild": "node -e \"require('node:fs').copyFileSync('../LICENSE', 'dist/LICENSE')\"",
     "test": "npm run build && node --test",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "smoke:package": "node scripts/smoke-package.mjs"
   },
   "dependencies": {
     "@inquirer/prompts": "7.10.1",
@@ -32,5 +33,18 @@
     "@types/node": "^22.0.0",
     "@types/proper-lockfile": "4.1.4",
     "typescript": "~5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/z7ping/Slowlight.git",
+    "directory": "cli"
+  },
+  "homepage": "https://github.com/z7ping/Slowlight/tree/main/cli",
+  "bugs": {
+    "url": "https://github.com/z7ping/Slowlight/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }
