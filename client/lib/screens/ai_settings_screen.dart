@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../ai/ai_config_store.dart';
 import '../ai/ai_models.dart';
@@ -677,6 +678,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             title: '服务配置',
             trailingWidget: FxButton(
               label: '添加配置',
+              icon: LucideIcons.plus,
               variant: FxButtonVariant.outline,
               size: FxButtonSize.sm,
               onPressed: _busy ? null : _add,

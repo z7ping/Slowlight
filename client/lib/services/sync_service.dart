@@ -11,6 +11,7 @@ import '../db/cloud_cache_db.dart';
 import '../db/cloud_task_hierarchy_projection.dart';
 import 'cloud_task_hierarchy_intent.dart';
 import '../models/habit_occurrence.dart';
+import '../models/habit_checkin_error.dart';
 import '../models/tag.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
@@ -441,10 +442,15 @@ class SyncService extends ChangeNotifier {
   /// Mutate the original account's cache and queue in one SQLite transaction.
   /// Never reacquire a database or start a nested transaction inside [action].
   Future<T> writeCache<T>(
-      Future<T> Function(Transaction txn, String deviceId) action) async {
+      Future<T> Function(Transaction txn, String deviceId) action,
+      {int? expectedAccountId, int? expectedGeneration}) async {
     _requireCloudMode();
     final generation = DataModeManager().generation;
     final accountId = (await AuthService.getUser())?.id;
+    if ((expectedAccountId != null && expectedAccountId != accountId) ||
+        (expectedGeneration != null && expectedGeneration != generation)) {
+      throw const HabitCheckinRejected('账号或数据模式已变化，请重新打开编辑器');
+    }
     if (accountId == null) throw StateError('云端账号未确认');
     final db = await _db.database;
     await _requireQueueScope(db, accountId, generation);

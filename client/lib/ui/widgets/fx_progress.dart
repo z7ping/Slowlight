@@ -26,13 +26,22 @@ class FxProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShadProgress(
-      value: value,
+    final staticPending = value == null && MediaQuery.disableAnimationsOf(context);
+    // Use Shad's existing track with a static segment; never expose a
+    // fabricated percentage for an indeterminate operation.
+    final progress = ShadProgress(
+      value: staticPending ? .35 : value,
       minHeight: height,
       color: color,
       backgroundColor: backgroundColor,
       semanticsLabel: semanticsLabel,
       semanticsValue: semanticsValue,
+    );
+    if (!staticPending) return progress;
+    return Semantics(
+      label: semanticsLabel ?? '处理中',
+      value: semanticsValue,
+      child: ExcludeSemantics(child: progress),
     );
   }
 }

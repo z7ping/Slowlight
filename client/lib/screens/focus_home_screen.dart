@@ -92,6 +92,14 @@ class FocusHomeScreen extends StatefulWidget {
 
 class _FocusHomeScreenState extends State<FocusHomeScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) && _workspaceTransition.isAnimating) {
+      _workspaceTransition.value = 1;
+    }
+  }
+
   HomeNavigationState _navigation = const HomeNavigationState.today();
   late final _workspaceTransition = AnimationController(
     vsync: this,
