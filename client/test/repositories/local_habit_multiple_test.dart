@@ -85,9 +85,9 @@ void main() {
     final id = habit['id'] as int;
     await repo.checkIn(id);
     await expectLater(repo.update(id, recordType: 'count'),
-        throwsStateError);
+        throwsA(isA<HabitCheckinRejected>()));
     await expectLater(repo.update(id, recordUnit: '杯'),
-        throwsStateError);
+        throwsA(isA<HabitCheckinRejected>()));
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     String two(int value) => value.toString().padLeft(2, '0');
     final day = '${tomorrow.year}-${two(tomorrow.month)}-${two(tomorrow.day)}';
@@ -95,7 +95,7 @@ void main() {
       'version': 1, 'kind': 'interval', 'unit': 'day', 'every': 1,
       'anchor_date': day, 'anchor_time': '08:00',
       'reminder_mode': 'off', 'reminder_time': '09:00',
-    }), throwsStateError);
+    }), throwsA(isA<HabitCheckinRejected>()));
     expect((await repo.getById(id))!['record_type'], 'check');
     expect((await repo.getById(id))!['record_unit'], '次');
     expect((await repo.getById(id))!['goal_history'], hasLength(1));
