@@ -505,6 +505,10 @@ class CloudSyncCoordinator {
       limit: 1,
     );
     if (rows.isEmpty || rows.first['deleted_at'] != null) {
+      // Missing local data cannot prove the outcome of a dispatched write.
+      // Keep sent evidence for explicit reconciliation instead of silently
+      // dropping it and allowing the coordinator to report a clean queue.
+      if (intentValue.endsWith(':sent')) return false;
       await _deleteTaskIntent(db, entityLocalId, intentValue, intentUpdatedAt);
       return null;
     }
