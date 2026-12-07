@@ -1,0 +1,362 @@
+name: Flutter 601 upgrade probe (no publish)
+
+# Temporary isolated verification branch, never merge into main or the upgrade branch.
+# Reuses the client and Windows Smoke steps; permit lockfile drift only in this probe
+# to capture real resolution before restoring the normal strict gate.
+on:
+  push:
+    branches: ['verify/flutter-601']
+    paths: ['.github/workflows/flutter-601-probe.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  client-tests:
+    name: Flutter analyze and tests (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            sdk: '3.29.3'
+          - variant: candidate
+            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            sdk: '3.44.9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Record SDK version
+        run: flutter --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve dependencies
+        id: resolve
+        run: flutter pub get
+      - name: Capture resolved lockfile (probe only)
+        run: |
+          git diff -- pubspec.lock
+          echo 'BEGIN_RESOLVED_LOCKFILE'
+          cat pubspec.lock
+          echo 'END_RESOLVED_LOCKFILE'
+      - name: Upload resolved lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-lock-${{ matrix.variant }}
+          path: client/pubspec.lock
+          if-no-files-found: error
+      - name: Prepare bundled UI fonts
+        id: fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 设计一致性契约
+        if: steps.fonts.outcome == 'success' && !cancelled()
+        run: |
+          python -m unittest discover -s ../scripts/design -p 'test_*.py'
+          python ../scripts/design/check.py --report build/design-check/report.json
+      - name: 保留设计契约检查结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-contract-report-${{ matrix.variant }}
+          path: client/build/design-check/report.*
+          if-no-files-found: warn
+      - name: Run tests
+        if: steps.fonts.outcome == 'success' && !cancelled()
+        run: flutter test
+
+  android-build:
+    name: Android debug build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            sdk: '3.29.3'
+          - variant: candidate
+            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            sdk: '3.44.9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Record SDK version
+        run: flutter --version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Record lockfile change (probe only)
+        run: git diff -- pubspec.lock
+      - name: Build Android debug APK
+        run: flutter build apk --debug
+      - name: Build Android release APK (local debug signing, not for distribution)
+        if: success()
+        run: flutter build apk --release
+      - name: Record APK sizes
+        if: always()
+        shell: bash
+        run: |
+          for f in build/app/outputs/flutter-apk/*.apk; do
+            if [ -f "$f" ]; then stat -c '%n %s bytes' "$f"; fi
+          done
+
+  web-build:
+    name: Web release build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            sdk: '3.29.3'
+          - variant: candidate
+            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            sdk: '3.44.9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Record SDK version
+        run: flutter --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Build web
+        run: flutter build web --release
+      - name: Record Web resource sizes
+        run: python -c "from pathlib import Path; p=Path('build/web'); print('web total bytes:', sum(f.stat().st_size for f in p.rglob('*') if f.is_file()))"
+
+  build-and-package:
+    name: Build and package Windows (${{ matrix.variant }})
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            sdk: '3.29.3'
+          - variant: candidate
+            ref: 'e3b498e445ed3510e244223ba27293b515841b60'
+            sdk: '3.44.9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Record SDK version
+        run: flutter --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
+      - name: Resolve dependencies
+        working-directory: client
+        run: flutter pub get
+      - name: Record lockfile change (probe only)
+        working-directory: client
+        run: git diff -- pubspec.lock
+      - name: Build Windows debug
+        working-directory: client
+        run: flutter build windows --debug
+      - name: Build Windows release
+        working-directory: client
+        run: flutter build windows --release
+      - name: Verify Windows single instance
+        shell: powershell
+        run: |
+          $exe = (Resolve-Path 'client\build\windows\x64\runner\Release\Slowlight.exe').Path
+          $options = @{ FilePath = $exe; WorkingDirectory = (Split-Path $exe); PassThru = $true }
+
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SlowlightWindow {
+            [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+          }
+          '@
+
+          function Wait-Until([scriptblock]$Condition, [string]$Failure) {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            do {
+              if (& $Condition) { return }
+              Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw $Failure
+          }
+
+          function Assert-Relaunch([string]$Argument) {
+            $duplicate = if ($Argument) {
+              Start-Process @options -ArgumentList $Argument
+            } else {
+              Start-Process @options
+            }
+            if (-not $duplicate.WaitForExit(10000) -or $duplicate.ExitCode -ne 0) {
+              throw "Duplicate launch did not exit successfully: $Argument"
+            }
+            $primary.Refresh()
+            if ($primary.HasExited) { throw 'Relaunch closed the primary.' }
+          }
+
+          $launches = @()
+          $restart = $null
+          try {
+            $launches = @(1..3 | ForEach-Object { Start-Process @options })
+            Wait-Until {
+              $running = @($launches | Where-Object { $_.Refresh(); -not $_.HasExited })
+              $running.Count -eq 1 -and $running[0].MainWindowHandle -ne [IntPtr]::Zero
+            } 'Concurrent cold launches did not settle on one visible window.'
+            $primary = $launches | Where-Object { -not $_.HasExited }
+            foreach ($duplicate in ($launches | Where-Object { $_.Id -ne $primary.Id })) {
+              if ($duplicate.ExitCode -ne 0) { throw 'A cold duplicate returned an error.' }
+            }
+            $hwnd = $primary.MainWindowHandle
+
+            # SW_MINIMIZE then a regular double-click launches the same executable.
+            [void][SlowlightWindow]::ShowWindowAsync($hwnd, 6)
+            Wait-Until { [SlowlightWindow]::IsIconic($hwnd) } 'Main window did not minimize.'
+            Assert-Relaunch
+            Wait-Until { -not [SlowlightWindow]::IsIconic($hwnd) } 'Main window was not restored.'
+
+            # SW_HIDE simulates the window state after closing to tray.
+            foreach ($argument in @('', 'slowlight://oauth-complete')) {
+              [void][SlowlightWindow]::ShowWindowAsync($hwnd, 0)
+              Wait-Until { -not [SlowlightWindow]::IsWindowVisible($hwnd) } 'Main window did not hide.'
+              Assert-Relaunch $argument
+              Wait-Until { [SlowlightWindow]::IsWindowVisible($hwnd) } 'Relaunch did not show the original window.'
+            }
+
+            # Simulate a process exit and verify the reservation can be reacquired.
+            Stop-Process -Id $primary.Id
+            if (-not $primary.WaitForExit(10000)) { throw 'The primary did not exit.' }
+            $restart = Start-Process @options
+            Wait-Until {
+              $restart.Refresh()
+              -not $restart.HasExited -and $restart.MainWindowHandle -ne [IntPtr]::Zero
+            } 'Slowlight did not start again after the previous process exited.'
+          } finally {
+            foreach ($process in ($launches + @($restart) | Where-Object { $null -ne $_ })) {
+              $process.Refresh()
+              if (-not $process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
+            }
+            Get-Process -Name Slowlight -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq $exe } |
+              Stop-Process -ErrorAction SilentlyContinue
+          }
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup --no-progress -y
+      - name: Prepare Simplified Chinese installer messages
+        shell: powershell
+        run: .\client\windows\installer\prepare_chinese_messages.ps1
+      - name: Compile installer
+        shell: powershell
+        run: |
+          $versionLine = Select-String -Path 'client\pubspec.yaml' -Pattern '^version:\s*(.+)$'
+          $version = ($versionLine.Matches[0].Groups[1].Value -split '\+')[0]
+          $env:SLOWLIGHT_WINDOWS_VERSION = $version
+
+          Remove-Item 'dist\windows' -Recurse -Force -ErrorAction SilentlyContinue
+
+          $iscc = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($null -eq $iscc) {
+            $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($null -ne $command) {
+              $iscc = Get-Item $command.Source
+            }
+          }
+          if ($null -eq $iscc) {
+            throw 'Inno Setup compiler ISCC.exe was not found.'
+          }
+
+          & $iscc.FullName 'client\windows\installer\slowlight.iss'
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed with exit code $LASTEXITCODE."
+          }
+
+          $package = "dist\windows\Slowlight-v$version-windows-x64-setup.exe"
+          if (-not (Test-Path $package)) {
+            throw "Windows installer was not generated: $package"
+          }
+      - name: Upload smoke installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: slowlight-windows-smoke-${{ matrix.variant }}
+          path: dist/windows/Slowlight-*-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record installer sizes
+        if: always()
+        shell: powershell
+        run: |
+          Get-ChildItem 'dist/windows' -Filter '*.exe' -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Output "$($_.Name) $($_.Length) bytes" }
