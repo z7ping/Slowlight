@@ -352,7 +352,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       vertical: SlowlightSpacing.md),
     child: ConstrainedBox(constraints: BoxConstraints(
       minHeight: header ? 0 : SlowlightControlSize.buttonSm),
-      child: child));
+      child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: child)));
 
   Widget _tableTime(DateTime? value, String absent) =>
       _caption(_date(value, absent).replaceFirst(' ', '\n'));

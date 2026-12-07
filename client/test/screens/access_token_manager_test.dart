@@ -78,6 +78,8 @@ void main() {
       expect(find.text('撤销时间'), findsOneWidget);
       expect(find.text('2026-12-06 10:30'), findsOneWidget);
       expect(find.byType(FxCheckbox), findsNothing);
+      final detailRead = find.byKey(const ValueKey('access_token.grant.mcp:tasks:read'));
+      final detailReadX = tester.getCenter(detailRead).dx;
       final granted = find.byKey(const ValueKey('access_token.grant.mcp:knowledge:write'));
       final denied = find.byKey(const ValueKey('access_token.grant.mcp:tasks:write'));
       expect(tester.widget<Semantics>(granted).properties.label, contains('已授权'));
@@ -99,6 +101,7 @@ void main() {
       final taskRead = find.byKey(const ValueKey('access_token.scope.mcp:tasks:read'));
       final habitRead = find.byKey(const ValueKey('access_token.scope.mcp:habits:read'));
       expect(tester.getCenter(taskRead).dx, closeTo(tester.getCenter(habitRead).dx, .1));
+      expect(tester.getCenter(taskRead).dx, closeTo(detailReadX, .1));
       await tester.tap(find.text('全选读取'));
       await tester.pumpAndSettle();
       expect(tester.widget<FxCheckbox>(taskRead).value, isTrue);
