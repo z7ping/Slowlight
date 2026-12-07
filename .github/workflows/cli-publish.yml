@@ -1,23 +1,19 @@
-name: CLI Package and npm Publish
+name: CLI release verification (no publish)
 
 on:
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: 'Publish the validated package to npm (false = package only)'
-        type: boolean
-        default: false
+  push:
+    branches: ['verify/cli-0.2.0-release']
 
 permissions:
   contents: read
 
 concurrency:
-  group: slowlight-cli-npm
+  group: slowlight-cli-verification
   cancel-in-progress: false
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
+    if: github.ref == 'refs/heads/verify/cli-0.2.0-release' && github.repository == 'z7ping/Slowlight'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -68,35 +64,3 @@ jobs:
       - run: npm run smoke:package -- ../cli-package
         working-directory: cli
 
-  publish:
-    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'z7ping/Slowlight'
-    needs: install-smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: npm
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
-          package-manager-cache: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: slowlight-cli-npm
-          path: cli-package
-      - name: Publish the tested tarball with trusted publishing
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          packages=(cli-package/*.tgz)
-          test "${#packages[@]}" -eq 1
-          npm --version
-          # No source checkout, no lifecycle scripts, no long-lived npm token.
-          version="$(tar -xOf "${packages[0]}" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')"
-          if [[ "$version" == *-* ]]; then tag=next; else tag=latest; fi
-          npm publish "${packages[0]}" --access public --tag "$tag" --ignore-scripts
-          npm view "@z7ping/slowlight-cli@$version" version --registry=https://registry.npmjs.org/
