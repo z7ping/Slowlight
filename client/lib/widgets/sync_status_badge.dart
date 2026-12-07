@@ -164,7 +164,7 @@ class SyncStatusBadge extends StatelessWidget {
                       CloudSyncViewState.idle => _getStatusText(status),
                     };
                     return FxGestureDetector(
-                      onTap: () => _showDetail(context, sync),
+                      onTap: () => showDetails(context, sync),
                       child: _statusPill(
                         context,
                         icon: status == SyncStatusEnum.error
@@ -245,7 +245,7 @@ class SyncStatusBadge extends StatelessWidget {
   }
 
 
-  void _showDetail(BuildContext context, SyncService sync) {
+  static void showDetails(BuildContext context, SyncService sync) {
     final notice = FxNotice.capture(context);
     Widget content(BuildContext ctx) => _SyncStatusDetails(
       sync: sync,

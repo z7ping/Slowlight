@@ -13,6 +13,7 @@ import '../models/record_draft.dart';
 import '../repositories/record_repository.dart';
 import '../widgets/record_configuration_dialog.dart';
 import '../widgets/local_record_import_dialog.dart';
+import '../widgets/sync_status_badge.dart';
 import '../main.dart' show AuthGate, authStateNotifier;
 import '../services/auth_service.dart';
 import '../services/app_error_logger.dart';
@@ -2729,20 +2730,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _syncNow() async {
     if (_syncing || DataModeManager().isLocal ||
         CloudSyncCoordinator().status == SyncStatusEnum.syncing) return;
+    final accountId = _accountUser?.id;
+    final generation = DataModeManager().generation;
+    final accountVersion = _accountLoadVersion;
+    Future<bool> current() async => mounted && accountId != null &&
+        DataModeManager().isCloud && DataModeManager().generation == generation &&
+        (await AuthService.getUser())?.id == accountId && mounted &&
+        DataModeManager().generation == generation &&
+        accountVersion == _accountLoadVersion;
     setState(() => _syncing = true);
     try {
-      // The settings button must obey the same unknown-result gate as the
-      // shared badge: do not submit writes when intent scope cannot be read.
-      await CloudSyncCoordinator().refreshStandalonePendingCount();
-      if (CloudSyncCoordinator().standalonePendingUnknown.value) {
-        _message('待同步数量无法核对，本次没有重新提交数据。请检查本地缓存后重试。');
+      if (!await current()) {
+        _message('账号或数据模式待确认，请重新进入同步设置。');
         return;
       }
-      final requested = await CloudSyncCoordinator().syncNow();
-      if (!mounted || DataModeManager().isLocal) return;
-      await _loadConflictCount();
-      if (!mounted || DataModeManager().isLocal) return;
       final sync = SyncService();
+      final coordinator = CloudSyncCoordinator();
+      await coordinator.refreshStandalonePendingCount();
+      if (!await current()) return;
+      final conflicts = await sync.getAllConflicts(
+          expectedAccountId: accountId, expectedGeneration: generation);
+      final failures = await sync.getPendingFailures(
+          expectedAccountId: accountId, expectedGeneration: generation);
+      if (!await current()) return;
+      // Reuse the same recovery UI; settings must not bypass read-only
+      // reconciliation or replay a previously failed write directly.
+      if (!syncMayStartUserRetry(
+        status: coordinator.status,
+        conflictsKnown: true,
+        conflictCount: conflicts.length,
+        hasRequestError: sync.lastError != null,
+        pendingFailureCount: failures.length,
+        standalonePendingKnown: !coordinator.standalonePendingUnknown.value,
+      )) {
+        SyncStatusBadge.showDetails(context, sync);
+        return;
+      }
+      final requested = await coordinator.syncNow(
+          expectedAccountId: accountId, expectedGeneration: generation);
+      if (!await current()) return;
+      await _loadConflictCount();
+      if (!await current()) return;
       final settled = cloudSyncFullySettled(
         requestSucceeded: requested,
         status: CloudSyncCoordinator().status,
@@ -2759,7 +2787,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ? '同步结果待确认，请先核对同步冲突和待同步记录'
               : '同步未完成，请检查待同步记录和冲突');
     } catch (e) {
-      if (mounted) {
+      if (await current()) {
         FxNotice.errorWithDetails(context, '同步失败', e.toString());
       }
     } finally {

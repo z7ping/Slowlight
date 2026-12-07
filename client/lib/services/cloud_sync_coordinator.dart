@@ -273,10 +273,33 @@ class CloudSyncCoordinator {
       if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
         throw StateError('云端账号已变化，原核对结果已作废');
       }
+      final hierarchy = CloudTaskHierarchyIntent(db, accountId, () async =>
+          _cache.currentAccountId == accountId && db.isOpen &&
+          await _isRunValid(accountId: accountId, generation: generation,
+              modeGeneration: modeGeneration));
+      final hierarchyRun = await hierarchy.run(readOnly: true);
+      if (!await _isRunValid(accountId: accountId, generation: generation,
+          modeGeneration: modeGeneration)) {
+        throw StateError('云端账号已变化，原核对结果已作废');
+      }
+      final hierarchyVerified = hierarchyRun.attempted - hierarchyRun.failed;
+      if (hierarchyVerified > 0) {
+        DataChangeEvents().publish(DataChangeDomain.workspace);
+      }
+      final orphanedReflections = Sqflite.firstIntValue(await db.rawQuery(
+        "SELECT COUNT(*) FROM sync_intents i LEFT JOIN reflections r "
+        "ON r.id = i.entity_local_id "
+        "WHERE i.entity_type = 'reflections' AND i.intent = 'create' "
+        "AND (r.id IS NULL OR r.server_id > 0)",
+      )) ?? 0;
+      if (!await _isRunValid(accountId: accountId, generation: generation,
+          modeGeneration: modeGeneration)) {
+        throw StateError('云端账号已变化，原核对结果已作废');
+      }
       return SyncReconciliationReport(
-        verified: verified,
+        verified: verified + hierarchyVerified,
         conflicts: 0,
-        unknown: unknown,
+        unknown: unknown + hierarchyRun.unknown + orphanedReflections,
       );
     } finally {
       isSyncing.value = false;
@@ -436,7 +459,7 @@ class CloudSyncCoordinator {
       "SELECT COUNT(*) FROM sync_intents WHERE entity_type = 'tasks' "
       "AND intent = 'completion' AND value IN ('0:sent', '1:sent')",
     )) ?? 0;
-    unknown += hierarchyRun.unknown;
+    unknown += hierarchyRun.unknown + reflection.unknown;
     final ordinarySucceeded = canPull && await sync.manualSync(
         expectedAccountId: accountId, expectedGeneration: modeGeneration);
     if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration)) {
@@ -630,7 +653,7 @@ class CloudSyncCoordinator {
     });
   }
 
-  Future<({int attempted, int failed, bool networkUnreachable})>
+  Future<({int attempted, int failed, int unknown, bool networkUnreachable})>
       _syncReflectionIntents({
     required Database db,
     required int accountId,
@@ -645,6 +668,7 @@ class CloudSyncCoordinator {
     );
     var attempted = 0;
     var failed = 0;
+    var unknown = 0;
     var networkUnreachable = false;
     for (final intent in intents) {
       if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration))
@@ -656,16 +680,16 @@ class CloudSyncCoordinator {
         whereArgs: [localId],
         limit: 1,
       );
-      if (rows.isEmpty) {
-        await _deleteReflectionIntent(db, localId);
+      // Normal ACK processing assigns server_id and removes the intent
+      // atomically. An orphan or mapped row with a remaining intent is not
+      // evidence of success; retain it without creating another observation.
+      if (rows.isEmpty || (rows.first['server_id'] as int? ?? 0) > 0) {
+        attempted++;
+        failed++;
+        unknown++;
         continue;
       }
       final row = rows.first;
-      final serverId = row['server_id'] as int?;
-      if (serverId != null && serverId > 0) {
-        await _deleteReflectionIntent(db, localId);
-        continue;
-      }
 
       Map<String, dynamic> context = <String, dynamic>{};
       try {
@@ -733,6 +757,7 @@ class CloudSyncCoordinator {
     return (
       attempted: attempted,
       failed: failed,
+      unknown: unknown,
       networkUnreachable: networkUnreachable
     );
   }
@@ -775,13 +800,6 @@ class CloudSyncCoordinator {
         'sync_intents',
         where: _taskIntentSnapshotWhere(updatedAt),
         whereArgs: _taskIntentSnapshotArgs(localId, value, updatedAt),
-      );
-
-  Future<void> _deleteReflectionIntent(Database db, int entityLocalId) =>
-      db.delete(
-        'sync_intents',
-        where: 'entity_type = ? AND entity_local_id = ? AND intent = ?',
-        whereArgs: ['reflections', entityLocalId, 'create'],
       );
 
   Future<bool> _isRunValid({
