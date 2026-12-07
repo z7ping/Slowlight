@@ -47,10 +47,12 @@ void main() {
                 await FxDialog.show<void>(
                   context: context,
                   title: '记录规则',
-                  showCloseButton: platform == TargetPlatform.android ? false : true,
+                  showCloseButton:
+                      platform == TargetPlatform.android ? false : true,
                   child: FxButton(
                     label: '关闭帮助',
-                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                    onPressed: () =>
+                        Navigator.of(context, rootNavigator: true).pop(),
                   ),
                 );
               },
