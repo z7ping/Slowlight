@@ -1,9 +1,10 @@
-import '../ui/fx.dart';
 import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/semantics.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../models/task.dart';
 import '../theme/app_theme.dart';
+import '../ui/fx.dart';
 import '../utils/color_utils.dart';
 
 class TaskTile extends StatelessWidget {
