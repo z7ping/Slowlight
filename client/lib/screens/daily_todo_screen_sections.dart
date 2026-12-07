@@ -290,7 +290,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       onChanged: (value) => _edit(() => _draft.exclusive = value)),
     if (!_draft.exclusive) _caption('确认并保存后才可执行同步。'),
     if (!_inspected && _targetId != null && !_writeUncertain)
-      FxButton(label: '读取字段后编辑同步设置', size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
+      FxButton(label: '读取字段后编辑同步设置', icon: LucideIcons.pencil,
+        size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
         onPressed: _busy ? null : () => _inspect(selectedLink: _targetLink, openTab: 0)),
     _line(),
     FxListTile(title: '最近同步', subtitle: _targetId == null ? '尚无记录' : _resultName(todoText(_target['last_result'])),
@@ -400,7 +401,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             _caption('${entry.value}：${(_draft.statuses[entry.key] ?? '').isEmpty ? '未映射' : _draft.statuses[entry.key]}'),
           _gap(),
           _actions([
-            FxButton(label: '导入 / 编辑 JSON', variant: FxButtonVariant.outline,
+            FxButton(label: '导入 / 编辑 JSON', icon: LucideIcons.pencil,
+                variant: FxButtonVariant.outline,
                 onPressed: _busy ? null : _importMapping),
             FxButton(label: '复制 JSON', variant: FxButtonVariant.outline,
                 onPressed: _busy || validation != null ? null : _exportMapping),
