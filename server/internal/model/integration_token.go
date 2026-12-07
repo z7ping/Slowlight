@@ -13,6 +13,7 @@ type IntegrationToken struct {
 	RecordSourceID *uint `json:"record_source_id,omitempty" gorm:"index"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at"` // nil means explicitly issued without expiry
+	LastUsedAt *time.Time `json:"last_used_at"`
 	RevokedAt *time.Time `json:"revoked_at"`
 }
 

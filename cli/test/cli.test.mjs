@@ -286,7 +286,7 @@ test('长期令牌签发使用明确有效期，永久列表正确显示', async
     for await (const chunk of req) raw += chunk;
     requests.push(raw ? JSON.parse(raw) : null);
     res.writeHead(req.method === 'POST' ? 201 : 200, {'Content-Type':'application/json'});
-    res.end(JSON.stringify(req.method === 'POST' ? {...record, token: integrationToken} : [record]));
+    res.end(JSON.stringify(req.method === 'POST' ? {...record, expires_at: requests.at(-1).expires_in_days === 0 ? null : '2030-01-01T00:00:00Z', token: integrationToken} : [record]));
   });
   const env = { SLOWLIGHT_SESSION_TOKEN: 'management-session' };
   const result = JSON.parse((await command(['tokens','create','agent','--expires-in','never','--json'],env)).stdout);

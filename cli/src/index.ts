@@ -112,7 +112,7 @@ tokens.command('list')
     output(list, json, () => list.length
       ? list.map(token => {
         const state = token.revoked_at ? '已撤销' : token.expires_at !== null && Date.parse(token.expires_at) <= Date.now() ? '已到期' : '有效';
-        return `#${token.id} ${token.name} · ${state}${token.record_source_id ? ` · 来源 #${token.record_source_id}` : ''} · ${token.scopes.join('、')} · 有效期 ${token.expires_at ?? '永久'}`;
+        return `#${token.id} ${token.name} · ${state}${token.record_source_id ? ` · 来源 #${token.record_source_id}` : ''} · ${token.scopes.join('、')} · 有效期 ${token.expires_at ?? '永久'} · 最近授权 ${token.last_used_at ?? '暂无记录'}`;
       }).join('\n')
       : '暂无集成令牌。');
   });

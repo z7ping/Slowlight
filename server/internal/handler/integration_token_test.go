@@ -54,11 +54,18 @@ func TestIntegrationTokenLifecycle(t *testing.T) {
 	require.NoError(t, db.First(&stored, created.ID).Error)
 	require.Equal(t, refreshHash(created.Token), stored.TokenHash)
 	require.NotEqual(t, created.Token, stored.TokenHash)
+	require.Nil(t, stored.LastUsedAt)
 
 	for _, endpoint := range []string{"/today", "/review"} {
 		ok := integrationRequest(t, r, "GET", endpoint, created.Token, "", 200)
 		require.JSONEq(t, `{"user_id":`+strconv.FormatUint(uint64(owner.ID), 10)+`}`, ok.Body.String())
 	}
+	require.NoError(t, db.First(&stored, created.ID).Error)
+	require.NotNil(t, stored.LastUsedAt)
+	firstUse := *stored.LastUsedAt
+	integrationRequest(t, r, "GET", "/today", created.Token, "", 200)
+	require.NoError(t, db.First(&stored, created.ID).Error)
+	require.Equal(t, firstUse, *stored.LastUsedAt)
 	integrationRequest(t, r, "POST", "/inbox", created.Token, "", 403)
 	integrationRequest(t, r, "GET", "/private", created.Token, "", 401)
 	integrationRequest(t, r, "GET", "/tokens", created.Token, "", 401)
