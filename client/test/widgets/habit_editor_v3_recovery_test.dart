@@ -307,6 +307,62 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('P1-8 ${platform.name} 周期目标单一多次开关与 V3 提醒一致',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = platform == TargetPlatform.windows
+          ? const Size(1100, 850) : const Size(390, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final habit = Habit(
+        id: 508, userId: 1, name: '每周目标', recordType: 'legacy',
+        allowMultiplePerDay: true,
+        reminderAt: const {'enabled': true, 'hour': 6, 'minute': 10},
+        scheduleRule: const {
+          'kind': 'goal', 'unit': 'week', 'every': 1,
+          'anchor_date': '2026-01-01', 'same_day_multiple': false,
+          'reminder_mode': 'daily', 'reminder_time': '20:45',
+        },
+        createdAt: DateTime(2026, 1, 1),
+      );
+      HabitEditorValue? saved;
+      await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+        body: HabitEditorDialog(habit: habit, onSubmit: (v) async => saved = v),
+      )));
+      await tester.pumpAndSettle();
+      FxSegmented segment(String label) => tester.widgetList<FxSegmented>(
+        find.byType(FxSegmented),
+      ).firstWhere((item) => item.labels.contains(label));
+      expect(segment('原有方式').selectedIndex, 0);
+      segment('原有方式').onChanged(1);
+      await tester.pump();
+      expect(segment('原有方式').labels, contains('原有方式'));
+      segment('原有方式').onChanged(0);
+      await tester.pump();
+      final multiple = tester.widget<FxSwitch>(find.byWidgetPredicate(
+        (w) => w is FxSwitch && w.label == '允许同一天计入多次',
+      ));
+      expect(multiple.value, isFalse);
+      multiple.onChanged!(true);
+      await tester.pump();
+      segment('每天定时').onChanged(0);
+      await tester.pump();
+      expect(find.text('允许一天多次记录'), findsNothing);
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(saved?.recordType, 'legacy');
+      expect(saved?.allowMultiplePerDay, isTrue);
+      expect(saved?.scheduleRule['same_day_multiple'], isTrue);
+      expect(saved?.scheduleRule['reminder_mode'], 'off');
+      expect(saved?.scheduleRule['reminder_time'], '20:45');
+      expect(saved?.reminderAt, {'enabled': false});
+      await disposeFxTestHost(tester);
+    });
+  }
+
   testWidgets('P1-8 切到周期目标再返回固定间隔保留原按计划提醒草稿', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
