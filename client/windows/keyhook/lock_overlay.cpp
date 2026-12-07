@@ -12,7 +12,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
-#include "../../assets/fonts/generated/native_font_families.h"
+#include "../../assets/fonts/native/native_font_families.h"
 
 static const wchar_t* OVERLAY_CLASS_NAME = L"SlowlightLockOverlay";
 
@@ -86,7 +86,7 @@ public:
         const auto separator = directory.find_last_of(L"\\/");
         if (separator == std::wstring::npos) return false;
         directory.resize(separator + 1);
-        directory += L"data\\flutter_assets\\assets\\fonts\\generated\\";
+        directory += L"data\\flutter_assets\\assets\\fonts\\native\\";
         inter_ = directory + L"Inter-400.ttf";
         noto_ = directory + L"NotoSansSC-400.ttf";
         interLoaded_ = AddFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL) > 0;
