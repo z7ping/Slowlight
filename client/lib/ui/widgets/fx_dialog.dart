@@ -105,16 +105,32 @@ class FxDialog {
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      builder: (ctx) => ShadDialog(
+      builder: (ctx) {
+        final platform = Theme.of(ctx).platform;
+        final isMobilePlatform =
+            platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+        final closeReserve = showCloseButton
+            ? (isMobilePlatform
+                ? SlowlightControlSize.minTouchTarget
+                : SlowlightDialogCloseButton.size)
+            : 0.0;
+        return ShadDialog(
         closeIcon: showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
         closeIconPosition: ShadPosition(
           top: SlowlightSpacing.md,
           right: SlowlightSpacing.xxxl,
         ),
-        radius: BorderRadius.circular(SlowlightRadius.lg),
+        radius: BorderRadius.circular(
+          isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
+        ),
         removeBorderRadiusWhenTiny: false,
         padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
-        title: title != null ? Text(title, style: _titleStyle(ctx)) : null,
+        title: title != null
+            ? Padding(
+                padding: EdgeInsets.only(right: closeReserve),
+                child: Text(title, style: _titleStyle(ctx)),
+              )
+            : null,
         description: description != null && description.trim().isNotEmpty
             ? Text(description, style: _descriptionStyle(ctx))
             : null,
@@ -128,7 +144,8 @@ class FxDialog {
           type: MaterialType.transparency,
           child: child,
         ),
-      ),
+        );
+      },
     );
   }
 
@@ -211,10 +228,15 @@ class FxDialog {
           isMobilePlatform ? SlowlightSpacing.page : SlowlightSpacing.xxxl,
         ),
         radius: BorderRadius.circular(
-          usePairedLayout ? SlowlightRadius.xl : SlowlightRadius.lg,
+          isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
         ),
         removeBorderRadiusWhenTiny: false,
-        title: Text(title, style: _titleStyle(ctx)),
+        title: Padding(
+          padding: EdgeInsets.only(
+            right: isMobilePlatform ? 0 : SlowlightDialogCloseButton.size,
+          ),
+          child: Text(title, style: _titleStyle(ctx)),
+        ),
         description: Text(
           supportingText != null && supportingText.trim().isNotEmpty && !usePairedLayout
               ? content + '\n' + supportingText
