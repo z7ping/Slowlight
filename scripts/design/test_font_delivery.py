@@ -1,74 +1,74 @@
-"""Font preparation and native asset contract; no network or SDK required."""
-import contextlib
+"""Offline contract tests for the bundled variable UI fonts and native GDI fallbacks."""
 import importlib.util
-import io
 import json
 from pathlib import Path
-import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("prepare_fonts", ROOT / "scripts/fonts/prepare.py")
-prepare = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(prepare)
+VERIFY_SPEC = importlib.util.spec_from_file_location("verify_fonts", ROOT / "scripts/fonts/verify.py")
+verify = importlib.util.module_from_spec(VERIFY_SPEC)
+VERIFY_SPEC.loader.exec_module(verify)
 
 
 class FontDeliveryTest(unittest.TestCase):
-    def test_offline_cache_reuses_only_verified_source(self):
-        data = b"verified font fixture"
-        expected = prepare.git_blob(data)
-        with tempfile.TemporaryDirectory() as tmp, patch.object(prepare, "CACHE", Path(tmp)), \
-                patch.object(prepare, "OFFLINE", True), \
-                patch.object(prepare.urllib.request, "urlopen") as network:
-            cached = Path(tmp) / (expected + ".ttf")
-            with self.assertRaisesRegex(RuntimeError, "Offline font cache missing or corrupt"):
-                prepare.source("fixture.ttf", expected)
-            cached.write_bytes(data)
-            self.assertEqual(prepare.source("fixture.ttf", expected), cached)
-            cached.write_bytes(b"corrupt")
-            with self.assertRaisesRegex(RuntimeError, "Offline font cache missing or corrupt"):
-                prepare.source("fixture.ttf", expected)
-            network.assert_not_called()
+    def test_committed_bundle_passes_offline_integrity_check(self):
+        verify.main()
 
-    def test_manifest_requires_native_header_and_detects_corruption(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(prepare, "OUT", Path(tmp)):
-            out = Path(tmp)
-            for name in prepare.GENERATED:
-                (out / name).write_bytes(name.encode())
-            stamp = {"recipe": prepare.signature(), "files": {
-                name: prepare.digest(out / name) for name in prepare.GENERATED}}
-            (out / "manifest.json").write_text(json.dumps(stamp), encoding="utf-8")
-            self.assertTrue(prepare.ready())
-            (out / prepare.NATIVE_HEADER).unlink()
-            self.assertFalse(prepare.ready())
-            (out / prepare.NATIVE_HEADER).write_bytes(b"corrupt")
-            self.assertFalse(prepare.ready())
-            (out / prepare.NATIVE_HEADER).write_bytes(prepare.NATIVE_HEADER.encode())
-            self.assertTrue(prepare.ready())
+    def test_manifest_pins_sources_axes_licenses_and_asset_sizes(self):
+        manifest = json.loads((ROOT / "client/assets/fonts/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["upstream"]["repository"], "google/fonts")
+        self.assertEqual(manifest["upstream"]["commit"], "4662aa00aa3cbe69de11428b65ead922c2ab9683")
+        self.assertEqual(manifest["upstream"]["license"], "OFL-1.1")
+        self.assertEqual(manifest["builder"]["fonttools"], "4.63.0")
+        self.assertEqual(set(manifest["assets"]), verify.EXPECTED)
+        for family in ("Inter", "Inter-Italic", "NotoSansSC"):
+            self.assertEqual(set(manifest["families"][family]["axes_after"]), {"wght"})
+        for family in ("Inter", "Inter-Italic"):
+            self.assertEqual(manifest["families"][family]["axes_before"]["opsz"], [14.0, 14.0, 32.0])
+        self.assertEqual(manifest["families"]["NotoSansSC"]["axes_before"]["wght"], [100.0, 100.0, 900.0])
 
-    def test_size_report_counts_only_packaged_ttf(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(prepare, "OUT", Path(tmp)):
-            for name in prepare.GENERATED:
-                (Path(tmp) / name).write_bytes(b"123")
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                prepare.report_sizes()
-            self.assertIn("Inter=30 bytes, Noto Sans SC=15 bytes, total=45 bytes", output.getvalue())
-
-    def test_native_reuses_packaged_regular_assets(self):
+    def test_pubspec_uses_three_variable_fonts_and_two_native_static_fallbacks(self):
         pubspec = (ROOT / "client/pubspec.yaml").read_text(encoding="utf-8")
+        for asset in (
+            "assets/fonts/variable/Inter-VF.ttf",
+            "assets/fonts/variable/Inter-Italic-VF.ttf",
+            "assets/fonts/variable/NotoSansSC-VF.ttf",
+            "assets/fonts/native/Inter-400.ttf",
+            "assets/fonts/native/NotoSansSC-400.ttf",
+        ):
+            self.assertIn(asset, pubspec)
+        self.assertNotIn("assets/fonts/generated/", pubspec)
+        self.assertIn("family: Inter", pubspec)
+        self.assertIn("family: Noto Sans SC", pubspec)
+
+    def test_windows_gdi_overlay_uses_only_native_static_400_fallbacks(self):
         native = (ROOT / "client/windows/keyhook/lock_overlay.cpp").read_text(encoding="utf-8")
-        for name in ("Inter-400.ttf", "NotoSansSC-400.ttf"):
-            self.assertIn("assets/fonts/generated/" + name, pubspec)
-            self.assertIn(name, native)
-        self.assertIn(prepare.NATIVE_HEADER, native)
+        self.assertIn("../../assets/fonts/native/native_font_families.h", native)
+        self.assertIn('assets\\\\fonts\\\\native\\\\', native)
+        self.assertIn("Inter-400.ttf", native)
+        self.assertIn("NotoSansSC-400.ttf", native)
         self.assertIn("AddFontResourceExW", native)
         self.assertIn("RemoveFontResourceExW", native)
         self.assertIn("FR_PRIVATE", native)
         self.assertNotIn("Microsoft YaHei", native)
-        self.assertIn("if (!fonts.Load(hInst))", native)
-        self.assertLess(native.index("if (!fonts.Load(hInst))"), native.index("EnumDisplayMonitors("))
+
+    def test_normal_builds_only_verify_committed_assets(self):
+        paths = [
+            "client/shell/build_android.sh",
+            "client/shell/build_linux.sh",
+            "client/shell/build_macos.sh",
+            "client/shell/build_ios.sh",
+            "client/shell/build_windows.ps1",
+            ".github/workflows/ci.yml",
+            ".github/workflows/dogfood.yml",
+            ".github/workflows/release.yml",
+            ".github/workflows/windows-smoke.yml",
+        ]
+        for relative in paths:
+            content = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("scripts/fonts/verify.py", content, relative)
+            self.assertNotIn("scripts/fonts/prepare.py", content, relative)
+            self.assertNotIn("scripts/fonts/build_bundle.py", content, relative)
 
 
 if __name__ == "__main__":
