@@ -360,7 +360,7 @@ class LocalHabitRepository {
         final facts = await tx.query('habit_logs',
             where: 'habit_id = ?', whereArgs: [id], limit: 1);
         if (facts.isNotEmpty) {
-          throw StateError('已有记录，不能修改记录类型或单位');
+          throw const HabitCheckinRejected('已有记录，不能修改记录类型或单位');
         }
       }
       if (updates.containsKey('schedule_rule') &&
@@ -373,7 +373,7 @@ class LocalHabitRepository {
               legacyFrequency: frequency ?? old['frequency']?.toString() ?? 'daily');
           if (rule != null &&
               rule.anchorDate.compareTo(facts.single['date'].toString()) > 0) {
-            throw StateError('起算日不能晚于已有最早记录');
+            throw const HabitCheckinRejected('起算日不能晚于已有最早记录');
           }
         }
       }
