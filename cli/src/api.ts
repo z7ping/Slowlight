@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { HttpMethod } from './routes.js';
 
 export type Task = { id: number; title: string; is_completed: boolean; due_date?: string | null };
@@ -24,6 +25,7 @@ type TokenMetadata = {
   name: string;
   scopes: string[];
   record_source_id?: number;
+  issue_request_id?: string;
   created_at: string;
   expires_at: string | null;
   last_used_at?: string | null;
@@ -187,13 +189,21 @@ export class SlowlightApi {
     return review;
   }
 
-  async createToken(name: string, inboxWrite: boolean, scopes: string[] = [], recordSourceId?: number, expiresInDays?: number): Promise<TokenMetadata & { token: string }> {
-    const result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
-      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }), ...(expiresInDays === undefined ? {} : { expires_in_days: expiresInDays }) },
-    });
+  async createToken(name: string, inboxWrite: boolean, scopes: string[] = [], recordSourceId?: number, expiresInDays?: number, includeDefaultReads?: boolean, issueRequestId = randomUUID() as string): Promise<TokenMetadata & { token: string }> {
+    if (!requestIdPattern.test(issueRequestId)) throw new Error('签发请求 ID 必须为 UUID。');
+    issueRequestId = issueRequestId.toLowerCase();
+    let result: TokenMetadata & { token: string };
+    try {
+      result = await this.request<TokenMetadata & { token: string }>('/auth/integration-tokens', {
+      method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }), ...(expiresInDays === undefined ? {} : { expires_in_days: expiresInDays }), ...(includeDefaultReads === undefined ? {} : { include_default_reads: includeDefaultReads }), issue_request_id: issueRequestId },
+      });
+    } catch (error) {
+      if (error instanceof SlowlightError && error.status !== undefined && [400,401,403,404].includes(error.status)) throw error;
+      throw new SlowlightError(`签发结果未确认或请求已签发。请运行 tokens list --json 核对 issue_request_id；必要时使用 --request-id ${issueRequestId} 重试，明文不会再次返回。`, 'write_unconfirmed');
+    }
     if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || result.id <= 0 || (recordSourceId !== undefined && result.record_source_id !== recordSourceId) ||
-        !validExpiry(result.expires_at) || (expiresInDays === 0 ? result.expires_at !== null : result.expires_at === null)) {
-      throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
+        result.issue_request_id !== issueRequestId || !validExpiry(result.expires_at) || (expiresInDays === 0 ? result.expires_at !== null : result.expires_at === null)) {
+      throw new SlowlightError(`签发结果未确认。请先列出令牌并核对请求 ID ${issueRequestId}；重试使用 --request-id ${issueRequestId}。`, 'invalid_response');
     }
     return result;
   }

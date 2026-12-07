@@ -91,6 +91,24 @@ func TestIntegrationTokenLifecycle(t *testing.T) {
 		integrationRequest(t, r, "POST", "/tokens", ownerSession, `{"name":"invalid","expires_in_days":`+strconv.Itoa(days)+`}`, 400)
 	}
 
+	// Explicit permissions and a stable request ID cannot silently grant or mint twice.
+	issueID := "12345678-1234-4234-8234-123456789abc"
+	body := `{"name":"least","include_default_reads":false,"scopes":["tasks:read"],"issue_request_id":"`+issueID+`"}`
+	var least struct { model.IntegrationToken; Token string `json:"token"` }
+	require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/tokens",ownerSession,body,201).Body.Bytes(),&least))
+	require.Equal(t,[]string{ScopeTasksRead},least.Scopes)
+	require.NotNil(t,least.IssueRequestID)
+	require.Equal(t,issueID,*least.IssueRequestID)
+	integrationRequest(t,r,"GET","/today",least.Token,"",200)
+	integrationRequest(t,r,"GET","/review",least.Token,"",403)
+	duplicate := integrationRequest(t,r,"POST","/tokens",ownerSession,body,409)
+	require.NotContains(t,duplicate.Body.String(),least.Token)
+	var count int64
+	require.NoError(t,db.Model(&model.IntegrationToken{}).Where("user_id = ? AND issue_request_id = ?",owner.ID,issueID).Count(&count).Error)
+	require.EqualValues(t,1,count)
+	integrationRequest(t,r,"POST","/tokens",ownerSession,`{"name":"empty","include_default_reads":false}`,400)
+	integrationRequest(t,r,"POST","/tokens",ownerSession,`{"name":"invalid","issue_request_id":"bad"}`,400)
+
 	path := "/tokens/" + strconv.FormatUint(uint64(created.ID), 10)
 	list := integrationRequest(t, r, "GET", "/tokens", ownerSession, "", 200)
 	require.NotContains(t, list.Body.String(), created.Token)
