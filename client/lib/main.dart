@@ -27,6 +27,7 @@ import 'services/data_mode_manager.dart';
 import 'services/reminder_service.dart';
 import 'services/app_error_logger.dart';
 import 'services/cloud_sync_coordinator.dart';
+import 'services/cloud_change_stream.dart';
 import 'widgets/app_error_view.dart';
 import 'widgets/rest_overlay.dart';
 import 'ui/widgets/slowlight_logo.dart';
@@ -319,6 +320,7 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void dispose() {
     authStateNotifier.removeListener(_onAuthChanged);
+    CloudChangeStream().stop();
     _authCheckGeneration++;
     super.dispose();
   }
@@ -333,6 +335,7 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _checkAuth() async {
     final generation = ++_authCheckGeneration;
+    CloudChangeStream().stop();
     // On explicit retry or auth-state changes, do not keep showing a stale
     // error/login/home screen while the identity result is still unknown.
     if (mounted && !_isLoading) {
@@ -392,6 +395,9 @@ class _AuthGateState extends State<AuthGate> {
       ));
     }
     if (!mounted || generation != _authCheckGeneration) return;
+    if (hasAccess && !checkFailed && !pendingGitHubLogin && DataModeManager().isCloud) {
+      CloudChangeStream().start();
+    }
     final mode = DataModeManager().isLocal ? 'local' : 'cloud';
     final outcome = checkFailed
         ? 'unknown'

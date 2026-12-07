@@ -25,6 +25,7 @@
 | GET | `/api/review/today` |
 | POST | `/api/inbox` |
 | POST | `/api/daily-knowledge` |
+| GET | `/api/events` |
 | GET | `/api/daily-knowledge` |
 | GET | `/api/daily-knowledge/:id` |
 | PUT | `/api/daily-knowledge/:id/state` |
@@ -190,4 +191,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 183 条路由。
+共 184 条路由。

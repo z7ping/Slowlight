@@ -11,6 +11,7 @@ import '../../models/daily_knowledge.dart';
 import '../../models/record_draft.dart';
 import '../../repositories/daily_knowledge_repository.dart';
 import '../../services/data_mode_manager.dart';
+import '../../services/data_change_events.dart';
 import '../../ui/fx.dart';
 import '../local_record_import_dialog.dart';
 import '../record_markdown_body.dart';
@@ -35,6 +36,8 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   String? _error, _feedback;
   bool _loading = true, _busy = false, _hasHistory = false, _libraryOpen = false;
   int _loadVersion = 0;
+  bool _hasAlternative = false, _refreshRequested = false;
+  StreamSubscription<DataChangeDomain>? _changes;
   DailyKnowledgeChange? _pending;
   bool _retryReady = false, _pendingUndo = false;
   ({DailyKnowledgeItem before, DailyKnowledgeItem after})? _last;
@@ -53,18 +56,20 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   void initState() {
     super.initState();
     DataModeManager().addListener(_modeChanged);
+    _changes = DataChangeEvents().changes.listen((domain) {
+      if (domain == DataChangeDomain.dailyKnowledge) _requestRefresh();
+    });
     unawaited(_load());
   }
   @override
   void didUpdateWidget(covariant DailyKnowledgeSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.refreshTick != oldWidget.refreshTick && !_busy && _pending == null) {
-      unawaited(_load());
-    }
+    if (widget.refreshTick != oldWidget.refreshTick) _requestRefresh();
   }
   @override
   void dispose() {
     DataModeManager().removeListener(_modeChanged);
+    unawaited(_changes?.cancel());
     _loadVersion++;
     super.dispose();
   }
@@ -75,33 +80,75 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
       _repo = null; _items = null; _last = null; _pending = null; _hasHistory = false;
       _retryReady = false; _busy = false; _error = null; _feedback = null;
       _offset = 0; _motion = Duration.zero;
+      _hasAlternative = false; _refreshRequested = false;
     });
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  void _requestRefresh() {
+    if (!mounted) return;
+    _refreshRequested = true;
+    _drainRefresh();
+  }
+
+  void _drainRefresh() {
+    if (!mounted || !_refreshRequested || _busy || _loading || _pending != null ||
+        _libraryOpen || _pointer != null) return;
+    _refreshRequested = false;
+    unawaited(_load(keepCurrent: true));
+  }
+
+  Future<void> _load({bool keepCurrent = false, int? afterId, DailyKnowledgeItem? preferred}) async {
     if (_busy || _pending != null) return;
     final version = ++_loadVersion;
     final day = recordDay(DateTime.now());
+    final current = _day == day && keepCurrent ? _current : null;
+    _refreshRequested = false;
     setState(() {
       if (_day != day) {
         _items = null; _last = null; _feedback = null; _day = day; _hasHistory = false;
+        _hasAlternative = false;
       }
       _loading = true; _error = null;
     });
     try {
       final repo = _repo ?? await (widget.openRepository ?? DailyKnowledgeRepository.open)();
-      final items = await repo.list(day);
-      final hasHistory = items.isNotEmpty || (await repo.list(day, view: 'history')).isNotEmpty;
+      final queue = await repo.list(day);
+      final history = queue.length < 2
+          ? await repo.list(day, view: 'history') : const <DailyKnowledgeItem>[];
+      var candidates = queue;
+      if (queue.isEmpty) {
+        candidates = afterId == null ? history : await repo.list(day, view: 'history', beforeId: afterId);
+        if (candidates.isEmpty) candidates = history;
+      }
+      final selected = preferred ?? current;
+      if (selected != null) {
+        DailyKnowledgeItem? existing;
+        for (final candidate in [...queue, ...history, ...candidates]) {
+          if (candidate.id == selected.id) { existing = candidate; break; }
+        }
+        final match = existing ?? await repo.get(selected.id, day);
+        candidates = [match, ...candidates.where((x) => x.id != match.id)];
+      } else if (afterId != null && candidates.length > 1 && candidates.first.id == afterId) {
+        candidates = [...candidates.skip(1), candidates.first];
+      }
+      final alternative = {...queue.map((x) => x.id), ...history.map((x) => x.id),
+        ...candidates.map((x) => x.id)}.length > 1;
       await repo.verify();
       if (!mounted || version != _loadVersion) return;
-      setState(() { _repo = repo; _items = items; _loading = false; _hasHistory = hasHistory; });
+      setState(() {
+        _repo = repo; _items = candidates; _loading = false;
+        _hasHistory = candidates.isNotEmpty || history.isNotEmpty;
+        _hasAlternative = alternative;
+      });
     } catch (_) {
       if (!mounted || version != _loadVersion) return;
       setState(() {
         _loading = false;
         _error = _items == null ? '每日一知暂时没有读到' : '刷新未确认 · 上次数据';
       });
+    } finally {
+      if (mounted && version == _loadVersion) _drainRefresh();
     }
   }
 
@@ -111,6 +158,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   void _bounce() {
     if (!mounted) return;
     setState(() { _motion = _duration(180); _offset = 0; });
+    _drainRefresh();
   }
   void _drag(DragUpdateDetails details) {
     if (!_canChoose) return;
@@ -129,7 +177,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
     }
   }
   Future<void> _choose(bool save) async {
-    if (!_canChoose) return;
+    if (!_canChoose || (!save && !_hasAlternative)) { _bounce(); return; }
     final item = _current!;
     await _write(DailyKnowledgeChange(item, _day,
       saved: save ? true : item.saved, decision: save ? 'save' : 'skip'));
@@ -174,7 +222,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   Future<void> _accept(DailyKnowledgeChange change, DailyKnowledgeItem updated,
       {required bool undo, required int version}) async {
     final motion = _duration(200);
-    if (!undo && _current?.id == updated.id) {
+    if (!undo && (_items?.length ?? 0) > 1 && _current?.id == updated.id) {
       setState(() {
         _motion = motion;
         _offset = (change.decision == 'save' ? 1 : -1) * _width * 1.4;
@@ -184,13 +232,13 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
     if (!mounted || version != _loadVersion) return;
     setState(() {
       final rest = (_items ?? <DailyKnowledgeItem>[]).where((x) => x.id != updated.id);
-      _items = [if (undo && updated.decision.isEmpty) updated, ...rest];
+      _items = [if (undo || rest.isEmpty) updated, ...rest];
       _last = undo ? null : (before: change.prior, after: updated);
       _feedback = undo ? '已撤销' : change.decision == 'save' ? '已收藏' : '已跳过';
       _busy = false; _pending = null; _retryReady = false;
       _motion = Duration.zero; _offset = 0;
     });
-    await _load();
+    await _load(afterId: undo ? null : updated.id, preferred: undo ? updated : null);
   }
 
   Future<void> _recover() async {
@@ -240,12 +288,12 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
         await FxDialog.show<void>(context: context, title: '每日一知',
           showCloseButton: false, width: 520, child: body);
       }
-      if (mounted) await _load();
+      if (mounted) await _load(keepCurrent: true);
     } catch (_) {
       if (mounted) FxNotice.warning(context, '知识记录暂时不可用，请重新加载');
     } finally {
       _libraryOpen = false;
-      if (mounted) setState(() {});
+      if (mounted) { setState(() {}); _drainRefresh(); }
     }
   }
 
@@ -264,6 +312,9 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   // stable geometry. A text-scale change may resize it; changing items may not.
   double _desktopHeight(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    if (_items != null && _items!.isEmpty && !_hasHistory && _error == null) {
+      return scale >= 1.9 ? 300 : scale >= 1.3 ? 210 : 160;
+    }
     return scale >= 1.9 ? 520 : scale >= 1.3 ? 380 : 280;
   }
 
@@ -375,7 +426,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
         if (item == null) {
           return frame(Center(child: Column(mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_error ?? (_items == null ? '每日一知暂时没有读到' : _hasHistory ? '本轮知识已浏览' : '暂无知识内容'),
+              Text(_error ?? (_items == null ? '每日一知暂时没有读到' : '暂无知识内容'),
                 textAlign: TextAlign.center, style: SlowlightTypography.cardTitle(context)),
               const SizedBox(height: SlowlightSpacing.md),
               Text(_error != null ? '可重新读取' : '新内容到达后会在这里展示；历史与收藏可继续阅读。',
@@ -415,7 +466,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
           padding: EdgeInsets.symmetric(horizontal: widget.mobile ? 14 : 12,
             vertical: widget.mobile ? 12 : 10),
         );
-        final next = _items!.length > 1;
+        final next = _hasAlternative;
         return ClipRect(child: Stack(fit: StackFit.expand, children: [
           if (widget.mobile && next) ...[
             Positioned(top: 12, left: 12, right: 12, bottom: 0,
@@ -435,7 +486,10 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
                 if (e.pointer == _pointer && _start != null) _travel = e.position - _start!;
               },
               onPointerUp: (e) {
-                if (e.pointer == _pointer) { _pointer = null; _start = null; }
+                if (e.pointer == _pointer) {
+                  _pointer = null; _start = null;
+                  scheduleMicrotask(_drainRefresh);
+                }
               },
               onPointerCancel: (e) {
                 if (e.pointer == _pointer) { _pointer = null; _start = null; _bounce(); }
@@ -474,7 +528,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   Widget build(BuildContext context) {
     final actions = <Widget>[
       if (_current != null) FxButton(key: const ValueKey('knowledge.skip'), label: '跳过', icon: LucideIcons.x,
-        variant: FxButtonVariant.ghost, size: FxButtonSize.sm, onPressed: _canChoose ? () => _choose(false) : null),
+        variant: FxButtonVariant.ghost, size: FxButtonSize.sm, onPressed: _canChoose && _hasAlternative ? () => _choose(false) : null),
       if (_current != null) FxButton(key: const ValueKey('knowledge.save'), label: '收藏',
         icon: widget.mobile ? LucideIcons.bookOpen : LucideIcons.heart,
         variant: FxButtonVariant.ghost, size: FxButtonSize.sm, onPressed: _canChoose ? () => _choose(true) : null),
@@ -522,7 +576,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
                         ? null : () => _openLibrary(item)),
                     FxButton(key: const ValueKey('knowledge.skip'), label: '换一篇',
                       variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
-                      onPressed: _canChoose ? () => _choose(false) : null),
+                      onPressed: _canChoose && _hasAlternative ? () => _choose(false) : null),
                   ]),
             ])),
           padding: const EdgeInsets.all(SlowlightSpacing.xxxl)));

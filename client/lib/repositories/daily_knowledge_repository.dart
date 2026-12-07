@@ -8,6 +8,7 @@ import '../models/record_draft.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/http_util.dart';
 
 class KnowledgeConflict implements Exception {
@@ -121,6 +122,7 @@ class _LocalKnowledge implements DailyKnowledgeRepository {
       await verify();
     });
     await verify();
+    DataChangeEvents().publish(DataChangeDomain.dailyKnowledge);
   }
 
   @override
@@ -148,6 +150,7 @@ class _LocalKnowledge implements DailyKnowledgeRepository {
       return result;
     });
     await verify();
+    if (!value.unchanged) DataChangeEvents().publish(DataChangeDomain.dailyKnowledge);
     return item;
   }
 }
