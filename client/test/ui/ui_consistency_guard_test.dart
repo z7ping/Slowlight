@@ -171,6 +171,7 @@ void main() {
 
     expect(login.contains('LucideIcons.chevronLeft'), isTrue);
     expect(login.contains('LucideIcons.arrowLeft'), isFalse);
+    expect(login.contains('icon: _githubCredentialsSaved ? LucideIcons.chevronLeft : null'), isTrue);
     expect(taskCreate.contains('LucideIcons.chevronLeft'), isTrue);
     expect(taskCreate.contains('LucideIcons.arrowLeft'), isFalse);
     expect(tokens.contains('LucideIcons.chevronLeft'), isTrue);
