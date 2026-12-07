@@ -7,6 +7,8 @@ import '../db/local_product_core_schema.dart';
 import '../models/tag.dart';
 import '../services/api_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/auth_service.dart';
+import '../models/habit_checkin_error.dart';
 import '../services/data_change_events.dart';
 import '../services/http_util.dart';
 
@@ -48,6 +50,21 @@ _LinkSpec _linkSpec(TagLinkedEntity entity) => switch (entity) {
 /// 也不将 Cloud ID 当作 SQLite ID。Cloud 写入必须得到服务器确认，
 /// 断网时不退回本地库，避免把云端修改误写进另一数据模式。
 class TagLinksRepository {
+  TagLinksRepository({this.editorScope});
+  final ({int generation, int? account})? editorScope;
+
+  Future<void> _requireEditorScope() async {
+    final scope = editorScope;
+    if (scope == null) return;
+    final mode = DataModeManager();
+    if (mode.generation != scope.generation ||
+        mode.isCloud != (scope.account != null) ||
+        (mode.isCloud && await AuthService.captureCloudAccountId() != scope.account) ||
+        mode.generation != scope.generation) {
+      throw const HabitCheckinRejected('账号或数据模式已变化，请重新打开编辑器');
+    }
+  }
+
   Future<List<Tag>> getFor(TagLinkedEntity entity, int recordId) async {
     _requireRecordId(recordId);
     if (DataModeManager().isLocal) {
@@ -72,6 +89,7 @@ class TagLinksRepository {
       throw ArgumentError.value(tagIds, 'tagIds', '标签 ID 必须为正整数，最多 64 个');
     }
     final uniqueIds = tagIds.toSet().toList(growable: false);
+    await _requireEditorScope();
     if (!DataModeManager().isLocal) {
       return _cloudRequest('PUT', entity, recordId, tagIds: uniqueIds);
     }
@@ -80,6 +98,7 @@ class TagLinksRepository {
     final db = await LocalDb().database;
     final spec = _linkSpec(entity);
     return DataChangeEvents().afterLocalWrite(() => db.transaction((txn) async {
+      await _requireEditorScope();
       await _ensureLocalRecord(txn, spec, recordId);
       if (uniqueIds.isNotEmpty) {
         final placeholders = List.filled(uniqueIds.length, '?').join(',');
@@ -102,6 +121,7 @@ class TagLinksRepository {
           'tag_id': tagId,
         });
       }
+      await _requireEditorScope();
       return _localList(txn, spec, recordId);
     }));
   }
@@ -158,6 +178,8 @@ class TagLinksRepository {
         : await HttpUtil.put(
             uri,
             headers: headers,
+            expectedAccountId: editorScope?.account,
+            beforeSend: editorScope == null ? null : _requireEditorScope,
             body: jsonEncode({'tag_ids': tagIds}),
           ).timeout(ApiService.postTimeout);
     if (response.statusCode != 200) {
