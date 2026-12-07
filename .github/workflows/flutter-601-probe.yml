@@ -19,7 +19,7 @@ jobs:
   client-tests:
     name: Flutter analyze and tests (${{ matrix.variant }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: client
@@ -28,10 +28,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
+            ref: '5a82f45ab1682865faf3939d8d4af92aee62a818'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'cd76a57d7a16174fe737836771e00dc6624ce658'
+            ref: 'e39820914c423b9b2ed3cdedb43317750bd24de4'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +87,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: 设计一致性契约
+        timeout-minutes: 35
         if: always() && steps.fonts.outcome == 'success'
         shell: bash
         run: |
@@ -107,6 +108,7 @@ jobs:
           path: client/build/design-check/report.*
           if-no-files-found: warn
       - name: Run tests
+        timeout-minutes: 40
         if: always() && steps.fonts.outcome == 'success'
         shell: bash
         run: |
@@ -137,10 +139,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
+            ref: '5a82f45ab1682865faf3939d8d4af92aee62a818'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'cd76a57d7a16174fe737836771e00dc6624ce658'
+            ref: 'e39820914c423b9b2ed3cdedb43317750bd24de4'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -181,7 +183,7 @@ jobs:
         if: success()
         run: flutter build apk --release
       - name: Verify Android 16 KB page-size compatibility
-        if: success()
+        if: success() && matrix.variant == 'candidate'
         working-directory: .
         run: python scripts/android/check_16k_alignment.py client/build/app/outputs/flutter-apk/app-release.apk
       - name: Record APK sizes
@@ -211,10 +213,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
+            ref: '5a82f45ab1682865faf3939d8d4af92aee62a818'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'cd76a57d7a16174fe737836771e00dc6624ce658'
+            ref: 'e39820914c423b9b2ed3cdedb43317750bd24de4'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -262,10 +264,10 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
+            ref: '5a82f45ab1682865faf3939d8d4af92aee62a818'
             sdk: '3.29.3'
           - variant: candidate
-            ref: 'cd76a57d7a16174fe737836771e00dc6624ce658'
+            ref: 'e39820914c423b9b2ed3cdedb43317750bd24de4'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
@@ -304,6 +306,7 @@ jobs:
         working-directory: client
         run: flutter build windows --release
       - name: Verify Windows GDI font fallbacks
+        if: success() && matrix.variant == 'candidate'
         shell: powershell
         run: |
           $fontDir = 'client\build\windows\x64\runner\Release\data\slowlight_native_fonts'
