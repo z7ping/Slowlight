@@ -251,7 +251,9 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
               ]))),
           const SizedBox(height:SlowlightSpacing.md),
           FxDialogActions(actions:[
-            FxButton(label:_unknown||_refreshRequired?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:_close),
+            FxButton(label:_unknown||_refreshRequired?'返回核对':'取消',
+              icon:_unknown||_refreshRequired?LucideIcons.chevronLeft:null,
+              variant:FxButtonVariant.outline,onPressed:_saving?null:_close),
             FxButton(label:_saving?'保存中…':'保存',onPressed:enabled?_save:null),
           ]),
         ]));
