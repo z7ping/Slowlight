@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/task.dart';
 import '../services/api_service.dart';
 import '../services/data_service.dart';
@@ -142,6 +143,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
       title: '删除任务',
       content: '确定删除「${widget.task.title}」吗？',
       confirmText: '删除',
+      confirmIcon: LucideIcons.trash2,
       destructive: true,
     );
     if (confirmed != true) return;
@@ -179,7 +181,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
                 ),
                 const Spacer(),
                 FxIconButton(
-                  icon: Icons.close,
+                  icon: LucideIcons.x,
                   iconSize: 20,
                   onPressed: widget.onClose,
                   tooltip: '关闭',
