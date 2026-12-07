@@ -34,6 +34,8 @@ class ReviewPeriodWorkspace extends StatefulWidget {
     this.loadTags=ReviewApi.getWindowTags,
     this.loadResponse,this.saveResponse,
     this.loadTrend=ReviewApi.getTrend,
+    this.loadTodayQuestions=ReviewApi.getTodayReview,
+    this.loadQuestionResponse,this.saveQuestionResponse,
   });
 
   final ValueChanged<String> onOpenRelated;
@@ -48,6 +50,9 @@ class ReviewPeriodWorkspace extends StatefulWidget {
   final Future<ReviewTrend> Function(ReviewWindow) loadTrend;
   final Future<ReflectionEntry?> Function(ReviewWindow)? loadResponse;
   final Future<ReflectionEntry> Function(ReviewWindow,String)? saveResponse;
+  final Future<Map<String,dynamic>> Function() loadTodayQuestions;
+  final Future<ReflectionEntry?> Function(String,{String? expectedDay})? loadQuestionResponse;
+  final Future<ReflectionEntry> Function(String,String,String,String)? saveQuestionResponse;
 
   @override
   State<ReviewPeriodWorkspace> createState()=>_ReviewPeriodWorkspaceState();
@@ -91,6 +96,13 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   final _filtersKey=GlobalKey();
   final _responseRepository=ReflectionRepository();
   final _responses=<(int?,String?,String),_PeriodResponseState>{};
+  final _questionStates=<(int,int?,String?,String,String),_PeriodResponseState>{};
+  List<Map<String,dynamic>> _questions=const [];
+  bool _questionsLoading=false,_questionsFailed=false;
+  (int,int?,String?,String,String) _questionKey(ReviewWindow w,String id)=>
+      (DataModeManager().generation,w.accountId,w.accountTimezone,w.firstDay,id);
+  _PeriodResponseState _questionState(ReviewWindow w,String id)=>
+      _questionStates.putIfAbsent(_questionKey(w,id),_PeriodResponseState.new);
 
   (int?,String?,String) _responseKey(ReviewWindow w)=>(w.accountId,w.accountTimezone,w.responseQuestionId);
   _PeriodResponseState _responseFor(ReviewWindow w)=>
@@ -125,6 +137,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _trend=null;_trendLoading=false;_trendFailed=false;
       _tags=const [];_kind=null;_tagId=null;_resolvedPage=false;_dirty=true;
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
+      _questions=const [];_questionsLoading=false;_questionsFailed=false;
     });
     if(widget.active)unawaited(_reload(reset:true));
   }
@@ -134,7 +147,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _epoch++;_timelineEpoch++;
     DataModeManager().removeListener(_modeChanged);
     _scroll.dispose();
-    for(final response in _responses.values){response.draft.dispose();}
+    for(final response in [..._responses.values,..._questionStates.values]){response.draft.dispose();}
     super.dispose();
   }
 
@@ -152,6 +165,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _resolving=true;_overviewLoading=true;_timelineLoading=true;_tagLoading=true;
       _overviewFailed=false;_timelineFailed=false;_tagsFailed=false;_pageFailed=false;_tagMessage=null;
       _selection=null;_next=null;_pageLoading=false;
+      _questionsLoading=_period==ReviewPeriod.today;_questionsFailed=false;
+      if(reset)_questions=const [];
       _comparisonCurrent=null;_comparisonPrevious=null;_comparisonLoading=false;_comparisonFailed=false;
       _trendLoading=false;_trendFailed=false;
       if(reset){
@@ -171,13 +186,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         // potentially different account's prior facts.
         _window=null;_overview=null;_staleMeasures=const {};_rows=const [];_tags=const [];_tagId=null;_resolvedPage=false;
         _trend=null;_trendLoading=false;
+        _questions=const [];_questionsLoading=false;_questionsFailed=true;
       });
       return;
     }
     if(!_current(version))return;
     setState((){
       if(_window==null||!_sameWindow(_window!,window)||_window!.trendReadWindow?.untilDay!=window.trendReadWindow?.untilDay){
-        _trend=null;
+        _trend=null;_questions=const [];
         _overview=null;_staleMeasures=const {};_rows=const [];_partial=false;_resolvedPage=false;_tags=const [];_tagId=null;
       }
       _window=window;_resolving=false;
@@ -191,8 +207,115 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       _readFirstPage(version,window),
       _readTags(version,window),
       _readResponse(window),
+      if(window.period==ReviewPeriod.today)_readQuestions(version,window),
       if(window.period!=ReviewPeriod.today)_readTrend(version,window),
     ]);
+  }
+
+  Future<void> _readQuestions(int version,ReviewWindow window) async {
+    if(!_current(version)||window.period!=ReviewPeriod.today)return;
+    final generation=DataModeManager().generation;
+    bool valid()=>_current(version)&&generation==DataModeManager().generation;
+    setState((){_questionsLoading=true;_questionsFailed=false;});
+    try{
+      final data=await widget.loadTodayQuestions();
+      if(!valid())return;
+      final raw=data['questions'];
+      if(raw is! List||raw.length>2)throw const FormatException('提问列表未确认');
+      final ids=<String>{};
+      final prompts=<Map<String,dynamic>>[];
+      for(final item in raw){
+        if(item is! Map||item['id'] is! String||item['content'] is! String||
+            (item['id'] as String).isEmpty||(item['content'] as String).trim().isEmpty||
+            !ids.add(item['id'] as String)||
+            (item['day']!=null&&item['day']!=window.firstDay))throw const FormatException('提问身份未确认');
+        prompts.add(Map<String,dynamic>.from(item));
+      }
+      setState((){
+        _questions=prompts;
+        for(final q in prompts){_questionState(window,q['id'] as String).checked=false;}
+      });
+      for(final q in prompts){
+        final id=q['id'] as String,state=_questionState(window,id);
+        final revision=++state.revision;
+        try{
+          final saved=await (widget.loadQuestionResponse??_responseRepository.findTodayQuestionResponse)(id,expectedDay:window.firstDay);
+          if(!valid()||state.revision!=revision)return;
+          if(saved!=null&&(saved.id==0||saved.questionId!=id||saved.entryType!='reflection')){
+            throw const FormatException('回应身份未确认');
+          }
+          setState((){state.saved=saved;state.checked=true;state.unknown=false;
+            if(saved!=null&&state.draft.text.trim()==saved.content)state.draft.clear();});
+        }catch(_){if(valid()&&state.revision==revision)setState(()=>_questionsFailed=true);}
+      }
+    }catch(_){if(valid())setState(()=>_questionsFailed=true);}
+    finally{if(valid())setState(()=>_questionsLoading=false);}
+  }
+
+  Future<void> _saveQuestion(ReviewWindow window,Map<String,dynamic> q,_PeriodResponseState state) async {
+    final id=q['id'] as String,content=state.draft.text.trim();
+    if(!widget.active||_resolving||_questionsLoading||_window==null||!_sameWindow(_window!,window)||
+      !state.checked||state.saving||state.unknown||state.saved!=null||content.isEmpty)return;
+    final generation=DataModeManager().generation,revision=++state.revision;
+    bool valid()=>mounted&&generation==DataModeManager().generation&&state.revision==revision;
+    setState((){state.saving=true;state.checked=false;});
+    try{
+      final saved=await (widget.saveQuestionResponse?.call(id,window.firstDay,q['content'] as String,content)??
+        _responseRepository.create(content:content,questionId:id,context:{
+          'source':'review','question_day':window.firstDay,'question_prompt':q['content'],'question_type':q['type']??'',
+        }));
+      if(!valid())return;
+      if(saved.id==0||saved.questionId!=id||saved.content!=content)throw const FormatException('回应回执未确认');
+      setState((){state.saved=saved;state.checked=true;state.unknown=false;state.draft.clear();});
+      widget.onRecordsChanged?.call();
+    }catch(_){if(valid())setState(()=>state.unknown=true);}
+    finally{if(valid())setState(()=>state.saving=false);}
+  }
+
+  Widget _dailyQuestionsPanel(){
+    final window=_window;
+    if(window==null||_resolving||window.period!=ReviewPeriod.today)return const SizedBox.shrink();
+    if(_questions.isEmpty&&!_questionsLoading&&!_questionsFailed)return const SizedBox.shrink();
+    final pending=_questions.any((q)=>_questionState(window,q['id'] as String).saved==null);
+    return Padding(
+      padding:const EdgeInsets.only(bottom:SlowlightSpacing.xl),
+      child:Column(key:const ValueKey('review.daily.questions'),crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        FxSectionHeader(title:pending||_questions.isEmpty?'值得想一想':'我的理解'),
+        if(_questionsLoading)_quiet('正在核对已保存的回应…'),
+        if(_questionsFailed)...[
+          _quiet('回应记录未核对成功，请重试。'),
+          _action('重新核对',_questionsLoading?null:()=>_readQuestions(_epoch,window)),
+        ],
+        for(final q in _questions)_questionCard(window,q),
+      ]));
+  }
+
+  Widget _questionCard(ReviewWindow window,Map<String,dynamic> q){
+    final id=q['id'] as String,state=_questionState(window,id),saved=state.saved;
+    return FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(q['content'] as String,style:SlowlightTypography.body(context)),
+        const SizedBox(height:SlowlightSpacing.xs),
+        if(saved!=null)...[
+          _quiet(!_questionsLoading&&state.checked?(saved.id<0?'已保存到本机 · 待同步':'已保存'):'上次确认的回应 · 本次尚未核对'),
+          Text(saved.content,style:SlowlightTypography.body(context)),
+          if(state.draft.text.trim().isNotEmpty)...[
+            _quiet('未提交草稿已保留'),
+            FxInput(controller:state.draft,readOnly:true,maxLines:3),
+          ],
+        ]else...[
+          FxInput(key:ValueKey(('review.daily.draft',id)),controller:state.draft,
+            placeholder:'写下此刻真实的想法…',maxLines:3,readOnly:state.saving),
+          if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。'),
+          if(!state.saving&&!_questionsLoading&&(!state.checked||state.unknown))
+            Align(alignment:Alignment.centerRight,child:_action('核对回应',()=>_readQuestions(_epoch,window)))
+          else Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
+            valueListenable:state.draft,builder:(context,value,_)=>FxButton(
+              key:ValueKey(('review.daily.save',id)),label:state.saving?'保存中…':'保存回应',
+              size:FxButtonSize.sm,onPressed:state.saving||_questionsLoading||!state.checked||value.text.trim().isEmpty?
+                null:()=>_saveQuestion(window,q,state)))),
+        ],
+      ]));
   }
 
   // Reads and writes are independent of overview and timeline; a draft never
@@ -684,10 +807,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ]);
   }
 
-  Widget _related(){
-    final responseLabel=_period==ReviewPeriod.week?'每周回顾与回应':'今日回应与问题';
+  Widget _related({bool includeQuestions=true}){
+    final responseLabel=_period==ReviewPeriod.week?'每周回顾与回应':'今日详细回顾';
     final responseTool=_period==ReviewPeriod.week?'weekly':'today';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(includeQuestions)_dailyQuestionsPanel(),
       _responsePanel(),
       const FxSectionHeader(title:'复盘与改进'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
@@ -698,7 +822,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           _quiet('总结作为复盘材料，不计作成果。'),
           _action('查看本期总结',_window==null||_resolving?null:()=>_filterAndReveal('summary')),
           const SizedBox(height:SlowlightSpacing.md),
-          if(_period==ReviewPeriod.today)_action('今日回应与问题',()=>widget.onOpenRelated(responseTool)),
+          if(_period==ReviewPeriod.today)_action('今日详细回顾',()=>widget.onOpenRelated(responseTool)),
         ])),
       const SizedBox(height:SlowlightSpacing.xl),
       const FxSectionHeader(title:'回顾相关工具'),
@@ -882,9 +1006,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                 top:SlowlightSpacing.xl,bottom:SlowlightSpacing.xl),child:_header())),
               SliverToBoxAdapter(child:_overviewPanel()),
               const SliverToBoxAdapter(child:SizedBox(height:SlowlightSpacing.xl)),
+              if(_period==ReviewPeriod.today)SliverToBoxAdapter(child:_dailyQuestionsPanel()),
               ..._timelineSlivers(),
               SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.symmetric(
-                vertical:SlowlightSpacing.xl),child:_related())),
+                vertical:SlowlightSpacing.xl),child:_related(includeQuestions:false))),
             ],
           ));
         }))),
