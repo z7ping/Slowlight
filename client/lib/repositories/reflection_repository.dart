@@ -74,7 +74,8 @@ class ReflectionRepository {
 
   static bool _matchesQuestion(ReflectionEntry entry,String questionId,ReviewWindow window) =>
       entry.id!=0&&entry.entryType=='reflection'&&entry.questionId==questionId&&
-      entry.content.trim().isNotEmpty&&window.utcRange.contains(entry.createdAt);
+      entry.content.trim().isNotEmpty&&
+      (entry.context['question_day']!=null?entry.context['question_day']==window.firstDay:window.utcRange.contains(entry.createdAt));
 
   Future<ReflectionEntry?> _findTodayQuestionResponse(String questionId,ReviewWindow window,int generation) async {
     if(questionId.trim().isEmpty)throw ArgumentError('问题身份缺失');
@@ -88,24 +89,35 @@ class ReflectionRepository {
       await _assertScope(window,generation);
       return rows.isEmpty?null:_fromLocalRow(rows.first);
     }
-    final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:window.accountId,start:start,end:end);
+    final pending=await _cloudCache.pendingByQuestionId(questionId,expectedAccountId:window.accountId,start:start,end:end,questionDay:window.firstDay);
     await _assertScope(window,generation);
-    List<ReflectionEntry> remote;
     try{
-      remote=await ReflectionApi.recent(limit:1,questionId:questionId,startAt:start,endAt:end,expectedAccountId:window.accountId);
+      // A delayed Cloud sync can save yesterday's response after midnight.
+      // Read by exact rule ID and use the saved question_day, falling back
+      // to creation time only for legacy records without that field.
+      final seen=<int>{};
+      for(var offset=0;offset<10000;offset+=100){
+        final remote=await ReflectionApi.recent(limit:100,offset:offset,questionId:questionId,expectedAccountId:window.accountId);
+        await _assertScope(window,generation);
+        if(remote.length>100||remote.any((entry)=>entry.id<=0||entry.entryType!='reflection'||
+            entry.questionId!=questionId||!seen.add(entry.id))){
+          throw const FormatException('今日回应查询结果未确认');
+        }
+        final matches=remote.where((e)=>_matchesQuestion(e,questionId,window));
+        if(matches.isNotEmpty){
+          final entry=matches.first;
+          await _cloudCache.cacheRemote([entry],expectedAccountId:window.accountId);
+          await _assertScope(window,generation);
+          return entry;
+        }
+        if(remote.length<100)return pending;
+      }
+      throw const FormatException('回应历史查询超出安全范围');
     }catch(error){
       await _assertScope(window,generation);
       if(pending!=null&&_matchesQuestion(pending,questionId,window)&&_isTransientNetworkError(error))return pending;
       rethrow;
     }
-    await _assertScope(window,generation);
-    if(remote.length>1||remote.any((entry)=>entry.id<=0||!_matchesQuestion(entry,questionId,window))){
-      throw const FormatException('今日回应查询结果未确认');
-    }
-    await _cloudCache.cacheRemote(remote,expectedAccountId:window.accountId);
-    await _assertScope(window,generation);
-    if(remote.isNotEmpty)return remote.first;
-    return pending;
   }
 
   Future<ReflectionEntry> _create({
@@ -133,7 +145,9 @@ class ReflectionRepository {
         ReflectionApi.periodClientRequestId(questionId) ?? 'reflection:${createHabitRecordKey()}';
     if(questionWindow!=null){
       if(clientRequestId.length>100)throw StateError('问题身份过长');
+      if(context['question_day']!=null&&context['question_day']!=questionWindow.firstDay)throw StateError('日期已变化，请重新读取今日提问');
       final existing=await _findTodayQuestionResponse(questionId!,questionWindow,generation);
+      if(questionWindow.dayOf(DateTime.now())!=questionWindow.firstDay)throw StateError('日期已变化，请重新读取今日提问');
       if(existing!=null){
         if(existing.content!=normalized)throw StateError('今天已有回应，请先核对');
         return existing;

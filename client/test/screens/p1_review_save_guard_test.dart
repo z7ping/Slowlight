@@ -79,7 +79,8 @@ class _ControlledReflections extends ReflectionRepository {
   @override
   Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
     final entries=await recent();
-    for(final entry in entries){if(entry.questionId==questionId&&entry.entryType=='reflection')return entry;}
+    for(final entry in entries){if(entry.questionId==questionId&&entry.entryType=='reflection'&&
+      entry.createdAt.toLocal().year==DateTime.now().year&&entry.createdAt.toLocal().month==DateTime.now().month&&entry.createdAt.toLocal().day==DateTime.now().day)return entry;}
     return null;
   }
 
@@ -603,7 +604,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已经保存的回顾记录'), findsOneWidget);
-    expect(find.textContaining('部分记录暂时无法加载：回应记录'),
+    expect(find.textContaining('部分记录暂时无法加载：历史记录'),
         findsOneWidget);
     expect(find.text('重新加载'), findsOneWidget);
     expect(tester.takeException(), isNull);

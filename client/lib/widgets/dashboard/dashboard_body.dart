@@ -147,6 +147,7 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   Future<void> _load() async {
     final version = ++_loadVersion;
+    if(mounted)setState(()=>_questionChecked=false);
     // Keep previously confirmed facts visible on refresh. Sources whose
     // last attempt failed still need a visible loading state on retry.
     final initial = !_hasStartedInitialLoad;
@@ -216,6 +217,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           _insights = insights;
           _facts = facts ?? <String, dynamic>{};
           _questionChecked=insights.isEmpty;
+          if(insights.isEmpty)_ignored.clear();
           _questionCheckFailed=false;
         }
       });
@@ -1676,11 +1678,11 @@ class _DashboardBodyState extends State<DashboardBody> {
   }
 
   Future<void> _respond(Insight insight) async {
+    if(_responding||!_questionChecked||_ignored.contains(insight.id))return;
     if (widget.onInsightAction != null) {
       widget.onInsightAction?.call(insight);
       return;
     }
-    if(_responding||!_questionChecked||_ignored.contains(insight.id))return;
     setState(()=>_responding=true);
     try{
       final saved = await ReflectionComposer.show(context,questionId:insight.id,prompt:insight.content,
