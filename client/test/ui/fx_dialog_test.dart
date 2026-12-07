@@ -100,12 +100,14 @@ void main() {
         body: Builder(
           builder: (context) => FxButton(
             label: '打开完整任务弹窗',
-            onPressed: () => FxDialog.show<void>(
-              context: context,
-              title: '任务详情',
-              variant: FxDialogVariant.fullTask,
-              child: const Text('任务内容'),
-            ),
+            onPressed: () {
+              FxDialog.show<void>(
+                context: context,
+                title: '任务详情',
+                variant: FxDialogVariant.fullTask,
+                child: const Text('任务内容'),
+              );
+            },
           ),
         ),
       ),
