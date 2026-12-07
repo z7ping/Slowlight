@@ -50,14 +50,20 @@ class FxDialog {
     required String barrierLabel,
     required bool barrierDismissible,
     bool useRootNavigator = true,
+    bool useSafeArea = true,
     RouteSettings? routeSettings,
     Offset? anchorPoint,
     ShadDialogVariant variant = ShadDialogVariant.primary,
   }) {
+    Widget buildRoute(BuildContext routeContext) {
+      final content = builder(routeContext);
+      return useSafeArea ? SafeArea(child: content) : content;
+    }
+
     if (MediaQuery.disableAnimationsOf(context)) {
       return showGeneralDialog<T>(
         context: context,
-        pageBuilder: (context, _, __) => builder(context),
+        pageBuilder: (context, _, __) => buildRoute(context),
         barrierColor: barrierColor,
         barrierLabel: barrierLabel,
         barrierDismissible: barrierDismissible,
@@ -69,7 +75,7 @@ class FxDialog {
     }
     return showShadDialog<T>(
       context: context,
-      builder: builder,
+      builder: buildRoute,
       barrierColor: barrierColor,
       barrierLabel: barrierLabel,
       barrierDismissible: barrierDismissible,
@@ -174,12 +180,10 @@ class FxDialog {
       barrierLabel: barrierLabel ??
           MaterialLocalizations.of(context).modalBarrierDismissLabel,
       useRootNavigator: useRootNavigator,
+      useSafeArea: useSafeArea,
       routeSettings: routeSettings,
       anchorPoint: anchorPoint,
-      builder: (dialogContext) {
-        final child = builder(dialogContext);
-        return useSafeArea ? SafeArea(child: child) : child;
-      },
+      builder: builder,
     );
   }
 
