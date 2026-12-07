@@ -465,3 +465,23 @@ func TestCancelledTaskMigration(t *testing.T) {
 		t.Fatalf("迁移后的任务状态错误: %+v", task)
 	}
 }
+
+func TestMigrationCoreRejectsIncompleteGraphBeforeDB(t *testing.T) {
+  cases := []string{
+    `{"lists":[{"id":1,"name":"ok"}],"tasks":[{"id":2,"list_id":99,"title":"orphan"}]}`,
+    `{"lists":[{"id":1,"name":"a"},{"id":1,"name":"b"}]}`,
+    `{"habits":[{"id":1,"name":"habit"}],"habit_logs":[{"id":2,"habit_id":1,"date":"2026-02-30"}]}`,
+    `{"lists":[{"id":1,"name":"ok"}],"tasks":[{"id":2,"list_id":1,"title":"task","tag_ids":[99]}]}`,
+    `{"sessions":[{"id":1,"session_type":"work","started_at":"2026-01-01T09:00:00Z","ended_at":"bad"}]}`,
+  }
+  router := migrationRouter(NewMigrationHandler(nil), 1)
+  for _, body := range cases {
+    for _, route := range []string{"/migration/preview","/migration/execute"} {
+      req:=httptest.NewRequest(http.MethodPost,route,strings.NewReader(body))
+      req.Header.Set("Content-Type","application/json")
+      rec:=httptest.NewRecorder()
+      router.ServeHTTP(rec,req)
+      if rec.Code!=http.StatusConflict{t.Fatalf("%s got %d: %s",route,rec.Code,rec.Body.String())}
+    }
+  }
+}

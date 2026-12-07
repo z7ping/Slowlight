@@ -1,7 +1,33 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:slowlight/services/migration_service.dart';
 
 void main() {
+  test('不支持的非空迁移域阻断扫描，不删除任何记录', () async {
+    sqfliteFfiInit();
+    final db = await databaseFactoryFfiNoIsolate.openDatabase(inMemoryDatabasePath);
+    try {
+      await db.execute('CREATE TABLE reflections (id INTEGER PRIMARY KEY)');
+      await db.execute('CREATE TABLE behavior_events (id INTEGER PRIMARY KEY)');
+      await MigrationService.requireSupportedCoverage(db);
+      await db.insert('reflections', {'id': 1});
+      await db.insert('behavior_events', {'id': 2});
+      await expectLater(db.transaction((txn) => MigrationService.requireSupportedCoverage(txn)),
+        throwsA(isA<MigrationCoverageBlocked>().having((e) => e.counts, 'counts', {'反思与观察': 1, '行为事件': 1})));
+      expect((await db.query('reflections')).length, 1);
+      expect((await db.query('behavior_events')).length, 1);
+    } finally { await db.close(); }
+  });
+
+  test('云端核心迁移统计必须精确匹配原快照', () {
+    final snapshot = <String, dynamic>{for (final k in ['lists','tags','system_tags','habits','tasks','subtasks','habit_logs','sessions']) k: <Object>[]};
+    snapshot['tasks'] = [{'id': 1}];
+    final counts = {for (final e in snapshot.entries) e.key: (e.value as List).length};
+    expect(() => MigrationService.requireCoreCounts(snapshot, counts), returnsNormally);
+    expect(() => MigrationService.requireCoreCounts(snapshot, {...counts, 'tasks': 0}), throwsStateError);
+    expect(() => MigrationService.requireCoreCounts(snapshot, {...counts}..remove('sessions')), throwsStateError);
+  });
+
   test('迁移回执必须恰好覆盖原快照 ID，不允许注入额外映射', () {
     final rows = [{'id': 1}, {'id': 2}];
     expect(() => MigrationService.requireExactMapping(rows, {'1': 101, '2': 102}),
