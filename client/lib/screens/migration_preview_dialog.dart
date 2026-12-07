@@ -92,6 +92,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
   bool _outcomeUnknown = false;
   bool _showAllMobile = false;
   String? _previewError;
+  MigrationCoverageBlocked? _coverageBlocked;
   String? _resultMessage;
   Map<String, dynamic>? _result;
   int? _localReportId;
@@ -115,6 +116,7 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
     setState(() {
       _loading = true;
       _previewError = null;
+      _coverageBlocked = null;
       _authRequired = false;
       _plan = null;
       _choices.clear();
@@ -141,6 +143,8 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
       for (var i = 0; i < _keys.length; i++) {
         _counts[_keys[i]] = (rows[i].first['count'] as num?)?.toInt() ?? 0;
       }
+      await MigrationService.requireSupportedCoverage(db);
+      if (!mounted || generation != _loadGeneration) return;
       final token = await AuthService.getToken();
       if (!mounted || generation != _loadGeneration) return;
       if (token == null || token.startsWith('local:')) {
@@ -160,6 +164,10 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
           _counts[key] = (plan.counts[key] as num).toInt();
         }
       });
+    } on MigrationCoverageBlocked catch (error) {
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _coverageBlocked = error);
+      }
     } catch (error) {
       if (mounted && generation == _loadGeneration) {
         setState(() => _previewError = error.toString());
@@ -413,7 +421,13 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
           const SizedBox(height: SlowlightSpacing.md),
           if (_loading)
             const FxSkeletonGroup(child: FxSkeletonList(kind: FxSkeletonRowKind.timeline))
-          else if (_previewError != null) ...[
+          else if (_coverageBlocked != null) ...[
+            Text('迁移范围不完整，未提交', style: SlowlightTypography.cardTitle(context)),
+            const SizedBox(height: SlowlightSpacing.xs),
+            Text(_coverageBlocked.toString()),
+            const SizedBox(height: SlowlightSpacing.xs),
+            _button('重新检查', onPressed: _load),
+          ] else if (_previewError != null) ...[
             Text('迁移预览失败：$_previewError'),
             const SizedBox(height: SlowlightSpacing.xs),
             _button('重新检查', onPressed: _load),
