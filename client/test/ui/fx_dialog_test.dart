@@ -67,6 +67,9 @@ void main() {
     expect(dialog.constraints?.minWidth, SlowlightDialogWidth.quick);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.quick);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
+    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
+    expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
     expect(dialog.removeBorderRadiusWhenTiny, isFalse);
     expect(dialog.closeIcon, isA<FxIconButton>());
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
@@ -264,6 +267,10 @@ void main() {
     await tester.pumpAndSettle();
     final dialog = fxDialogSurface(tester);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.confirm);
+    expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
+    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
+    expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
     await tester.pumpAndSettle();
