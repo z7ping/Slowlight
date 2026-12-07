@@ -133,7 +133,7 @@ func TestRecordSourceGuardRechecksRevocation(t *testing.T) {
 	source,err:=saveRecordSource(db,owner.ID,0,0,"source",false)
 	require.NoError(t,err)
 	token:=model.IntegrationToken{UserID:owner.ID,TokenHash:refreshHash("record-source-guard-test"),Name:"test",
-		Scopes:[]string{ScopeRecordIngest},RecordSourceID:&source.ID,ExpiresAt:time.Now().Add(time.Hour)}
+		Scopes:[]string{ScopeRecordIngest},RecordSourceID:&source.ID,ExpiresAt:nil}
 	require.NoError(t,db.Create(&token).Error)
 	c,_:=gin.CreateTestContext(nil)
 	c.Set("userID",owner.ID)
