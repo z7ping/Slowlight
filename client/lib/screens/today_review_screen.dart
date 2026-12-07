@@ -418,7 +418,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
         child:Column(children:[
           if(_viewIndex==0)Padding(padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
             child:Align(alignment:Alignment.centerLeft,child:FxButton(
-              label:'返回周期回顾',variant:FxButtonVariant.ghost,size:FxButtonSize.sm,
+              label:'返回周期回顾',icon:LucideIcons.chevronLeft,variant:FxButtonVariant.ghost,size:FxButtonSize.sm,
               onPressed:_returnToPeriod))),
           Expanded(child:_legacyView()),
         ]))
@@ -446,6 +446,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                       children: [
                         FxButton(
                           label: widget.periodWorkspace?'返回周期回顾':'返回回顾',
+                          icon: LucideIcons.chevronLeft,
                           variant: FxButtonVariant.ghost,
                           size: FxButtonSize.sm,
                           onPressed: widget.periodWorkspace?_returnToPeriod:() {setState(() => _viewIndex = 0);
