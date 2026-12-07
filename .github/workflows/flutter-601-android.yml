@@ -1,0 +1,65 @@
+name: Flutter 601 Android toolchain probe (no publish)
+
+# Isolated follow-up for AGP/Gradle compatibility; do not merge.
+on:
+  push:
+    branches: ['verify/flutter-601']
+    paths: ['.github/workflows/flutter-601-android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  android-build:
+    name: Android debug build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: client
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: candidate
+            ref: '5be1b5b40e1edc82c14d4abfe44dba38cb652a1c'
+            sdk: '3.44.9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.sdk }}
+          channel: stable
+          cache: true
+      - name: Record SDK version
+        run: flutter --version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare bundled UI fonts
+        working-directory: .
+        run: python scripts/fonts/prepare.py
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Record lockfile change (probe only)
+        run: git diff -- pubspec.lock
+      - name: Build Android debug APK
+        run: flutter build apk --debug
+      - name: Build Android release APK (local debug signing, not for distribution)
+        if: success()
+        run: flutter build apk --release
+      - name: Record APK sizes
+        if: always()
+        shell: bash
+        run: |
+          for f in build/app/outputs/flutter-apk/*.apk; do
+            if [ -f "$f" ]; then stat -c '%n %s bytes' "$f"; fi
+          done
