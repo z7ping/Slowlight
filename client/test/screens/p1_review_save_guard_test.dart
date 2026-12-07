@@ -436,7 +436,7 @@ void main() {
     final weekLabel =
         '${monday.month}月${monday.day}日—${sunday.month}月${sunday.day}日';
     final rollingLabel =
-        '近 30 天 · ${rollingStart.month}月${rollingStart.day}日—${now.month}月${now.day}日';
+        '近 30 天任务 · ${rollingStart.month}月${rollingStart.day}日—${now.month}月${now.day}日';
     final pendingToday = Completer<Map<String, dynamic>>();
     await tester.pumpWidget(buildFxTestHost(
       home: Scaffold(body: TodayReviewScreen(
@@ -453,7 +453,7 @@ void main() {
     expect(find.byType(WeeklyReviewScreen), findsOneWidget);
     expect(find.text(weekLabel), findsOneWidget);
 
-    await tester.tap(find.text('近 30 天').first);
+    await tester.tap(find.text('近 30 天任务').first);
     await tester.pump();
     expect(find.byType(TaskMonthTab), findsOneWidget);
     expect(find.text(rollingLabel), findsOneWidget);

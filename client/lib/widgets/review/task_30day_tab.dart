@@ -616,6 +616,12 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                     ),
                     const SizedBox(height: 14),
                   ],
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('以任务统计为主，轨迹与趋势仅展示已载入记录；完整周期回顾请使用周期入口。',
+                      style: SlowlightTypography.secondary(context)),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.md),
                   _summaryCard(summary),
                   if (SlowlightPlatformDensity.usesMobileTouchTargets &&
                       _trendDays.isNotEmpty && !_trendRefreshing &&
@@ -1031,7 +1037,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('近 30 天回顾加载失败', style: SlowlightTypography.cardTitle(context)),
+          Text('近 30 天任务专题加载失败', style: SlowlightTypography.cardTitle(context)),
           const SizedBox(height: 12),
           FxButton(
             label: '重试',

@@ -838,7 +838,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
                           ),
                         if (widget.onOpenThirtyDays != null)
                           FxButton(
-                            label: '查看近 30 天',
+                            label: '查看近 30 天任务',
                             variant: FxButtonVariant.link,
                             size: FxButtonSize.sm,
                             onPressed: widget.onOpenThirtyDays,
