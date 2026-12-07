@@ -313,6 +313,7 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
           const SizedBox(height: SlowlightSpacing.md),
           FxDialogActions(actions: [
             FxButton(label: _attempted ? '关闭' : '取消',
+              icon: _attempted ? LucideIcons.x : null,
               variant: FxButtonVariant.outline,
               onPressed: _picking || _writing ? null : _close),
             if (!_attempted || _writing)
