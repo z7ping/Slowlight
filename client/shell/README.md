@@ -42,3 +42,5 @@ Dart 端通过 `String.fromEnvironment('SERVER_URL')` 读取。正式预览包�
 ## 发布边界
 
 `release.sh` 不创建或删除 tag，也不会删除已有 Release。它只针对已经推送到 GitHub 的 tag 创建预发布版本或补充上传制品。默认使用当前 Git 仓库；需要指定其它仓库时设置 `GH_REPO=owner/repository`。
+
+字体准备：各平台构建脚本统一调用 `scripts/fonts/prepare.py`，需要 Python 3.10+（含 venv）。首次准备从固定上游获取字体并创建隔离工具环境，之后复用本机缓存。直接执行 Flutter 命令前，在仓库根目录运行 `python scripts/fonts/prepare.py`。
