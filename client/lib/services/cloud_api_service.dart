@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../models/task.dart';
+import '../models/habit_checkin_error.dart';
 import '../models/todo_list.dart';
 import '../models/tag.dart';
 import '../models/subtask.dart';
@@ -18,6 +19,21 @@ import 'cloud_task_completion_cache.dart';
 import 'data_source.dart';
 
 class CloudApiService implements ApiDataSource {
+  CloudApiService({this.habitEditorScope});
+  final ({int generation, int? account})? habitEditorScope;
+
+  Future<void> _requireHabitEditorScope() async {
+    final scope = habitEditorScope;
+    if (scope == null) return;
+    if (!DataModeManager().isCloud ||
+        DataModeManager().generation != scope.generation ||
+        await AuthService.captureCloudAccountId() != scope.account ||
+        !DataModeManager().isCloud ||
+        DataModeManager().generation != scope.generation) {
+      throw const HabitCheckinRejected('账号或数据模式已变化，请重新打开编辑器');
+    }
+  }
+
   final CloudCacheRepository _cache = CloudCacheRepository();
   final CloudReferenceCacheRepository _references =
       CloudReferenceCacheRepository();
@@ -600,8 +616,18 @@ class CloudApiService implements ApiDataSource {
   Future<List<Task>> getTasksByTag(int tagId) => ApiService.getTasksByTag(tagId);
 
   @override
-  Future<List<Map<String, dynamic>>> getHabits() =>
-      _readThrough(ApiService.getHabits, _cache.getHabits);
+  Future<List<Map<String, dynamic>>> getHabits() async {
+    await _requireHabitEditorScope();
+    final result = await _readThrough(
+      () => ApiService.getHabits(expectedAccountId: habitEditorScope?.account),
+      () async {
+        await _requireHabitEditorScope();
+        return _cache.getHabits();
+      },
+    );
+    await _requireHabitEditorScope();
+    return result;
+  }
 
   /// Cloud truth plus unsynced account-local notes, never all cached stale hits.
   /// When the server cannot answer, only confirmed cache hits are available.
@@ -672,7 +698,11 @@ class CloudApiService implements ApiDataSource {
     String specificTime = '',
     Map<String, dynamic>? reminderAt,
   }) {
-    Future<Map<String, dynamic>> cached() => _cache.createHabit(
+    Future<Map<String, dynamic>> cached() async {
+      await _requireHabitEditorScope();
+      return _cache.createHabit(
+          expectedAccountId: habitEditorScope?.account,
+          expectedGeneration: habitEditorScope?.generation,
           name: name,
           icon: icon,
           color: color,
@@ -694,9 +724,14 @@ class CloudApiService implements ApiDataSource {
           specificTime: specificTime,
           reminderAt: reminderAt,
         );
+    }
     if (systemTagId != null && systemTagId < 0) return cached();
     return _writeThrough(
-      () => ApiService.createHabit(
+      () async {
+        await _requireHabitEditorScope();
+        return ApiService.createHabit(
+        expectedAccountId: habitEditorScope?.account,
+        beforeSend: habitEditorScope == null ? null : _requireHabitEditorScope,
         name: name,
         icon: icon,
         color: color,
@@ -717,7 +752,8 @@ class CloudApiService implements ApiDataSource {
         showCheckinDialog: showCheckinDialog,
         specificTime: specificTime,
         reminderAt: reminderAt,
-      ),
+      );
+      },
       cached,
     );
   }
@@ -725,12 +761,23 @@ class CloudApiService implements ApiDataSource {
   @override
   Future<void> updateHabit(int habitId, Map<String, dynamic> data) {
     final systemTagId = data['system_tag_id'] as int?;
+    Future<void> cached() async {
+      await _requireHabitEditorScope();
+      await _cache.updateHabit(habitId, data,
+        expectedAccountId: habitEditorScope?.account,
+        expectedGeneration: habitEditorScope?.generation);
+    }
     if (habitId < 0 || (systemTagId != null && systemTagId < 0)) {
-      return _cache.updateHabit(habitId, data);
+      return cached();
     }
     return _writeThroughVoid(
-      () => ApiService.updateHabit(habitId, data),
-      () => _cache.updateHabit(habitId, data),
+      () async {
+        await _requireHabitEditorScope();
+        await ApiService.updateHabit(habitId, data,
+          expectedAccountId: habitEditorScope?.account,
+          beforeSend: habitEditorScope == null ? null : _requireHabitEditorScope);
+      },
+      cached,
     );
   }
 
