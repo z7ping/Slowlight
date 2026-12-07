@@ -305,6 +305,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final dialog = fxDialogSurface(tester);
+    expect(dialog.radius, BorderRadius.circular(SlowlightRadius.xl));
+    expect(dialog.closeIcon, isA<SizedBox>());
     expect(dialog.titleTextAlign, TextAlign.start);
     expect(dialog.descriptionTextAlign, TextAlign.start);
 
