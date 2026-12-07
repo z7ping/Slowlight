@@ -5,7 +5,8 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ## [Unreleased]
 
-当前暂无未发布变更。
+### Added
+- 增加独立 CLI npm 打包与受控发布工作流、三平台干净安装 smoke，以及无源码安装、升级和 MCP 配置说明；实际 npm 发布需另行验证。
 
 ---
 
