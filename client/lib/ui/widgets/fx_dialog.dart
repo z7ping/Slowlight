@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../color_tokens.dart';
@@ -6,10 +7,37 @@ import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 import 'fx_button.dart';
 import 'fx_card.dart';
+import 'fx_icon_button.dart';
 
 /// FxDialog — 统一弹窗入口。
+enum FxDialogVariant {
+  confirm(SlowlightDialogWidth.confirm),
+  quick(SlowlightDialogWidth.quick),
+  fullTask(SlowlightDialogWidth.fullTask);
+
+  const FxDialogVariant(this.width);
+  final double width;
+}
+
 class FxDialog {
   static const Color barrierColor = SlowlightSemanticColor.dialogBarrier;
+
+  static double _effectiveWidth(BuildContext context, double requested) {
+    final available = (MediaQuery.sizeOf(context).width -
+            MediaQuery.paddingOf(context).horizontal -
+            SlowlightSpacing.xxxl * 2)
+        .clamp(0.0, double.infinity)
+        .toDouble();
+    return requested > available ? available : requested;
+  }
+
+  static Widget _closeIcon(BuildContext context) => FxIconButton(
+        key: const ValueKey('fx.dialog.close'),
+        icon: LucideIcons.x,
+        iconSize: SlowlightIconSize.sm,
+        tooltip: '关闭',
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+      );
 
   // shadcn_ui 0.26.5 uses Animate.defaultDuration even for empty
   // effects. Reuse the same Shad surface/builder on a zero-duration
@@ -51,17 +79,13 @@ class FxDialog {
     );
   }
 
-  static TextStyle? _titleStyle(BuildContext context) =>
-      SlowlightTypography.useAndroidComponentTypography
-          ? SlowlightTypography.componentDialogTitle(context)
-          : null;
+  static TextStyle _titleStyle(BuildContext context) =>
+      SlowlightTypography.componentDialogTitle(context);
 
-  static TextStyle? _descriptionStyle(BuildContext context) =>
-      SlowlightTypography.useAndroidComponentTypography
-          ? SlowlightTypography.secondary(context).copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            )
-          : null;
+  static TextStyle _descriptionStyle(BuildContext context) =>
+      SlowlightTypography.secondary(context).copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
 
   static Future<T?> show<T>({
     required BuildContext context,
@@ -69,23 +93,35 @@ class FxDialog {
     String? title,
     String? description,
     double? width,
+    FxDialogVariant variant = FxDialogVariant.quick,
     bool barrierDismissible = true,
     bool showCloseButton = true,
   }) {
+    final effectiveWidth = _effectiveWidth(context, width ?? variant.width);
     return _show<T>(
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (ctx) => ShadDialog(
-        closeIcon: showCloseButton ? null : const SizedBox.shrink(),
+        closeIcon: showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
+        closeIconPosition: ShadPosition(
+          top: SlowlightSpacing.md,
+          right: SlowlightSpacing.xxxl,
+        ),
+        radius: BorderRadius.circular(SlowlightRadius.lg),
+        removeBorderRadiusWhenTiny: false,
+        padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
         title: title != null ? Text(title, style: _titleStyle(ctx)) : null,
         description: description != null && description.trim().isNotEmpty
             ? Text(description, style: _descriptionStyle(ctx))
             : null,
         titleTextAlign: TextAlign.start,
         descriptionTextAlign: TextAlign.start,
-        constraints: width != null ? BoxConstraints(maxWidth: width) : null,
+        constraints: BoxConstraints(
+          minWidth: effectiveWidth,
+          maxWidth: effectiveWidth,
+        ),
         child: Material(
           type: MaterialType.transparency,
           child: child,
@@ -143,8 +179,12 @@ class FxDialog {
     // Keep a single mobile 40/60 action geometry for draft exits and
     // explicitly opted-in mode confirmations. Desktop stays compact.
     final platform = Theme.of(context).platform;
+    final isMobilePlatform =
+        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
     final usePairedLayout = (draftDiscard || mobilePairedActions) &&
-        (platform == TargetPlatform.android || platform == TargetPlatform.iOS);
+        isMobilePlatform;
+    final effectiveWidth =
+        _effectiveWidth(context, FxDialogVariant.confirm.width);
     return _show<bool>(
       context: context,
       barrierColor: barrierColor,
@@ -154,13 +194,24 @@ class FxDialog {
           ? ShadDialogVariant.alert
           : ShadDialogVariant.primary,
       builder: (ctx) => ShadDialog(
-        // Short confirmations have a single explicit cancel action. Do not
-        // add ShadDialog's corner close button as a second exit affordance.
-        closeIcon: const SizedBox.shrink(),
-        radius: usePairedLayout
-            ? const BorderRadius.all(Radius.circular(SlowlightRadius.xl))
-            : null,
-        removeBorderRadiusWhenTiny: usePairedLayout ? false : null,
+        // Android keeps the paired action contract; Windows always retains
+        // the UI-14 titlebar X, which closes this confirmation route only.
+        closeIcon: isMobilePlatform ? const SizedBox.shrink() : _closeIcon(ctx),
+        closeIconPosition: ShadPosition(
+          top: SlowlightSpacing.md,
+          right: SlowlightSpacing.xxxl,
+        ),
+        constraints: BoxConstraints(
+          minWidth: effectiveWidth,
+          maxWidth: effectiveWidth,
+        ),
+        padding: EdgeInsets.all(
+          isMobilePlatform ? SlowlightSpacing.page : SlowlightSpacing.xxxl,
+        ),
+        radius: BorderRadius.circular(
+          usePairedLayout ? SlowlightRadius.xl : SlowlightRadius.lg,
+        ),
+        removeBorderRadiusWhenTiny: false,
         title: Text(title, style: _titleStyle(ctx)),
         description: Text(
           supportingText != null && supportingText.trim().isNotEmpty && !usePairedLayout
