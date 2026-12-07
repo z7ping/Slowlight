@@ -7,6 +7,36 @@ import 'package:slowlight/ui/layout_tokens.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
+  testWidgets('下拉选项移除不抛异常或隐式修改业务值', (tester) async {
+    var calls = 0;
+    final available = ValueNotifier<bool>(true);
+    addTearDown(available.dispose);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: ValueListenableBuilder<bool>(
+        valueListenable: available,
+        builder: (_, exists, _) => FxSelect<String>(
+          value: 'old',
+          options: [
+            if (exists) const FxSelectOption(value: 'old', label: '旧选项'),
+            const FxSelectOption(value: 'new', label: '新选项'),
+          ],
+          onChanged: (_) => calls++,
+        ),
+      ),
+    )));
+    expect(find.text('旧选项'), findsOneWidget);
+    available.value = false;
+    await tester.pump();
+    expect(find.text('原选项已不可用'), findsOneWidget);
+    expect(calls, 0);
+    expect(tester.takeException(), isNull);
+    available.value = true;
+    await tester.pump();
+    expect(find.text('旧选项'), findsOneWidget);
+    expect(calls, 0);
+    await disposeFxTestHost(tester);
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('UI-32 $platform 空白字段说明无额外占位且真实错误可见', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
