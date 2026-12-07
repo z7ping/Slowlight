@@ -688,6 +688,8 @@ class CloudCacheRepository {
     bool showCheckinDialog = false,
     String specificTime = '',
     Map<String, dynamic>? reminderAt,
+    int? expectedAccountId,
+    int? expectedGeneration,
   }) =>
       SyncService().writeCache<Map<String, dynamic>>((db, deviceId) async {
     final systemTagLocalId = systemTagId == null
@@ -726,9 +728,10 @@ class CloudCacheRepository {
       operation: 'create',
     );
     return (await _getHabits(db, onlyLocalId: localId)).single;
-  });
+  }, expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
 
-  Future<void> updateHabit(int publicId, Map<String, dynamic> data) =>
+  Future<void> updateHabit(int publicId, Map<String, dynamic> data,
+      {int? expectedAccountId, int? expectedGeneration}) =>
       SyncService().writeCache<void>((db, deviceId) async {
     final row = await _rowByPublicId(db, 'habits', publicId);
     final localId = row['id'] as int;
@@ -775,7 +778,7 @@ class CloudCacheRepository {
         operation: 'update',
       );
     }
-  });
+  }, expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
 
   Future<Map<String, dynamic>> checkInHabit(
     int publicId, {

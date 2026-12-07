@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/controllers/habit_controller.dart';
 import 'package:slowlight/models/habit.dart';
+import 'package:slowlight/models/habit_checkin_error.dart';
+import 'package:slowlight/services/cloud_api_service.dart';
+import 'package:slowlight/services/data_mode_manager.dart';
+import 'package:slowlight/repositories/tag_links_repository.dart';
 import 'package:slowlight/models/habit_log.dart';
 import 'package:slowlight/models/habit_schedule_rule.dart';
 import 'package:slowlight/repositories/habit_repository.dart';
@@ -278,6 +282,17 @@ class _UnverifiedDeleteRepo extends _P05SingleLogRepo {
 }
 
 void main() {
+  test('过期编辑作用域阻止云端创建、更新、离线分支和标签写入', () async {
+    final scope = (generation: DataModeManager().generation - 1, account: 1);
+    final api = CloudApiService(habitEditorScope: scope);
+    final tags = TagLinksRepository(editorScope: scope);
+    final rejected = throwsA(isA<HabitCheckinRejected>());
+    await expectLater(api.createHabit(name: '旧账号草稿'), rejected);
+    await expectLater(api.createHabit(name: '旧账号离线草稿', systemTagId: -1), rejected);
+    await expectLater(api.updateHabit(1, {'name': '旧账号更新'}), rejected);
+    await expectLater(api.updateHabit(-1, {'name': '旧账号离线更新'}), rejected);
+    await expectLater(tags.replaceFor(TagLinkedEntity.habit, 1, [1]), rejected);
+  });
   testWidgets('旧式习惯列表跨日触发刷新，不保留昨日打卡状态', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

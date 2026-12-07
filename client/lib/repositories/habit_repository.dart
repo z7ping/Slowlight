@@ -170,7 +170,14 @@ class HabitRepository {
       'reminder_at': reminderAt ?? habit.reminderAt,
     });
 
-    final values = await getAll();
+    // A failed read after an accepted write is not a pre-write rejection.
+    // Preserve the editor's verification guard rather than allow replay.
+    final List<Habit> values;
+    try {
+      values = await getAll();
+    } catch (_) {
+      throw StateError('习惯更新已提交，但读取结果失败，请核对原账号记录');
+    }
     for (final value in values) {
       if (value.id == habit.id) return value;
     }
