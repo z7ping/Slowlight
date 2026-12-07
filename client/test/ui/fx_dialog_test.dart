@@ -275,6 +275,7 @@ void main() {
     await tester.pumpAndSettle();
     final dialog = fxDialogSurface(tester);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.confirm);
+    expect(dialog.scrollable, isFalse);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
     expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
     expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
@@ -306,6 +307,7 @@ void main() {
 
     final dialog = fxDialogSurface(tester);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.xl));
+    expect(dialog.scrollable, isFalse);
     expect(dialog.closeIcon, isA<SizedBox>());
     expect(dialog.titleTextAlign, TextAlign.start);
     expect(dialog.descriptionTextAlign, TextAlign.start);
