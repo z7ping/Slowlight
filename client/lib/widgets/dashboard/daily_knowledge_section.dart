@@ -123,8 +123,11 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
       }
       final selected = preferred ?? current;
       if (selected != null) {
-        final match = [...queue, ...history, ...candidates]
-            .where((x) => x.id == selected.id).firstOrNull ?? await repo.get(selected.id, day);
+        DailyKnowledgeItem? existing;
+        for (final candidate in [...queue, ...history, ...candidates]) {
+          if (candidate.id == selected.id) { existing = candidate; break; }
+        }
+        final match = existing ?? await repo.get(selected.id, day);
         candidates = [match, ...candidates.where((x) => x.id != match.id)];
       } else if (afterId != null && candidates.length > 1 && candidates.first.id == afterId) {
         candidates = [...candidates.skip(1), candidates.first];
