@@ -1,0 +1,40 @@
+name: Flutter 601 variable font focused verification
+
+on:
+  push:
+    branches: ['verify/flutter-601']
+    paths: ['.github/workflows/flutter-601-font-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  font-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'c026786315385cfcac29d3e550431d4e60b11bf8'
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify committed font assets
+        run: python scripts/fonts/verify.py
+      - name: Verify design font contract
+        run: python -m unittest discover -s scripts/design -p 'test_font_delivery.py'
+      - name: Resolve Flutter dependencies
+        working-directory: client
+        run: flutter pub get
+      - name: Analyze application source
+        working-directory: client
+        run: flutter analyze lib --no-fatal-warnings --no-fatal-infos
+      - name: Test variable font rendering
+        working-directory: client
+        run: flutter test test/ui/font_variable_test.dart
