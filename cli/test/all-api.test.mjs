@@ -66,6 +66,14 @@ test('full commands preserve method, query, JSON body, auth and actual response'
       res.writeHead(302, { location: '/done' }).end();
       return;
     }
+    if (['Bearer sl_int_revoked', 'Bearer sl_int_denied'].includes(req.headers.authorization)) {
+      res.writeHead(req.headers.authorization === 'Bearer sl_int_revoked' ? 401 : 403, {'content-type': 'application/json'}).end('{}');
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/inbox' && req.headers.authorization === 'Bearer sl_int_test') {
+      res.writeHead(201, {'content-type': 'application/json'}).end(JSON.stringify({id:42,title:JSON.parse(body).title,request_id:req.headers['idempotency-key'],status:'created'}));
+      return;
+    }
     if (req.url === '/api/tasks/999') {
       req.socket.destroy();
       return;
@@ -112,6 +120,17 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   const tokenWrite = await run(['api', 'tasks', 'create', '--confirm', '--body-file', '-'], '{"title":"agent"}', { SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_SESSION_TOKEN: '' });
   assert.equal(tokenWrite.code, 0, tokenWrite.err);
   assert.equal(received.at(-1).auth, 'Bearer sl_int_test');
+  const receipt = await run(['api', 'inbox', 'create', '--confirm', '--body-file', '-', '--request-id', '12345678-1234-1234-1234-123456789abc'], '{"title":"agent"}', {SLOWLIGHT_TOKEN:'sl_int_test'});
+  assert.equal(receipt.code, 0, receipt.err);
+  assert.equal(JSON.parse(receipt.out).body.request_id, '12345678-1234-1234-1234-123456789abc');
+  for (const [token, status] of [['sl_int_revoked', 401], ['sl_int_denied', 403]]) {
+    const beforeReject = received.length;
+    const result = await run(['api', 'tasks', 'list'], '', {SLOWLIGHT_TOKEN:token});
+    assert.notEqual(result.code, 0);
+    assert.match(result.err, new RegExp('HTTP '+status));
+    assert.equal(received.length, beforeReject + 1);
+    assert.equal(received.at(-1).auth, 'Bearer '+token);
+  }
   const beforeSessionOnly = received.length;
   const sessionOnly = await run(['api', 'auth', 'get-profile'], '', { SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_SESSION_TOKEN: '' });
   assert.notEqual(sessionOnly.code, 0);

@@ -27,6 +27,7 @@ const (
 	integrationTokenPrefix = "sl_int_"
 	integrationTokenLength = len(integrationTokenPrefix) + 43
 	integrationTokenTTL    = 30 * 24 * time.Hour
+	integrationUsageInterval = 5 * time.Minute
 	integrationContextKey  = "authenticatedIntegration"
 )
 
@@ -117,6 +118,17 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 			}
 			if !validateIntegrationRouteInput(c) {
 				return
+			}
+			// Record successful authorizations at most once per interval. This is
+			// metadata, not part of the business transaction or a usage audit log.
+			now := time.Now().UTC()
+			if token.LastUsedAt == nil || token.LastUsedAt.Before(now.Add(-integrationUsageInterval)) {
+				if err := db.Model(&model.IntegrationToken{}).
+					Where("id = ? AND user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)", token.ID, token.UserID, now).
+					Where("last_used_at IS NULL OR last_used_at < ?", now.Add(-integrationUsageInterval)).
+					Update("last_used_at", now).Error; err != nil {
+					diagnostics.ForContext(c.Request.Context()).With(diagnostics.ErrorAttrs(err)...).Warn("令牌使用时间记录失败", "event.name", "integration.token.usage.failed", "operation", "authorize", "stage", "usage_metadata", "outcome", "failed")
+				}
 			}
 			c.Header("Cache-Control", "no-store")
 			c.Set("userID", token.UserID)

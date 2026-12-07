@@ -26,11 +26,13 @@ type TokenMetadata = {
   record_source_id?: number;
   created_at: string;
   expires_at: string | null;
+  last_used_at?: string | null;
   revoked_at: string | null;
 };
 
 export const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const integrationPrefix = 'sl_int_';
+const validExpiry = (value: unknown): value is string | null => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 
 // Only forward known business errors. Legacy handlers sometimes include raw
 // database errors or reflected input, so arbitrary server strings stay private.
@@ -190,7 +192,7 @@ export class SlowlightApi {
       method: 'POST', body: { name, inbox_write: inboxWrite, ...(scopes.length ? { scopes } : {}), ...(recordSourceId === undefined ? {} : { record_source_id: recordSourceId }), ...(expiresInDays === undefined ? {} : { expires_in_days: expiresInDays }) },
     });
     if (!result?.token?.startsWith(integrationPrefix) || !Number.isSafeInteger(result.id) || result.id <= 0 || (recordSourceId !== undefined && result.record_source_id !== recordSourceId) ||
-        (expiresInDays === 0 && result.expires_at !== null)) {
+        !validExpiry(result.expires_at) || (expiresInDays === 0 ? result.expires_at !== null : result.expires_at === null)) {
       throw new SlowlightError('签发结果未确认。请先列出令牌并核对名称。', 'invalid_response');
     }
     return result;
@@ -198,7 +200,7 @@ export class SlowlightApi {
 
   async listTokens(): Promise<TokenMetadata[]> {
     const tokens = await this.request<TokenMetadata[]>('/auth/integration-tokens');
-    if (!Array.isArray(tokens)) {
+    if (!Array.isArray(tokens) || tokens.some(token => !token || !validExpiry(token.expires_at))) {
       throw new SlowlightError('令牌列表响应格式有误。', 'invalid_response');
     }
     return tokens;
