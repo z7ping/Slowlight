@@ -835,11 +835,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   if (all.isEmpty && _controller.error == null)
                     FxEmptyState(
                       icon: LucideIcons.repeat,
-                      title: '还没有习惯记录',
+                      title: '还没有创建习惯',
                       action: FxButton(
                         label: '创建第一个习惯',
                         icon: LucideIcons.plus,
-                        variant: FxButtonVariant.outline,
+                        variant: FxButtonVariant.link,
                         onPressed: createHabit,
                       ),
                     )
