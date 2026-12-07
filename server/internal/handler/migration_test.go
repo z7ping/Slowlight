@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"strings"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -484,4 +485,45 @@ func TestMigrationCoreRejectsIncompleteGraphBeforeDB(t *testing.T) {
       if rec.Code!=http.StatusConflict{t.Fatalf("%s got %d: %s",route,rec.Code,rec.Body.String())}
     }
   }
+}
+
+func TestObservationMigrationPreservesReflectionAndCanonicalLinks(t *testing.T){
+ db:=beginTx(t,setupTestDB(t))
+ user:=createTestUser(t,db)
+ router:=migrationRouter(NewMigrationHandler(db),user.ID)
+ snapshot:=map[string]interface{}{
+  "source_id":uniqueName("observation-domain"),
+  "tags":[]map[string]interface{}{{"id":7,"name":uniqueName("label")}},
+  "system_tags":[]map[string]interface{}{{"id":8,"name":uniqueName("legacy")}},
+  "habits":[]map[string]interface{}{{"id":9,"name":uniqueName("habit"),"frequency":"daily"}},
+  "observation_domain":map[string]interface{}{
+    "version":1,"reflections":[]map[string]interface{}{
+      {"id":10,"entry_type":"reflection","question_id":"habit_streak_9","content":"原始回应","context_json":"{\"observation_tag_id\":8}","created_at":"2026-11-04T08:00:00Z","updated_at":"2026-11-05T08:00:00Z"},
+    },
+    "habit_tags":[]map[string]interface{}{{"entity_id":9,"tag_id":7}},
+    "work_session_tags":[]interface{}{},
+    "reflection_tags":[]map[string]interface{}{{"entity_id":10,"tag_id":7}},
+  },
+ }
+ body,_:=json.Marshal(snapshot)
+ call:=func(route string)map[string]interface{}{
+  req:=httptest.NewRequest(http.MethodPost,route,bytes.NewReader(body));req.Header.Set("Content-Type","application/json")
+  w:=httptest.NewRecorder();router.ServeHTTP(w,req)
+  if w.Code!=http.StatusOK{t.Fatalf("%s: %d %s",route,w.Code,w.Body.String())}
+  var data map[string]interface{};if err:=json.Unmarshal(w.Body.Bytes(),&data);err!=nil{t.Fatal(err)};return data
+ }
+ preview:=call("/migration/preview")
+ if preview["summary"].(map[string]interface{})["reflections"]!=float64(1){t.Fatal("missing preview coverage")}
+ result:=call("/migration/execute");replay:=call("/migration/recover")
+ if result["created"].(map[string]interface{})["reflection_tags"]!=float64(1){t.Fatal("missing relation count")}
+ idMap:=result["id_map"].(map[string]interface{})
+ id:=func(table,key string)uint{return uint(idMap[table].(map[string]interface{})[key].(float64))}
+ var reflection model.Reflection
+ if err:=db.Where("user_id = ? AND id = ?",user.ID,id("reflections","10")).First(&reflection).Error;err!=nil{t.Fatal(err)}
+ if reflection.Content!="原始回应"||reflection.QuestionID!="habit_streak_"+strconv.FormatUint(uint64(id("habits","9")),10)||!reflection.CreatedAt.Equal(time.Date(2026,11,4,8,0,0,0,time.UTC)){t.Fatalf("reflection not preserved: %+v",reflection)}
+ var context map[string]uint
+ if err:=json.Unmarshal([]byte(reflection.Context),&context);err!=nil||context["observation_tag_id"]!=id("system_tags","8"){t.Fatal("context identity not remapped")}
+ var links int64
+ if err:=db.Model(&model.ReflectionTag{}).Where("reflection_id = ? AND tag_id = ?",reflection.ID,id("tags","7")).Count(&links).Error;err!=nil||links!=1{t.Fatal("reflection tag not migrated")}
+ if replay["id_map"].(map[string]interface{})["reflections"].(map[string]interface{})["10"]!=float64(reflection.ID){t.Fatal("recovery mapping mismatch")}
 }
