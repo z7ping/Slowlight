@@ -1,6 +1,6 @@
 name: Flutter 601 font bundle generation (one-off)
 
-# Generates the pinned bundle once and commits only the verified assets to the feature branch.
+# Generates the pinned bundle once and commits only the verified assets to the feature branch.\n# Retry after correcting the Git blob cache verification.
 on:
   push:
     branches: ['verify/flutter-601']
