@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/widgets/reflection_composer.dart';
 
@@ -288,9 +289,10 @@ void main() {
         const ValueKey('observation.mobile.tagsTrigger')));
     await tester.pumpAndSettle();
     expect(find.text('标签（可选）'), findsOneWidget);
-    expect(find.text('＋ 新建标签'), findsOneWidget);
+    expect(find.text('新建标签'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.plus), findsOneWidget);
 
-    await tester.tap(find.text('＋ 新建标签'));
+    await tester.tap(find.text('新建标签'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('observation.mobile.tagName')),
         findsOneWidget);
@@ -360,7 +362,7 @@ void main() {
     await tester.tap(find.byKey(
         const ValueKey('observation.mobile.tagsTrigger')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('＋ 新建标签'));
+    await tester.tap(find.text('新建标签'));
     await tester.pumpAndSettle();
     final tagName = find.byKey(const ValueKey('observation.mobile.tagName'));
     await tester.enterText(find.descendant(
@@ -396,7 +398,7 @@ void main() {
     await tester.tap(find.byKey(
         const ValueKey('observation.mobile.tagsTrigger')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('＋ 新建标签'));
+    await tester.tap(find.text('新建标签'));
     await tester.pumpAndSettle();
     final tagName = find.byKey(const ValueKey('observation.mobile.tagName'));
     expect(tagName, findsOneWidget);
