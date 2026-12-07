@@ -1,8 +1,34 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+Future<void> _loadVariableFontAssets() async {
+  final manifest =
+      jsonDecode(await rootBundle.loadString('FontManifest.json')) as List<dynamic>;
+  final loadedFamilies = <String>{};
+
+  for (final entry in manifest.cast<Map<String, dynamic>>()) {
+    final family = entry['family'] as String;
+    if (family != 'Inter' && family != 'Noto Sans SC') {
+      continue;
+    }
+
+    final loader = FontLoader(family);
+    for (final font in (entry['fonts'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+      loader.addFont(rootBundle.load(font['asset'] as String));
+    }
+    await loader.load();
+    loadedFamilies.add(family);
+  }
+
+  if (!loadedFamilies.containsAll({'Inter', 'Noto Sans SC'})) {
+    throw StateError('FontManifest.json does not register both variable font families.');
+  }
+}
 
 Future<int> _fingerprintWidget(
   WidgetTester tester, {
@@ -63,6 +89,7 @@ void _expectFiveWeights(String family, Map<int, int> fingerprints) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(_loadVariableFontAssets);
 
   const weights = <FontWeight>[
     FontWeight.w400,
