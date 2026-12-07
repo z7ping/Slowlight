@@ -556,17 +556,22 @@ class SyncService extends ChangeNotifier {
       String? firstFailure;
       var attempted = 0;
       var failed = 0;
+      var unknown = 0;
       for (final item in await _orderedQueue(db, limit)) {
         attempted++;
         final failure = await _processQueueItem(db, item, accountId, generation);
         await _requireQueueScope(db, accountId, generation);
-        if (failure != null) failed++;
-        firstFailure ??= failure;
+        if (failure != null) {
+          failed++;
+          if (failure.unknown) unknown++;
+          firstFailure ??= failure.message;
+        }
       }
       final count = await _countQueue(db);
       await _requireQueueScope(db, accountId, generation);
       _pendingCount = count;
-      _lastQueueRun = SyncQueueRunEvidence(attempted: attempted, failed: failed);
+      _lastQueueRun = SyncQueueRunEvidence(
+          attempted: attempted, failed: failed, unknown: unknown);
       if (attempted > failed) DataChangeEvents().publish(DataChangeDomain.workspace);
       if (firstFailure != null) {
         _status = SyncStatusEnum.error;
@@ -691,7 +696,7 @@ class SyncService extends ChangeNotifier {
         value.contains('network connection lost');
   }
 
-  Future<String?> _processQueueItem(
+  Future<({String message, bool unknown})?> _processQueueItem(
     Database db,
     Map<String, Object?> item,
     int accountId,
@@ -711,7 +716,8 @@ class SyncService extends ChangeNotifier {
         await _hasColumn(db, table, 'sync_status')) {
       await db.update(table, {'sync_status': 'conflict'},
           where: 'id = ?', whereArgs: [localId]);
-      return '$table #$localId 的历史 $operation 回执未知，已阻止自动重发';
+      return (message: '$table #$localId 的历史 $operation 回执未知，已阻止自动重发',
+          unknown: true);
     }
     if (await _hasColumn(db, table, 'sync_status')) {
       final rows = await db.query(table,
@@ -720,7 +726,8 @@ class SyncService extends ChangeNotifier {
           whereArgs: [localId],
           limit: 1);
       if (rows.isNotEmpty && rows.first['sync_status'] == 'conflict') {
-        return '$table #$localId 存在待处理的冲突';
+        return (message: '$table #$localId 存在待处理的冲突',
+            unknown: false);
       }
     }
     // An offline create can be edited without replacing its create queue.
@@ -833,7 +840,8 @@ class SyncService extends ChangeNotifier {
       });
       return acknowledged
           ? null
-          : '$table #$localId 同步期间发生新修改，旧回执未清除新队列';
+          : (message: '$table #$localId 同步期间发生新修改，旧回执未清除新队列',
+              unknown: false);
     } catch (e) {
       active = false;
       if (e is SocketException && await _scopeMatches(accountId, generation)) {
@@ -880,15 +888,16 @@ class SyncService extends ChangeNotifier {
         return true;
       });
       if (!recorded) {
-        return '$table #$localId 旧操作回执已过期，'
-            '新操作保持原样；请核对云端状态';
+        return (message: '$table #$localId 旧操作回执已过期，'
+            '新操作保持原样；请核对云端状态', unknown: ambiguous);
       }
       if (ambiguous && table != 'habit_logs' && hasStatus) {
-        return '$table #$localId 的 $operation 结果未知，请先核对云端记录再处理';
+        return (message: '$table #$localId 的 $operation 结果未知，请先核对云端记录再处理',
+            unknown: true);
       }
       // A definite failure keeps the same queue row, untouched by any
       // read-back or implicit retry; history intents retain their own keys.
-      return '$table #$localId: $errorText';
+      return (message: '$table #$localId: $errorText', unknown: ambiguous);
     }
   }
 
