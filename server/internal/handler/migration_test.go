@@ -527,3 +527,41 @@ func TestObservationMigrationPreservesReflectionAndCanonicalLinks(t *testing.T){
  if err:=db.Model(&model.ReflectionTag{}).Where("reflection_id = ? AND tag_id = ?",reflection.ID,id("tags","7")).Count(&links).Error;err!=nil||links!=1{t.Fatal("reflection tag not migrated")}
  if replay["id_map"].(map[string]interface{})["reflections"].(map[string]interface{})["10"]!=float64(reflection.ID){t.Fatal("recovery mapping mismatch")}
 }
+
+func TestMigrationBehaviorEventMatchesExactLogAndRejectsAmbiguity(t *testing.T) {
+ stamp:=time.Date(2026,11,4,8,0,0,0,time.UTC)
+ later:=stamp.Add(time.Minute)
+ event:=migrationBehaviorEvent{ID:1,EntityID:4,EntityType:"habit",EventType:"habit_checked",CreatedAt:stamp,OccurredAt:stamp,Metadata:`{"date":"2026-11-04"}`}
+ logs:=[]MigrationLog{{LocalID:10,HabitID:4,Date:"2026-11-04",CreatedAt:&stamp},{LocalID:11,HabitID:4,Date:"2026-11-04",CreatedAt:&later}}
+ id,meta,err:=migrationEventLog(event,logs)
+ if err!=nil||id!=10||string(meta["habit_date"])!="\"2026-11-04\""{t.Fatalf("wrong log %d %v %v",id,meta,err)}
+ logs[1].CreatedAt=&stamp
+ if _,_,err:=migrationEventLog(event,logs);err==nil{t.Fatal("ambiguous same-day log accepted")}
+ event.Metadata=`{"habit_date":"2026-11-04","habit_log_id":11}`
+ if id,_,err:=migrationEventLog(event,logs);err!=nil||id!=11{t.Fatalf("explicit log identity lost %d %v",id,err)}
+}
+func TestFactMigrationPreservesHistoryAndException(t *testing.T) {
+ db:=beginTx(t,setupTestDB(t));user:=createTestUser(t,db)
+ stamp:=time.Date(2026,11,4,8,0,0,0,time.UTC)
+ s:=MigrationSnapshot{SourceID:uniqueName("fact-domain"),
+  Habits:[]MigrationHabit{{LocalID:3,Name:uniqueName("habit"),Frequency:"daily",CreatedAt:&stamp,UpdatedAt:&stamp}},
+  HabitLogs:[]MigrationLog{{LocalID:10,HabitID:3,Date:"2026-11-04",CreatedAt:&stamp}},
+  FactDomain:&migrationFactDomain{Version:1,Events:[]migrationBehaviorEvent{{ID:11,EventType:"habit_checked",EntityType:"habit",EntityID:3,OccurredAt:stamp,CreatedAt:stamp,Metadata:`{"date":"2026-11-04"}`}},
+   Exceptions:[]migrationOccurrenceException{{HabitID:3,Key:"day:2026-11-05",Date:"2026-11-05",Cancelled:true,Revision:3}}},
+ }
+ body,err:=json.Marshal(s);if err!=nil{t.Fatal(err)}
+ router:=migrationRouter(NewMigrationHandler(db),user.ID)
+ call:=func(path string)map[string]interface{}{
+  w:=httptest.NewRecorder();req:=httptest.NewRequest(http.MethodPost,path,bytes.NewReader(body));req.Header.Set("Content-Type","application/json");router.ServeHTTP(w,req)
+  if w.Code!=http.StatusOK{t.Fatalf("%s %d %s",path,w.Code,w.Body.String())}
+  var result map[string]interface{};if err:=json.Unmarshal(w.Body.Bytes(),&result);err!=nil{t.Fatal(err)};return result
+ }
+ call("/migration/preview");result:=call("/migration/execute");call("/migration/recover")
+ ids:=result["id_map"].(map[string]interface{})
+ mapped:=func(table,key string)uint{return uint(ids[table].(map[string]interface{})[key].(float64))}
+ var e model.BehaviorEvent
+ if err:=db.Where("user_id = ? AND id = ?",user.ID,mapped("behavior_events","11")).First(&e).Error;err!=nil{t.Fatal(err)}
+ var meta struct{Log uint `json:"habit_log_id"`};if err:=json.Unmarshal([]byte(e.Metadata),&meta);err!=nil||meta.Log!=mapped("habit_logs","10")||!e.CreatedAt.Equal(stamp)||e.EntityID!=mapped("habits","3"){t.Fatal("event evidence lost")}
+ var exception model.HabitOccurrenceCancellation
+ if err:=db.First(&exception,mapped("habit_occurrence_cancellations","3:day:2026-11-05")).Error;err!=nil||!exception.Cancelled||exception.Revision!=3{t.Fatalf("exception: %+v %v",exception,err)}
+}
