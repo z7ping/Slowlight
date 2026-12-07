@@ -463,6 +463,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         title: '任务变更结果未确认',
         content: '请求可能已完成。关闭后请核对任务列表或详情，避免重复操作。',
         confirmText: '关闭并核对',
+        confirmIcon: LucideIcons.x,
       );
       return mounted && leave == true;
     }
@@ -592,6 +593,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   ? '尚未创建任务，关闭后将丢弃填写的内容。'
                   : '本次编辑尚未保存，关闭后不会写入任务。',
           confirmText: _writeResultUnknown ? '关闭并核对' : '放弃修改',
+          confirmIcon: _writeResultUnknown ? LucideIcons.x : null,
           destructive: true,
           draftDiscard: !_writeResultUnknown,
         );
@@ -1622,23 +1624,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                     if (!widget.sidePanel)
                     FxMenuItem<String>(
                       value: 'delete',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.trash2,
-                            size: 16,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '删除任务',
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ],
+                      icon: LucideIcons.trash2,
+                      textStyle: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
                       ),
+                      child: const Text('删除任务'),
                     ),
                   ],
                   onSelected: (value) {
@@ -2212,7 +2202,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         ],
         if (children == null && task.subtaskCount == 0 && !_hierarchyFailed)
           Align(alignment: Alignment.centerLeft, child: FxButton(
-            label: '添加子任务', variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+            label: '添加子任务', icon: LucideIcons.plus,
+            variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
             onPressed: writable ? () async {
               await _loadChildren();
               if (mounted && _children != null) _restoreChildFocus();
@@ -2438,6 +2429,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           ? '删除「${widget.task.title}」？直属子任务将保留为普通任务。'
           : '确定删除「${widget.task.title}」吗？',
       confirmText: '删除',
+      confirmIcon: LucideIcons.trash2,
       destructive: true,
     );
     if (confirmed != true || !mounted || _saving || _hierarchyBusy || _hierarchyPending) return;
