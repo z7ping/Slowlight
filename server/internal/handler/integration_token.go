@@ -235,6 +235,7 @@ func (h *IntegrationTokenHandler) accountDB(c *gin.Context) *gorm.DB {
 // Additional scopes are opt-in; the legacy defaults never expand.
 var allowedAdditionalIntegrationScopes = map[string]bool{
 	"mcp:analytics:read": true,
+	"mcp:knowledge:write": true,
 	"mcp:tag-impact:read": true,
 	"mcp:undo-receipts:read": true,
 	"mcp:rest-facts:read": true,

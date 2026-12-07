@@ -24,6 +24,7 @@ import '../reflection_composer.dart';
 import '../task_swipe_row.dart';
 import '../timeline_type_label.dart';
 import 'insight_card.dart';
+import 'daily_knowledge_section.dart';
 
 class DashboardBody extends StatefulWidget {
   final List<Task> tasks;
@@ -42,6 +43,7 @@ class DashboardBody extends StatefulWidget {
   final VoidCallback? onQuickAdd;
   final VoidCallback? onWriteObservation;
   final bool recordsEnabled;
+  final bool knowledgeEnabled;
   final bool restFactsEnabled;
   final Future<ActualRestResult> Function(DateTime start, DateTime end)? restLoader;
   final void Function(RecordKind,int)? onRecordTap;
@@ -75,6 +77,7 @@ class DashboardBody extends StatefulWidget {
     this.onQuickAdd,
     this.onWriteObservation,
     this.recordsEnabled=false,
+    this.knowledgeEnabled = false,
     this.restFactsEnabled=false,
     this.restLoader,
     this.onRecordTap,
@@ -117,6 +120,8 @@ class _DashboardBodyState extends State<DashboardBody> {
   Map<String, dynamic> _facts = const {};
   final Set<String> _ignored = {};
   int? _revealedTaskId;
+  // Reparent the same deck state on resize; never reread or reset the queue.
+  final _knowledgeKey = GlobalKey<DailyKnowledgeSectionState>();
 
   @override
   void initState() {
@@ -371,70 +376,77 @@ class _DashboardBodyState extends State<DashboardBody> {
   }
 
   // 主工作台：事实优先、行动就近，所有数据使用现有 Review/Analytics 边界。
-  Widget _desktop() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _overviewCard(),
-          const SizedBox(height: SlowlightSpacing.xxxl),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final action = Column(
-                key: const ValueKey('today.desktop.action'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _taskCard(maxItems: 4, mobile: false),
-                  const SizedBox(height: SlowlightSpacing.xxxl),
-                  _habitCard(maxItems: 4, mobile: false),
-                ],
-              );
-              final review = Column(
-                key: const ValueKey('today.desktop.review'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _timelineCard(),
-                  if (_shouldShowQuestion) ...[
-                    const SizedBox(height: SlowlightSpacing.xxxl),
-                    _questionCard(),
-                  ],
-                  const SizedBox(height: SlowlightSpacing.xxxl),
-                  _dimensionCard(mobile: false),
-                ],
-              );
-              // This is the available content width, not the shell breakpoint.
-              if (constraints.maxWidth <= 660) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    action,
-                    const SizedBox(height: SlowlightSpacing.xxxl),
-                    review,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 6, child: action),
-                  const SizedBox(width: SlowlightSpacing.xxxl),
-                  Expanded(flex: 5, child: review),
-                ],
-              );
-            },
-          ),
-        ],
-      );
 
-  // 移动端严格按已确认原型：今日任务 → 习惯 → 今天的轨迹。
-  // 今日事实已有回顾页的“今日概况”提供，桌面工作台仍保留原有统计。
+  Widget _knowledge({required bool mobile}) => DailyKnowledgeSection(
+    key: _knowledgeKey, mobile: mobile, refreshTick: widget.refreshTick,
+  );
+
+  Widget _todayColumn(String key, List<Widget> children) => Column(
+    key: ValueKey(key),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0) const SizedBox(height: SlowlightSpacing.xxxl),
+        children[i],
+      ],
+    ],
+  );
+
+  Widget _desktop() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _overviewCard(),
+      const SizedBox(height: SlowlightSpacing.xxxl),
+      LayoutBuilder(builder: (context, constraints) {
+        final columns = TodayWorkspaceLayout.columns(constraints.maxWidth);
+        final tasks = _taskCard(maxItems: 4, mobile: false);
+        final habits = _habitCard(maxItems: 4, mobile: false);
+        final timeline = _timelineCard();
+        final knowledge = widget.knowledgeEnabled ? _knowledge(mobile: false) : null;
+        final question = _shouldShowQuestion ? _questionCard() : null;
+        final footprint = _dimensionCard(mobile: false);
+        final action = _todayColumn('today.desktop.action', [
+          tasks, habits, if (columns == 2 && question != null) question,
+        ]);
+        final review = _todayColumn('today.desktop.review', [
+          if (knowledge != null) knowledge,
+          if (columns != 3) timeline,
+          if (columns != 2 && question != null) question,
+          footprint,
+        ]);
+        if (columns == 1) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            action, const SizedBox(height: SlowlightSpacing.xxxl), review,
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: columns == 3 ? 4 : 6, child: action),
+          const SizedBox(width: SlowlightSpacing.xxxl),
+          if (columns == 3) ...[
+            Expanded(flex: 3, child: _todayColumn('today.desktop.timeline', [timeline])),
+            const SizedBox(width: SlowlightSpacing.xxxl),
+          ],
+          Expanded(flex: columns == 3 ? 3 : 5, child: review),
+        ]);
+      }),
+    ],
+  );
+
+  // Android keeps its confirmed layout; only add the knowledge section.
   Widget _mobile() => Column(
-        children: [
-          _taskCard(maxItems: 3, mobile: true),
-          const SizedBox(height: SlowlightSpacing.xl),
-          _habitCard(maxItems: 3, mobile: true),
-          const SizedBox(height: SlowlightSpacing.xl),
-          _timelineCard(mobile: true),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _taskCard(maxItems: 3, mobile: true),
+      const SizedBox(height: SlowlightSpacing.xl),
+      _habitCard(maxItems: 3, mobile: true),
+      if (widget.knowledgeEnabled) ...[
+        const SizedBox(height: SlowlightSpacing.xl),
+        _knowledge(mobile: true),
+      ],
+      const SizedBox(height: SlowlightSpacing.xl),
+      _timelineCard(mobile: true),
+    ],
+  );
 
   Widget _overviewCard() {
     final theme = Theme.of(context);

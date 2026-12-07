@@ -24,6 +24,10 @@
 | GET | `/api/tasks/today` |
 | GET | `/api/review/today` |
 | POST | `/api/inbox` |
+| POST | `/api/daily-knowledge` |
+| GET | `/api/daily-knowledge` |
+| GET | `/api/daily-knowledge/:id` |
+| PUT | `/api/daily-knowledge/:id/state` |
 | GET | `/api/auth/profile` |
 | PATCH | `/api/auth/profile` |
 | GET | `/api/auth/password/status` |
@@ -186,4 +190,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 179 条路由。
+共 183 条路由。
