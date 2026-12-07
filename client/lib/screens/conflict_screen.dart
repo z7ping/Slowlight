@@ -83,8 +83,18 @@ class _ConflictScreenState extends State<ConflictScreen> {
       ));
       if (!mounted || !_read.accepts(version)) return;
     } catch (error) {
+      final valid = await _scopeCurrent(scope);
       if (!mounted || !_read.accepts(version)) return;
-      setState(() => _read.fail(version, error));
+      setState(() {
+        if (valid) {
+          _read.fail(version, error);
+        } else {
+          _read.reset();
+          final next = _read.begin('scope-changed');
+          _read.fail(next, StateError('云端账号已变化，请重新核对'));
+          _displayScope = null;
+        }
+      });
       if (_hasLoaded) {
         FxNotice.showContent(context, const Text('冲突列表刷新失败，仍显示上次读取的记录；重新核对前不能处理'));
       }
