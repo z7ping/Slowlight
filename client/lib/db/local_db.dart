@@ -5,6 +5,7 @@ import 'package:path/path.dart';
 import 'unified_tag_schema.dart';
 import 'record_schema.dart';
 import 'task_hierarchy_schema.dart';
+import 'daily_knowledge_schema.dart';
 
 /// 本地 SQLite 数据库单例
 class LocalDb {
@@ -37,7 +38,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 29,
+        version: 30,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -47,7 +48,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 29,
+      version: 30,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -289,6 +290,7 @@ class LocalDb {
     await RecordSchema.ensureTables(db);
     await _ensureReminderRestIdentity(db);
     await TaskHierarchySchema.ensure(db);
+    await DailyKnowledgeSchema.ensure(db);
   }
 
   Future<void> _ensureHabitOccurrenceCancellations(Database db) async {
@@ -307,6 +309,7 @@ class LocalDb {
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 29) await _ensureHabitOccurrenceCancellations(db);
+    if (oldVersion < 30) await DailyKnowledgeSchema.ensure(db);
     if (oldVersion < 2) {
       await db.execute('''
         CREATE TABLE IF NOT EXISTS reminder_sessions (
@@ -719,7 +722,10 @@ class LocalDb {
 
   Future<void> clearAll() async {
     final db = await database;
-    await db.transaction((txn) => RecordSchema.clear(txn));
+    await db.transaction((txn) async {
+      await RecordSchema.clear(txn);
+      await DailyKnowledgeSchema.clear(txn);
+    });
     await db.delete('legacy_system_tag_aliases');
     await db.delete('habit_tags');
     await db.delete('work_session_tags');
