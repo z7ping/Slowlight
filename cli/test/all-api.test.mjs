@@ -83,7 +83,7 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   const run = (args, input = '', extra = {}) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['dist/index.js', ...args], {
       env: { ...process.env, SLOWLIGHT_URL: url + '/api', SLOWLIGHT_SESSION_TOKEN: 'session-test',
-        SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_RECORDS_PREVIEW: '', ...extra },
+        SLOWLIGHT_TOKEN: '', SLOWLIGHT_RECORDS_PREVIEW: '', ...extra },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '', err = '';
@@ -106,6 +106,16 @@ test('full commands preserve method, query, JSON body, auth and actual response'
   assert.equal(received.at(-1).auth, 'Bearer session-test');
   assert.equal(JSON.parse(read.out).status, 200);
 
+  const tokenRead = await run(['api', 'tasks', 'list'], '', { SLOWLIGHT_TOKEN: 'sl_int_test' });
+  assert.equal(tokenRead.code, 0, tokenRead.err);
+  assert.equal(received.at(-1).auth, 'Bearer sl_int_test');
+  const tokenWrite = await run(['api', 'tasks', 'create', '--confirm', '--body-file', '-'], '{"title":"agent"}', { SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_SESSION_TOKEN: '' });
+  assert.equal(tokenWrite.code, 0, tokenWrite.err);
+  assert.equal(received.at(-1).auth, 'Bearer sl_int_test');
+  const beforeSessionOnly = received.length;
+  const sessionOnly = await run(['api', 'auth', 'get-profile'], '', { SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_SESSION_TOKEN: '' });
+  assert.notEqual(sessionOnly.code, 0);
+  assert.equal(received.length, beforeSessionOnly);
   const before = received.length;
   const refused = await run(['api', 'tasks', 'delete', '1']);
   assert.notEqual(refused.code, 0);

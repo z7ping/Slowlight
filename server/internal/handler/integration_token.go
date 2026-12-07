@@ -59,7 +59,7 @@ func (h *IntegrationTokenHandler) Authorize(scope string) gin.HandlerFunc {
 		db := h.DB.WithContext(c.Request.Context())
 		activeAccount := db.Model(&model.User{}).Select("1").Where("users.id = integration_tokens.user_id")
 		var token model.IntegrationToken
-		err := db.Where("token_hash = ? AND expires_at > ? AND revoked_at IS NULL",
+		err := db.Where("token_hash = ? AND (expires_at IS NULL OR expires_at > ?) AND revoked_at IS NULL",
 			refreshHash(bearer), time.Now().UTC()).
 			Where("EXISTS (?)", activeAccount).Take(&token).Error
 		switch {
@@ -259,10 +259,24 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		InboxWrite bool   `json:"inbox_write"`
 		Scopes     []string `json:"scopes"`
 		RecordSourceID *uint `json:"record_source_id"`
+		ExpiresInDays *int `json:"expires_in_days"`
 	}
 	if err := decodeIntegrationJSON(c, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "集成令牌参数无效"})
 		return
+	}
+	// Omitted lifetime preserves the legacy 30-day default. Zero is explicit no expiry.
+	var lifetime time.Duration = integrationTokenTTL
+	if req.ExpiresInDays != nil {
+		switch *req.ExpiresInDays {
+		case 0:
+			lifetime = 0
+		case 30, 90, 365:
+			lifetime = time.Duration(*req.ExpiresInDays) * 24 * time.Hour
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "有效期仅支持 30、90、365 天或永久（0）"})
+			return
+		}
 	}
 	name := strings.TrimSpace(req.Name)
 	if !validIntegrationText(name, 100) {
@@ -305,6 +319,11 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 
 	value := integrationTokenPrefix + secret
 	now := time.Now().UTC()
+	var expiresAt *time.Time
+	if lifetime > 0 {
+		at := now.Add(lifetime)
+		expiresAt = &at
+	}
 	token := model.IntegrationToken{
 		UserID:    c.GetUint("userID"),
 		TokenHash: refreshHash(value),
@@ -312,7 +331,7 @@ func (h *IntegrationTokenHandler) Create(c *gin.Context) {
 		Scopes:    scopes,
 		RecordSourceID: req.RecordSourceID,
 		CreatedAt: now,
-		ExpiresAt: now.Add(integrationTokenTTL),
+		ExpiresAt: expiresAt,
 	}
 	save := func() error {
 		if token.RecordSourceID == nil { return db.Create(&token).Error }

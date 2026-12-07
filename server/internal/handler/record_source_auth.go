@@ -79,7 +79,7 @@ func sourceGuard(c *gin.Context, sourceID uint) recordSourceGuard {
 		}
 		var current model.IntegrationToken
 		err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).
-			Where("id = ? AND user_id = ? AND record_source_id = ? AND revoked_at IS NULL AND expires_at > ?",
+			Where("id = ? AND user_id = ? AND record_source_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)",
 				token.ID, token.UserID, sourceID,time.Now().UTC()).Take(&current).Error
 		if errors.Is(err,gorm.ErrRecordNotFound) { return errRecordTokenInactive }
 		if err != nil { return err }
