@@ -153,6 +153,31 @@ class AccessTokenMetadata {
     if (raw is! Map || raw['id'] is! int || (raw['id'] as int) <= 0 ||
         raw['name'] is! String || raw['scopes'] is! List ||
         (raw['scopes'] as List).any((s) => s is! String) ||
+        (raw['issue_request_id'] != null && (raw['issue_request_id'] is! String ||
+          !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+        !raw.containsKey('expires_at') || !raw.containsKey('revoked_at') ||
+        (raw['record_source_id'] != null &&
+            (raw['record_source_id'] is! int || (raw['record_source_id'] as int) <= 0))) {
+      throw const FormatException('令牌元数据格式无效');
+    }
+    DateTime? date(String key) {
+      final value = raw[key];
+      if (value == null) return null;
+      if (value is! String) throw const FormatException('令牌时间格式无效');
+      final parsed = DateTime.tryParse(value);
+      if (parsed == null) throw const FormatException('令牌时间格式无效');
+      return parsed;
+    }
+    return AccessTokenMetadata(id: raw['id'] as int, name: raw['name'] as String,
+      scopes: List<String>.unmodifiable(raw['scopes'] as List), expiresAt: date('expires_at'),
+      revokedAt: date('revoked_at'), lastUsedAt: date('last_used_at'),
+      sourceId: raw['record_source_id'] as int?, issueRequestId: raw['issue_request_id'] as String?);
+  }
+
+  String get status => revokedAt != null ? '已撤销' :
+    expiresAt != null && !expiresAt!.isAfter(DateTime.now()) ? '已到期' : '有效';
+}
+).hasMatch(raw['issue_request_id'] as String))) ||
         !raw.containsKey('expires_at') || !raw.containsKey('revoked_at') ||
         (raw['record_source_id'] != null &&
             (raw['record_source_id'] is! int || (raw['record_source_id'] as int) <= 0))) {

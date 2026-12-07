@@ -175,7 +175,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
         issueRequestId: _issueRequestId!,
         inbox: _inbox, sourceId: _source == 0 ? null : _source);
       if (!mounted || _invalid) return;
-      setState(() { _secret = secret; _copied = false; _editing = false; _name.clear(); });
+      setState(() { _secret = secret; _copied = false; _editing = false; _unknown = false; _retrySame = false; _name.clear(); });
     } on AccessTokenUnconfirmed {
       if (mounted && !_invalid) setState(() {
         _unknown = true; _retrySame = false; _error = '签发结果未确认，请核对请求 ID，不要重新创建。';
@@ -204,7 +204,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
         }
       });
     } catch (_) {
-      if (mounted && !_invalid) setState(() => _error = '核对未确认，请再次读取。');
+      if (mounted && !_invalid) setState(() { _retrySame = false; _error = '核对未确认，请再次读取。'; });
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -263,7 +263,7 @@ class _AccessTokenPanelState extends State<_AccessTokenPanel> {
       if (!mounted || yes != true) return;
       _recoveryNote = '未确认的签发请求：$_issueRequestId。请核对列表后再签发。';
     }
-    if (!_unknown && (_name.text.isNotEmpty || _days != 30 || _scopes.isNotEmpty || _source != 0 || _inbox)) {
+    if (!_unknown && (_name.text.isNotEmpty || _days != 30 || _scopes.isNotEmpty || _source != 0 || _inbox || !_todayTasks || !_todayReview)) {
       final yes = await FxDialog.confirm(context: context, title: '放弃未保存的令牌？',
         content: '返回列表将丢弃本次输入。', cancelText: '继续编辑', confirmText: '放弃修改',
         destructive: true, draftDiscard: true);
