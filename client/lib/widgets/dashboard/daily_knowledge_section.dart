@@ -786,10 +786,10 @@ class _KnowledgeLibraryState extends State<_KnowledgeLibrary> {
           Flexible(child: SingleChildScrollView(child: item == null ? _historyRows() : _detail(item))),
           const SizedBox(height: SlowlightSpacing.md),
           FxDialogActions(
-            leading: item == null ? null : FxButton(label: '返回历史', variant: FxButtonVariant.ghost,
+            leading: item == null ? null : FxButton(label: '返回历史', icon: LucideIcons.chevronLeft, variant: FxButtonVariant.ghost,
               onPressed: _busy || _pending != null ? null : _history),
             actions: [
-              FxButton(label: '关闭', variant: FxButtonVariant.outline,
+              FxButton(label: '关闭', icon: LucideIcons.x, variant: FxButtonVariant.outline,
                 onPressed: _busy ? null : () => Navigator.of(context).pop()),
               if (item != null) ...[
                 FxButton(label: item.saved ? '取消收藏' : '收藏', variant: FxButtonVariant.ghost,
