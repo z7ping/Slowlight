@@ -22,13 +22,13 @@ void main() {
     );
   });
 
-  test('Android 跟随系统字体且不暴露桌面字体选项', () {
+  test('Android 使用内嵌默认字体且不暴露桌面字体选项', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
     expect(PlatformFont.systemFontFamily, isNull);
-    expect(ThemeSettings.fontFamilyOptions, {'': '跟随系统'});
-    expect(ThemeSettings().resolvedFontFamily, isEmpty);
+    expect(ThemeSettings.fontFamilyOptions, {'': '默认（Inter + 思源黑体）'});
+    expect(ThemeSettings().resolvedFontFamily, PlatformFont.defaultFontFamily);
   });
 
   test('语义排版 Token 保持 Android 可读层级与约定行高', () {

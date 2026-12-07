@@ -3,6 +3,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'layout_tokens.dart';
 import 'typography_tokens.dart';
+import '../utils/platform_font.dart';
 
 /// Slowlight 统一主题 — Zinc 中性表面 + 可切换品牌强调色。
 /// 高保真原型中 palette 只改变 primary / accent，不改变页面基础表面。
@@ -273,6 +274,8 @@ class AppTheme {
     required Color secondary,
     String? fontFamily,
   }) {
+    final family = fontFamily ?? PlatformFont.defaultFontFamily;
+    final fallback = PlatformFont.fallbackFor(family);
     final base = ThemeData(brightness: brightness).textTheme;
     final pageTitleSize = SlowlightTypography.resolvedPageTitleSize;
     final sectionTitleSize = SlowlightTypography.resolvedSectionTitleSize;
@@ -359,7 +362,7 @@ class AppTheme {
         secondary,
         weight: FontWeight.w500,
       ),
-    );
+    ).apply(fontFamily: family, fontFamilyFallback: fallback);
   }
 
   static MaterialTapTargetSize get _materialTapTargetSize =>
@@ -434,6 +437,7 @@ class AppTheme {
   ];
 
   static ThemeData lightTheme({String? fontFamily}) {
+    fontFamily ??= PlatformFont.defaultFontFamily;
     final p = _active;
     final colorScheme = ColorScheme.fromSeed(
       seedColor: p.primary,
@@ -455,6 +459,7 @@ class AppTheme {
       colorScheme: colorScheme,
       useMaterial3: true,
       fontFamily: fontFamily,
+      fontFamilyFallback: PlatformFont.fallbackFor(fontFamily),
       textTheme: _materialTextTheme(
         brightness: Brightness.light,
         primary: p.textPrimary,
@@ -469,6 +474,8 @@ class AppTheme {
         backgroundColor: p.bgCard,
         foregroundColor: p.textPrimary,
         titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: PlatformFont.fallbackFor(fontFamily),
           fontSize: SlowlightTypography.resolvedSectionTitleSize,
           height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
           fontWeight: FontWeight.w600,
@@ -546,6 +553,7 @@ class AppTheme {
   }
 
   static ThemeData darkTheme({String? fontFamily}) {
+    fontFamily ??= PlatformFont.defaultFontFamily;
     final p = _active;
     const foreground = Color(0xFFFAFAFA);
     const secondary = Color(0xFFA1A1AA);
@@ -569,6 +577,7 @@ class AppTheme {
       colorScheme: colorScheme,
       useMaterial3: true,
       fontFamily: fontFamily,
+      fontFamilyFallback: PlatformFont.fallbackFor(fontFamily),
       textTheme: _materialTextTheme(
         brightness: Brightness.dark,
         primary: foreground,
@@ -584,6 +593,8 @@ class AppTheme {
         backgroundColor: p.darkCard,
         foregroundColor: foreground,
         titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: PlatformFont.fallbackFor(fontFamily),
           fontSize: SlowlightTypography.resolvedSectionTitleSize,
           height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
           fontWeight: FontWeight.w600,
@@ -665,6 +676,8 @@ class AppTheme {
 }
 
 ShadTextTheme _systemTextTheme([String? family]) {
+  family ??= PlatformFont.defaultFontFamily;
+  final fallback = PlatformFont.fallbackFor(family);
   final pageTitleSize = SlowlightTypography.resolvedPageTitleSize;
   final sectionTitleSize = SlowlightTypography.resolvedSectionTitleSize;
   final bodySize = SlowlightTypography.resolvedBodySize;
@@ -672,6 +685,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
   return ShadTextTheme.custom(
     h1Large: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: pageTitleSize,
       fontWeight: FontWeight.w800,
       height: SlowlightTypography.useAndroidComponentTypography ? 1.4 : 1.375,
@@ -679,6 +693,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     h1: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: pageTitleSize,
       fontWeight: FontWeight.w800,
       height: SlowlightTypography.useAndroidComponentTypography ? 1.4 : 1.375,
@@ -686,6 +701,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     h2: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: sectionTitleSize,
       fontWeight: FontWeight.w600,
       height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
@@ -693,6 +709,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     h3: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: sectionTitleSize,
       fontWeight: FontWeight.w600,
       height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
@@ -700,6 +717,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     h4: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: SlowlightTypography.resolvedCardTitleSize,
       fontWeight: FontWeight.w600,
       height: SlowlightTypography.useAndroidComponentTypography ? 1.5 : 1.4,
@@ -707,12 +725,14 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     p: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: bodySize,
       fontWeight: FontWeight.w400,
       height: 1.5,
     ),
     blockquote: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: bodySize,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.italic,
@@ -720,30 +740,35 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     table: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: bodySize,
       fontWeight: FontWeight.w700,
       height: 1.5,
     ),
     list: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: bodySize,
       fontWeight: FontWeight.w400,
       height: 1.5,
     ),
     lead: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: sectionTitleSize,
       fontWeight: FontWeight.w400,
       height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
     ),
     large: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: sectionTitleSize,
       fontWeight: FontWeight.w600,
       height: SlowlightTypography.useAndroidComponentTypography ? 4 / 3 : 1.375,
     ),
     small: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: buttonSize,
       fontWeight: FontWeight.w500,
       height: SlowlightTypography.useAndroidComponentTypography
@@ -752,6 +777,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
     ),
     muted: TextStyle(
       fontFamily: family,
+      fontFamilyFallback: fallback,
       fontSize: SlowlightTypography.resolvedSecondarySize,
       fontWeight: FontWeight.w400,
       height: SlowlightTypography.useAndroidComponentTypography
@@ -759,7 +785,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
               SlowlightTypography.secondarySize
           : 19.5 / SlowlightTypography.desktopSecondarySize,
     ),
-    family: family ?? '',
+    family: family,
   );
 }
 
