@@ -444,8 +444,8 @@ class CloudSyncCoordinator {
         failed += records.failed;
         unknown += records.unknown;
         networkUnreachable |= records.networkUnreachable;
-        await CloudRecordPull.pull(db, accountId, valid: valid);
-        if (await valid()) DataChangeEvents().publish(DataChangeDomain.records);
+        final projectionChanged = await CloudRecordPull.pull(db, accountId, valid: valid);
+        if (projectionChanged && await valid()) DataChangeEvents().publish(DataChangeDomain.records);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
         if (!await RestFactSync().syncNow()) _recordPullFailed = true;
       } catch (error) {

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../models/record_draft.dart';
 import '../repositories/local_record_repository.dart';
 import 'data_mode_manager.dart';
+import 'data_change_events.dart';
 
 const maxRecordImportBytes = 4 * 1024 * 1024;
 const maxRecordImportItems = 100;
@@ -184,6 +185,9 @@ class LocalRecordImportService {
       throw StateError('导入计划未确认或数据模式已变化');
     }
     _executing = true;
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    var changed = false;
     try {
       final source = await _source(plan.sourceId);
       if (source['revision'] != plan.sourceRevision) {
@@ -204,6 +208,7 @@ class LocalRecordImportService {
             expectedSourceRevision: item.expectedSourceRevision,
             initialLinks: item.initialLinks,
           );
+          if (result.status != 'unchanged') changed = true;
           final row = result.record;
           outcomes.add(LocalRecordImportOutcome(i, item.externalId, result.status,
               recordId: row['id'] as int,
@@ -222,6 +227,9 @@ class LocalRecordImportService {
       return List.unmodifiable(outcomes);
     } finally {
       _executing = false;
+      if (changed && mode.isLocal && generation == mode.generation) {
+        DataChangeEvents().publish(DataChangeDomain.records);
+      }
     }
   }
 }
