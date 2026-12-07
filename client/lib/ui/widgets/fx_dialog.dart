@@ -85,7 +85,7 @@ class FxDialog {
   static TextStyle _descriptionStyle(BuildContext context) =>
       SlowlightTypography.secondary(context).copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
-      fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w400,
       );
 
   static Future<T?> show<T>({
