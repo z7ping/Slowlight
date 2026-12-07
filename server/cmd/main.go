@@ -275,7 +275,7 @@ func main() {
 	}
 
 	// Record APIs use the same session/integration auth and sync transactions.
-	recordHandler := handler.NewRecordSourceHandler(db)
+	recordHandler := handler.NewRecordSourceHandler(db, actionIngest)
 	handler.RegisterRecordCRUDRoutes(r, integrationTokens, recordHandler)
 	handler.RegisterRecordSourceRoutes(r, integrationTokens, recordHandler)
 
