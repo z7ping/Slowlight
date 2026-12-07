@@ -8,6 +8,10 @@ on:
     branches: ['verify/flutter-601']
     paths: ['.github/workflows/flutter-601-probe.yml']
 
+concurrency:
+  group: flutter-601-probe
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
