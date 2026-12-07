@@ -62,8 +62,6 @@ flutter:
     - assets/github_mark.png
     - assets/fonts/Inter-OFL.txt
     - assets/fonts/NotoSansSC-OFL.txt
-    - assets/fonts/native/Inter-400.ttf
-    - assets/fonts/native/NotoSansSC-400.ttf
   fonts:
     # Flutter 3.41+ maps TextStyle.fontWeight to the variable wght axis.
     - family: Inter
