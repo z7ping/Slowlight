@@ -256,6 +256,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
         title: '确认删除',
         content: '删除后该事件回调将不再触发',
         confirmText: '删除',
+        confirmIcon: LucideIcons.trash2,
         destructive: true,
       );
       if (ok != true || !mounted) return;
@@ -437,12 +438,12 @@ class _WebhookScreenState extends State<WebhookScreen> {
         },
         itemBuilder: (_) => const [
           FxMenuItem<int>(value: 0, child: Text('发送测试')),
-          FxMenuItem<int>(value: 1,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(LucideIcons.trash2, size: SlowlightIconSize.sm, color: AppTheme.error),
-              const SizedBox(width: SlowlightSpacing.md),
-              const Text('删除回调', style: TextStyle(color: AppTheme.error)),
-            ])),
+          FxMenuItem<int>(
+            value: 1,
+            icon: LucideIcons.trash2,
+            textStyle: TextStyle(color: AppTheme.error),
+            child: Text('删除回调'),
+          ),
         ],
         child: const SizedBox(
           width: 44, height: 44,
@@ -543,6 +544,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
             alignment: Alignment.centerRight,
             child: FxButton(
               label: '关闭',
+              icon: LucideIcons.x,
               variant: FxButtonVariant.ghost,
               size: FxButtonSize.sm,
               onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
