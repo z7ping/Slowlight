@@ -95,7 +95,7 @@ class AccessTokenApi {
     return rows;
   }
 
-  Future<String> create({required String name, required int days,
+  Future<({AccessTokenMetadata metadata, String secret})> create({required String name, required int days,
       required Set<String> scopes, required bool inbox, required String issueRequestId, int? sourceId}) async {
     final response = await _request('POST', '/auth/integration-tokens', body: {
       'name': name, 'expires_in_days': days, 'inbox_write': inbox,
@@ -116,7 +116,7 @@ class AccessTokenApi {
         throw const AccessTokenUnconfirmed();
       }
       await verify();
-      return secret;
+      return (metadata: metadata, secret: secret);
     } catch (_) {
       throw const AccessTokenUnconfirmed();
     }
@@ -140,11 +140,12 @@ class AccessTokenUnconfirmed implements Exception {
 /// Metadata deliberately excludes token and token hash.
 class AccessTokenMetadata {
   const AccessTokenMetadata({required this.id, required this.name,
-    required this.scopes, required this.expiresAt, required this.revokedAt,
+    required this.scopes, required this.createdAt, required this.expiresAt, required this.revokedAt,
     required this.lastUsedAt, required this.sourceId, this.issueRequestId});
   final int id;
   final String name;
   final List<String> scopes;
+  final DateTime createdAt;
   final DateTime? expiresAt, revokedAt, lastUsedAt;
   final int? sourceId;
   final String? issueRequestId;
@@ -168,7 +169,9 @@ class AccessTokenMetadata {
       if (parsed == null) throw const FormatException('令牌时间格式无效');
       return parsed;
     }
-    return AccessTokenMetadata(id: raw['id'] as int, name: raw['name'] as String,
+    final createdAt = date('created_at');
+    if (createdAt == null) throw const FormatException('缺少令牌创建时间');
+    return AccessTokenMetadata(id: raw['id'] as int, name: raw['name'] as String, createdAt: createdAt,
       scopes: List<String>.unmodifiable(raw['scopes'] as List), expiresAt: date('expires_at'),
       revokedAt: date('revoked_at'), lastUsedAt: date('last_used_at'),
       sourceId: raw['record_source_id'] as int?, issueRequestId: raw['issue_request_id'] as String?);
