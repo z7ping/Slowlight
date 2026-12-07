@@ -54,10 +54,12 @@ void main() {
       },
     );
     HabitEditorValue? saved;
+    var reviewed = 0;
     await tester.pumpWidget(buildFxTestHost(
       home: Scaffold(
           body: HabitEditorDialog(
         initialValue: draft,
+        onReceiptReviewed: () => reviewed++,
         onSubmit: (value) async {
           saved = value;
         },
@@ -68,6 +70,7 @@ void main() {
     await tester.ensureVisible(find.text('已核对，允许重新保存'));
     await tester.tap(find.text('已核对，允许重新保存'));
     await tester.pumpAndSettle();
+    expect(reviewed, 1);
     await tester.ensureVisible(find.text('创建习惯'));
     await tester.tap(find.text('创建习惯'));
     await tester.pump();
@@ -125,6 +128,35 @@ void main() {
     expect(saved?.scheduleRule['anchor_time'], '06:35');
     expect(saved?.scheduleRule['reminder_time'], '20:10');
     expect(saved?.scheduleRule['every'], 3);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('P1-8 V3 起算时刻优先于旧字段，普通保存保留旧投影', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final habit = Habit(
+      id: 509, userId: 1, name: '起算时刻',
+      specificTime: '19:30',
+      scheduleRule: const {
+        'kind': 'interval', 'unit': 'day', 'every': 1,
+        'anchor_date': '2026-01-01', 'anchor_time': '06:35',
+        'reminder_mode': 'off', 'reminder_time': '20:10',
+      },
+      createdAt: DateTime(2026, 1, 1),
+    );
+    HabitEditorValue? saved;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(habit: habit, onSubmit: (v) async { saved = v; }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(saved?.scheduleRule['anchor_time'], '06:35');
+    expect(saved?.specificTime, '19:30');
     await disposeFxTestHost(tester);
   });
 
