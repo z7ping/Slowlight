@@ -77,6 +77,13 @@ class _ControlledReflections extends ReflectionRepository {
   }
 
   @override
+  Future<ReflectionEntry?> findTodayQuestionResponse(String questionId) async {
+    final entries=await recent();
+    for(final entry in entries){if(entry.questionId==questionId&&entry.entryType=='reflection')return entry;}
+    return null;
+  }
+
+  @override
   Future<ReflectionEntry> create({
     required String content,
     String entryType = 'reflection',
