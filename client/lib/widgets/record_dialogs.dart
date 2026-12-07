@@ -178,6 +178,7 @@ class _RecordEditorState extends State<_RecordEditor>{
         title:_unknown?'记录结果未确认':'放弃未保存的修改？',
         content:_unknown?'本次操作可能已保存在本机，请返回轨迹核对，不要重复创建。':'关闭后将丢失尚未保存的内容。',
         confirmText:_unknown?'返回核对':'放弃修改',
+        confirmIcon:_unknown?LucideIcons.chevronLeft:null,
         destructive:!_unknown,draftDiscard:!_unknown);
       if(mounted&&confirmed==true)_finish(_unknown||_changed);
     }finally{_closing=false;}
@@ -382,7 +383,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     try{
       final confirmed=await FxDialog.confirm(context:context,title:'删除此记录？',
         content:'只删除 Slowlight 中的「${_row!['title']}」，不删除来源系统的数据。',
-        confirmText:'确认删除',destructive:true);
+        confirmText:'确认删除',confirmIcon:LucideIcons.trash2,destructive:true);
       if(!mounted||confirmed!=true)return;
       final result=await _repo!.setDeleted(widget.kind,widget.id,
         localRevision:_row!['local_revision'] as int,
@@ -487,7 +488,7 @@ class _RecordDetailState extends State<_RecordDetail>{
           FxDialogActions(
             leading:row==null?null:FxButton(label:'删除',icon:LucideIcons.trash2,variant:FxButtonVariant.ghost,onPressed:_writable?_delete:null),
             actions:[
-              FxButton(label:'关闭',variant:FxButtonVariant.outline,onPressed:_busy?null:_finish),
+              FxButton(label:'关闭',icon:LucideIcons.x,variant:FxButtonVariant.outline,onPressed:_busy?null:_finish),
               if(row!=null)FxButton(label:'编辑',icon:LucideIcons.pencil,onPressed:_writable?_edit:null),
             ]),
         ])));
