@@ -234,6 +234,7 @@ class FxDialog {
           isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
         ),
         removeBorderRadiusWhenTiny: false,
+        scrollable: false,
         title: Padding(
           padding: EdgeInsets.only(
             right: isMobilePlatform ? 0 : SlowlightDialogCloseButton.size,
