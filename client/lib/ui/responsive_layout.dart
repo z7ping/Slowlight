@@ -90,3 +90,9 @@ abstract final class QuadrantLayout {
   static double singleCardHeight(double textScale) =>
       textScale >= 1.9 ? 332 : textScale >= 1.3 ? 238 : 210;
 }
+
+
+/// Today uses available content width (after the shell and page insets).
+abstract final class TodayWorkspaceLayout {
+  static int columns(double width) => width >= 1000 ? 3 : width > 660 ? 2 : 1;
+}
