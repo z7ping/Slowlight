@@ -8,6 +8,7 @@ import 'local_task_repository.dart';
 import '../models/subtask.dart';
 import '../services/cloud_api_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/data_source.dart';
 import '../services/local_api_service.dart';
 
@@ -40,20 +41,20 @@ class TaskRepository {
   Future<Task> createChild(Task parent, String title) {
     _requireHierarchy(parent);
     return DataModeManager().isLocal
-        ? LocalTaskRepository().create(listId: parent.listId, title: title,
-            parentTaskId: parent.id)
+        ? DataChangeEvents().afterLocalWrite(() => LocalTaskRepository().create(listId: parent.listId, title: title,
+            parentTaskId: parent.id))
         : CloudApiService().createChild(parent, title);
   }
   Future<void> setParent(Task task, int? target) {
     _requireHierarchy(task);
     return DataModeManager().isLocal
-        ? LocalTaskRepository().setParent(task.id, target, task.parentTaskId)
+        ? DataChangeEvents().afterLocalWrite(() => LocalTaskRepository().setParent(task.id, target, task.parentTaskId))
         : CloudApiService().setParent(task, target);
   }
   Future<void> reorderChildren(Task parent, List<Task> expected, List<int> ordered) {
     _requireHierarchy(parent);
     return DataModeManager().isLocal
-        ? LocalTaskRepository().reorderChildren(parent.id, expected, ordered)
+        ? DataChangeEvents().afterLocalWrite(() => LocalTaskRepository().reorderChildren(parent.id, expected, ordered))
         : CloudApiService().reorderChildren(parent, expected, ordered);
   }
 

@@ -9,6 +9,7 @@ import '../repositories/local_task_repository.dart';
 import '../repositories/local_task_completion.dart';
 import 'api_service.dart';
 import 'data_mode_manager.dart';
+import 'data_change_events.dart';
 
 /// Slowlight 兼容数据门面。
 ///
@@ -144,7 +145,7 @@ class DataService {
 
   Future<Task> uncompleteTask(int localId, int? serverId) {
     if (DataModeManager().isLocal) {
-      return _localTaskRepository.uncomplete(localId);
+      return DataChangeEvents().afterLocalWrite(() => _localTaskRepository.uncomplete(localId));
     }
     // Cloud /complete 目前是 toggle；调用方只对“已完成任务”进入该路径。
     return taskRepository.completeTask(_effectiveId(localId, serverId));
