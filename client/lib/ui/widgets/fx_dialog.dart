@@ -115,35 +115,36 @@ class FxDialog {
                 : SlowlightDialogCloseButton.size)
             : 0.0;
         return ShadDialog(
-        closeIcon: showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
-        closeIconPosition: ShadPosition(
-          top: SlowlightSpacing.md,
-          right: SlowlightSpacing.xxxl,
-        ),
-        radius: BorderRadius.circular(
-          isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
-        ),
-        removeBorderRadiusWhenTiny: false,
-        padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
-        title: title != null
-            ? Padding(
-                padding: EdgeInsets.only(right: closeReserve),
-                child: Text(title, style: _titleStyle(ctx)),
-              )
-            : null,
-        description: description != null && description.trim().isNotEmpty
-            ? Text(description, style: _descriptionStyle(ctx))
-            : null,
-        titleTextAlign: TextAlign.start,
-        descriptionTextAlign: TextAlign.start,
-        constraints: BoxConstraints(
-          minWidth: effectiveWidth,
-          maxWidth: effectiveWidth,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: child,
-        ),
+          closeIcon:
+              showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
+          closeIconPosition: ShadPosition(
+            top: SlowlightSpacing.md,
+            right: SlowlightSpacing.xxxl,
+          ),
+          radius: BorderRadius.circular(
+            isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
+          ),
+          removeBorderRadiusWhenTiny: false,
+          padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+          title: title != null
+              ? Padding(
+                  padding: EdgeInsets.only(right: closeReserve),
+                  child: Text(title, style: _titleStyle(ctx)),
+                )
+              : null,
+          description: description != null && description.trim().isNotEmpty
+              ? Text(description, style: _descriptionStyle(ctx))
+              : null,
+          titleTextAlign: TextAlign.start,
+          descriptionTextAlign: TextAlign.start,
+          constraints: BoxConstraints(
+            minWidth: effectiveWidth,
+            maxWidth: effectiveWidth,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: child,
+          ),
         );
       },
     );
@@ -215,7 +216,9 @@ class FxDialog {
       builder: (ctx) => ShadDialog(
         // Android keeps the paired action contract; Windows always retains
         // the UI-14 titlebar X, which closes this confirmation route only.
-        closeIcon: isMobilePlatform ? const SizedBox.shrink() : _closeIcon(ctx),
+        closeIcon: isMobilePlatform
+            ? const SizedBox.shrink()
+            : _closeIcon(ctx),
         closeIconPosition: ShadPosition(
           top: SlowlightSpacing.md,
           right: SlowlightSpacing.xxxl,
