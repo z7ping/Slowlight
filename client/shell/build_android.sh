@@ -34,7 +34,7 @@ echo " Version: $VERSION"
 echo "═══════════════════════════════════════"
 
 cd "$PROJECT_ROOT"
-python3 ../scripts/fonts/prepare.py
+python3 ../scripts/fonts/verify.py
 
 flutter build apk --release \
   --dart-define=SERVER_URL="$SERVER_URL"
