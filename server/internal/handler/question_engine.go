@@ -8,6 +8,7 @@ import (
 	"slowlight/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Question 提问引擎生成的问题
@@ -27,10 +28,50 @@ func NewQuestionEngine(db *gorm.DB) *QuestionEngine {
 	return &QuestionEngine{DB: db, Now: time.Now()}
 }
 
-// Generate 生成今日提问，最多 2 个
+// Generate returns the same daily prompts across Today and Review reads.
 func (qe *QuestionEngine) Generate(userID uint, loc *time.Location) []Question {
-	questions := make([]Question, 0)
-	recentIDs := qe.getRecentQuestionIDs(userID)
+ questions := make([]Question, 0)
+ err:=qe.DB.Transaction(func(tx *gorm.DB)error{
+  // Serialize the first daily snapshot across concurrent reads/devices.
+  var account model.User
+  if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").First(&account,userID).Error;err!=nil{return err}
+  engine:=&QuestionEngine{DB:tx,Now:qe.Now}
+  var err error
+  questions,err=engine.generateDaily(userID,loc)
+  return err
+ })
+ if err!=nil{return []Question{}}
+ return questions
+}
+
+type questionHistoryItem struct {
+ ID string `json:"id"`
+ AskedAt string `json:"asked_at"`
+ Content string `json:"content,omitempty"`
+ Type string `json:"type,omitempty"`
+}
+
+func(qe *QuestionEngine) generateDaily(userID uint,loc *time.Location)([]Question,error){
+ var config model.UserConfig
+ result:=qe.DB.Where("user_id = ? AND key = 'question_history'",userID).Limit(1).Find(&config)
+ if result.Error!=nil{return nil,result.Error}
+ var history []questionHistoryItem
+ if config.Value!=""{if err:=json.Unmarshal([]byte(config.Value),&history);err!=nil{return nil,err}}
+ day:=qe.Now.In(loc).Format("2006-01-02")
+ cutoff:=qe.Now.AddDate(0,0,-7)
+ recent:=map[string]bool{}
+ seen:=map[string]bool{}
+ questions:=make([]Question,0,2)
+ for _,h:=range history{
+  at,err:=time.Parse(time.RFC3339,h.AskedAt)
+  if err!=nil||h.ID==""{continue}
+  if at.In(loc).Format("2006-01-02")==day{
+   if h.Content!=""&&h.Type!=""&&!seen[h.ID]&&len(questions)<2{
+    questions=append(questions,Question{ID:h.ID,Content:h.Content,Type:h.Type});seen[h.ID]=true
+   }
+   // Old ID-only entries are not proof of a saved daily prompt.
+  }else if at.After(cutoff)&&!at.After(qe.Now){recent[h.ID]=true}
+ }
 	rules := []func(uint, *time.Location) *Question{
 		qe.ruleHabitStreak,
 		qe.ruleFrequencyChange,
@@ -42,16 +83,30 @@ func (qe *QuestionEngine) Generate(userID uint, loc *time.Location) []Question {
 		qe.ruleQuietDay,
 	}
 
-	for _, rule := range rules {
-		if len(questions) >= 2 {
-			break
-		}
-		if q := rule(userID, loc); q != nil && !containsString(recentIDs, q.ID) {
-			questions = append(questions, *q)
-		}
-	}
-	qe.saveQuestionHistory(userID, questions)
-	return questions
+ additions:=[]Question{}
+ for _,rule:=range rules{
+  if len(questions)>=2{break}
+  if q:=rule(userID,loc);q!=nil&&!recent[q.ID]&&!seen[q.ID]{
+   questions=append(questions,*q);additions=append(additions,*q);seen[q.ID]=true
+  }
+ }
+ if len(additions)==0{return questions,nil}
+ clean:=make([]questionHistoryItem,0,len(history)+len(additions))
+ for _,h:=range history{
+  at,err:=time.Parse(time.RFC3339,h.AskedAt)
+  if err==nil&&at.After(qe.Now.AddDate(0,0,-30)){
+   // Upgrade a today's old ID-only entry by replacing it with the real prompt.
+   if at.In(loc).Format("2006-01-02")==day&&h.Content==""&&seen[h.ID]{continue}
+   clean=append(clean,h)
+  }
+ }
+ for _,q:=range additions{clean=append(clean,questionHistoryItem{ID:q.ID,AskedAt:qe.Now.Format(time.RFC3339),Content:q.Content,Type:q.Type})}
+ raw,err:=json.Marshal(clean);if err!=nil{return nil,err}
+ if config.ID==0{
+  config=model.UserConfig{UserID:userID,Key:"question_history",Value:string(raw)}
+  err=qe.DB.Create(&config).Error
+ }else{err=qe.DB.Model(&config).Update("value",string(raw)).Error}
+ return questions,err
 }
 
 func (qe *QuestionEngine) ruleHabitStreak(userID uint, loc *time.Location) *Question {
@@ -267,67 +322,6 @@ func (qe *QuestionEngine) countHabitLogs(userID uint, start, end time.Time) int 
 		Where("habit_id IN (SELECT id FROM habits WHERE user_id = ?) AND created_at >= ? AND created_at < ?", userID, start, end).
 		Count(&count)
 	return int(count)
-}
-
-func (qe *QuestionEngine) getRecentQuestionIDs(userID uint) []string {
-	var config model.UserConfig
-	result := qe.DB.Where("user_id = ? AND key = 'question_history'", userID).First(&config)
-	if result.Error != nil {
-		return nil
-	}
-	var history []struct {
-		ID      string `json:"id"`
-		AskedAt string `json:"asked_at"`
-	}
-	json.Unmarshal([]byte(config.Value), &history)
-	sevenDaysAgo := qe.Now.AddDate(0, 0, -7)
-	ids := make([]string, 0)
-	for _, h := range history {
-		t, err := time.Parse(time.RFC3339, h.AskedAt)
-		if err == nil && t.After(sevenDaysAgo) {
-			ids = append(ids, h.ID)
-		}
-	}
-	return ids
-}
-
-func (qe *QuestionEngine) saveQuestionHistory(userID uint, questions []Question) {
-	if len(questions) == 0 {
-		return
-	}
-	var config model.UserConfig
-	qe.DB.Where("user_id = ? AND key = 'question_history'", userID).First(&config)
-	var history []struct {
-		ID      string `json:"id"`
-		AskedAt string `json:"asked_at"`
-	}
-	if config.Value != "" {
-		json.Unmarshal([]byte(config.Value), &history)
-	}
-	thirtyDaysAgo := qe.Now.AddDate(0, 0, -30)
-	cleaned := make([]struct {
-		ID      string `json:"id"`
-		AskedAt string `json:"asked_at"`
-	}, 0)
-	for _, h := range history {
-		t, err := time.Parse(time.RFC3339, h.AskedAt)
-		if err == nil && t.After(thirtyDaysAgo) {
-			cleaned = append(cleaned, h)
-		}
-	}
-	for _, q := range questions {
-		cleaned = append(cleaned, struct {
-			ID      string `json:"id"`
-			AskedAt string `json:"asked_at"`
-		}{ID: q.ID, AskedAt: qe.Now.Format(time.RFC3339)})
-	}
-	data, _ := json.Marshal(cleaned)
-	if config.ID == 0 {
-		config = model.UserConfig{UserID: userID, Key: "question_history", Value: string(data)}
-		qe.DB.Create(&config)
-	} else {
-		qe.DB.Model(&config).Update("value", string(data))
-	}
 }
 
 func containsString(slice []string, s string) bool {
