@@ -286,10 +286,20 @@ class CloudSyncCoordinator {
       if (hierarchyVerified > 0) {
         DataChangeEvents().publish(DataChangeDomain.workspace);
       }
+      final orphanedReflections = Sqflite.firstIntValue(await db.rawQuery(
+        "SELECT COUNT(*) FROM sync_intents i LEFT JOIN reflections r "
+        "ON r.id = i.entity_local_id "
+        "WHERE i.entity_type = 'reflections' AND i.intent = 'create' "
+        "AND (r.id IS NULL OR r.server_id > 0)",
+      )) ?? 0;
+      if (!await _isRunValid(accountId: accountId, generation: generation,
+          modeGeneration: modeGeneration)) {
+        throw StateError('云端账号已变化，原核对结果已作废');
+      }
       return SyncReconciliationReport(
         verified: verified + hierarchyVerified,
         conflicts: 0,
-        unknown: unknown + hierarchyRun.unknown,
+        unknown: unknown + hierarchyRun.unknown + orphanedReflections,
       );
     } finally {
       isSyncing.value = false;

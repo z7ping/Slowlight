@@ -110,7 +110,18 @@ class TaskApi {
     if (response.statusCode == 200) {
       return Task.fromJson(json.decode(response.body));
     }
-    if (response.statusCode == 404) throw const TaskMissingException();
+    if (response.statusCode == 404) {
+      // Only the authenticated task handler's structured absence is evidence
+      // of deletion; a proxy/unsupported route's 404 is inconclusive.
+      try {
+        final body = jsonDecode(response.body);
+        if (body is Map && body['error'] == '任务不存在') {
+          throw const TaskMissingException();
+        }
+      } on FormatException {
+        // Unstructured error is not authoritative.
+      }
+    }
     throw Exception('获取任务失败');
   }
 
