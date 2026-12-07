@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
 import 'package:slowlight/models/habit.dart';
+import 'package:slowlight/models/habit_checkin_error.dart';
 import 'package:slowlight/widgets/habit_editor_dialog.dart';
 import 'package:slowlight/ui/fx.dart';
 
@@ -20,6 +21,43 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await DataModeManager().setLocal();
   });
+  testWidgets('P1-8 历史保护明确拒绝后保留草稿并允许重新保存', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var attempts = 0;
+    var unknown = 0;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(
+        habit: Habit(id: 510, userId: 1, name: '保留历史',
+          scheduleRule: const {'kind':'interval','unit':'day','every':1,
+            'anchor_date':'2026-01-01','anchor_time':'08:00'},
+          createdAt: DateTime(2026, 1, 1)),
+        onSubmit: (_) async {
+          attempts++;
+          throw const HabitCheckinRejected('已有记录，不能修改记录类型或单位');
+        },
+        onUnconfirmed: (_) => unknown++,
+      ),
+    )));
+    await tester.pumpAndSettle();
+    final save = find.text('保存');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('已有记录，不能修改记录类型或单位'), findsOneWidget);
+    expect(find.text('已核对，允许重新保存'), findsNothing);
+    expect(unknown, 0);
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(unknown, 0);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X05 未确认草稿重新打开时完整回填 V3 频率规则', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
