@@ -219,6 +219,9 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 		c.Set("userID", uint(rawUserID))
+		if expiry, err := claims.GetExpirationTime(); err == nil && expiry != nil {
+			c.Set("authExpiresAt", expiry.Time)
+		}
 		method, _ := claims["auth_method"].(string)
 		c.Set("authMethod", strings.TrimSpace(method))
 		// 旧令牌兼容 iat；新令牌必须以原始授权时间校验敏感操作。
