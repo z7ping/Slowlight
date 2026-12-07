@@ -24,7 +24,7 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
             sdk: '3.29.3'
           - variant: candidate
             ref: 'c026786315385cfcac29d3e550431d4e60b11bf8'
@@ -133,7 +133,7 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
             sdk: '3.29.3'
           - variant: candidate
             ref: 'c026786315385cfcac29d3e550431d4e60b11bf8'
@@ -203,7 +203,7 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
             sdk: '3.29.3'
           - variant: candidate
             ref: 'c026786315385cfcac29d3e550431d4e60b11bf8'
@@ -254,7 +254,7 @@ jobs:
       matrix:
         include:
           - variant: baseline
-            ref: '0925b4cfbd94ced643b2834bdcdcb3e876de5f58'
+            ref: '2d21c4d1a2085c3e2d83e3515800913df554a249'
             sdk: '3.29.3'
           - variant: candidate
             ref: 'c026786315385cfcac29d3e550431d4e60b11bf8'
