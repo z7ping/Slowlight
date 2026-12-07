@@ -65,7 +65,9 @@ class _FxIconButtonState extends State<FxIconButton> {
   Widget build(BuildContext context) {
     final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
     final visualSize = widget.size == FxIconButtonSize.dialogClose
-        ? (mobile ? SlowlightControlSize.minTouchTarget : SlowlightDialogCloseButton.size)
+        ? (mobile
+            ? SlowlightControlSize.minTouchTarget
+            : SlowlightDialogCloseButton.size)
         : SlowlightPlatformDensity.iconButtonVisualSize;
     const borderWidth = 1.0;
     // ShadIconButton 的 width/height 是按钮自身的最小尺寸。
