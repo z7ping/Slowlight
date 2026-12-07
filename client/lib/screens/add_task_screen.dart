@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/todo_list.dart';
 import '../models/observation_tag.dart';
@@ -454,6 +455,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         child: FxDialogActions(
           leading: widget.isEdit ? FxButton(
             label: '删除',
+            icon: LucideIcons.trash2,
             variant: FxButtonVariant.ghost,
             onPressed: _isSaving ? null : () => _finish('delete'),
           ) : null,
