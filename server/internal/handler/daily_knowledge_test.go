@@ -13,6 +13,11 @@ func TestDailyKnowledgeAccountAndState(t *testing.T){
  session,err:=generateToken(owner.ID);require.NoError(t,err)
  foreign,err:=generateToken(other.ID);require.NoError(t,err)
  h,tokens:=NewDailyKnowledgeHandler(db),NewIntegrationTokenHandler(db)
+ h.Events=NewChangeHub()
+ events,cancel,ok:=h.Events.subscribe(owner.ID);require.True(t,ok);defer cancel()
+ foreignEvents,cancelForeign,ok:=h.Events.subscribe(other.ID);require.True(t,ok);defer cancelForeign()
+ expectEvent:=func(){t.Helper();select{case event:=<-events:require.Equal(t,knowledgeChanged,event);default:t.Fatal("missing committed event")};select{case <-foreignEvents:t.Fatal("foreign event");default:}}
+ expectQuiet:=func(){t.Helper();select{case <-events:t.Fatal("unexpected event");default:}}
  r:=newTestGin()
  r.POST("/tokens",AuthMiddleware(),tokens.Create)
  r.POST("/api/daily-knowledge",tokens.Authorize("mcp:knowledge:write"),h.Account,h.Create)
@@ -25,7 +30,9 @@ func TestDailyKnowledgeAccountAndState(t *testing.T){
  var receipt struct{ID uint `json:"id"`}
  require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,body,201).Body.Bytes(),&receipt))
  require.Positive(t,receipt.ID)
+ expectEvent()
  integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,body,200)
+ expectQuiet()
  path:=fmt.Sprintf("/api/daily-knowledge/%d",receipt.ID)
  integrationRequest(t,r,"GET",path+"?day=2026-10-23",foreign,"",404)
  integrationRequest(t,r,"GET",path+"?day=2026-10-23",token.Token,"",401)
@@ -33,9 +40,9 @@ func TestDailyKnowledgeAccountAndState(t *testing.T){
  require.NoError(t,json.Unmarshal(integrationRequest(t,r,"GET","/api/daily-knowledge?day=2026-10-23",session,"",200).Body.Bytes(),&queue))
  require.Len(t,queue,1)
  state:=`{"day":"2026-10-23","expected_revision":1,"saved":true,"read":false,"decision":"save"}`
- integrationRequest(t,r,"PUT",path+"/state",foreign,state,404)
- integrationRequest(t,r,"PUT",path+"/state",session,state,200)
- integrationRequest(t,r,"PUT",path+"/state",session,state,409)
+ integrationRequest(t,r,"PUT",path+"/state",foreign,state,404);expectQuiet()
+ integrationRequest(t,r,"PUT",path+"/state",session,state,200);expectEvent()
+ integrationRequest(t,r,"PUT",path+"/state",session,state,409);expectQuiet()
  require.NoError(t,json.Unmarshal(integrationRequest(t,r,"GET","/api/daily-knowledge?day=2026-10-23",session,"",200).Body.Bytes(),&queue));require.Empty(t,queue)
  undo:=`{"day":"2026-10-23","expected_revision":2,"saved":false,"read":false,"decision":""}`
  integrationRequest(t,r,"PUT",path+"/state",session,undo,200)

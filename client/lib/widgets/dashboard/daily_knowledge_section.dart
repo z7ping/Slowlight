@@ -114,7 +114,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
     try {
       final repo = _repo ?? await (widget.openRepository ?? DailyKnowledgeRepository.open)();
       final queue = await repo.list(day);
-      final history = queue.length < 2 || preferred != null || current != null
+      final history = queue.length < 2
           ? await repo.list(day, view: 'history') : const <DailyKnowledgeItem>[];
       var candidates = queue;
       if (queue.isEmpty) {
@@ -123,7 +123,8 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
       }
       final selected = preferred ?? current;
       if (selected != null) {
-        final match = await repo.get(selected.id, day);
+        final match = [...queue, ...history, ...candidates]
+            .where((x) => x.id == selected.id).firstOrNull ?? await repo.get(selected.id, day);
         candidates = [match, ...candidates.where((x) => x.id != match.id)];
       } else if (afterId != null && candidates.length > 1 && candidates.first.id == afterId) {
         candidates = [...candidates.skip(1), candidates.first];
@@ -218,7 +219,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   Future<void> _accept(DailyKnowledgeChange change, DailyKnowledgeItem updated,
       {required bool undo, required int version}) async {
     final motion = _duration(200);
-    if (!undo && _hasAlternative && _current?.id == updated.id) {
+    if (!undo && (_items?.length ?? 0) > 1 && _current?.id == updated.id) {
       setState(() {
         _motion = motion;
         _offset = (change.decision == 'save' ? 1 : -1) * _width * 1.4;
@@ -308,7 +309,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
   // stable geometry. A text-scale change may resize it; changing items may not.
   double _desktopHeight(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    if (_items != null && _items!.isEmpty && !_hasHistory && !_loading && _error == null) {
+    if (_items != null && _items!.isEmpty && !_hasHistory && _error == null) {
       return scale >= 1.9 ? 300 : scale >= 1.3 ? 210 : 160;
     }
     return scale >= 1.9 ? 520 : scale >= 1.3 ? 380 : 280;
@@ -482,7 +483,10 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
                 if (e.pointer == _pointer && _start != null) _travel = e.position - _start!;
               },
               onPointerUp: (e) {
-                if (e.pointer == _pointer) { _pointer = null; _start = null; }
+                if (e.pointer == _pointer) {
+                  _pointer = null; _start = null;
+                  scheduleMicrotask(_drainRefresh);
+                }
               },
               onPointerCancel: (e) {
                 if (e.pointer == _pointer) { _pointer = null; _start = null; _bounce(); }
