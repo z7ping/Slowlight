@@ -14,6 +14,8 @@ type ActionExternalKey struct {
 	TargetID uint `json:"target_id" gorm:"not null;uniqueIndex:idx_action_external_target,priority:3;check:chk_action_external_target,target_id > 0"`
 	RequestHash string `json:"-" gorm:"size:64;not null"`
 	SourceRevision int `json:"source_revision" gorm:"not null;check:chk_action_external_revision,source_revision > 0"`
+	// Exact last confirmed target row version, never a caller-provided timestamp.
+	TargetUpdatedAt *time.Time `json:"target_updated_at,omitempty"`
 	CreatedAt time.Time `json:"created_at" gorm:"not null"`
 	UpdatedAt time.Time `json:"updated_at" gorm:"not null"`
 }

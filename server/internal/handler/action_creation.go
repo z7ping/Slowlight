@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"slowlight/internal/model"
 )
@@ -81,4 +82,51 @@ func persistHabitCreation(tx *gorm.DB, habit *model.Habit) error {
 		return err
 	}
 	return recordHabitGoalRevision(tx, *habit)
+}
+
+// Shared update transaction: preserve record contract, earliest history and goal revisions.
+func persistHabitUpdate(tx *gorm.DB,userID,habitID uint,updates map[string]interface{}) error {
+            var current model.Habit
+            locked := tx.Where("id = ? AND user_id = ?", habitID, userID)
+            if tx.Dialector.Name() != "sqlite" {
+                locked = locked.Clauses(clause.Locking{Strength:"UPDATE"})
+            }
+            if err := locked.First(&current).Error; err != nil { return err }
+            // A record's count/duration interpretation must never change
+            // after the first fact was stored under that record contract.
+            newRecordType := current.RecordType
+            newRecordUnit := current.RecordUnit
+            if v,ok := updates["record_type"].(string);ok {newRecordType=v}
+            if v,ok := updates["record_unit"].(string);ok {newRecordUnit=v}
+            if newRecordType != current.RecordType || newRecordUnit != current.RecordUnit {
+                var n int64
+                if err:=tx.Model(&model.HabitLog{}).
+                    Where("habit_id = ?",current.ID).Count(&n).Error;err!=nil{return err}
+                if n>0 {return errHabitRecordContractUsed}
+            }
+            if encoded,ok := updates["schedule_rule"].(string);ok &&
+                encoded!=current.ScheduleRule && encoded!="{}" {
+                var first model.HabitLog
+                err:=tx.Where("habit_id = ?",current.ID).Order("date ASC").First(&first).Error
+                if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){return err}
+                if err==nil {
+                    rule,parseErr:=habitRuleFromJSON(encoded)
+                    if parseErr!=nil{return parseErr}
+                    if rule!=nil && rule.AnchorDate>first.Date {
+                        return errHabitAnchorAfterHistory
+                    }
+                }
+            }
+            if err := tx.Model(&current).Updates(updates).Error; err != nil {
+                return err
+            }
+            var next model.Habit
+            if err := tx.Where("id = ? AND user_id = ?", habitID, userID).
+                First(&next).Error; err != nil { return err }
+            if !habitGoalChanged(current,next) { return nil }
+            if err:=recordHabitGoalRevision(tx,next);err!=nil{return err}
+            var user model.User
+            if err:=tx.Select("timezone").First(&user,userID).Error;err!=nil{return err}
+            streak:=habitStreak(tx,next,model.UserLocation(user.Timezone))
+            return tx.Model(&next).Update("streak_count",streak).Error
 }
