@@ -227,3 +227,23 @@ func updateExternalActionTarget(tx *gorm.DB,userID uint,key model.ActionExternal
  if errors.Is(err,errHabitRecordContractUsed)||errors.Is(err,errHabitAnchorAfterHistory){return errRecordConflict}
  return err
 }
+
+// A read-only, source-scoped reconciliation primitive for a lost write receipt.
+// Do not expose this until the source-bound action permissions are registered.
+func readExternalActionGuarded(db *gorm.DB,userID,sourceID uint,externalID string,guard recordSourceGuard)(actionCreateResult,error){
+ var result actionCreateResult
+ if sourceID==0||!validExternalRecordID(externalID){return result,errRecordInput}
+ err:=recordTransaction(db,userID,func(tx *gorm.DB,_ *time.Location)error{
+  if guard!=nil{if err:=guard(tx);err!=nil{return err}}
+  if _,err:=readExternalRecordSource(tx,userID,sourceID);err!=nil{return err}
+  var key model.ActionExternalKey
+  if err:=tx.Where("user_id = ? AND source_id = ? AND external_id = ?",userID,sourceID,externalID).Take(&key).Error;err!=nil{return err}
+  if (key.Kind!="task"&&key.Kind!="habit")||key.TargetID==0||key.SourceRevision<1{return errRecordConflict}
+  if _,err:=readExternalRecordKey(tx,userID,sourceID,externalID);err==nil{return errRecordConflict}else if !errors.Is(err,gorm.ErrRecordNotFound){return err}
+  if _,err:=actionTargetVersion(tx,userID,key);err!=nil{return err}
+  result=actionCreateResult{Status:"confirmed",Key:key}
+  return nil
+ })
+ if err!=nil{return actionCreateResult{},err}
+ return result,nil
+}
