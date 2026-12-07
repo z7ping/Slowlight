@@ -376,13 +376,19 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       ]),
     ]);
 
+  Widget _tokenIdentity(AccessTokenMetadata row, TextStyle style) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Text(row.name, style: style.copyWith(fontWeight: FontWeight.w600))),
+      const SizedBox(width: SlowlightSpacing.md),
+      _status(row),
+    ]);
+
   Widget _compactList(List<AccessTokenMetadata> rows) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final row in rows) ...[
         Padding(padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            FxSectionHeader(title: row.name, titleStyle: SlowlightTypography.body(context)
-              .copyWith(fontWeight: FontWeight.w600), trailingWidget: _status(row)),
+            _tokenIdentity(row, SlowlightTypography.body(context)),
             const SizedBox(height: SlowlightSpacing.xs),
             _caption('创建时间：${_date(row.createdAt, '—')}'),
             _caption('到期时间：${_date(row.expiresAt, '永久')}'),
@@ -442,7 +448,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
         _message(_error!),
         FxButton(label: '重新读取', variant: FxButtonVariant.outline, onPressed: _busy ? null : _load),
       ],
-      FxSectionHeader(title: row.name, titleStyle: SlowlightTypography.cardTitle(context), trailingWidget: _status(row)),
+      _tokenIdentity(row, SlowlightTypography.cardTitle(context)),
       const SizedBox(height: SlowlightSpacing.md),
       LayoutBuilder(builder: (context, constraints) {
         final width = !_mobile && constraints.maxWidth >= 420
@@ -458,7 +464,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
           ]) SizedBox(width: width, child: _detailField(entry.$1, entry.$2)),
         ]);
       }),
-      if (_sourceError != null) ...[
+      if (row.sourceId != null && _sourceError != null) ...[
         _caption(_sourceError!),
         FxButton(label: '重新读取来源', size: FxButtonSize.sm,
           variant: FxButtonVariant.outline, onPressed: _busy ? null : _loadSources),
@@ -577,7 +583,9 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
   Widget _form() {
     final enabled = !_busy && !_unknown;
     final name = FxInput(key: const ValueKey('access_token.name'), label: '名称',
-      controller: _name, maxLength: 100, enabled: enabled);
+      controller: _name, maxLength: 100, enabled: enabled,
+      errorText: _error == '名称须为 1–100 个字符。' ? _error : null,
+      onChanged: (_) { if (_error == '名称须为 1–100 个字符。') setState(() => _error = null); });
     final expiry = FxFormField(label: '有效期', child: FxSelect<int>(value: _days, enabled: enabled,
       options: const [FxSelectOption(value:30,label:'30 天'), FxSelectOption(value:90,label:'90 天'),
         FxSelectOption(value:365,label:'365 天'), FxSelectOption(value:0,label:'永久')],
@@ -623,18 +631,14 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
           onPressed: enabled ? () => _bulkPermission(readsOnly: false) : null),
       ]),
       const SizedBox(height: SlowlightSpacing.xs),
+      if (_unknown) SelectableText('签发请求：$_issueRequestId', style: SlowlightTypography.caption(context)),
       _permissionMatrix(enabled),
-      if (_error != null) _message(_error!),
-      if (_unknown) ...[
-        SelectableText('签发请求：$_issueRequestId', style: SlowlightTypography.caption(context)),
-        FxButton(label: '核对签发', variant: FxButtonVariant.outline, onPressed: _busy ? null : _reconcileIssue),
-      ],
     ]);
   }
 
   Widget _receipt() => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     if (_issued != null) ...[
-      FxSectionHeader(title: _issued!.name, titleStyle: SlowlightTypography.cardTitle(context), trailingWidget: _status(_issued!)),
+      _tokenIdentity(_issued!, SlowlightTypography.cardTitle(context)),
       _caption('创建时间：${_date(_issued!.createdAt, '—')}'),
       _caption('到期时间：${_date(_issued!.expiresAt, '永久')}'),
       const SizedBox(height: SlowlightSpacing.xl),
@@ -656,8 +660,10 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     else if (_editing) ...[
       FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
         onPressed: _busy ? null : _cancelEdit),
-      FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建令牌',
-        onPressed: _busy || (_unknown && !_retrySame) ? null : _create),
+      if (_unknown && !_retrySame)
+        FxButton(label: _busy ? '处理中…' : '核对签发', onPressed: _busy ? null : _reconcileIssue)
+      else FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建令牌',
+        onPressed: _busy ? null : _create),
     ] else if (_detail != null) ...[
       FxButton(label: '返回', variant: FxButtonVariant.outline,
         onPressed: _busy ? null : () => setState(() => _detailId = null)),
@@ -690,6 +696,9 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
           const SizedBox(height: SlowlightSpacing.md),
           const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
           const SizedBox(height: SlowlightSpacing.md),
+          if (_editing && _error != null) ...[
+            _message(_error!), const SizedBox(height: SlowlightSpacing.xs),
+          ],
           FxDialogActions(actions: _footer()),
         ])));
   }
