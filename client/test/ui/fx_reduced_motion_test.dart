@@ -23,6 +23,20 @@ Finder _spinnerRotation() => find.descendant(
 );
 
 void main() {
+  testWidgets('减少动画时不确定线性进度静止且没有虚构百分比', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_host(
+      const FxProgress(semanticsLabel: '同步中'),
+      reduceMotion: true,
+    ));
+    expect(find.bySemanticsLabel('同步中'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('无边框输入聚焦反馈遵循减少动画', (tester) async {
     await tester.pumpWidget(_host(
       const FxInput(plain: true, placeholder: '任务标题'),

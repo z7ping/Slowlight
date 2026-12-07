@@ -4,6 +4,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../color_tokens.dart';
 import '../layout_tokens.dart';
+import 'fx_dialog.dart';
 
 /// Slowlight 统一 Sheet 入口。
 ///
@@ -53,19 +54,7 @@ abstract final class FxSheet {
       radius = shape.borderRadius as BorderRadius;
     }
 
-    return showShadSheet<T>(
-      context: context,
-      side: side,
-      backgroundColor: backgroundColor,
-      barrierColor: barrierColor ?? SlowlightSemanticColor.sheetBarrier,
-      barrierLabel: barrierLabel ??
-          MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      shape: shape,
-      isDismissible: effectiveDismissible,
-      useRootNavigator: useRootNavigator,
-      routeSettings: routeSettings,
-      anchorPoint: anchorPoint,
-      builder: (sheetContext) {
+    Widget buildContent(BuildContext sheetContext) {
         final platform = Theme.of(sheetContext).platform;
         final mobileBottom = side == ShadSheetSide.bottom &&
             (platform == TargetPlatform.android ||
@@ -126,6 +115,8 @@ abstract final class FxSheet {
               ? false
               : effectiveDraggable,
           isScrollControlled: isScrollControlled,
+          enterDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 250),
+          exitDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
           scrollable: scrollable,
           child: content,
         );
@@ -261,7 +252,36 @@ abstract final class FxSheet {
           padding: insetPadding,
           child: keyboardAwareSheet,
         );
-      },
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return FxDialog.raw<T>(
+        context: context,
+        barrierColor: barrierColor ?? SlowlightSemanticColor.sheetBarrier,
+        barrierLabel: barrierLabel,
+        barrierDismissible: effectiveDismissible,
+        useRootNavigator: useRootNavigator,
+        useSafeArea: false,
+        routeSettings: routeSettings,
+        anchorPoint: anchorPoint,
+        builder: (ctx) => ShadSheetInheritedWidget(
+          side: side,
+          child: Builder(builder: buildContent),
+        ),
+      );
+    }
+    return showShadSheet<T>(
+      context: context,
+      side: side,
+      backgroundColor: backgroundColor,
+      barrierColor: barrierColor ?? SlowlightSemanticColor.sheetBarrier,
+      barrierLabel: barrierLabel ??
+          MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      shape: shape,
+      isDismissible: effectiveDismissible,
+      useRootNavigator: useRootNavigator,
+      routeSettings: routeSettings,
+      anchorPoint: anchorPoint,
+      builder: buildContent,
     );
   }
 }

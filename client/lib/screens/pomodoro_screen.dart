@@ -1375,7 +1375,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             const SizedBox(height: 24),
             AnimatedOpacity(
               opacity: quietOpacity,
-              duration: const Duration(milliseconds: 180),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero : const Duration(milliseconds: 180),
               child: Wrap(
                 spacing: 10,
                 runSpacing: 10,
