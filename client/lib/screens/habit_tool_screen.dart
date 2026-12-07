@@ -349,8 +349,27 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   Future<void> _editHabit(Habit habit) async {
     if (_editingHabit) return;
     _editingHabit = true;
+    final generation = DataModeManager().generation;
     try {
+      Future<String?> loadEarliestLogDate() async {
+        if (!mounted || generation != DataModeManager().generation) {
+          throw StateError('数据模式已变更，请重新打开习惯');
+        }
+        final logs = await _occurrenceRepository.logsForVerification(habit.id);
+        if (!mounted || generation != DataModeManager().generation ||
+            logs.any((log) => log.habitId != habit.id)) {
+          throw StateError('历史记录来源未确认');
+        }
+        String? earliest;
+        for (final log in logs) {
+          if (earliest == null || log.date.compareTo(earliest) < 0) earliest = log.date;
+        }
+        return earliest;
+      }
       Future<void> save(HabitEditorValue value) async {
+        if (!mounted || generation != DataModeManager().generation) {
+          throw StateError('数据模式已变更，请重新打开习惯');
+        }
         await _controller.update(
           habit,
           name: value.name,
@@ -390,6 +409,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         await HabitEditorDialog.show(context,
             habit: habit,
             onSubmit: save,
+            loadEarliestLogDate: habit.scheduleRule.isEmpty ? loadEarliestLogDate : null,
             initialValue: _editDrafts[habit.id],
             onUnconfirmed: (value) => _editDrafts[habit.id] = value);
       } else {

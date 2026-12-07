@@ -70,19 +70,22 @@ class HabitEditorDialog extends StatefulWidget {
   final Future<void> Function(HabitEditorValue)? onSubmit;
   final HabitEditorValue? initialValue;
   final ValueChanged<HabitEditorValue>? onUnconfirmed;
+  final Future<String?> Function()? loadEarliestLogDate;
 
   const HabitEditorDialog(
       {super.key,
       this.habit,
       this.onSubmit,
       this.initialValue,
-      this.onUnconfirmed});
+      this.onUnconfirmed,
+      this.loadEarliestLogDate});
 
   static Future<HabitEditorValue?> show(BuildContext context,
       {Habit? habit,
       Future<void> Function(HabitEditorValue)? onSubmit,
       HabitEditorValue? initialValue,
-      ValueChanged<HabitEditorValue>? onUnconfirmed}) {
+      ValueChanged<HabitEditorValue>? onUnconfirmed,
+      Future<String?> Function()? loadEarliestLogDate}) {
     final editorKey = GlobalKey<_HabitEditorDialogState>();
     Widget editor(BuildContext _) => HabitEditorDialog(
           key: editorKey,
@@ -90,6 +93,7 @@ class HabitEditorDialog extends StatefulWidget {
           onSubmit: onSubmit,
           initialValue: initialValue,
           onUnconfirmed: onUnconfirmed,
+          loadEarliestLogDate: loadEarliestLogDate,
         );
     final platform = Theme.of(context).platform;
     if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
@@ -148,6 +152,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
   bool _closePending = false;
   late String _initialDraftFingerprint;
   String? _legacyScheduleFingerprint;
+  String? _automaticLegacyAnchor, _earliestLogDate;
+  bool _legacyAnchorTouched = false, _legacyUpgrade = false;
+  bool _legacyHistoryLoading = false, _legacyHistoryReady = false;
+  bool get _legacy => widget.habit?.scheduleRule.isEmpty == true;
   List<Tag> _selectedTags = const [];
   late String _icon;
   late String _color;
@@ -336,8 +344,43 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     if (habit?.scheduleRule.isEmpty == true &&
         (draft == null || draft.scheduleRule.isEmpty)) {
       _legacyScheduleFingerprint = jsonEncode(_currentRule().toJson());
+      _automaticLegacyAnchor = _anchorDate.text;
     }
     _initialDraftFingerprint = _draftFingerprint();
+    if (_legacy && widget.loadEarliestLogDate != null) {
+      unawaited(_loadLegacyHistory());
+    }
+  }
+
+  Future<void> _loadLegacyHistory() async {
+    final load = widget.loadEarliestLogDate;
+    if (load == null || _legacyHistoryLoading) return;
+    setState(() { _legacyHistoryLoading = true; _legacyHistoryReady = false; });
+    try {
+      final earliest = await load();
+      if (!mounted) return;
+      if (earliest != null && HabitScheduleRule(anchorDate: earliest).anchor == null) {
+        throw const FormatException('历史日期无效');
+      }
+      setState(() {
+        _earliestLogDate = earliest;
+        _legacyHistoryReady = true;
+        // Hydrate only an untouched provisional date. Update the baseline too,
+        // so an unrelated rename still preserves the stored empty schedule.
+        if (earliest != null && !_legacyAnchorTouched &&
+            _legacyScheduleFingerprint != null && _anchorDate.text == _automaticLegacyAnchor) {
+          final baseline = jsonDecode(_legacyScheduleFingerprint!) as Map<String, dynamic>;
+          baseline['anchor_date'] = earliest;
+          _legacyScheduleFingerprint = jsonEncode(baseline);
+          _automaticLegacyAnchor = earliest;
+          _anchorDate.text = earliest;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() { _earliestLogDate = null; _legacyHistoryReady = false; });
+    } finally {
+      if (mounted) setState(() => _legacyHistoryLoading = false);
+    }
   }
 
   @override
@@ -428,7 +471,8 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     _monthDays,
     _every.text,
     _targetCount.text,
-    _anchorDate.text,
+    _anchorDate.text == _automaticLegacyAnchor ? null : _anchorDate.text,
+    _legacyUpgrade,
     _windowStart.toString(),
     _windowEnd.toString(),
     _systemTagId,
@@ -527,7 +571,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     final name = _name.text.trim();
     final rule = _currentRule();
     final schedule = rule.toJson();
-    final preserveLegacySchedule = _legacyScheduleFingerprint != null &&
+    final preserveLegacySchedule = !_legacyUpgrade && _legacyScheduleFingerprint != null &&
         _legacyScheduleFingerprint == jsonEncode(schedule);
     final targetText = _targetDays.text.trim();
     final durationText = _duration.text.trim();
@@ -560,6 +604,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     }
     if (error == null && !preserveLegacySchedule) {
       error = rule.validationError;
+      if (error == null && _legacy) {
+        if (!_legacyHistoryReady) {
+          error = _legacyHistoryLoading ? '正在核对历史记录，请稍后保存排期' : '历史记录未确认，不能补全排期；请重新读取';
+        } else if (_earliestLogDate != null && rule.anchorDate.compareTo(_earliestLogDate!) > 0) {
+          error = '起算日不能晚于已有最早记录（$_earliestLogDate）';
+        }
+      }
     }
     if (error != null) {
       setState(() => _validationError = error);
@@ -1139,6 +1190,21 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_legacy) ...[
+          if (_legacyScheduleFingerprint != null)
+            FxSwitch(key: const ValueKey('legacy-schedule-upgrade'), label: '补全排期',
+              value: _legacyUpgrade,
+              onChanged: _submitting ? null : (value) => setState(() => _legacyUpgrade = value)),
+          Text(_legacyHistoryLoading ? '正在核对历史记录…' : !_legacyHistoryReady
+              ? '历史记录未确认，可保存普通字段；补全排期需重新读取。'
+              : '${_earliestLogDate == null ? '暂无历史记录' : '最早记录：$_earliestLogDate'}。未修改排期时保留旧规则；可开启补全排期。',
+            style: SlowlightTypography.secondary(context)),
+          if (!_legacyHistoryReady && !_legacyHistoryLoading && widget.loadEarliestLogDate != null)
+            Align(alignment: Alignment.centerLeft, child: FxButton(label: '重新读取历史',
+              size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
+              onPressed: _submitting ? null : _loadLegacyHistory)),
+          const SizedBox(height: SlowlightSpacing.md),
+        ],
         FxFormField(
           label: '重复方式',
           child: FxSegmented(
@@ -1301,7 +1367,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
           child: Row(children: [
             Expanded(child: FxInput(controller: _anchorDate,
               placeholder: 'YYYY-MM-DD', keyboardType: TextInputType.datetime,
-              onChanged: (_) => setState(() {}))),
+              onChanged: (_) => setState(() => _legacyAnchorTouched = true))),
             FxIconButton(
               tooltip: '选择起算日期',
               icon: LucideIcons.calendarDays,
@@ -1310,8 +1376,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                   context: context,
                   initialDate: _currentRule().anchor ?? DateTime.now(),
                 );
-                if (value != null && mounted) setState(() =>
-                    _anchorDate.text = HabitScheduleRule.dayKey(value));
+                if (value != null && mounted) setState(() {
+                  _legacyAnchorTouched = true;
+                  _anchorDate.text = HabitScheduleRule.dayKey(value);
+                });
               },
             ),
           ]),
