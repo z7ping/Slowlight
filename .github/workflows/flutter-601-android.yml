@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - variant: candidate
-            ref: '9d95c83c68e390924c563a98c4e90750cd11e4de'
+            ref: 'cd76a57d7a16174fe737836771e00dc6624ce658'
             sdk: '3.44.9'
     steps:
       - uses: actions/checkout@v4
