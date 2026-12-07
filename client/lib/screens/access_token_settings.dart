@@ -239,7 +239,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     if (!_copied) {
       final yes = await FxDialog.confirm(context: context, title: '确认已保存令牌？',
         content: '关闭后无法再次查看明文。如未保存，需要重新创建令牌。',
-        cancelText: '继续查看', confirmText: '关闭');
+        cancelText: '继续查看', confirmText: '关闭', confirmIcon: LucideIcons.x);
       if (!mounted || yes != true) return;
     }
     setState(() { _secret = null; _issued = null; _copied = false; _error = null; });
@@ -251,7 +251,8 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     if (_unknown) {
       final yes = await FxDialog.confirm(context: context, title: '离开未确认的签发？',
         content: '请保存请求 ID：$_issueRequestId。稍后核对列表，避免重复签发。',
-        cancelText: '继续核对', confirmText: '返回列表');
+        cancelText: '继续核对', confirmText: '返回列表',
+        confirmIcon: LucideIcons.chevronLeft);
       if (!mounted || yes != true) return;
       _recoveryNote = '未确认的签发请求：$_issueRequestId。请核对列表后再签发。';
     }
@@ -690,22 +691,24 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
   ]);
 
   List<Widget> _footer() => [
-    if (_invalid) FxButton(label: '关闭', onPressed: _busy ? null : _pop)
+    if (_invalid) FxButton(label: '关闭', icon: LucideIcons.x, onPressed: _busy ? null : _pop)
     else if (_secret != null) FxButton(label: '完成', onPressed: _finishSecret)
     else if (_editing) ...[
-      FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
+      FxButton(label: _unknown ? '返回列表' : '取消',
+        icon: _unknown ? LucideIcons.chevronLeft : null,
+        variant: FxButtonVariant.outline,
         onPressed: _busy ? null : _cancelEdit),
       if (_unknown && !_retrySame)
         FxButton(label: _busy ? '处理中…' : '核对签发', onPressed: _busy ? null : _reconcileIssue)
       else FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建令牌',
         onPressed: _busy ? null : _create),
     ] else if (_detail != null) ...[
-      FxButton(label: '返回', variant: FxButtonVariant.outline,
+      FxButton(label: '返回', icon: LucideIcons.chevronLeft, variant: FxButtonVariant.outline,
         onPressed: _busy ? null : () => setState(() => _detailId = null)),
       if (_detail!.revokedAt == null)
         FxButton(label: '撤销令牌', variant: FxButtonVariant.destructive,
           onPressed: _writable ? () => _revoke(_detail!) : null),
-    ] else FxButton(label: '关闭', variant: FxButtonVariant.outline,
+    ] else FxButton(label: '关闭', icon: LucideIcons.x, variant: FxButtonVariant.outline,
       onPressed: _busy ? null : _close),
   ];
 
