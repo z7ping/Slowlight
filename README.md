@@ -111,6 +111,7 @@ Slowlight 更关心：
 ```bash
 git clone https://github.com/z7ping/Slowlight.git
 cd Slowlight/client
+python ../scripts/fonts/prepare.py
 flutter pub get
 flutter run
 ```
@@ -284,6 +285,7 @@ Slowlight/
 
 ```bash
 cd client
+python ../scripts/fonts/prepare.py
 flutter pub get
 flutter test
 
