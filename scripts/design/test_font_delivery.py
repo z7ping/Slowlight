@@ -27,16 +27,15 @@ class FontDeliveryTest(unittest.TestCase):
             self.assertEqual(manifest["families"][family]["axes_before"]["opsz"], [14.0, 14.0, 32.0])
         self.assertEqual(manifest["families"]["NotoSansSC"]["axes_before"]["wght"], [100.0, 100.0, 900.0])
 
-    def test_pubspec_uses_three_variable_fonts_and_two_native_static_fallbacks(self):
+    def test_pubspec_uses_only_three_variable_fonts(self):
         pubspec = (ROOT / "client/pubspec.yaml").read_text(encoding="utf-8")
         for asset in (
             "assets/fonts/variable/Inter-VF.ttf",
             "assets/fonts/variable/Inter-Italic-VF.ttf",
             "assets/fonts/variable/NotoSansSC-VF.ttf",
-            "assets/fonts/native/Inter-400.ttf",
-            "assets/fonts/native/NotoSansSC-400.ttf",
         ):
             self.assertIn(asset, pubspec)
+        self.assertNotIn("assets/fonts/native/", pubspec)
         self.assertNotIn("assets/fonts/generated/", pubspec)
         self.assertIn("family: Inter", pubspec)
         self.assertIn("family: Noto Sans SC", pubspec)
@@ -44,13 +43,19 @@ class FontDeliveryTest(unittest.TestCase):
     def test_windows_gdi_overlay_uses_only_native_static_400_fallbacks(self):
         native = (ROOT / "client/windows/keyhook/lock_overlay.cpp").read_text(encoding="utf-8")
         self.assertIn("../../assets/fonts/native/native_font_families.h", native)
-        self.assertIn('assets\\\\fonts\\\\native\\\\', native)
+        self.assertIn("slowlight_native_fonts", native)
         self.assertIn("Inter-400.ttf", native)
         self.assertIn("NotoSansSC-400.ttf", native)
         self.assertIn("AddFontResourceExW", native)
         self.assertIn("RemoveFontResourceExW", native)
         self.assertIn("FR_PRIVATE", native)
         self.assertNotIn("Microsoft YaHei", native)
+
+    def test_native_fallbacks_are_installed_only_by_windows_cmake(self):
+        cmake = (ROOT / "client/windows/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn("assets/fonts/native/Inter-400.ttf", cmake)
+        self.assertIn("assets/fonts/native/NotoSansSC-400.ttf", cmake)
+        self.assertIn("slowlight_native_fonts", cmake)
 
     def test_font_assets_keep_cross_platform_byte_identity(self):
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
