@@ -396,7 +396,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
       _viewIndex = tool == 'stats' ? 1 : tool == 'distribution' ? 2 : 0;
       _periodIndex = tool == 'weekly' ? 1 : tool == 'rolling' ? 2 : 0;
     });
-    if (!_legacyLoaded && tool == 'today') {
+    if (tool == 'today') {
       _legacyLoaded = true;
       unawaited(_load());
     }
