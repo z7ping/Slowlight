@@ -18,7 +18,7 @@ npm update -g @z7ping/slowlight-cli
 也可下载 [CLI Package and npm Publish](https://github.com/z7ping/Slowlight/actions/workflows/cli-publish.yml) 成功运行的 `slowlight-cli-npm` artifact，解压后全局安装其中的 `.tgz`：
 
 ```powershell
-npm install -g C:\path\to\z7ping-slowlight-cli-0.2.0.tgz
+npm install -g C:\path\to\z7ping-slowlight-cli-0.2.1.tgz
 $cli = 'slowlight-cli'
 & $cli --version
 & $cli --help
