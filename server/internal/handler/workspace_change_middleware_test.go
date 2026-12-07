@@ -20,6 +20,7 @@ func TestWorkspaceChangesSuccessAndScope(t *testing.T) {
   if c.GetHeader("X-Test-Fail") == "yes" { c.JSON(409, gin.H{}); return }
   c.JSON(201, gin.H{})
  })
+ r.DELETE("/api/tasks/:id", func(c *gin.Context) { c.Set("userID", uint(1)); c.Status(204) })
  r.GET("/api/tasks", func(c *gin.Context) { c.Set("userID", uint(1)); c.JSON(200, gin.H{}) })
  r.POST("/api/untracked", func(c *gin.Context) { c.Set("userID", uint(1)); c.JSON(200, gin.H{}) })
  call := func(method, path, auth, fail string) {
@@ -40,5 +41,8 @@ func TestWorkspaceChangesSuccessAndScope(t *testing.T) {
  call("POST", "/api/untracked", "", ""); quiet()
  call("POST", "/api/tasks", "yes", "")
  select { case event := <-owner: if event != workspaceChanged { t.Fatal(event) }; default: t.Fatal("missing event") }
+ quiet()
+ call("DELETE", "/api/tasks/123", "yes", "")
+ select { case event := <-owner: if event != workspaceChanged { t.Fatal(event) }; default: t.Fatal("missing 204 event") }
  quiet()
 }
