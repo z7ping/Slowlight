@@ -352,7 +352,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         await HabitEditorDialog.show(context,
             onSubmit: save,
             initialValue: _creationDraft,
-            onUnconfirmed: (value) => _creationDraft = value);
+            onUnconfirmed: (value) => _creationDraft = value,
+            onReceiptReviewed: () => _creationDraft = null);
       } else {
         final value = await widget.editor!(context);
         if (value != null && mounted) await save(value);
@@ -429,7 +430,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
             onSubmit: save,
             loadEarliestLogDate: habit.scheduleRule.isEmpty ? loadEarliestLogDate : null,
             initialValue: _editDrafts[habit.id],
-            onUnconfirmed: (value) => _editDrafts[habit.id] = value);
+            onUnconfirmed: (value) => _editDrafts[habit.id] = value,
+            onReceiptReviewed: () => _editDrafts.remove(habit.id));
       } else {
         final value = await widget.editor!(context, habit: habit);
         if (value != null && mounted) await save(value);
