@@ -78,3 +78,26 @@ func TestExternalActionStagedConditionalUpdate(t *testing.T) {
  var task model.Task
  if err:=db.First(&task,first.Key.TargetID).Error;err!=nil||task.Title!="manual edit"{t.Fatal("manual edit overwritten")}
 }
+
+func TestExternalActionStagedHabitCASAndLookup(t *testing.T){
+ db:=beginTx(t,setupTestDB(t))
+ if err:=db.AutoMigrate(&model.ActionExternalKey{});err!=nil{t.Fatal(err)}
+ user,other:=createTestUser(t,db),createTestUser(t,db)
+ source,err:=saveRecordSource(db,user.ID,0,0,"habit cas source",false);if err!=nil{t.Fatal(err)}
+ input:=actionCreateDraft{Kind:"habit",ExternalID:"habit-cas",Body:json.RawMessage(`{"name":"reading","record_type":"duration","record_unit":"分钟","schedule_rule":{"version":1,"kind":"interval","unit":"day","every":1,"anchor_date":"2026-12-06","anchor_time":"20:00","reminder_mode":"off","reminder_time":"20:00"}}`)}
+ first,err:=createExternalAction(db,user.ID,source.ID,input,false,nil);if err!=nil{t.Fatal(err)}
+ // Same V3 schedule, new goal. Normal update logic creates exactly one new version.
+ var payload map[string]interface{}
+ if err:=json.Unmarshal(input.Body,&payload);err!=nil{t.Fatal(err)}
+ payload["goal_period"]="day";payload["goal_metric"]="events";payload["goal_value"]=2
+ input.Body,_=json.Marshal(payload);one:=1;input.ExpectedSourceRevision=&one
+ updated,err:=createExternalAction(db,user.ID,source.ID,input,false,nil)
+ if err!=nil||updated.Status!="updated"||updated.Key.SourceRevision!=2{t.Fatalf("habit CAS: %+v %v",updated,err)}
+ confirmed,err:=readExternalActionGuarded(db,user.ID,source.ID,input.ExternalID,nil)
+ if err!=nil||confirmed.Key.TargetID!=first.Key.TargetID||confirmed.Key.SourceRevision!=2{t.Fatalf("lookup: %+v %v",confirmed,err)}
+ if _,err:=readExternalActionGuarded(db,other.ID,source.ID,input.ExternalID,nil);err==nil{t.Fatal("cross-account lookup accepted")}
+ if _,err:=readExternalActionGuarded(db,user.ID,source.ID,input.ExternalID,func(*gorm.DB)error{return errRecordSourceForbidden});!errors.Is(err,errRecordSourceForbidden){t.Fatalf("guard: %v",err)}
+ var revisions,logs int64
+ if err:=db.Model(&model.HabitGoalRevision{}).Where("habit_id = ?",first.Key.TargetID).Count(&revisions).Error;err!=nil||revisions!=2{t.Fatalf("revisions: %d %v",revisions,err)}
+ if err:=db.Model(&model.HabitLog{}).Where("habit_id = ?",first.Key.TargetID).Count(&logs).Error;err!=nil||logs!=0{t.Fatalf("fabricated logs: %d %v",logs,err)}
+}
