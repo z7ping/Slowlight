@@ -499,6 +499,22 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
 
   @override
   Widget build(BuildContext context) {
+    if (_scopeExpired) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(_feedback!, style: SlowlightTypography.secondary(context)),
+          const SizedBox(height: SlowlightSpacing.xl),
+          FxButton(
+            label: '稍后处理',
+            expanded: true,
+            variant: FxButtonVariant.outline,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      );
+    }
     return ListenableBuilder(
       listenable: widget.sync,
       builder: (context, _) => ListenableBuilder(
