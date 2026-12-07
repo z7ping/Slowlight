@@ -257,17 +257,115 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
 
   double _stageHeight(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return widget.mobile ? (scale >= 1.9 ? 300 : scale >= 1.3 ? 240 : 194)
-      : (scale >= 1.9 ? 260 : scale >= 1.3 ? 210 : 160);
+    return scale >= 1.9 ? 300 : scale >= 1.3 ? 240 : 194;
+  }
+
+  // The desktop module, including header, recovery and actions, owns the
+  // stable geometry. A text-scale change may resize it; changing items may not.
+  double _desktopHeight(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    return scale >= 1.9 ? 520 : scale >= 1.3 ? 380 : 280;
+  }
+
+  String _fitCategory(BuildContext context, String value, double width) {
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context), maxLines: 1,
+    );
+    final style = SlowlightTypography.componentChip(context);
+    bool fits(String text) {
+      painter.text = TextSpan(text: text, style: style);
+      painter.layout(maxWidth: math.max(0.0, width - 18));
+      return !painter.didExceedMaxLines;
+    }
+    try {
+      if (fits(value)) return value;
+      final runes = value.runes.toList(growable: false);
+      var low = 0, high = runes.length;
+      while (low < high) {
+        final middle = (low + high + 1) ~/ 2;
+        if (fits('${String.fromCharCodes(runes.take(middle))}…')) {
+          low = middle;
+        } else {
+          high = middle - 1;
+        }
+      }
+      return '${String.fromCharCodes(runes.take(low))}…';
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  Widget _desktopCard(DailyKnowledgeItem item) {
+    final draft = item.draft;
+    final read = _busy || _pending != null ? null : () => _openLibrary(item);
+    final caption = SlowlightTypography.caption(context);
+    return Stack(fit: StackFit.expand, children: [
+      FxInkWell(
+        onTap: read,
+        mouseCursor: SystemMouseCursors.grab,
+        borderRadius: BorderRadius.circular(SlowlightRadius.md),
+        focusColor: activePalette.accent.withValues(alpha: .08),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: SlowlightPlatformDensity.iconButtonVisualSize),
+            child: Padding(
+              padding: EdgeInsets.only(right: SlowlightPlatformDensity.iconButtonVisualSize + SlowlightSpacing.xs),
+              child: Text(draft.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: SlowlightTypography.cardTitle(context)),
+            ),
+          ),
+          const SizedBox(height: SlowlightSpacing.xs),
+          Row(children: [
+            Flexible(child: LayoutBuilder(builder: (context, constraints) =>
+              Semantics(label: draft.category, excludeSemantics: true,
+                child: FxTooltip(message: draft.category, child: FxChip(
+                  label: _fitCategory(context, draft.category, constraints.maxWidth),
+                )),
+              ),
+            )),
+            const SizedBox(width: SlowlightSpacing.md),
+            Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(LucideIcons.clock3, size: SlowlightIconSize.xs, color: caption.color),
+              const SizedBox(width: SlowlightSpacing.xs),
+              Flexible(child: Text('${draft.minutes} 分钟阅读', maxLines: 1,
+                overflow: TextOverflow.ellipsis, style: caption)),
+            ])),
+          ]),
+          const SizedBox(height: SlowlightSpacing.xs),
+          Expanded(child: LayoutBuilder(builder: (context, constraints) {
+            final style = SlowlightTypography.body(context);
+            final strut = StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+            final metrics = TextPainter(text: TextSpan(text: '正文', style: style),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              strutStyle: strut)..layout();
+            final lines = (constraints.maxHeight / metrics.preferredLineHeight).floor();
+            metrics.dispose();
+            if (lines < 1) return const SizedBox.shrink();
+            return Align(alignment: Alignment.topLeft, child: Text(draft.summary,
+              key: const ValueKey('knowledge.preview'),
+              maxLines: lines, overflow: TextOverflow.ellipsis,
+              strutStyle: strut, style: style));
+          })),
+        ]),
+      ),
+      Positioned(top: 0, right: 0, child: FxIconButton(
+        key: const ValueKey('knowledge.save'), tooltip: '收藏',
+        icon: LucideIcons.heart, onPressed: _canChoose ? () => _choose(true) : null,
+      )),
+    ]);
   }
 
   Widget _stage() {
     final item = _current;
-    return SizedBox(height: _stageHeight(context), child: LayoutBuilder(
+    // Android keeps its original bordered stack; desktop has one outer FxCard.
+    Widget frame(Widget child) => widget.mobile ? _surface(child) : child;
+    final stage = LayoutBuilder(
       builder: (context, constraints) {
         _width = constraints.maxWidth;
         if (_loading && _items == null) {
-          return _surface(const FxSkeletonGroup(child: Column(
+          return frame(const FxSkeletonGroup(child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               FxSkeleton(width: 92), FxSkeleton(height: 16),
@@ -275,7 +373,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
             ])));
         }
         if (item == null) {
-          return _surface(Center(child: Column(mainAxisSize: MainAxisSize.min,
+          return frame(Center(child: Column(mainAxisSize: MainAxisSize.min,
             children: [
               Text(_error ?? (_items == null ? '每日一知暂时没有读到' : _hasHistory ? '本轮知识已浏览' : '暂无知识内容'),
                 textAlign: TextAlign.center, style: SlowlightTypography.cardTitle(context)),
@@ -287,7 +385,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
             ])));
         }
         final draft = item.draft;
-        final card = _surface(
+        final card = !widget.mobile ? _desktopCard(item) : _surface(
           SizedBox(height: _stageHeight(context) - 12 - (widget.mobile ? 24 : 20) - 2,
           child: FxInkWell(
             onTap: _busy || _pending != null ? null : () => _openLibrary(item),
@@ -319,14 +417,15 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
         );
         final next = _items!.length > 1;
         return ClipRect(child: Stack(fit: StackFit.expand, children: [
-          if (next) ...[
+          if (widget.mobile && next) ...[
             Positioned(top: 12, left: 12, right: 12, bottom: 0,
               child: _surface(const SizedBox.shrink(), color: fxSubtleSurface(context),
                 padding: EdgeInsets.zero)),
             Positioned(top: 6, left: 6, right: 6, bottom: 6,
               child: _surface(const SizedBox.shrink(), padding: EdgeInsets.zero)),
           ],
-          Positioned(top: 0, left: 2, right: 2, bottom: 12,
+          Positioned(top: 0, left: widget.mobile ? 2 : 0,
+            right: widget.mobile ? 2 : 0, bottom: widget.mobile ? 12 : 0,
             child: Listener(
               onPointerDown: (e) {
                 if (_pointer != null) return;
@@ -367,7 +466,8 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
           ),
         ]));
       },
-    ));
+    );
+    return widget.mobile ? SizedBox(height: _stageHeight(context), child: stage) : stage;
   }
 
   @override
@@ -394,23 +494,39 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
           FxButton(label: '撤销', size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
             onPressed: _busy || _error != null ? null : _undo),
       ]);
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      FxSectionHeader(title: '每日一知',
-        titleStyle: widget.mobile ? SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600) : null,
-        trailingWidget: FxButton(label: '历史与收藏', variant: FxButtonVariant.ghost,
-          size: FxButtonSize.sm, onPressed: _busy || _pending != null ? null : () => _openLibrary())),
-      const SizedBox(height: SlowlightSpacing.md),
-      _stage(),
-      if (widget.mobile) ...[
-        Center(child: Wrap(spacing: SlowlightSpacing.xl, children: actions)),
-        ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: status),
-      ] else
-        ConstrainedBox(constraints: const BoxConstraints(minHeight: 32),
-          child: FxActionBar(leading: status, actions: actions, gap: SlowlightSpacing.xs)),
-    ]);
-    return KeyedSubtree(key: const ValueKey('today.section.knowledge'),
-      child: widget.mobile ? content : _surface(content,
-        padding: const EdgeInsets.all(SlowlightSpacing.xxxl)));
+    final header = FxSectionHeader(title: '每日一知',
+      titleStyle: widget.mobile ? SlowlightTypography.body(context).copyWith(fontWeight: FontWeight.w600) : null,
+      trailingWidget: FxButton(label: '历史与收藏', variant: FxButtonVariant.ghost,
+        size: FxButtonSize.sm, onPressed: _busy || _pending != null ? null : () => _openLibrary()));
+    final item = _current;
+    final content = widget.mobile
+      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          header,
+          const SizedBox(height: SlowlightSpacing.md),
+          _stage(),
+          Center(child: Wrap(spacing: SlowlightSpacing.xl, children: actions)),
+          ConstrainedBox(constraints: const BoxConstraints(minHeight: 44), child: status),
+        ])
+      : SizedBox(height: _desktopHeight(context), child: _surface(
+          SizedBox(height: _desktopHeight(context) - 2 * SlowlightSpacing.xxxl - 2,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              header,
+              const SizedBox(height: SlowlightSpacing.xs),
+              Expanded(child: _stage()),
+              if (item != null || _pending != null || _last != null || _busy) status,
+              if (item != null)
+                OverflowBar(alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end, children: [
+                    FxButton(label: '阅读全文', variant: FxButtonVariant.link,
+                      size: FxButtonSize.sm, onPressed: _busy || _pending != null
+                        ? null : () => _openLibrary(item)),
+                    FxButton(key: const ValueKey('knowledge.skip'), label: '换一篇',
+                      variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+                      onPressed: _canChoose ? () => _choose(false) : null),
+                  ]),
+            ])),
+          padding: const EdgeInsets.all(SlowlightSpacing.xxxl)));
+    return KeyedSubtree(key: const ValueKey('today.section.knowledge'), child: content);
   }
 }
 
