@@ -144,3 +144,11 @@ pg_restore --list slowlight-backup.dump
 - 私钥、keystore 或凭据文件
 
 完整规则见 [`../SECURITY.md`](../SECURITY.md)。
+
+### 任务与习惯来源导入（隔离试点）
+
+默认关闭。仅在隔离 PostgreSQL 环境完成权限、事务、并发及恢复验收后显式设置 `SLOWLIGHT_ACTION_INGEST_ENABLED=1`，并重启服务。不要在未验收的生产环境启用。
+
+沿用 `POST /api/record-sources/:id/records/import` 的 100 项、4 MiB 批量接口与逐项结果。成果/总结原 DTO 不变；任务/习惯采用 `{"kind":"task","external_id":"stable-key","body":{"title":"示例","list_id":1}}` 形式（清单 ID 必须属于当前账号，示例值不可直接使用）。习惯 body 使用正式 V3 排期字段。来源绑定令牌必须显式包含 `mcp:records:ingest` 及对应的 `mcp:tasks:ingest` 或 `mcp:habits:ingest`；旧令牌不自动扩权，普通账户会话不能执行该外部 action 入口。变更既有来源对象需携带 `expected_source_revision`；本地修改冲突时不覆盖。
+
+未知结果使用 `GET /api/record-sources/:id/records?kind=task&external_id=stable-key`（习惯使用 kind=habit）核对；回执不返回任务/习惯内容或本地关联。不得盲目重试、自动复活已删除记录或按标题绑定已有对象。关闭开关同时禁止新 action 权限签发及现有 action 令牌的 action 导入和查证，不影响旧成果/总结链路。单项 PUT、CLI/Skill action 导入及本地文件导入尚未开放。
