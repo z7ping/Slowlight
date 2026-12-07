@@ -302,9 +302,29 @@ class SyncService extends ChangeNotifier {
           continue;
         }
         final local = rows.single;
-        final remote = debugRemoteRead == null
-            ? await _fetchRemote(db, table, serverId, local, accountId)
-            : await debugRemoteRead!(db, table, serverId, local);
+        if (local['server_id'] != serverId) {
+          unknown++;
+          continue;
+        }
+        Future<bool> simpleTaskDeletion(DatabaseExecutor d) async =>
+            table == 'tasks' && operation == 'delete' &&
+            local['deleted_at'] != null &&
+            !await _hasHierarchyConflict(d, local) &&
+            (await d.query('sync_intents', columns: ['entity_local_id'],
+                where: "entity_type = 'tasks' AND entity_local_id = ?",
+                whereArgs: [id], limit: 1)).isEmpty &&
+            (await d.query('tasks', columns: ['id'],
+                where: 'parent_task_id = ?', whereArgs: [id], limit: 1)).isEmpty;
+        Map<String, dynamic>? remote;
+        var confirmedTaskMissing = false;
+        try {
+          remote = debugRemoteRead == null
+              ? await _fetchRemote(db, table, serverId, local, accountId)
+              : await debugRemoteRead!(db, table, serverId, local);
+        } on TaskMissingException {
+          if (!await simpleTaskDeletion(db)) rethrow;
+          confirmedTaskMissing = true;
+        }
         if (!await accountUnchanged()) {
           throw StateError('同步期间账号已变化，停止核对旧账号队列');
         }
@@ -312,8 +332,8 @@ class SyncService extends ChangeNotifier {
         if (operation == 'delete' && remote == null) {
           // For read-by-list APIs a successful complete listing with no ID
           // is proof the requested deletion already took effect.
-          applied = const {'lists', 'tags', 'system_tags', 'habits'}
-              .contains(table);
+          applied = confirmedTaskMissing ||
+              const {'lists', 'tags', 'system_tags', 'habits'}.contains(table);
         } else if (operation == 'update' && remote != null) {
           final normalized = await _normalizeRemote(
               db, table, remote);
@@ -332,11 +352,11 @@ class SyncService extends ChangeNotifier {
           final current = await txn.query('sync_queue',
               where: 'id = ?', whereArgs: [item['id']], limit: 1);
           final fresh = await txn.query(table,
-              columns: ['last_modified'],
               where: 'id = ?', whereArgs: [id], limit: 1);
           if (current.isEmpty || fresh.isEmpty ||
               !_sameQueueSnapshot(item, current.single) ||
-              fresh.single['last_modified'] != local['last_modified']) {
+              !mapEquals(fresh.single, local) ||
+              (confirmedTaskMissing && !await simpleTaskDeletion(txn))) {
             return false;
           }
           if (applied) {
