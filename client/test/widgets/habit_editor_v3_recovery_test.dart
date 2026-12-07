@@ -183,7 +183,7 @@ void main() {
     HabitEditorValue? saved;
     await tester.pumpWidget(buildFxTestHost(
       home: Scaffold(
-        body: HabitEditorDialog(habit: habit, onSubmit: (value) async {
+        body: HabitEditorDialog(habit: habit, loadEarliestLogDate: () async => '2026-01-01', onSubmit: (value) async {
           saved = value;
         }),
       ),
@@ -207,6 +207,73 @@ void main() {
     expect(saved?.scheduleRule['unit'], 'week');
     expect(saved?.scheduleRule['every'], 2);
     expect(saved?.scheduleRule['anchor_date'], '2026-01-01');
+    await disposeFxTestHost(tester);
+  });
+
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('#559 ${platform.name} 补全默认排期使用历史首日', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = platform == TargetPlatform.android
+          ? const Size(360, 850) : const Size(1100, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final habit = Habit(id: 559, userId: 1, name: '旧习惯',
+          frequency: 'daily', createdAt: DateTime(2026, 1, 1));
+      HabitEditorValue? saved;
+      await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+        body: HabitEditorDialog(habit: habit,
+          loadEarliestLogDate: () async => '2026-11-04',
+          onSubmit: (value) async { saved = value; }),
+      )));
+      await tester.pumpAndSettle();
+      final anchor = find.byWidgetPredicate((w) => w is FxInput && w.placeholder == 'YYYY-MM-DD');
+      expect(tester.widget<FxInput>(anchor).controller!.text, '2026-11-04');
+      final upgrade = find.byKey(const ValueKey('legacy-schedule-upgrade'));
+      await tester.ensureVisible(upgrade);
+      await tester.tap(find.text('补全排期'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pump();
+      expect(saved?.scheduleRule['anchor_date'], '2026-11-04');
+      expect(saved?.scheduleRule['kind'], 'interval');
+      await disposeFxTestHost(tester);
+    });
+  }
+
+  testWidgets('#559 历史读取失败只阻止排期转换，普通编辑仍保留旧规则', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final habit = Habit(id: 560, userId: 1, name: '旧习惯',
+        frequency: 'daily', createdAt: DateTime(2026, 1, 1));
+    HabitEditorValue? saved;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(habit: habit,
+        loadEarliestLogDate: () async => throw StateError('offline'),
+        onSubmit: (value) async { saved = value; }),
+    )));
+    await tester.pumpAndSettle();
+    final upgrade = find.byKey(const ValueKey('legacy-schedule-upgrade'));
+    await tester.ensureVisible(upgrade);
+    await tester.tap(find.text('补全排期'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+    expect(find.text('历史记录未确认，不能补全排期；请重新读取'), findsOneWidget);
+    await tester.ensureVisible(upgrade);
+    await tester.tap(find.text('补全排期'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(saved?.scheduleRule, isEmpty);
     await disposeFxTestHost(tester);
   });
 
