@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/habit.dart';
 import '../models/habit_checkin_error.dart';
@@ -173,6 +174,7 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
               ? '保存可能已经成功。请先核对习惯明细，避免重复打卡。'
               : '关闭后将丢失当前填写的习惯记录。',
           confirmText: unknown ? '返回核对' : '放弃修改',
+          confirmIcon: unknown ? LucideIcons.chevronLeft : null,
           destructive: !unknown,
           draftDiscard: !unknown,
         );
