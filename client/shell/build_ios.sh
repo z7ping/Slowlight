@@ -38,7 +38,7 @@ echo " Version: $VERSION"
 echo "═══════════════════════════════════════"
 
 cd "$PROJECT_ROOT"
-python3 ../scripts/fonts/prepare.py
+python3 ../scripts/fonts/verify.py
 
 # 构建 IPA
 flutter build ios --release --no-codesign
