@@ -329,7 +329,7 @@ void main() {
       );
       HabitEditorValue? saved;
       await tester.pumpWidget(buildFxTestHost(home: Scaffold(
-        body: HabitEditorDialog(habit: habit, onSubmit: (v) async => saved = v),
+        body: HabitEditorDialog(habit: habit, onSubmit: (v) async { saved = v; }),
       )));
       await tester.pumpAndSettle();
       FxSegmented segment(String label) => tester.widgetList<FxSegmented>(
