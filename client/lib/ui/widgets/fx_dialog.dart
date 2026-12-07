@@ -11,6 +11,46 @@ import 'fx_card.dart';
 class FxDialog {
   static const Color barrierColor = SlowlightSemanticColor.dialogBarrier;
 
+  // shadcn_ui 0.26.5 uses Animate.defaultDuration even for empty
+  // effects. Reuse the same Shad surface/builder on a zero-duration
+  // Flutter modal route when system motion is disabled.
+  static Future<T?> _show<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    required Color barrierColor,
+    required String barrierLabel,
+    required bool barrierDismissible,
+    bool useRootNavigator = true,
+    RouteSettings? routeSettings,
+    Offset? anchorPoint,
+    ShadDialogVariant variant = ShadDialogVariant.primary,
+  }) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return showGeneralDialog<T>(
+        context: context,
+        pageBuilder: (context, _, __) => builder(context),
+        barrierColor: barrierColor,
+        barrierLabel: barrierLabel,
+        barrierDismissible: barrierDismissible,
+        useRootNavigator: useRootNavigator,
+        routeSettings: routeSettings,
+        anchorPoint: anchorPoint,
+        transitionDuration: Duration.zero,
+      );
+    }
+    return showShadDialog<T>(
+      context: context,
+      builder: builder,
+      barrierColor: barrierColor,
+      barrierLabel: barrierLabel,
+      barrierDismissible: barrierDismissible,
+      useRootNavigator: useRootNavigator,
+      routeSettings: routeSettings,
+      anchorPoint: anchorPoint,
+      variant: variant,
+    );
+  }
+
   static TextStyle? _titleStyle(BuildContext context) =>
       SlowlightTypography.useAndroidComponentTypography
           ? SlowlightTypography.componentDialogTitle(context)
@@ -32,7 +72,7 @@ class FxDialog {
     bool barrierDismissible = true,
     bool showCloseButton = true,
   }) {
-    return showShadDialog<T>(
+    return _show<T>(
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
@@ -71,7 +111,7 @@ class FxDialog {
     bool? requestFocus,
     Object? animationStyle,
   }) {
-    return showShadDialog<T>(
+    return _show<T>(
       context: context,
       barrierDismissible: barrierDismissible,
       barrierColor: barrierColor ?? FxDialog.barrierColor,
@@ -105,7 +145,7 @@ class FxDialog {
     final platform = Theme.of(context).platform;
     final usePairedLayout = (draftDiscard || mobilePairedActions) &&
         (platform == TargetPlatform.android || platform == TargetPlatform.iOS);
-    return showShadDialog<bool>(
+    return _show<bool>(
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
