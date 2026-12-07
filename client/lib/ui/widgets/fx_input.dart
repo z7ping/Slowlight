@@ -217,7 +217,8 @@ class _PlainFocusBorderState extends State<_PlainFocusBorder> {
     return Focus(
       focusNode: _focusNode,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero : const Duration(milliseconds: 150),
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
