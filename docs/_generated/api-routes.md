@@ -25,6 +25,7 @@
 | GET | `/api/review/today` |
 | POST | `/api/inbox` |
 | POST | `/api/daily-knowledge` |
+| GET | `/api/events` |
 | GET | `/api/daily-knowledge` |
 | GET | `/api/daily-knowledge/:id` |
 | PUT | `/api/daily-knowledge/:id/state` |

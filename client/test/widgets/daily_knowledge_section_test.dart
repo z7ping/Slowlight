@@ -27,7 +27,8 @@ class _Repo implements DailyKnowledgeRepository {
   @override
   Future<List<DailyKnowledgeItem>> list(String day, {String view = 'queue', int? beforeId}) async =>
     rows.values.where((i) => (view != 'queue' || i.decision.isEmpty) &&
-      (view != 'saved' || i.saved)).toList();
+      (view != 'saved' || i.saved) && (beforeId == null || i.id < beforeId)).toList()
+      ..sort((a,b) => view == 'queue' ? a.id.compareTo(b.id) : b.id.compareTo(a.id));
   @override
   Future<DailyKnowledgeItem> change(DailyKnowledgeChange value) async {
     final prior = rows[value.prior.id]!;
@@ -39,6 +40,39 @@ class _Repo implements DailyKnowledgeRepository {
 }
 
 void main() {
+  testWidgets('exhausted queue rotates through history', (tester) async {
+    final repo = _Repo();
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+      child: SizedBox(width: 340, child: DailyKnowledgeSection(
+        mobile: false, refreshTick: 0, openRepository: () async => repo))))));
+    await tester.pumpAndSettle();
+    for (final id in [2, 1, 2]) {
+      await tester.tap(find.byKey(const ValueKey('knowledge.skip')));
+      await tester.pumpAndSettle();
+      expect(find.text('知识 $id'), findsOneWidget);
+      expect(find.text('暂无知识内容'), findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+  testWidgets('single knowledge remains visible after save and undo', (tester) async {
+    final repo = _Repo()..rows.remove(2);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+      child: SizedBox(width: 340, child: DailyKnowledgeSection(
+        mobile: false, refreshTick: 0, openRepository: () async => repo))))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('knowledge.save')));
+    await tester.pumpAndSettle();
+    expect(repo.rows[1]!.saved, isTrue);
+    expect(find.text('知识 1'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(repo.rows[1]!.saved, isFalse);
+    expect(find.text('知识 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('Windows reading module uses available lines and keeps its height', (tester) async {
     final repo = _Repo();
     final prior = repo.rows[1]!;
