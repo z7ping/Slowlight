@@ -39,7 +39,7 @@
 | `sqflite_common_ffi` | `^2.3.0` |
 | `path` | `^1.8.3` |
 | `path_provider` | `^2.1.5` |
-| `table_calendar` | `^3.1.2` |
+| `table_calendar` | `^3.2.0` |
 | `window_manager` | `^0.3.9` |
 | `desktop_multi_window` | `SDK/嵌套配置` |
 | `launch_at_startup` | `^0.3.1` |
