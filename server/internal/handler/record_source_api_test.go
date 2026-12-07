@@ -216,7 +216,8 @@ func TestOptInUnifiedSourceImport(t *testing.T) {
 	disabled := newTestGin()
 	RegisterRecordSourceRoutes(disabled,NewIntegrationTokenHandler(db),NewRecordSourceHandler(db))
 	integrationRequest(t,disabled,"GET",lookup,habitToken,"",403)
-	integrationRequest(t,disabled,"POST",path+"/import",habitToken,`{"items":[`+habit+`]}`,200)
+	w = integrationRequest(t,disabled,"POST",path+"/import",habitToken,`{"items":[`+habit+`]}`,200)
+	require.Contains(t,w.Body.String(),`"code":"invalid_record"`)
 	var count int64
 	require.NoError(t,db.Model(&model.ActionExternalKey{}).Where("user_id = ? AND source_id = ?",owner.ID,source.ID).Count(&count).Error)
 	require.EqualValues(t,1,count)
