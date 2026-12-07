@@ -5,6 +5,8 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 ## [Unreleased]
 
+- CLI 独立发行版本更新为 0.2.1，避免复用 npm 拒绝重新发布的 0.2.0；以重新构建并通过安装检查的 tarball 为准，不复用旧包。
+
 ### Added
 - 增加独立 CLI npm 打包与受控发布工作流、三平台干净安装 smoke，以及无源码安装、升级和 MCP 配置说明；实际 npm 发布需另行验证。
 
