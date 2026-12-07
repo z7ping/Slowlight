@@ -39,6 +39,13 @@ abstract final class SlowlightControlSize {
   static const double buttonLg = 40;
 }
 
+/// UI-14 定义的三种公共 Dialog 宽度；不是某个 Feature 的私有弹窗尺寸。
+abstract final class SlowlightDialogWidth {
+  static const double confirm = 420;
+  static const double quick = 520;
+  static const double fullTask = 680;
+}
+
 /// 平台密度只在这一层解析，Fx 组件消费已经解析后的可视/触控尺寸，
 /// 不再各自判断 Windows / Android。
 abstract final class SlowlightPlatformDensity {
