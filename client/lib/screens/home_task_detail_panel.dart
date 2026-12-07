@@ -335,7 +335,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         const SizedBox(height: 12),
         FxButton(
           label: '删除任务',
-          icon: Icons.delete_outline,
+          icon: LucideIcons.trash2,
           variant: FxButtonVariant.destructive,
           onPressed: _deleteTask,
         ),
