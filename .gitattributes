@@ -5,3 +5,6 @@
 *.svg text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+client/assets/fonts/native/native_font_families.h text eol=lf
+client/assets/fonts/native/*.ttf binary
+client/assets/fonts/variable/*.ttf binary
