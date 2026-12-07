@@ -39,7 +39,7 @@ echo " Version: $VERSION"
 echo "═══════════════════════════════════════"
 
 cd "$PROJECT_ROOT"
-python3 ../scripts/fonts/prepare.py
+python3 ../scripts/fonts/verify.py
 
 flutter build macos --release
 
