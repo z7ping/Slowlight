@@ -5,9 +5,10 @@ import "time"
 // IntegrationToken 是独立于账户会话的最小权限凭据。
 type IntegrationToken struct {
 	ID        uint       `json:"id" gorm:"primaryKey"`
-	UserID    uint       `json:"-" gorm:"not null;index"`
+	UserID    uint       `json:"-" gorm:"not null;index;uniqueIndex:idx_integration_issue_request"`
 	User      User       `json:"-" gorm:"constraint:OnDelete:CASCADE;"`
 	TokenHash string     `json:"-" gorm:"size:64;not null;uniqueIndex"`
+	IssueRequestID *string `json:"issue_request_id,omitempty" gorm:"type:uuid;uniqueIndex:idx_integration_issue_request"`
 	Name      string     `json:"name" gorm:"size:100;not null"`
 	Scopes    []string   `json:"scopes" gorm:"serializer:json;not null"`
 	RecordSourceID *uint `json:"record_source_id,omitempty" gorm:"index"`
