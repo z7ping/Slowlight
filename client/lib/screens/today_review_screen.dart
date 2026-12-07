@@ -454,7 +454,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
                   );
                   final compact = constraints.maxWidth < 700;
                   final periods = FxSegmented(
-                    labels: const ['今天', '本周', '近 30 天'],
+                    labels: const ['今天', '本周', '近 30 天任务'],
                     selectedIndex: _periodIndex,
                     onChanged: (index) => setState(() {
                       _periodIndex = index;
@@ -520,7 +520,7 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
             }),
           ),
           FxButton(
-            label: '近 30 天',
+            label: '近 30 天任务',
             variant: FxButtonVariant.link,
             size: FxButtonSize.sm,
             onPressed: () => setState(() {
@@ -561,8 +561,8 @@ class _TodayReviewScreenState extends State<TodayReviewScreen> {
     return switch (_periodIndex) {
       1 => mobile ? _periodDateRange(now, 1) : '本周回顾',
       2 => mobile
-          ? '近 30 天 · ${_periodDateRange(now, 2)}'
-          : '近 30 天回顾',
+          ? '近 30 天任务 · ${_periodDateRange(now, 2)}'
+          : '近 30 天任务专题',
       _ => mobile
           ? '${now.month} 月 ${now.day} 日'
           : '${now.month} 月 ${now.day} 日 · 今天',

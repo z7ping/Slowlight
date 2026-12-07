@@ -703,7 +703,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       const SizedBox(height:SlowlightSpacing.xl),
       const FxSectionHeader(title:'回顾相关工具'),
       Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,children:[
-        for(final tool in [('stats','统计'),('weekly',_period==ReviewPeriod.week?responseLabel:'每周回顾'),('rolling','近 30 天'),
+        for(final tool in [('stats','统计'),('weekly',_period==ReviewPeriod.week?responseLabel:'每周回顾'),('rolling','近 30 天任务'),
           ('distribution','时间分配'),('rest','休息回顾')])
           _action(tool.$2,()=>widget.onOpenRelated(tool.$1)),
       ]),
