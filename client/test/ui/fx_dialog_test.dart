@@ -73,6 +73,9 @@ void main() {
     expect(dialog.removeBorderRadiusWhenTiny, isFalse);
     expect(dialog.closeIcon, isA<FxIconButton>());
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    final closeSurface = fxIconButtonSurface(tester);
+    expect(closeSurface.width, SlowlightDialogCloseButton.size);
+    expect(closeSurface.height, SlowlightDialogCloseButton.size);
     final title = tester.widget<Text>(find.text('删除任务'));
     final description = tester.widget<Text>(find.text('确定删除吗？'));
     expect(title.style?.fontSize, SlowlightTypography.desktopDialogTitleSize);
