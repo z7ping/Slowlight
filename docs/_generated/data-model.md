@@ -101,6 +101,8 @@
 | ReminderRestFact | `server/internal/config/database.go` |
 | CalDAVSyncState | `server/internal/config/database.go` |
 | MigrationReport | `server/internal/config/database.go` |
+| User | `server/internal/config/integration_token_migration_test.go` |
+| IntegrationToken | `server/internal/config/integration_token_migration_test.go` |
 | User | `server/internal/config/tag_migration_test.go` |
 | List | `server/internal/config/tag_migration_test.go` |
 | Tag | `server/internal/config/tag_migration_test.go` |
@@ -164,4 +166,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 104 个 Model/位置组合。
+共扫描到 106 个 Model/位置组合。
