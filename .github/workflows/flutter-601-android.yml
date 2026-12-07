@@ -6,6 +6,10 @@ on:
     branches: ['verify/flutter-601']
     paths: ['.github/workflows/flutter-601-android.yml']
 
+concurrency:
+  group: flutter-601-android
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
