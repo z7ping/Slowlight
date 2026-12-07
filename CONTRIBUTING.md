@@ -17,7 +17,7 @@
 
 ```bash
 cd client
-python ../scripts/fonts/prepare.py
+python ../scripts/fonts/verify.py
 flutter pub get
 flutter test
 ```
@@ -64,7 +64,7 @@ python scripts/docs/generate.py
 python scripts/docs/check.py
 ```
 
-Python 只用于文档生成/检查和 CI，不是普通本地提交的强制依赖。
+字体校验和文档检查需要 Python 3.10+；字体资源已入库，常规构建不需要 FontTools 或联网下载字体。
 
 ### 更新版本号
 
