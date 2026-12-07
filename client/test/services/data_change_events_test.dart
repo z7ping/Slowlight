@@ -13,7 +13,7 @@ void main() {
       events.clear();
       bus.revalidate();
       await Future<void>.delayed(Duration.zero);
-      expect(events, DataChangeDomain.values);
+      expect(events, [DataChangeDomain.dailyKnowledge, DataChangeDomain.workspace, DataChangeDomain.sessions]);
     } finally {
       await sub.cancel();
     }

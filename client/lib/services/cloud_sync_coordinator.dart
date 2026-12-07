@@ -12,6 +12,7 @@ import 'api/reflection_api.dart';
 import 'api/task_api.dart';
 import 'auth_service.dart';
 import 'cloud_record_pull.dart';
+import 'data_change_events.dart';
 import 'cloud_record_capability.dart';
 import 'rest_fact_sync.dart';
 import 'cloud_record_intent_sync.dart';
@@ -444,6 +445,7 @@ class CloudSyncCoordinator {
         unknown += records.unknown;
         networkUnreachable |= records.networkUnreachable;
         await CloudRecordPull.pull(db, accountId, valid: valid);
+        if (await valid()) DataChangeEvents().publish(DataChangeDomain.records);
         if ((await store.pending()).isNotEmpty) _recordPullFailed = true;
         if (!await RestFactSync().syncNow()) _recordPullFailed = true;
       } catch (error) {
