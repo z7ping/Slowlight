@@ -215,8 +215,14 @@ class Habit {
   }
 
   /// 是否启用提醒。兼容旧 reminderAt 只保存 hour/minute 的数据。
-  bool get reminderEnabled =>
-      reminderAt['enabled'] == true || reminderAt.containsKey('hour');
+  bool get reminderEnabled {
+    if (scheduleRule.isNotEmpty) {
+      final rule = HabitScheduleRule.fromJson(scheduleRule, legacyFrequency: frequency);
+      return rule.validationError == null && rule.reminderMode != 'off';
+    }
+    return reminderAt['enabled'] != false &&
+        (reminderAt['enabled'] == true || reminderAt.containsKey('hour'));
+  }
 
   int get reminderAdvanceMinutes =>
       reminderAt['advance_minutes'] as int? ?? 0;

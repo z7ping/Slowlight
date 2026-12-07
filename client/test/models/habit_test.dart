@@ -43,6 +43,22 @@ void main() {
       });
     });
 
+    test('V3 提醒状态以规则为准，不使用过时的旧字段', () {
+      Habit habit(String mode, Map<String, dynamic> legacy) => Habit.fromJson({
+        'id': 1, 'user_id': 1, 'name': 'x', 'frequency': 'custom',
+        'created_at': '2026-04-15T10:00:00Z',
+        'schedule_rule': {
+          'kind': 'interval', 'unit': 'day', 'every': 1,
+          'anchor_date': '2026-04-15', 'reminder_mode': mode,
+          'reminder_time': '20:45',
+        },
+        'reminder_at': legacy,
+      });
+      expect(habit('off', {'enabled': true, 'hour': 6}).reminderEnabled, isFalse);
+      expect(habit('schedule', {'enabled': false}).reminderEnabled, isTrue);
+      expect(habit('daily', {'enabled': false}).reminderEnabled, isTrue);
+    });
+
     group('frequencyText', () {
       test('daily → 每天', () {
         final habit = Habit.fromJson({

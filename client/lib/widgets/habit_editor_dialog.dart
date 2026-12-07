@@ -156,6 +156,15 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
   bool _legacyAnchorTouched = false, _legacyUpgrade = false;
   bool _legacyHistoryLoading = false, _legacyHistoryReady = false;
   bool get _legacy => widget.habit?.scheduleRule.isEmpty == true;
+  bool get _preservesLegacySchedule =>
+      !_legacyUpgrade && _legacyScheduleFingerprint != null &&
+      _legacyScheduleFingerprint == jsonEncode(_currentRule().toJson());
+  bool get _legacyRecordTypeAvailable =>
+      widget.habit?.recordType == 'legacy' ||
+      widget.initialValue?.recordType == 'legacy';
+  List<String> get _recordTypes => [
+    if (_legacyRecordTypeAvailable) 'legacy', 'check', 'duration', 'count',
+  ];
   List<Tag> _selectedTags = const [];
   late String _icon;
   late String _color;
@@ -339,6 +348,17 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       _resultUnknown = true;
       _validationError = '已恢复上次未确认的草稿。请核对列表；确认未保存后再允许重新保存。';
     }
+    // A persisted V3 rule is authoritative, including when its legacy
+    // reminder_at projection is stale. For empty legacy rules keep the
+    // existing time as the starting point for an optional conversion.
+    final hasRule = (draft?.scheduleRule ?? habit?.scheduleRule ?? const {}).isNotEmpty;
+    if (hasRule) {
+      _reminder = _parseTime(rule.reminderTime);
+    } else if (_reminder != null) {
+      _reminderMode = 'daily';
+      _reminderTimeFallback = _formatTime(_reminder!);
+    }
+    _modeReminderModes[_mode] = _reminderMode;
     // An empty stored rule uses the legacy frequency. Defaults in the editor
     // are a starting point for a new rule, rather than a pending migration.
     if (habit?.scheduleRule.isEmpty == true &&
@@ -528,6 +548,9 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       _icon = template['icon'] ?? '✅';
       _color = template['color'] ?? '#52c41a';
       _frequency = 'daily';
+      _modeUnits[_mode] = _unit;
+      _modeEvery[_mode] = _every.text;
+      _modeReminderModes[_mode] = _reminderMode;
       _mode = template['mode'] ?? 'interval';
       _unit = template['unit'] ?? 'day';
       _every.text = template['every'] ?? '1';
@@ -543,6 +566,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       _recordType = template['record_type'] ?? 'check';
       _recordTimeLabel.text = template['record_time_label'] ?? '';
       _allowMultiplePerDay = template['allow_multiple_per_day'] == 'true';
+      _sameDayMultiple = _allowMultiplePerDay;
       _goalPeriod = template['goal_period'] ?? 'none';
       _goalMetric = template['goal_metric'] ?? 'events';
       _goalValue.text = template['goal_value'] ?? '0';
@@ -571,8 +595,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     final name = _name.text.trim();
     final rule = _currentRule();
     final schedule = rule.toJson();
-    final preserveLegacySchedule = !_legacyUpgrade && _legacyScheduleFingerprint != null &&
-        _legacyScheduleFingerprint == jsonEncode(schedule);
+    final preserveLegacySchedule = _preservesLegacySchedule;
     final targetText = _targetDays.text.trim();
     final durationText = _duration.text.trim();
     final target = targetText.isEmpty ? 0 : int.tryParse(targetText);
@@ -632,9 +655,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       recordTimeLabel: recordTimeLabel,
       // V3 goal same-day behavior is governed by the schedule rule. Keep
       // the legacy field aligned for list actions and older clients.
-      allowMultiplePerDay: _mode == 'goal'
-          ? _sameDayMultiple
-          : _allowMultiplePerDay,
+      allowMultiplePerDay: preserveLegacySchedule
+          ? _allowMultiplePerDay
+          : _mode == 'goal'
+              ? _sameDayMultiple
+              // Existing non-goal rows may carry a legacy flag needed for
+              // historical interpretation. Do not rewrite it on rename.
+              : widget.habit?.allowMultiplePerDay ?? false,
       goalPeriod: _goalPeriod,
       goalMetric: _goalMetric,
       goalValue: goalValue!,
@@ -649,13 +676,16 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       generateTask: _generateTask,
       showCheckinDialog: _showCheckinDialog,
       specificTime: _specificTime == null ? '' : _formatTime(_specificTime!),
-      reminderAt: _reminder == null
-          ? const <String, dynamic>{'enabled': false}
-          : {
-              'enabled': true,
-              'hour': _reminder!.hour,
-              'minute': _reminder!.minute,
-            },
+      reminderAt: preserveLegacySchedule
+          ? Map<String, dynamic>.of(widget.initialValue?.reminderAt ??
+              widget.habit!.reminderAt)
+          : _reminderMode != 'daily'
+              ? const <String, dynamic>{'enabled': false}
+              : {
+                  'enabled': true,
+                  'hour': HabitScheduleRule.minute(rule.reminderTime) ~/ 60,
+                  'minute': HabitScheduleRule.minute(rule.reminderTime) % 60,
+                },
     );
     if (widget.onSubmit == null) {
       _complete(value);
@@ -789,31 +819,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                         FxFormField(
                           label: '记录类型',
                           child: FxSegmented(
-                            labels: _recordType == 'legacy'
-                                ? const ['原有方式', '打卡', '计时', '计数']
-                                : const ['打卡', '计时', '计数'],
-                            selectedIndex: (_recordType == 'legacy'
-                                    ? const [
-                                        'legacy',
-                                        'check',
-                                        'duration',
-                                        'count'
-                                      ]
-                                    : const ['check', 'duration', 'count'])
-                                .indexOf(_recordType),
+                            labels: [
+                              if (_legacyRecordTypeAvailable) '原有方式',
+                              '打卡', '计时', '计数',
+                            ],
+                            selectedIndex: _recordTypes.indexOf(_recordType),
                             onChanged: (index) => setState(() {
-                              _recordType = (_recordType == 'legacy'
-                                  ? const [
-                                      'legacy',
-                                      'check',
-                                      'duration',
-                                      'count'
-                                    ]
-                                  : const [
-                                      'check',
-                                      'duration',
-                                      'count'
-                                    ])[index];
+                              _recordType = _recordTypes[index];
                             }),
                             backgroundColor: fxSubtleSurface(context),
                             selectedColor: fxSurface(context),
@@ -854,13 +866,15 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                             placeholder: '如起床时间；留空则不询问具体时间',
                           ),
                           const SizedBox(height: 14),
-                          FxSwitch(
-                            label: '允许一天多次记录',
-                            value: _allowMultiplePerDay,
-                            onChanged: (value) =>
-                                setState(() => _allowMultiplePerDay = value),
-                          ),
-                          const SizedBox(height: 12),
+                          if (_preservesLegacySchedule) ...[
+                            FxSwitch(
+                              label: '允许一天多次记录',
+                              value: _allowMultiplePerDay,
+                              onChanged: (value) =>
+                                  setState(() => _allowMultiplePerDay = value),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           FxResponsiveFormGrid(
                             minColumnWidth: 180,
                             children: [
@@ -956,24 +970,6 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: SlowlightSpacing.xl),
-                          FxResponsiveFormGrid(
-                            minColumnWidth: 260,
-                            children: [
-                              _timeField(
-                                title: '计划执行时间',
-                                value: _specificTime,
-                                onChanged: (value) =>
-                                    setState(() => _specificTime = value),
-                              ),
-                              _timeField(
-                                title: '提醒时间',
-                                value: _reminder,
-                                onChanged: (value) =>
-                                    setState(() => _reminder = value),
-                              ),
-                            ],
                           ),
                           const SizedBox(height: 14),
                           FxSwitch(
@@ -1160,13 +1156,23 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       'duration' => '分钟',
       _ => '次',
     };
-    return '${_allowMultiplePerDay ? '一天可记多次' : '每天一条'} · '
+    final recordLimit = _preservesLegacySchedule
+        ? (_allowMultiplePerDay ? '一天可记多次' : '每天一条')
+        : _mode == 'goal'
+            ? (_sameDayMultiple ? '一天可记多次' : '每天一条')
+            : _mode == 'interval' && _unit == 'hour'
+                ? '每计划时点一条' : '每天一条';
+    return '$recordLimit · '
         '$period${_goalPeriod == 'none' ? '' : ' ${_goalValue.text} $metric'}';
   }
 
   String get _planSettingsSummary => [
-        _specificTime == null ? '未设计划时间' : '计划 ${_formatTime(_specificTime!)}',
-        _reminder == null ? '未设提醒' : '提醒 ${_formatTime(_reminder!)}',
+        '起算 ${_currentRule().anchorTime}',
+        switch (_reminderMode) {
+          'daily' => '每天 ${_currentRule().reminderTime} 提醒',
+          'schedule' => '按计划提醒',
+          _ => '不提醒',
+        },
         if (_generateTask) '生成任务',
       ].join(' · ');
 
@@ -1409,7 +1415,8 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                   const ['off','schedule','daily'])[v];
               _modeReminderModes[_mode] = _reminderMode;
               if (_reminderMode == 'daily' && _reminder == null) {
-                _reminder = const TimeOfDay(hour: 9, minute: 0);
+                _reminder = _parseTime(_reminderTimeFallback) ??
+                    const TimeOfDay(hour: 9, minute: 0);
               }
             }),
           ),
