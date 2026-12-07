@@ -1,6 +1,7 @@
 """Offline contract tests for the bundled variable UI fonts and native GDI fallbacks."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -62,6 +63,22 @@ class FontDeliveryTest(unittest.TestCase):
         self.assertIn("client/assets/fonts/native/native_font_families.h text eol=lf", attributes)
         self.assertIn("client/assets/fonts/native/*.ttf binary", attributes)
         self.assertIn("client/assets/fonts/variable/*.ttf binary", attributes)
+
+    def test_flutter_ui_uses_only_ui04_font_weights(self):
+        allowed = {400, 500, 600, 700, 800}
+        dart_files = sorted((ROOT / "client/lib").rglob("*.dart"))
+        self.assertTrue(dart_files, "Flutter UI source must exist")
+
+        for path in dart_files:
+            source = path.read_text(encoding="utf-8")
+            for match in re.finditer(r"FontWeight\\.w(\\d{3})", source):
+                weight = int(match.group(1))
+                line = source.count("\\n", 0, match.start()) + 1
+                self.assertIn(
+                    weight,
+                    allowed,
+                    f"{path.relative_to(ROOT)}:{line} uses UI-04 disallowed FontWeight.w{weight}",
+                )
 
     def test_normal_builds_only_verify_committed_assets(self):
         paths = [
