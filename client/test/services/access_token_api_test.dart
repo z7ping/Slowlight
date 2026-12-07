@@ -23,5 +23,8 @@ void main() {
     expect(() => AccessTokenMetadata.fromJson(token(expiry: 'not-a-date')), throwsFormatException);
     expect(() => AccessTokenMetadata.fromJson({...token(), 'id': 0}), throwsFormatException);
     expect(() => AccessTokenMetadata.fromJson({...token(), 'scopes': [1]}), throwsFormatException);
+    expect(() => AccessTokenMetadata.fromJson({...token(), 'issue_request_id': 'bad'}), throwsFormatException);
+    const id = '12345678-1234-4234-8234-123456789abc';
+    expect(AccessTokenMetadata.fromJson({...token(), 'issue_request_id': id}).issueRequestId, id);
   });
 }

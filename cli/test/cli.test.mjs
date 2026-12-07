@@ -301,3 +301,26 @@ test('长期令牌签发使用明确有效期，永久列表正确显示', async
   assert.equal(requests[3].issue_request_id,id);
   assert.deepEqual(requests[3].scopes,['tasks:read']);
 });
+
+test('签发响应丢失后保留稳定请求 ID；409 不再次显示明文', async context => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const requests = [];
+  const { command } = await withServer(context, async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    requests.push(JSON.parse(raw));
+    if (requests.length === 1) { req.socket.destroy(); return; }
+    res.writeHead(409, {'Content-Type':'application/json'}).end('{}');
+  });
+  const args = ['tokens','create','agent','--request-id',id];
+  const env = {SLOWLIGHT_SESSION_TOKEN:'management-session'};
+  for (let i=0;i<2;i++) {
+    await assert.rejects(command(args,env), error => {
+      assert.match(error.stderr, new RegExp(id));
+      assert.ok(!error.stdout.includes('sl_int_'));
+      return true;
+    });
+  }
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests[0],requests[1]);
+});
