@@ -86,7 +86,7 @@ public:
         const auto separator = directory.find_last_of(L"\\/");
         if (separator == std::wstring::npos) return false;
         directory.resize(separator + 1);
-        directory += L"data\\flutter_assets\\assets\\fonts\\native\\";
+        directory += L"data\\slowlight_native_fonts\\";
         inter_ = directory + L"Inter-400.ttf";
         noto_ = directory + L"NotoSansSC-400.ttf";
         interLoaded_ = AddFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL) > 0;
