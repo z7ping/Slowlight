@@ -118,7 +118,7 @@ void main() {
       'confirmWidthDp': SlowlightDialogWidth.confirm,
       'quickWidthDp': SlowlightDialogWidth.quick,
       'fullTaskWidthDp': SlowlightDialogWidth.fullTask,
-      'closeIconSizeDp': SlowlightPlatformDensity.iconButtonVisualSize,
+      'closeIconSizeDp': SlowlightDialogCloseButton.size,
       'closeIconTopDp': SlowlightSpacing.md,
       'closeIconRightDp': SlowlightSpacing.xxxl,
       'dialogTitleSizeDp':
