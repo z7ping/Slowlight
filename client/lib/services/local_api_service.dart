@@ -7,6 +7,7 @@ import '../repositories/local_task_repository.dart';
 import '../repositories/local_tag_repository.dart';
 import '../repositories/local_habit_repository.dart';
 import 'data_source.dart';
+import 'data_change_events.dart';
 
 /// 本地 API 服务 - 使用 SQLite 仓储实现数据源接口。
 ///
@@ -29,7 +30,7 @@ class LocalApiService implements ApiDataSource {
     String color = '#1890ff',
     bool isInbox = false,
   }) =>
-      _listRepo.create(name: name, icon: icon, color: color, isInbox: isInbox);
+      DataChangeEvents().afterLocalWrite(() => _listRepo.create(name: name, icon: icon, color: color, isInbox: isInbox));
 
   @override
   Future<TodoList> updateList({
@@ -38,12 +39,12 @@ class LocalApiService implements ApiDataSource {
     String? icon,
     String? color,
   }) =>
-      _listRepo.update(id: id, name: name, icon: icon, color: color);
+      DataChangeEvents().afterLocalWrite(() => _listRepo.update(id: id, name: name, icon: icon, color: color));
 
   @override
   Future<void> deleteList(int id, {bool deleteTasks = false, int? expectedTaskCount}) =>
-      _listRepo.delete(id, deleteTasks: deleteTasks,
-          expectedTaskCount: expectedTaskCount);
+      DataChangeEvents().afterLocalWrite(() => _listRepo.delete(id, deleteTasks: deleteTasks,
+          expectedTaskCount: expectedTaskCount));
 
   // ===== 任务 =====
 
@@ -79,7 +80,7 @@ class LocalApiService implements ApiDataSource {
     String obsidianLink = '',
     String outputLevel = '',
   }) =>
-      _taskRepo.create(
+      DataChangeEvents().afterLocalWrite(() => _taskRepo.create(
         listId: listId,
         title: title,
         description: description,
@@ -100,7 +101,7 @@ class LocalApiService implements ApiDataSource {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
-      );
+      ));
 
   @override
   Future<Task> updateTask({
@@ -126,7 +127,7 @@ class LocalApiService implements ApiDataSource {
     String obsidianLink = '',
     String outputLevel = '',
   }) =>
-      _taskRepo.update(
+      DataChangeEvents().afterLocalWrite(() => _taskRepo.update(
         id: taskId,
         listId: listId,
         title: title,
@@ -148,25 +149,25 @@ class LocalApiService implements ApiDataSource {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
-      );
+      ));
 
   @override
-  Future<Task> completeTask(int taskId) => _taskRepo.complete(taskId);
+  Future<Task> completeTask(int taskId) => DataChangeEvents().afterLocalWrite(() => _taskRepo.complete(taskId));
 
   @override
   Future<Task> setTaskCompletion(int taskId, {
     required bool completed,
     required bool expectedCompleted,
     DateTime? expectedCompletedAt,
-  }) => _taskRepo.setTaskCompletion(
+  }) => DataChangeEvents().afterLocalWrite(() => _taskRepo.setTaskCompletion(
     taskId,
     completed: completed,
     expectedCompleted: expectedCompleted,
     expectedCompletedAt: expectedCompletedAt,
-  );
+  ));
 
   @override
-  Future<void> deleteTask(int taskId) => _taskRepo.delete(taskId);
+  Future<void> deleteTask(int taskId) => DataChangeEvents().afterLocalWrite(() => _taskRepo.delete(taskId));
 
   @override
   Future<List<Task>> getTodayTasks() => _taskRepo.getTodayTasks();
@@ -175,17 +176,17 @@ class LocalApiService implements ApiDataSource {
   Future<List<Task>> searchTasks(String query) => _taskRepo.search(query);
 
   @override
-  Future<Task> postponeTask(int taskId) => _taskRepo.postpone(taskId);
+  Future<Task> postponeTask(int taskId) => DataChangeEvents().afterLocalWrite(() => _taskRepo.postpone(taskId));
 
   @override
   Future<Task> restorePostponedDueDate(int taskId, {
     required DateTime expectedDueDate,
     DateTime? originalDueDate,
-  }) => _taskRepo.restorePostponedDueDate(
+  }) => DataChangeEvents().afterLocalWrite(() => _taskRepo.restorePostponedDueDate(
     taskId,
     expectedDueDate: expectedDueDate,
     originalDueDate: originalDueDate,
-  );
+  ));
 
   @override
   Future<List<Task>> getTasksForMonth(int year, int month) =>
@@ -205,15 +206,15 @@ class LocalApiService implements ApiDataSource {
 
   @override
   Future<Subtask> createSubtask(int taskId, String title) =>
-      _taskRepo.createSubtask(taskId, title);
+      DataChangeEvents().afterLocalWrite(() => _taskRepo.createSubtask(taskId, title));
 
   @override
   Future<Subtask> toggleSubtask(int taskId, int subtaskId) =>
-      _taskRepo.toggleSubtask(taskId, subtaskId);
+      DataChangeEvents().afterLocalWrite(() => _taskRepo.toggleSubtask(taskId, subtaskId));
 
   @override
   Future<void> deleteSubtask(int taskId, int subtaskId) =>
-      _taskRepo.deleteSubtask(taskId, subtaskId);
+      DataChangeEvents().afterLocalWrite(() => _taskRepo.deleteSubtask(taskId, subtaskId));
 
   @override
   Future<Map<String, int>> getSubtaskProgress(int taskId) =>
@@ -226,14 +227,14 @@ class LocalApiService implements ApiDataSource {
 
   @override
   Future<Tag> createTag({required String name, required String color}) =>
-      _tagRepo.create(name: name, color: color);
+      DataChangeEvents().afterLocalWrite(() => _tagRepo.create(name: name, color: color));
 
   @override
   Future<Tag> updateTag({required int id, String? name, String? color}) =>
-      _tagRepo.update(id: id, name: name, color: color);
+      DataChangeEvents().afterLocalWrite(() => _tagRepo.update(id: id, name: name, color: color));
 
   @override
-  Future<void> deleteTag(int tagId) => _tagRepo.delete(tagId);
+  Future<void> deleteTag(int tagId) => DataChangeEvents().afterLocalWrite(() => _tagRepo.delete(tagId));
 
   @override
   Future<List<Task>> getTasksByTag(int tagId) async {
@@ -270,7 +271,7 @@ class LocalApiService implements ApiDataSource {
     String specificTime = '',
     Map<String, dynamic>? reminderAt,
   }) =>
-      _habitRepo.create(
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.create(
         name: name,
         icon: icon,
         color: color,
@@ -291,11 +292,11 @@ class LocalApiService implements ApiDataSource {
         showCheckinDialog: showCheckinDialog,
         specificTime: specificTime,
         reminderAt: reminderAt,
-      );
+      ));
 
   @override
   Future<void> updateHabit(int habitId, Map<String, dynamic> data) async {
-    await _habitRepo.update(
+    await DataChangeEvents().afterLocalWrite(() => _habitRepo.update(
       habitId,
       name: data['name'] as String?,
       icon: data['icon'] as String?,
@@ -320,7 +321,7 @@ class LocalApiService implements ApiDataSource {
       reminderAt: data['reminder_at'] is Map
           ? Map<String, dynamic>.from(data['reminder_at'] as Map)
           : null,
-    );
+    ));
   }
 
   @override
@@ -336,7 +337,7 @@ class LocalApiService implements ApiDataSource {
     String? occurrenceKey,
     String? confirmedOffScheduleDate,
   }) =>
-      _habitRepo.checkIn(
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.checkIn(
         habitId,
         note: note,
         date: date,
@@ -347,15 +348,15 @@ class LocalApiService implements ApiDataSource {
         clientKey: clientKey,
         occurrenceKey: occurrenceKey,
         confirmedOffScheduleDate: confirmedOffScheduleDate,
-      );
+      ));
 
   @override
   Future<void> deleteHabitLog(int habitId, int logId) =>
-      _habitRepo.deleteLog(habitId, logId);
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.deleteLog(habitId, logId));
 
   @override
   Future<Map<String, dynamic>> uncheckInHabit(int habitId) =>
-      _habitRepo.uncheckIn(habitId);
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.uncheckIn(habitId));
 
   @override
   Future<Map<String, dynamic>> getHabitLogs(int habitId, {String? month}) =>
@@ -363,10 +364,10 @@ class LocalApiService implements ApiDataSource {
 
   Future<Map<String, dynamic>> updateHabitLog(
           int habitId, int logId, Map<String, dynamic> data) =>
-      _habitRepo.updateLog(habitId, logId, data);
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.updateLog(habitId, logId, data));
 
   @override
-  Future<void> deleteHabit(int habitId) => _habitRepo.delete(habitId);
+  Future<void> deleteHabit(int habitId) => DataChangeEvents().afterLocalWrite(() => _habitRepo.delete(habitId));
 
   // ===== 系统标签 =====
 
@@ -380,7 +381,7 @@ class LocalApiService implements ApiDataSource {
     required String icon,
     required String color,
   }) =>
-      _habitRepo.createSystemTag(name: name, icon: icon, color: color);
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.createSystemTag(name: name, icon: icon, color: color));
 
   @override
   Future<Map<String, dynamic>> updateSystemTag(
@@ -388,10 +389,10 @@ class LocalApiService implements ApiDataSource {
     String? icon,
     String? color,
   }) =>
-      _habitRepo.updateSystemTag(id, icon: icon, color: color);
+      DataChangeEvents().afterLocalWrite(() => _habitRepo.updateSystemTag(id, icon: icon, color: color));
 
   @override
-  Future<void> deleteSystemTag(int id) => _habitRepo.deleteSystemTag(id);
+  Future<void> deleteSystemTag(int id) => DataChangeEvents().afterLocalWrite(() => _habitRepo.deleteSystemTag(id));
 
   // ===== 收集箱 =====
 
@@ -405,18 +406,18 @@ class LocalApiService implements ApiDataSource {
   @override
   Future<Task> quickAddToInbox(String title, {int? systemTagId}) async {
     final inbox = await _listRepo.ensureInbox();
-    return _taskRepo.create(
+    return DataChangeEvents().afterLocalWrite(() => _taskRepo.create(
       listId: inbox.id,
       title: title,
       systemTagId: systemTagId,
-    );
+    ));
   }
 
   @override
   Future<Task> moveInboxTask(int taskId, int listId) async {
     final task = await _taskRepo.getById(taskId);
     if (task == null) throw Exception('任务不存在');
-    return _taskRepo.update(
+    return DataChangeEvents().afterLocalWrite(() => _taskRepo.update(
       id: taskId,
       listId: listId,
       title: task.title,
@@ -437,7 +438,7 @@ class LocalApiService implements ApiDataSource {
       relatedQuestId: task.relatedQuestId,
       obsidianLink: task.obsidianLink,
       outputLevel: task.outputLevel,
-    );
+    ));
   }
 
   @override

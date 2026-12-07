@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../services/api/record_config_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/sync_service.dart';
 import 'cloud_record_intent_store.dart';
 import 'local_record_repository.dart';
@@ -308,7 +309,7 @@ class RecordRepository {
   Future<RecordMutationResult> createManual(RecordKind kind,String requestId,RecordDraft draft) async {
     await _valid();
     if(isLocal){
-      final result=await _local!.createManual(kind,requestId,draft);
+      final result=await DataChangeEvents().afterLocalWrite(() => _local!.createManual(kind,requestId,draft), domain: DataChangeDomain.records);
       return (localId:result['id'] as int,queued:false);
     }
     return _queued(await _cloud!.createPending(kind,requestId,draft));
@@ -317,7 +318,7 @@ class RecordRepository {
   Future<RecordMutationResult> editManual(RecordKind kind,int id,int expected,RecordDraft draft) async {
     await _valid();
     if(isLocal){
-      await _local!.editManual(kind,id,expected,draft);
+      await DataChangeEvents().afterLocalWrite(() => _local!.editManual(kind,id,expected,draft), domain: DataChangeDomain.records);
       return (localId:id,queued:false);
     }
     await _cloud!.editManualPending(kind,id,expected,draft);
@@ -328,7 +329,7 @@ class RecordRepository {
       {required String note,required List<int> tagIds}) async {
     await _valid();
     if(isLocal){
-      await _local!.editSupplement(kind,id,expected,note:note,tagIds:tagIds);
+      await DataChangeEvents().afterLocalWrite(() => _local!.editSupplement(kind,id,expected,note:note,tagIds:tagIds), domain: DataChangeDomain.records);
       return (localId:id,queued:false);
     }
     await _cloud!.supplementPending(kind,id,expected,note:note,tagIds:tagIds);
@@ -339,8 +340,8 @@ class RecordRepository {
       {required int localRevision,required int sourceRevision,required bool deleted}) async {
     await _valid();
     if(isLocal){
-      await _local!.setDeleted(kind,id,localRevision:localRevision,
-          sourceRevision:sourceRevision,deleted:deleted);
+      await DataChangeEvents().afterLocalWrite(() => _local!.setDeleted(kind,id,localRevision:localRevision,
+          sourceRevision:sourceRevision,deleted:deleted), domain: DataChangeDomain.records);
       return (localId:id,queued:false);
     }
     await _cloud!.setDeletedPending(kind,id,localRevision,sourceRevision,deleted:deleted);
@@ -354,7 +355,7 @@ class RecordRepository {
     await _valid();
     if(isLocal){
       if(targetIsServer)invalidRecord();
-      await _local!.setLink(kind,id,expected,targetKind,targetId,attached:attached);
+      await DataChangeEvents().afterLocalWrite(() => _local!.setLink(kind,id,expected,targetKind,targetId,attached:attached), domain: DataChangeDomain.records);
       return (localId:id,queued:false);
     }
     await _cloud!.linkPending(kind,id,expected,targetKind,targetId,
@@ -388,8 +389,8 @@ class RecordRepository {
       int id=0,int expected=0,String icon='',String color='',int sortOrder=0,bool disabled=false}) async {
     await _valid();
     if(isLocal){
-      final result=await _local!.saveType(kind:kind,name:name,id:id,expected:expected,
-          icon:icon,color:color,sortOrder:sortOrder,disabled:disabled);
+      final result=await DataChangeEvents().afterLocalWrite(() => _local!.saveType(kind:kind,name:name,id:id,expected:expected,
+          icon:icon,color:color,sortOrder:sortOrder,disabled:disabled), domain: DataChangeDomain.records);
       return (localId:result['id'] as int,serverId:null,
           revision:result['revision'] as int,cacheReady:true);
     }
@@ -401,7 +402,7 @@ class RecordRepository {
       int id=0,int expected=0,bool disabled=false}) async {
     await _valid();
     if(isLocal){
-      final result=await _local!.saveSource(name:name,id:id,expected:expected,disabled:disabled);
+      final result=await DataChangeEvents().afterLocalWrite(() => _local!.saveSource(name:name,id:id,expected:expected,disabled:disabled), domain: DataChangeDomain.records);
       return (localId:result['id'] as int,serverId:null,
           revision:result['revision'] as int,cacheReady:true);
     }
