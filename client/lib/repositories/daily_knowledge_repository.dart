@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../db/local_db.dart';
 import '../models/daily_knowledge.dart';
@@ -30,8 +31,9 @@ abstract class DailyKnowledgeRepository {
     return _CloudKnowledge(generation, account, ApiService.baseUrl);
   }
 
+  @visibleForTesting
   static DailyKnowledgeRepository localForTest(Database db) =>
-      _LocalKnowledge(DataModeManager().generation, db);
+      _LocalKnowledge(DataModeManager().generation, db, valid: () => true);
 
   bool get isLocal;
   Future<void> verify();
@@ -49,7 +51,8 @@ void _queryCheck(String day, String view, int? beforeId) {
 }
 
 class _LocalKnowledge implements DailyKnowledgeRepository {
-  _LocalKnowledge(this.generation, this.db);
+  _LocalKnowledge(this.generation, this.db, {this.valid});
+  final bool Function()? valid;
   final int generation;
   final Database db;
 
@@ -58,7 +61,7 @@ class _LocalKnowledge implements DailyKnowledgeRepository {
 
   @override
   Future<void> verify() async {
-    if (!DataModeManager().isLocal || DataModeManager().generation != generation) {
+    if (!(valid?.call() ?? (DataModeManager().isLocal && DataModeManager().generation == generation))) {
       throw StateError('数据模式已变化');
     }
   }
