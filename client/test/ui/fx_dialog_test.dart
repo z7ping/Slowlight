@@ -261,6 +261,7 @@ void main() {
       tester.widget<Text>(find.text('删除')).style?.fontSize,
       SlowlightTypography.buttonSize,
     );
+    expect(find.byIcon(LucideIcons.trash2), findsOneWidget);
 
     // A short confirmation uses its visible Cancel action, not a second X.
     expect(fxDialogSurface(tester).closeIcon,
