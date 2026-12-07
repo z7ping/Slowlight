@@ -21,7 +21,7 @@ export function readRecordImport(file:string) {
 }
 
 export function registerRecordImportCommand(program:Command):void{
-  const records=program.command('records').description('成果与总结来源导入');
+  const records=program.command('records').description('成果、总结、任务与习惯来源导入');
   records.command('import')
     .description('导入最多 100 条记录；不自动重试；返回逐项回执')
     .argument('<source-id>','绑定来源 ID')
@@ -36,7 +36,11 @@ export function registerRecordImportCommand(program:Command):void{
       let input:ReturnType<typeof readRecordImport>;
       try{input=readRecordImport(file);}catch{throw new Error('文件或导入契约无效：须为 UTF-8 JSON、1–100 项，最多 4 MiB。');}
       if(Buffer.byteLength(JSON.stringify(input))>maxBytes)throw new Error('序列化请求超过 4 MiB。');
+      const action=input.items.some(item=>item.kind==='task'||item.kind==='habit');
+      if(action&&!process.env.SLOWLIGHT_TOKEN?.trim().startsWith('sl_int_'))
+        throw new Error('任务/习惯导入必须显式配置绑定来源的 SLOWLIGHT_TOKEN，不回退到账户会话。');
       const client=await cliApi(process.env);
+      if(action&&!client.usesIntegrationToken)throw new Error('任务/习惯导入需要来源集成令牌。');
       const response=await client.callRoute('POST','/api/record-sources/'+sourceId+'/records/import',input,false,seconds*1000);
       let result:ReturnType<typeof confirmImportReceipt>;
       try{result=confirmImportReceipt(response.body,sourceId,input);}

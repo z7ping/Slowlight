@@ -46,11 +46,28 @@ export const recordDetailReceipt = z.looseObject({
   local_note:text,tag_ids:z.array(id),
   links:z.array(z.object({kind:z.enum(['task','habit','session']),id,available:z.boolean()})),
 });
-export const recordImportInput = z.strictObject({items:z.array(sourceRecordInput).min(1).max(100)});
+const actionShared = {external_id:exactKey, expected_source_revision:rev.optional()};
+const clock = text.regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+const taskBody = z.strictObject({
+  title:text.min(1), list_id:id, description:text.optional(), due_date:day.optional(),
+  due_time:clock.optional(), priority:z.enum(['none','low','medium','high']).optional(),
+}).refine(v=>v.due_time===undefined||v.due_date!==undefined);
+const habitBody = z.strictObject({
+  name:text.min(1), record_type:z.enum(['check','duration','count']), record_unit:text.min(1),
+  schedule_rule:z.record(z.string(),z.unknown()), duration_min:z.int().min(0).max(1440).optional(),
+  specific_time:clock.optional(), allow_multiple_per_day:z.boolean().optional(),
+  goal_period:text.optional(), goal_metric:text.optional(), goal_value:rev.optional(),
+});
+export const actionImportInput = z.discriminatedUnion('kind',[
+  z.strictObject({...actionShared,kind:z.literal('task'),body:taskBody}),
+  z.strictObject({...actionShared,kind:z.literal('habit'),body:habitBody}),
+]);
+// Keep the existing single-write/MCP schemas limited to output and summary.
+export const recordImportInput = z.strictObject({items:z.array(z.union([sourceRecordInput,actionImportInput])).min(1).max(100)});
 const batchItem = z.object({
   index:rev,status:z.enum(['created','updated','unchanged','failed','unknown','not_attempted']),
   id:id.optional(),source_id:id.optional(),external_id:exactKey.optional(),
-  kind:z.enum(['output','summary']).optional(),
+  kind:z.enum(['output','summary','task','habit']).optional(),
   source_revision:id.optional(),local_revision:id.optional(),
   code:text.optional(),http_status:z.int().min(400).max(599).optional(),
 });
@@ -67,7 +84,8 @@ export function confirmImportReceipt(body:unknown, sourceId:number, input:z.infe
     switch(item.status){
       case 'created':case 'updated':case 'unchanged':
         if(item.source_id!==sourceId || item.external_id!==input.items[i].external_id || item.kind!==input.items[i].kind ||
-           item.id===undefined||item.source_revision===undefined||item.local_revision===undefined)
+           item.id===undefined||item.source_revision===undefined||
+           ((item.kind==='output'||item.kind==='summary')&&item.local_revision===undefined))
           throw new Error('批量回执身份不匹配');
         counts.succeeded++;break;
       case 'failed':case 'unknown':

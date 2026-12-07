@@ -165,7 +165,8 @@ env_vars = ["SLOWLIGHT_URL", "SLOWLIGHT_TOKEN"]
 
 - `api list --json`列出新增命令；配置修改与普通写操作使用账户会话，记录来源接入可使用绑定来源的 `SLOWLIGHT_TOKEN`，普通读取按明确 scope。
 - 账户会话可用 `tokens create <名称> --record-source <来源ID> --scope mcp:records:ingest --json` 签发来源绑定令牌。它不继承账号默认权限，不可管理任务、习惯或其他来源。初始补充另需相应授权。签发时指定真实来源 ID；不自动创建来源。不可把明文令牌输出到公开日志。
-- `records import <来源ID> <文件> --confirm`（文件为 `-` 可读 stdin）读取 UTF-8 JSON 对象 `{"items":[...]}`，最多 100 项、4 MiB。每项包含稳定 external_id、kind、type_id 与该 kind 的源字段；更改已有内容需要 expected_source_revision。来源由命令指定，文件不得包含 source_id/user_id。逐项回执核对索引、来源、kind、外部 ID、版本及计数；部分失败/未知/未执行返回非零退出码并保留结构化回执。不自动分批或重试；大文件由调用方明确拆分。结果未知先以 `api record-sources get-records <来源ID> --query-file <文件>`（查询文件含 external_id）核对。
+- `records import <来源ID> <文件> --confirm`（文件为 `-` 可读 stdin）读取 UTF-8 JSON 对象 `{"items":[...]}`，最多 100 项、4 MiB。成果/总结保持原 type_id 与源字段；任务/习惯采用 kind、external_id、body（正式业务字段）；更改已有内容需要 expected_source_revision。来源由命令指定，文件不得包含 source_id/user_id。逐项回执核对索引、来源、kind、外部 ID、版本及计数；部分失败/未知/未执行返回非零退出码并保留结构化回执。不自动分批或重试；大文件由调用方明确拆分。结果未知先以 `api record-sources get-records <来源ID> --query-file <文件>`（查询文件含 external_id；task/habit 还必须含 kind，并核对回执 kind/source_id/external_id/id/source_revision）核对。
+- 任务/习惯混合导入要求已验收并开启服务端试点、显式 `SLOWLIGHT_TOKEN` 及对应来源的 `mcp:records:ingest` + `mcp:tasks:ingest` / `mcp:habits:ingest` 权限；不回退账户会话、不自动完成任务或生成打卡。原单项 PUT/MCP 不扩展 action 写入。
 - MCP 新增 outputs_list/get、summaries_list/get、record_sources_get_records/put_records；来源写入需要 confirm:true，未知结果先核对。批量导入、普通写入、配置修改及令牌管理不暴露为 MCP 工具；类型与来源列表可单独授予读取权限。工具可见不代表有授权。
 - 本地 Flutter 文件导入由 LocalRecordImportService 解析已选文件字节、准备不可变计划并显式确认后写入本机 SQLite；CLI/MCP 仍为云端客户端，不直接操作本地数据库。文件选择 UI 留待页面融合阶段。
 
