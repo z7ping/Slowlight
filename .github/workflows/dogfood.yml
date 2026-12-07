@@ -98,6 +98,8 @@ jobs:
             --dart-define=SERVER_URL="$SERVER_URL" \
             --dart-define=SLOWLIGHT_BUILD_COMMIT_HASH="$SLOWLIGHT_BUILD_COMMIT_HASH" \
             --dart-define=SLOWLIGHT_BUILD_COMMIT_TIME="$SLOWLIGHT_BUILD_COMMIT_TIME"
+      - name: Verify Android 16 KB page-size compatibility
+        run: python scripts/android/check_16k_alignment.py client/build/app/outputs/flutter-apk/app-release.apk
       - name: Package APK
         shell: bash
         run: |
