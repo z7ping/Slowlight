@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/screens/access_token_settings.dart';
 import 'package:slowlight/services/api/access_token_api.dart';
 import 'package:slowlight/ui/fx.dart';
@@ -93,7 +94,10 @@ void main() {
       expect(find.text('12345678-1234-4234-8234-123456789abc'), findsOneWidget);
       await tester.tap(find.text('返回'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('access_token.new')));
+      final create = find.byKey(const ValueKey('access_token.new'));
+      expect(find.descendant(of: create, matching: find.byIcon(LucideIcons.plus)),
+          findsOneWidget);
+      await tester.tap(create);
       await tester.pumpAndSettle();
       expect(find.text('创建令牌'), findsNWidgets(2));
       expect(find.text('访问令牌'), findsNothing);

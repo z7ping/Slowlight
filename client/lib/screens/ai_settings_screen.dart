@@ -562,6 +562,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
           trailing: _dirty ? '未保存' : null,
           trailingWidget: FxButton(
             label: '删除',
+            icon: LucideIcons.trash2,
             size: FxButtonSize.sm,
             variant: FxButtonVariant.ghost,
             onPressed: _busy ? null : _delete,
