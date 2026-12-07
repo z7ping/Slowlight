@@ -64,6 +64,13 @@ void main() {
     );
 
     final dialog = fxDialogSurface(tester);
+    expect(
+      find.ancestor(
+        of: fxDialogSurfaceFinder(),
+        matching: find.byType(SafeArea),
+      ),
+      findsOneWidget,
+    );
     expect(dialog.constraints?.minWidth, SlowlightDialogWidth.quick);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.quick);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
