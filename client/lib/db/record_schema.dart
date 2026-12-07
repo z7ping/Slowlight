@@ -305,9 +305,10 @@ abstract final class RecordSchema {
       }).toList(growable: false);
       count += rows.length;
     }
-    if (count == 0) return null;
-    domain['tag_aliases'] = await txn.query('legacy_system_tag_aliases',
+    final aliases = await txn.query('legacy_system_tag_aliases',
         columns: ['system_tag_id', 'tag_id'], orderBy: 'system_tag_id');
+    if (count == 0 && aliases.isEmpty) return null;
+    domain['tag_aliases'] = aliases;
     return domain;
   }
 

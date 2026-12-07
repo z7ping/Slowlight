@@ -7,16 +7,29 @@ void main() {
     sqfliteFfiInit();
     final db = await databaseFactoryFfiNoIsolate.openDatabase(inMemoryDatabasePath);
     try {
-      await db.execute('CREATE TABLE reflections (id INTEGER PRIMARY KEY)');
+      await db.execute('CREATE TABLE reminder_sessions (id INTEGER PRIMARY KEY)');
       await db.execute('CREATE TABLE behavior_events (id INTEGER PRIMARY KEY)');
       await MigrationService.requireSupportedCoverage(db);
-      await db.insert('reflections', {'id': 1});
+      await db.insert('reminder_sessions', {'id': 1});
       await db.insert('behavior_events', {'id': 2});
       await expectLater(db.transaction((txn) => MigrationService.requireSupportedCoverage(txn)),
-        throwsA(isA<MigrationCoverageBlocked>().having((e) => e.counts, 'counts', {'反思与观察': 1, '行为事件': 1})));
-      expect((await db.query('reflections')).length, 1);
+        throwsA(isA<MigrationCoverageBlocked>().having((e) => e.counts, 'counts', {'电脑休息记录': 1, '行为事件': 1})));
+      expect((await db.query('reminder_sessions')).length, 1);
       expect((await db.query('behavior_events')).length, 1);
     } finally { await db.close(); }
+  });
+
+  test('反思关联回执必须覆盖精确本地关系且使用远端标签身份', () {
+    final snapshot = <String, dynamic>{'observation_domain': {
+      'version': 1, 'reflections': [{'id': 7}], 'habit_tags': [],
+      'work_session_tags': [], 'reflection_tags': [{'entity_id': 7,'tag_id': 5}],
+    }};
+    final counts = {'reflections':1,'habit_tags':0,'work_session_tags':0,'reflection_tags':1};
+    final receipt = <String, dynamic>{'reflections':{'7':70},'tags':{'5':50},
+      'habit_tags':{},'work_session_tags':{},'reflection_tags':{'7:5':50}};
+    expect(() => MigrationService.requireObservationReceipt(snapshot,receipt,counts), returnsNormally);
+    expect(() => MigrationService.requireObservationReceipt(snapshot,{...receipt,'reflection_tags':{'7:5':5}},counts),throwsStateError);
+    expect(() => MigrationService.requireObservationReceipt(snapshot,receipt,{...counts,'reflections':0}),throwsStateError);
   });
 
   test('云端核心迁移统计必须精确匹配原快照', () {

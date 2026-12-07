@@ -37,6 +37,7 @@ type MigrationSnapshot struct {
 	HabitLogs      []MigrationLog     `json:"habit_logs"`
 	Sessions       []MigrationSession `json:"sessions"`
 	RecordDomain *migrationRecordDomain `json:"record_domain,omitempty"`
+	ObservationDomain *migrationObservationDomain `json:"observation_domain,omitempty"`
 	TaskHierarchy *migrationTaskHierarchy `json:"task_hierarchy,omitempty"`
 }
 // UnmarshalJSON rejects unsupported top-level snapshot fields before preview,
@@ -54,7 +55,7 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	for key := range fields {
 		switch strings.ToLower(key) {
 		case "source_id", "conflict_policy", "conflict_choices", "preview_version",
-			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain", "task_hierarchy":
+			"lists", "tags", "system_tags", "habits", "tasks", "subtasks", "habit_logs", "sessions", "record_domain", "task_hierarchy", "observation_domain":
 		default:
 			return errors.New("unsupported migration snapshot field")
 		}
@@ -72,10 +73,12 @@ func (s *MigrationSnapshot) UnmarshalJSON(data []byte) error {
 	*s = MigrationSnapshot(decoded)
 	for key := range fields {
 		if strings.EqualFold(key,"record_domain") && s.RecordDomain == nil { return errRecordInput }
+		if strings.EqualFold(key,"observation_domain") && s.ObservationDomain == nil { return errMigrationIncomplete }
 	}
 	if s.RecordDomain != nil && s.SourceID == "" { return errRecordInput }
 	if err := s.TaskHierarchy.validate(*s); err != nil { return err }
-	return s.RecordDomain.validate(*s)
+	if err := s.RecordDomain.validate(*s); err != nil { return err }
+	return s.ObservationDomain.validate(*s)
 }
 
 type MigrationSubtask struct {
@@ -206,6 +209,7 @@ type MigrationConflict struct {
 func (s MigrationSnapshot) Summary() map[string]int {
 	counts := map[string]int{"lists": len(s.Lists), "tags": len(s.Tags), "system_tags": len(s.SystemTags), "habits": len(s.Habits), "tasks": len(s.Tasks), "subtasks": len(s.Subtasks), "habit_logs": len(s.HabitLogs), "sessions": len(s.Sessions)}
 	for key, count := range s.RecordDomain.counts() { counts[key] = count }
+	for key, count := range s.ObservationDomain.counts() { counts[key] = count }
 	return counts
 }
 
@@ -420,7 +424,7 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
         }
 		// Serialize record-domain migration with other record writers as well as
 		// existing source receipt locking. Legacy requests keep their old path.
-		if snapshot.RecordDomain != nil {
+		if snapshot.RecordDomain != nil || snapshot.ObservationDomain != nil {
 			var account model.User
 			if err := tx.Clauses(clause.Locking{Strength:"UPDATE"}).Select("id").Where("id = ?",userID).Take(&account).Error; err != nil { return err }
 		}
@@ -773,6 +777,12 @@ func (h *MigrationHandler) ExecuteMigration(c *gin.Context) {
 			if err != nil { return err }
 			for key, value := range recordIDs { mapped[key] = value }
 			for key, count := range snapshot.RecordDomain.counts() { created[key] = count }
+		}
+		if snapshot.ObservationDomain != nil {
+			obsIDs, err := importObservationMigration(tx,userID,snapshot.ObservationDomain,map[string]map[uint]uint{"habit":habitIDs,"session":sessionIDs,"tag":tagIDs,"system_tag":systemTagIDs})
+			if err != nil { return err }
+			for key, value := range obsIDs { mapped[key] = value }
+			for key, count := range snapshot.ObservationDomain.counts() { created[key] = count }
 		}
 		createdJSON, err := json.Marshal(created)
 		if err != nil { return err }
