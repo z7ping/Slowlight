@@ -71,9 +71,9 @@ class FontDeliveryTest(unittest.TestCase):
 
         for path in dart_files:
             source = path.read_text(encoding="utf-8")
-            for match in re.finditer(r"FontWeight\\.w(\\d{3})", source):
+            for match in re.finditer(r"FontWeight\.w(\d{3})", source):
                 weight = int(match.group(1))
-                line = source.count("\\n", 0, match.start()) + 1
+                line = source.count("\n", 0, match.start()) + 1
                 self.assertIn(
                     weight,
                     allowed,
