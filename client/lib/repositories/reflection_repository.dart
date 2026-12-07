@@ -14,6 +14,7 @@ import '../services/api/reflection_api.dart';
 import '../services/api/review_api.dart';
 import '../services/cloud_sync_coordinator.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../utils/habit_record_key.dart';
 import 'cloud_reflection_cache_repository.dart';
 
@@ -160,14 +161,14 @@ class ReflectionRepository {
     final type = _normalizeEntryType(entryType);
     final key = _normalizeDimensionKey(dimensionKey);
     if (DataModeManager().isLocal) {
-      return _createLocal(
+      return DataChangeEvents().afterLocalWrite(() => _createLocal(
         content: normalized,
         entryType: type,
         questionId: questionId,
         dimensionKey: key,
         context: context,
         tagIds: uniqueTagIds,scope:effectiveScope,generation:generation,questionWindow:questionWindow,
-      );
+      ));
     }
 
     try {

@@ -1,4 +1,5 @@
 import '../services/api/session_api.dart';
+import '../services/data_change_events.dart';
 
 /// WorkSession Repository。
 ///
@@ -12,31 +13,31 @@ class SessionRepository {
     String device = 'desktop',
     bool requireInactive = false,
   }) =>
-      SessionApi.startSession(
+      DataChangeEvents().afterLocalWrite(() => SessionApi.startSession(
         sessionType,
         taskId: taskId,
         targetMinutes: targetMinutes,
         device: device,
         requireInactive: requireInactive,
-      );
+      ), domain: DataChangeDomain.sessions);
 
   Future<Map<String, dynamic>> endSession({
     int? systemTagId,
     int? sessionId,
     int? expectedRevision,
     bool naturallyCompleted = false,
-  }) => SessionApi.endSession(
+  }) => DataChangeEvents().afterLocalWrite(() => SessionApi.endSession(
         systemTagId: systemTagId,
         sessionId: sessionId,
         expectedRevision: expectedRevision,
         naturallyCompleted: naturallyCompleted,
-      );
+      ), domain: DataChangeDomain.sessions);
 
   Future<Map<String, dynamic>> pauseSession(int sessionId, int revision) =>
-      SessionApi.pauseSession(sessionId, revision);
+      DataChangeEvents().afterLocalWrite(() => SessionApi.pauseSession(sessionId, revision), domain: DataChangeDomain.sessions);
 
   Future<Map<String, dynamic>> resumeSession(int sessionId, int revision) =>
-      SessionApi.resumeSession(sessionId, revision);
+      DataChangeEvents().afterLocalWrite(() => SessionApi.resumeSession(sessionId, revision), domain: DataChangeDomain.sessions);
 
   Future<Map<String, dynamic>> getActiveSession() =>
       SessionApi.getActiveSession();

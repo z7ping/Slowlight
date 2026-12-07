@@ -41,18 +41,56 @@ var workspaceWriteRoutes = map[string]struct{}{
  "DELETE /api/system-tags/:id": {},
  "POST /api/system-tags/undo": {},
  "POST /api/inbox/:id/move": {},
+ "POST /api/reflections": {},
+ "POST /api/reminder/rest-facts": {},
+ // Source import can contain task and habit actions as well as records.
+ "PUT /api/record-sources/:id/records": {},
+ "POST /api/record-sources/:id/records/import": {},
+}
+
+var sessionWriteRoutes = map[string]struct{}{
+ "POST /api/sessions/start": {},
+ "POST /api/sessions/end": {},
+ "POST /api/sessions/pause": {},
+ "POST /api/sessions/resume": {},
+}
+
+var recordWriteRoutes = map[string]struct{}{
+ "POST /api/sync/record-intents": {},
+ "POST /api/record-types": {},
+ "PUT /api/record-types/:id": {},
+ "POST /api/record-sources": {},
+ "PUT /api/record-sources/:id": {},
+ "POST /api/outputs": {},
+ "PUT /api/outputs/:id": {},
+ "DELETE /api/outputs/:id": {},
+ "POST /api/outputs/:id/restore": {},
+ "PUT /api/outputs/:id/links": {},
+ "POST /api/summaries": {},
+ "PUT /api/summaries/:id": {},
+ "DELETE /api/summaries/:id": {},
+ "POST /api/summaries/:id/restore": {},
+ "PUT /api/summaries/:id/links": {},
+ "PUT /api/record-sources/:id/records": {},
+ "POST /api/record-sources/:id/records/import": {},
 }
 
 func (h *ChangeHub) WorkspaceChanges() gin.HandlerFunc {
  return func(c *gin.Context) {
-  _, tracked := workspaceWriteRoutes[c.Request.Method+" "+c.FullPath()]
+  route := c.Request.Method+" "+c.FullPath()
+  _, workspace := workspaceWriteRoutes[route]
+  _, session := sessionWriteRoutes[route]
+  _, record := recordWriteRoutes[route]
   c.Next()
   status := c.Writer.Status()
-  if !tracked || c.IsAborted() || len(c.Errors) != 0 || (!c.Writer.Written() && status != 204) {
+  if !(workspace || session || record) || c.IsAborted() || len(c.Errors) != 0 || (!c.Writer.Written() && status != 204) {
    return
   }
   if status >= 200 && status < 300 && c.GetUint("userID") != 0 {
-   h.publish(c.GetUint("userID"), workspaceChanged)
+   account := c.GetUint("userID")
+   if workspace { h.publish(account, workspaceChanged) }
+   if session { h.publish(account, sessionChanged) }
+   if record { h.publish(account, recordsChanged) }
   }
  }
 }

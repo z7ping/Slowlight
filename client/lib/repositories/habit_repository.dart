@@ -5,6 +5,7 @@ import '../utils/habit_record_key.dart';
 import '../services/cloud_api_service.dart';
 import '../services/api_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/data_change_events.dart';
 import '../services/data_source.dart';
 import '../services/local_api_service.dart';
 
@@ -28,8 +29,8 @@ class HabitRepository {
   Future<Map<String,dynamic>> setOccurrenceCancellation(int habitId,
       {required String date, required String key, required bool cancelled, required int revision}) =>
       DataModeManager().isLocal
-          ? LocalHabitRepository().setOccurrenceCancellation(habitId, date:date,
-            key:key,cancelled:cancelled,revision:revision)
+          ? DataChangeEvents().afterLocalWrite(() => LocalHabitRepository().setOccurrenceCancellation(habitId, date:date,
+            key:key,cancelled:cancelled,revision:revision))
           : ApiService.setHabitOccurrenceCancellation(habitId, date:date,
             key:key,cancelled:cancelled,revision:revision);
 

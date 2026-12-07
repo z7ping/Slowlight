@@ -24,12 +24,14 @@ class TimeDistributionScreen extends StatefulWidget {
   final Future<Map<String, dynamic>> Function()? dataLoader;
   final Future<void> Function(TimeDistributionDestination)? onNavigate;
   final bool titleProvidedByShell;
+  final int refreshTick;
 
   const TimeDistributionScreen({
     super.key,
     this.dataLoader,
     this.onNavigate,
     this.titleProvidedByShell = false,
+    this.refreshTick = 0,
   });
 
   @override
@@ -84,6 +86,12 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant TimeDistributionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) _loadData();
   }
 
   Future<void> _loadData() async {

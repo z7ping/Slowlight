@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'data_mode_manager.dart';
 
-enum DataChangeDomain { dailyKnowledge, workspace }
+enum DataChangeDomain { dailyKnowledge, workspace, sessions, records }
 
 /// In-process invalidations; repositories remain the authoritative read path.
 class DataChangeEvents {
@@ -12,8 +13,19 @@ class DataChangeEvents {
   Stream<DataChangeDomain> get changes => _changes.stream;
   void publish(DataChangeDomain domain) => _changes.add(domain);
   void revalidate() {
-    for (final domain in DataChangeDomain.values) {
-      publish(domain);
-    }
+    publish(DataChangeDomain.dailyKnowledge);
+    publish(DataChangeDomain.workspace);
+    publish(DataChangeDomain.sessions);
+    // Records require confirmed projection pull before notifying readers.
+  }
+
+  Future<T> afterLocalWrite<T>(Future<T> Function() write,
+      {DataChangeDomain domain = DataChangeDomain.workspace}) async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    final local = mode.isLocal;
+    final result = await write();
+    if (local && mode.isLocal && generation == mode.generation) publish(domain);
+    return result;
   }
 }
