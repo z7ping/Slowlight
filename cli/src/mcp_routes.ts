@@ -39,6 +39,7 @@ const subtaskFields = { title: nonempty, is_completed: flag, sort_order: z.int()
 const revision = { session_id: id, expected_revision: count };
 const undo = z.strictObject({ token: nonempty });
 const bodySchemas: Record<string, z.ZodType> = {
+  daily_knowledge_create: z.strictObject({source:nonempty.max(100),external_id:nonempty.max(200),publish_day:z.iso.date(),title:nonempty.max(200),category:nonempty.max(80),summary:nonempty.max(600),body:nonempty.max(32000),source_url:text.max(2048).optional(),minutes:z.int().min(1).max(30)}),
   record_sources_put_records: sourceRecordInput,
   lists_create: z.strictObject({ ...optional(listFields), name: nonempty, is_inbox: flag.optional() }),
   lists_update: partial(listFields),
@@ -127,6 +128,7 @@ const usage = z.looseObject({ tasks: count, habits: count, sessions: count, refl
 const restFact = z.looseObject({id, account_id:id, client_key:restKey, device_id:z.string().regex(/^[0-9a-f]{64}$/), started_at:text, ended_at:text, duration_seconds:id});
 const recordConfig = z.looseObject({id,name:text,revision:id,disabled_at:text.nullable()});
 const responseSchemas: Record<string, z.ZodType> = {
+  daily_knowledge_create: z.strictObject({id,source:nonempty,external_id:nonempty,status:z.enum(['created','unchanged'])}),
   undo_receipt_list: z.looseObject({confirmed:z.literal(true)}),
   tags_get_usage: usage.extend({outputs:count,summaries:count}),
   reminder_get_rest_facts: z.union([
@@ -182,6 +184,7 @@ const groups: Record<string, string> = {
   reflections: '观察和反思', analytics: '统计分析', inbox: '收集箱',
 };
 const descriptions: Record<string, string> = {
+  daily_knowledge_create: '向当前账号推送一条知识卡片。source 与 external_id 共同确定身份，相同内容重放返回 unchanged，不同内容返回冲突；不读取或修改用户收藏、已读与跳过。',
   undo_receipt_list: '按已知撤销凭据核对删除是否已提交；不消费凭据，不恢复记录。',
   tags_get_usage: '查询普通标签六类关联数量；不执行删除或撤销。',
   reminder_get_rest_facts: '按稳定 client_key 或最多33天的时间窗读取当前账号休息事实；不推断旧会话。',
