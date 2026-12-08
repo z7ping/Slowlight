@@ -64,6 +64,7 @@ abstract final class FxSheet {
     bool dismissPending = false;
     int? activePointer;
     double startY = 0;
+    double startX = 0;
     VelocityTracker? tracker;
     BorderRadius? radius;
     if (shape is RoundedRectangleBorder && shape.borderRadius is BorderRadius) {
@@ -267,14 +268,18 @@ abstract final class FxSheet {
                     final render =
                         gripRegionKey.currentContext?.findRenderObject();
                     if (render is! RenderBox || !render.hasSize) return;
-                    final top = render.localToGlobal(Offset.zero).dy;
-                    if (event.position.dy < top ||
+                    final origin = render.localToGlobal(Offset.zero);
+                    final top = origin.dy;
+                    if (event.position.dx < origin.dx ||
+                        event.position.dx > origin.dx + render.size.width ||
+                        event.position.dy < top ||
                         event.position.dy >
                             top + SlowlightSheetGrip.dragStartRegion) {
                       return;
                     }
                     activePointer = event.pointer;
                     startY = event.position.dy;
+                    startX = event.position.dx;
                     tracker = VelocityTracker.withKind(event.kind)
                       ..addPosition(event.timeStamp, event.position);
                   },
@@ -282,7 +287,13 @@ abstract final class FxSheet {
                     if (event.pointer != activePointer) return;
                     tracker?.addPosition(event.timeStamp, event.position);
                     final distance =
-                        (event.position.dy - startY).clamp(0.0, 1000.0);
+                        (event.position.dy - startY).clamp(0.0, 1000.0).toDouble();
+                    if (!dragging &&
+                        (event.position.dx - startX).abs() > 6 &&
+                        (event.position.dx - startX).abs() > distance) {
+                      reset();
+                      return;
+                    }
                     if (!dragging && distance <= 6) return;
                     if (!dragging) FocusScope.of(context).unfocus();
                     setDragState(() {
@@ -294,12 +305,13 @@ abstract final class FxSheet {
                     if (event.pointer != activePointer) return;
                     tracker?.addPosition(event.timeStamp, event.position);
                     final distance =
-                        (event.position.dy - startY).clamp(0.0, 1000.0);
+                        (event.position.dy - startY).clamp(0.0, 1000.0).toDouble();
                     final speed =
                         tracker?.getVelocity().pixelsPerSecond.dy ?? 0;
-                    final close = distance > SlowlightSheetGrip.dismissDistance ||
-                        (distance > SlowlightSheetGrip.flingDistance &&
-                         speed > SlowlightSheetGrip.flingSpeed);
+                    final close = dragging &&
+                        (distance > SlowlightSheetGrip.dismissDistance ||
+                         (distance > SlowlightSheetGrip.flingDistance &&
+                          speed > SlowlightSheetGrip.flingSpeed));
                     reset();
                     if (close) await requestDismiss();
                   },
