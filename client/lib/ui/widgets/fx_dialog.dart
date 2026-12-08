@@ -128,8 +128,8 @@ class FxDialog {
                 : SlowlightDialogCloseButton.size)
             : 0.0;
         final effectiveWidth = _effectiveWidth(ctx, width ?? variant.width);
-        final hasDescription =
-            description != null && description.trim().isNotEmpty;
+        final descriptionText =
+            description?.trim().isNotEmpty == true ? description : null;
         Widget? header;
         if (title != null) {
           final label = Text(title, style: _titleStyle(ctx));
@@ -173,8 +173,8 @@ class FxDialog {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (hasDescription) ...[
-                      Text(description!, style: _descriptionStyle(ctx)),
+                    if (descriptionText != null) ...[
+                      Text(descriptionText, style: _descriptionStyle(ctx)),
                       const SizedBox(height: SlowlightSpacing.xl),
                     ],
                     child,
@@ -199,8 +199,8 @@ class FxDialog {
           gap: useFixedBody ? 0 : null,
           scrollable: useFixedBody ? false : null,
           title: header,
-          description: !useFixedBody && hasDescription
-              ? Text(description!, style: _descriptionStyle(ctx))
+          description: !useFixedBody && descriptionText != null
+              ? Text(descriptionText, style: _descriptionStyle(ctx))
               : null,
           titleTextAlign: TextAlign.start,
           descriptionTextAlign: TextAlign.start,
