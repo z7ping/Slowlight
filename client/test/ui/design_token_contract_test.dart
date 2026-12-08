@@ -114,25 +114,26 @@ void main() {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await tester.pumpWidget(buildFxTestHost(home: const Scaffold()));
     final context = tester.element(find.byType(Scaffold));
-    expectTokens('windowsDialog', {
+    expectTokens('controls.windowsDialog', {
       'confirmWidthDp': SlowlightDialogWidth.confirm,
       'quickWidthDp': SlowlightDialogWidth.quick,
       'fullTaskWidthDp': SlowlightDialogWidth.fullTask,
-      'closeIconSizeDp': SlowlightDialogCloseButton.size,
-      'closeIconTopDp': SlowlightSpacing.md,
-      'closeIconRightDp': SlowlightSpacing.xxxl,
-      'dialogTitleSizeDp':
-          SlowlightTypography.componentDialogTitle(context).fontSize!,
-      'dialogTitleWeight':
-          SlowlightTypography.componentDialogTitle(context).fontWeight!.value,
-      'dialogDescriptionSizeDp':
-          SlowlightTypography.secondary(context).fontSize!,
-      'dialogDescriptionWeight':
-          SlowlightTypography.secondary(context).fontWeight!.value,
     });
+    expectTokens('controls', {
+      'windowsIconButtonDp': SlowlightDialogCloseButton.size,
+    });
+    expectTokens('typographyDp.windows', {
+      'dialogTitle': SlowlightTypography.componentDialogTitle(context).fontSize,
+      'secondary': SlowlightTypography.secondary(context).fontSize,
+    });
+    expect(SlowlightTypography.componentDialogTitle(context).fontWeight,
+        FontWeight.w600);
     expect(
-      FxDialog.barrierColor.alpha / 255,
-      closeTo(tokens['windowsDialog']['scrimAlpha'] as num, 1 / 255),
+      FxDialog.barrierColor.a,
+      closeTo(
+        tokens['controls']['windowsDialog']['scrimAlpha'] as num,
+        1 / 255,
+      ),
     );
     await disposeFxTestHost(tester);
   });
