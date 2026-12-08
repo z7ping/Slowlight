@@ -128,105 +128,61 @@ class FxDialog {
                 : SlowlightDialogCloseButton.size)
             : 0.0;
         final effectiveWidth = _effectiveWidth(ctx, width ?? variant.width);
-        if (useFixedBody) {
-          final insets = MediaQuery.viewInsetsOf(ctx);
-          // ShadDialog provides a bounded Flexible body and non-flex title/actions.
-          // Keep the outer viewport bounded; only the body scrolls.
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              SlowlightSpacing.xxxl,
-              SlowlightSpacing.xxxl + insets.top,
-              SlowlightSpacing.xxxl,
-              SlowlightSpacing.xxxl + insets.bottom,
-            ),
-            child: ShadDialog(
-              closeIcon: showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
-              closeIconPosition: const ShadPosition(
-                top: SlowlightSpacing.md,
-                right: SlowlightSpacing.xxxl,
-              ),
-              radius: BorderRadius.circular(
-                isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
-              ),
-              removeBorderRadiusWhenTiny: false,
-              padding: EdgeInsets.zero,
-              gap: 0,
-              scrollable: false,
-              title: title == null ? null : ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: closeReserve + SlowlightSpacing.md * 2,
-                ),
-                child: Padding(
+        final hasDescription =
+            description != null && description.trim().isNotEmpty;
+        Widget? header;
+        if (title != null) {
+          final label = Text(title, style: _titleStyle(ctx));
+          header = useFixedBody
+              ? ConstrainedBox(
                   key: const ValueKey('fx.dialog.title'),
-                  padding: EdgeInsets.fromLTRB(
-                    SlowlightSpacing.xxxl,
-                    SlowlightSpacing.md,
-                    SlowlightSpacing.xxxl + (showCloseButton
-                        ? closeReserve + SlowlightSpacing.md : 0),
-                    SlowlightSpacing.md,
+                  constraints: BoxConstraints(
+                    minHeight: closeReserve + SlowlightSpacing.md * 2,
                   ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    heightFactor: 1,
-                    child: Text(title, style: _titleStyle(ctx)),
-                  ),
-                ),
-              ),
-              titleTextAlign: TextAlign.start,
-              descriptionTextAlign: TextAlign.start,
-              constraints: BoxConstraints(
-                minWidth: effectiveWidth,
-                maxWidth: effectiveWidth,
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: SingleChildScrollView(
-                  key: const ValueKey('fx.dialog.body.scroll'),
-                  primary: false,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SlowlightSpacing.xxxl,
-                    vertical: SlowlightSpacing.xl,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (description != null && description.trim().isNotEmpty) ...[
-                        Text(description, style: _descriptionStyle(ctx)),
-                        const SizedBox(height: SlowlightSpacing.xl),
-                      ],
-                      child,
-                    ],
-                  ),
-                ),
-              ),
-              // A vertical action flex provides a finite width for FxDialogActions.
-              // A horizontal Flex would give the full-width footer unbounded width.
-              actionsAxis: Axis.vertical,
-              actionsMainAxisSize: MainAxisSize.min,
-              actionsVerticalDirection: VerticalDirection.down,
-              expandActionsWhenTiny: false,
-              actions: [
-                if (footerBuilder != null)
-                  Container(
-                    key: const ValueKey('fx.dialog.footer'),
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      border: Border(top: BorderSide(
-                        color: Theme.of(ctx).colorScheme.outlineVariant,
-                      )),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      SlowlightSpacing.xxxl,
+                      SlowlightSpacing.md,
+                      SlowlightSpacing.xxxl +
+                          (showCloseButton
+                              ? closeReserve + SlowlightSpacing.md
+                              : 0),
+                      SlowlightSpacing.md,
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: SlowlightSpacing.xxxl,
-                      vertical: SlowlightSpacing.md,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      heightFactor: 1,
+                      child: label,
                     ),
-                    child: Builder(builder: footerBuilder),
                   ),
-              ],
-            ),
-          );
+                )
+              : Padding(
+                  padding: EdgeInsets.only(right: closeReserve),
+                  child: label,
+                );
         }
-        return ShadDialog(
+        final body = useFixedBody
+            ? SingleChildScrollView(
+                key: const ValueKey('fx.dialog.body.scroll'),
+                primary: false,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.xxxl,
+                  vertical: SlowlightSpacing.xl,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (hasDescription) ...[
+                      Text(description!, style: _descriptionStyle(ctx)),
+                      const SizedBox(height: SlowlightSpacing.xl),
+                    ],
+                    child,
+                  ],
+                ),
+              )
+            : child;
+        final dialog = ShadDialog(
           closeIcon:
               showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
           closeIconPosition: ShadPosition(
@@ -237,15 +193,14 @@ class FxDialog {
             isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
           ),
           removeBorderRadiusWhenTiny: false,
-          padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
-          title: title != null
-              ? Padding(
-                  padding: EdgeInsets.only(right: closeReserve),
-                  child: Text(title, style: _titleStyle(ctx)),
-                )
-              : null,
-          description: description != null && description.trim().isNotEmpty
-              ? Text(description, style: _descriptionStyle(ctx))
+          padding: useFixedBody
+              ? EdgeInsets.zero
+              : const EdgeInsets.all(SlowlightSpacing.xxxl),
+          gap: useFixedBody ? 0 : null,
+          scrollable: useFixedBody ? false : null,
+          title: header,
+          description: !useFixedBody && hasDescription
+              ? Text(description!, style: _descriptionStyle(ctx))
               : null,
           titleTextAlign: TextAlign.start,
           descriptionTextAlign: TextAlign.start,
@@ -253,10 +208,46 @@ class FxDialog {
             minWidth: effectiveWidth,
             maxWidth: effectiveWidth,
           ),
+          // ShadDialog owns the bounded Flexible body and non-flex actions.
+          // Vertical Flex keeps the full-width footer finitely constrained.
+          actionsAxis: useFixedBody ? Axis.vertical : null,
+          actionsMainAxisSize: useFixedBody ? MainAxisSize.min : null,
+          actionsVerticalDirection: useFixedBody ? VerticalDirection.down : null,
+          expandActionsWhenTiny: useFixedBody ? false : null,
+          actions: [
+            if (footerBuilder != null)
+              Container(
+                key: const ValueKey('fx.dialog.footer'),
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(
+                    color: Theme.of(ctx).colorScheme.outlineVariant,
+                  )),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.xxxl,
+                  vertical: SlowlightSpacing.md,
+                ),
+                child: Builder(builder: footerBuilder),
+              ),
+          ],
           child: Material(
             type: MaterialType.transparency,
-            child: child,
+            child: body,
           ),
+        );
+        if (!useFixedBody) return dialog;
+        final insets = MediaQuery.viewInsetsOf(ctx);
+        // Reserve viewport and IME space outside the bounded card, so only
+        // its body scrolls. Keep old content-managed editors unchanged.
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            SlowlightSpacing.xxxl,
+            SlowlightSpacing.xxxl + insets.top,
+            SlowlightSpacing.xxxl,
+            SlowlightSpacing.xxxl + insets.bottom,
+          ),
+          child: dialog,
         );
       },
     );
