@@ -184,52 +184,52 @@ class _ListManageScreenState extends State<ListManageScreen> {
           ),
         ],
       ),
+      bodyOwnsScroll: true,
       child: Builder(
-        builder: (dialogContext) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                confirmed ? '${tasks.length} 条任务' : '任务数量待核对',
-                style: SlowlightTypography.secondary(dialogContext),
-              ),
-              const SizedBox(height: SlowlightSpacing.md),
-              if (!confirmed)
-                Text(
-                  '当前只确认了清单，无法展示完整任务列表；请返回后重试任务数。',
-                  style: SlowlightTypography.secondary(dialogContext),
-                )
-              else if (tasks.isEmpty)
-                Text('暂无任务',
-                    style: SlowlightTypography.secondary(dialogContext))
-              else
-                SizedBox(
-                  height: tasks.length > 5 ? 220 : tasks.length * 44.0,
-                  child: ListView.builder(
-                    key: const ValueKey('lists.detail.tasks'),
-                    itemCount: tasks.length,
-                    itemBuilder: (context, index) {
-                      final task = tasks[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 32),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              task.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.secondary(context),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+        builder: (dialogContext) => ListView.builder(
+          key: confirmed && tasks.isNotEmpty
+              ? const ValueKey('lists.detail.tasks') : null,
+          shrinkWrap: true,
+          primary: false,
+          itemCount: 1 + (confirmed ? tasks.length : 0),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    confirmed ? '${tasks.length} 条任务' : '任务数量待核对',
+                    style: SlowlightTypography.secondary(dialogContext),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.md),
+                  if (!confirmed)
+                    Text(
+                      '当前只确认了清单，无法展示完整任务列表；请返回后重试任务数。',
+                      style: SlowlightTypography.secondary(dialogContext),
+                    )
+                  else if (tasks.isEmpty)
+                    Text('暂无任务',
+                        style: SlowlightTypography.secondary(dialogContext)),
+                ],
+              );
+            }
+            final task = tasks[index - 1];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    task.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.secondary(context),
                   ),
                 ),
-
-            ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -529,48 +529,48 @@ class _ListManageScreenState extends State<ListManageScreen> {
           ),
         ],
       ),
+      bodyOwnsScroll: true,
       child: Builder(
-        builder: (dialogContext) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '删除「${list.name}」将同时删除 ${affected.length} 项任务'
-                '（其中已完成 $completed 项），并影响今天、回顾和统计。',
-                style: SlowlightTypography.secondary(dialogContext),
-              ),
-              const SizedBox(height: SlowlightSpacing.md),
-              if (affected.isNotEmpty)
-                SizedBox(
-                  height: affected.length > 4 ? 176 : affected.length * 44.0,
-                  child: ListView.builder(
-                    key: const ValueKey('lists.delete.affectedTasks'),
-                    itemCount: affected.length,
-                    itemBuilder: (context, index) {
-                      final task = affected[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 32),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${task.title} · ${task.isCancelled ? '已取消' : task.isCompleted ? '已完成' : '未完成'}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.secondary(context),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+        builder: (dialogContext) => ListView.builder(
+          key: affected.isNotEmpty
+              ? const ValueKey('lists.delete.affectedTasks') : null,
+          shrinkWrap: true,
+          primary: false,
+          itemCount: 1 + affected.length,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '删除「${list.name}」将同时删除 ${affected.length} 项任务'
+                    '（其中已完成 $completed 项），并影响今天、回顾和统计。',
+                    style: SlowlightTypography.secondary(dialogContext),
                   ),
-                )
-              else
-                Text('该清单暂无任务。',
-                    style: SlowlightTypography.secondary(dialogContext)),
-
-            ],
+                  const SizedBox(height: SlowlightSpacing.md),
+                  if (affected.isEmpty)
+                    Text('该清单暂无任务。',
+                        style: SlowlightTypography.secondary(dialogContext)),
+                ],
+              );
+            }
+            final task = affected[index - 1];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${task.title} · ${task.isCancelled ? '已取消' : task.isCompleted ? '已完成' : '未完成'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.secondary(context),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
