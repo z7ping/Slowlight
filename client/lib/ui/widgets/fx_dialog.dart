@@ -109,6 +109,8 @@ class FxDialog {
     // Opt in after the business content has been checked for nested scrolling.
     // Existing editors retain their own layout until individually migrated.
     bool fixedBody = false,
+    // A lazy list can own the bounded body scroll instead of nesting two.
+    bool bodyOwnsScroll = false,
     WidgetBuilder? footerBuilder,
     bool barrierDismissible = true,
     bool showCloseButton = true,
@@ -125,6 +127,7 @@ class FxDialog {
         width: width,
         variant: variant,
         fixedBody: fixedBody,
+        bodyOwnsScroll: bodyOwnsScroll,
         footerBuilder: footerBuilder,
         showCloseButton: showCloseButton,
         child: child,
@@ -142,11 +145,14 @@ class FxDialog {
     double? width,
     FxDialogVariant variant = FxDialogVariant.quick,
     bool fixedBody = true,
+    bool bodyOwnsScroll = false,
     WidgetBuilder? footerBuilder,
     bool showCloseButton = true,
     bool closeEnabled = true,
   }) {
-    final useFixedBody = fixedBody || footerBuilder != null;
+    final useFixedBody = fixedBody || footerBuilder != null || bodyOwnsScroll;
+    assert(!bodyOwnsScroll || description == null || description.trim().isEmpty,
+        'Scrollable body must include its own description');
     final platform = Theme.of(ctx).platform;
     final isMobilePlatform =
         platform == TargetPlatform.android || platform == TargetPlatform.iOS;
@@ -189,7 +195,15 @@ class FxDialog {
               child: label,
             );
     }
-    final body = useFixedBody
+    final body = bodyOwnsScroll
+        ? Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SlowlightSpacing.xxxl,
+              vertical: SlowlightSpacing.xl,
+            ),
+            child: child,
+          )
+        : useFixedBody
         ? SingleChildScrollView(
             key: const ValueKey('fx.dialog.body.scroll'),
             primary: false,
