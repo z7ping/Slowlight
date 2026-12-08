@@ -187,7 +187,6 @@ class TaskDetailSheet extends StatefulWidget {
       },
       padding: EdgeInsets.zero,
       backgroundColor: fxSurface(context),
-      barrierColor: Colors.black.withValues(alpha: .45),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(SlowlightRadius.xl),

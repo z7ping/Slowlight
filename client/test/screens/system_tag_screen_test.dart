@@ -308,6 +308,8 @@ void main() {
     await tester.tap(find.text('#阅读'));
     await tester.pumpAndSettle();
     expect(find.text('编辑标签'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     expect(find.textContaining('关联影响 13 条'), findsWidgets);
     expect(find.byType(FxInput), findsOneWidget);
     expect(tester.takeException(), isNull);

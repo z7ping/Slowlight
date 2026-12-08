@@ -518,7 +518,8 @@ class TaskTile extends StatelessWidget {
   void _showQuickActions(BuildContext context) {
     FxSheet.show(
       context: context,
-      showDragHandle: false,
+      showDragHandle: true,
+      showCloseButton: false,
       backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -529,15 +530,6 @@ class TaskTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppTheme.warmGray400,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
               FxListTile(
                 leading:
                     Icon(LucideIcons.circleCheck, color: AppTheme.success),
@@ -554,7 +546,7 @@ class TaskTile extends StatelessWidget {
                 onTap: () async {
                   Navigator.pop(ctx);
                   final confirm = await FxDialog.confirm(
-                    context: ctx,
+                    context: context,
                     title: '确认删除',
                     content: '确定删除「${task.title}」吗？',
                     confirmText: '删除',

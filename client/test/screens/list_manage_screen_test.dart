@@ -191,10 +191,13 @@ void main() {
     expect(find.text('1 条任务'), findsOneWidget);
     expect(find.text('已保存的任务'), findsOneWidget);
     expect(find.byKey(const ValueKey('lists.detail.tasks')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
 
     await tester.tap(find.text('编辑清单'));
     await tester.pumpAndSettle();
     expect(find.text('编辑清单'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     expect(find.byType(FxInput), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
