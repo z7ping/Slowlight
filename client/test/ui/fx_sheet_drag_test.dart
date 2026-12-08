@@ -152,7 +152,15 @@ void main() {
               )),
     );
     expect(roundedSurface, findsOneWidget);
-    expect(sheet.draggable, isTrue);
+    expect(sheet.draggable, isFalse);
+    expect(tester.widgetList<ModalBarrier>(find.byType(ModalBarrier))
+        .any((barrier) => barrier.color == SlowlightSemanticColor.sheetBarrier), isTrue);
+    await tester.drag(find.text('可安全关闭的选项'), const Offset(0, 170));
+    await tester.pumpAndSettle();
+    expect(grip, findsOneWidget);
+    await tester.drag(grip, const Offset(0, 170));
+    await tester.pumpAndSettle();
+    expect(grip, findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
