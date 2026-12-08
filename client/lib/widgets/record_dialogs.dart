@@ -44,7 +44,7 @@ abstract final class RecordDialogs {
       ]);
     if(_mobile(context))return FxSheet.show<QuickRecordChoice>(
       context:context,showDragHandle:true,showCloseButton:false,
-      builder:content,useSafeArea:true);
+      fixedBody:true,builder:content,useSafeArea:true);
     return FxDialog.show<QuickRecordChoice>(context:context,title:'快速记录',
       width:360,child:Builder(builder:content));
   }
