@@ -643,15 +643,14 @@ extension _FeishuScreenSections on _FeishuScreenState {
     await FxDialog.show<void>(
       context: context,
       title: '飞书配置说明',
-      child: const SingleChildScrollView(
-        child: Text(
-          '1. 在飞书开放平台创建企业自建应用。\n'
-          '2. 开通多维表格读写权限，并将应用加入表格协作者。\n'
-          '3. 保存应用标识和密钥，创建或绑定数据表。\n'
-          '4. 首次同步前检查目标表格。\n\n'
-          '密钥保存在当前数据模式对应的安全存储中。'
-          '创建标准数据模板后会自动填入表格链接；每日 TODO 使用独立映射。',
-        ),
+      fixedBody: true,
+      child: const Text(
+        '1. 在飞书开放平台创建企业自建应用。\n'
+        '2. 开通多维表格读写权限，并将应用加入表格协作者。\n'
+        '3. 保存应用标识和密钥，创建或绑定数据表。\n'
+        '4. 首次同步前检查目标表格。\n\n'
+        '密钥保存在当前数据模式对应的安全存储中。'
+        '创建标准数据模板后会自动填入表格链接；每日 TODO 使用独立映射。',
       ),
     );
   }
