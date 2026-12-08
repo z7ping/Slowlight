@@ -216,17 +216,16 @@ class _AboutScreenState extends State<AboutScreen> {
     await FxDialog.show<void>(
       context: context,
       title: '数据说明',
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _dataPoint(context, '本地优先', '记录默认保存在本机。'),
-            _dataPoint(context, '云端数据', '登录后可使用服务端数据；切换模式不会自动上传本地模式中的记录。'),
-            _dataPoint(context, 'AI 服务', '启用后，相关内容会发送到你选择的 AI 服务。'),
-            _dataPoint(context, '可控范围', '你可以在设置中调整数据同步和 AI 服务。'),
-          ],
-        ),
+      fixedBody: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _dataPoint(context, '本地优先', '记录默认保存在本机。'),
+          _dataPoint(context, '云端数据', '登录后可使用服务端数据；切换模式不会自动上传本地模式中的记录。'),
+          _dataPoint(context, 'AI 服务', '启用后，相关内容会发送到你选择的 AI 服务。'),
+          _dataPoint(context, '可控范围', '你可以在设置中调整数据同步和 AI 服务。'),
+        ],
       ),
     );
   }
