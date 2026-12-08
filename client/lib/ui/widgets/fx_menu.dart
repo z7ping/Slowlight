@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -162,6 +163,7 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'FxMenu trigger');
   ModalRoute<dynamic>? _menuRoute;
   bool _menuOpen = false;
+  Completer<Object?>? _invalidated;
   final List<ScrollPosition> _anchorScrolls = [];
   Rect? _lastAnchor;
 
@@ -188,11 +190,22 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
 
   void _removeMenuAfterFrame() {
     final route = _menuRoute;
+    final invalidated = _invalidated;
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Remove only the captured menu, never pop a newly opened parent/child.
-      if (route.isActive) route.navigator?.removeRoute(route);
+      if (!route.isActive) return;
+      // Flutter 3.29 removeRoute does not complete its pushed Future.
+      // Complete our invalidation race explicitly for a covered stale menu.
+      if (route.isCurrent) {
+        route.navigator?.pop();
+      } else {
+        route.navigator?.removeRoute(route);
+        if (invalidated != null && !invalidated.isCompleted) {
+          invalidated.complete(null);
+        }
+      }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _anchorMoved() {
@@ -272,7 +285,8 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
         ? above >= desiredHeight || above >= below
         : below < desiredHeight && above > below;
     final available = openAbove ? above : below;
-    if (available <= 0) return null;
+    if (available < (SlowlightPlatformDensity.usesMobileTouchTargets
+        ? SlowlightControlSize.minTouchTarget : 30)) return null;
     final height = math.min(desiredHeight, available);
     final width = math.min(desired.maxWidth, safe.width);
     if (height <= 0 || width <= 0) return null;
@@ -317,8 +331,10 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
         : items.fold<double>(padding.vertical, (sum, item) =>
             sum + math.max(rowHeight(item), MediaQuery.textScalerOf(context).scale(18) + 16));
     final desiredHeight = math.min(preferredHeight, base.maxHeight);
-    var geometry = _geometry(overlay, desired, desiredHeight);
-    if (geometry == null) return;
+    final firstGeometry = _geometry(overlay, desired, desiredHeight);
+    if (firstGeometry == null) return;
+    var geometry = firstGeometry;
+    final selectedValue = widget.initialValue;
 
     // Preserve Android quick-input IME/caret. Other menus request focus by
     // default; callers may explicitly opt out or in.
@@ -328,6 +344,8 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
     final previousFocus = FocusManager.instance.primaryFocus;
     final explicitDone = Object();
     _menuOpen = true;
+    final invalidated = Completer<Object?>();
+    _invalidated = invalidated;
     _lastAnchor = geometry.anchor;
     _watchAnchor();
     Object? result;
@@ -349,7 +367,7 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
           } else {
             _removeMenuAfterFrame();
           }
-          return geometry!.position;
+          return geometry.position;
         },
         popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
             ? AnimationStyle.noAnimation
@@ -374,15 +392,15 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
               // update when window size or IME changes.
               MediaQuery.of(routeContext);
               final current = mounted
-                  ? _geometry(overlay, desired, desiredHeight) ?? geometry!
-                  : geometry!;
+                  ? _geometry(overlay, desired, desiredHeight) ?? geometry
+                  : geometry;
               void finish(Object value) {
                 if (ModalRoute.of(routeContext)?.isCurrent == true) {
                   Navigator.of(routeContext).pop(value);
                 }
               }
               final initial = items.indexWhere((item) =>
-                  item.enabled && item.value == widget.initialValue);
+                  item.enabled && item.value == selectedValue);
               final first = initial >= 0 ? initial : items.indexWhere((item) => item.enabled);
               final rows = Column(
                 mainAxisSize: MainAxisSize.min,
@@ -391,7 +409,7 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
                   for (var index = 0; index < items.length; index++)
                     Semantics(
                       selected: items[index].value != null &&
-                          items[index].value == widget.initialValue,
+                          items[index].value == selectedValue,
                       enabled: items[index].enabled,
                       child: FxInkWell(
                         autofocus: takeFocus && index == first,
@@ -406,7 +424,7 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
                               const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
                             color: items[index].value != null &&
-                                items[index].value == widget.initialValue
+                                items[index].value == selectedValue
                                 ? theme.colorScheme.surfaceContainerHighest
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(SlowlightRadius.md),
@@ -457,11 +475,12 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
         ],
       );
       widget.onOpened?.call();
-      result = await pending;
+      result = await Future.any<Object?>([pending, invalidated.future]);
     } finally {
       _stopWatching();
       _menuOpen = false;
       _menuRoute = null;
+      _invalidated = null;
       _lastAnchor = null;
     }
     if (!mounted) return;
@@ -473,7 +492,7 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
         _triggerFocus.requestFocus();
       } else if (previousFocus?.context != null &&
           previousFocus!.canRequestFocus) {
-        previousFocus.requestFocus();
+        previousFocus?.requestFocus();
       }
     }
     if (result is FxMenuItem<T>) {
