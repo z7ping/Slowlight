@@ -46,6 +46,17 @@ abstract final class SlowlightDialogWidth {
   static const double fullTask = 680;
 }
 
+/// UI-16/17 Android bottom Sheet grip and dismissal geometry.
+abstract final class SlowlightSheetGrip {
+  static const double height = 24;
+  static const double lineWidth = 36;
+  static const double lineHeight = 4;
+  static const double dragStartRegion = 44;
+  static const double dismissDistance = 120;
+  static const double flingDistance = 40;
+  static const double flingSpeed = 750;
+}
+
 /// UI-14 Windows Dialog 标题栏关闭按钮的可见尺寸。
 abstract final class SlowlightDialogCloseButton {
   static const double size = 30;
