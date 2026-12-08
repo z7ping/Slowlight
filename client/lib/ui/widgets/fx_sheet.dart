@@ -1,10 +1,12 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../color_tokens.dart';
 import '../layout_tokens.dart';
 import 'fx_dialog.dart';
+import 'fx_icon_button.dart';
 
 /// Slowlight 统一 Sheet 入口。
 ///
@@ -17,14 +19,17 @@ abstract final class FxSheet {
     Widget? title,
     Widget? description,
     List<Widget> actions = const [],
+    // Opt-in only for content without an existing scroll/footer owner.
+    bool fixedBody = false,
+    WidgetBuilder? footerBuilder,
     ShadSheetSide side = ShadSheetSide.bottom,
     bool dismissible = true,
     bool? isDismissible,
     bool useRootNavigator = false,
     bool draggable = true,
     bool? enableDrag,
-    /// Explicitly controls the handle. When omitted, guarded editors show it.
-    /// Ordinary draggable sheets show it only when explicitly requested.
+    /// Mobile bottom sheets only drag from the grip region. Explicitly hiding
+    /// the handle disables dragging; guarded editors may opt in via their callback.
     bool? showDragHandle,
     /// Invoked by a gesture starting in the top 44dp grip region. The owner
     /// decides whether a dirty draft may close; never pop behind its back.
@@ -33,7 +38,7 @@ abstract final class FxSheet {
     bool isScrollControlled = true,
     /// Follow the platform IME insets without an additional tween.
     /// Useful for an autofocus editor while its bottom sheet is entering.
-    bool animateKeyboardInsets = true,
+    bool animateKeyboardInsets = false,
     bool scrollable = false,
     bool useSafeArea = false,
     BoxConstraints? constraints,
@@ -45,10 +50,20 @@ abstract final class FxSheet {
     RouteSettings? routeSettings,
     Offset? anchorPoint,
   }) {
+    assert(footerBuilder == null || actions.isEmpty);
     final effectiveDismissible = isDismissible ?? dismissible;
+    // An existing business guard owns dismissal; never let a barrier bypass it.
+    final barrierCanDismiss = effectiveDismissible && onDismissRequested == null;
+    final managedBody = fixedBody || footerBuilder != null;
     final effectiveDraggable = enableDrag ?? draggable;
     // Keep the render anchor stable across sheet rebuilds (e.g. keyboard).
     final gripRegionKey = GlobalKey();
+    double dragDistance = 0;
+    bool dragging = false;
+    bool dismissPending = false;
+    int? activePointer;
+    double startY = 0;
+    VelocityTracker? tracker;
     BorderRadius? radius;
     if (shape is RoundedRectangleBorder && shape.borderRadius is BorderRadius) {
       radius = shape.borderRadius as BorderRadius;
@@ -61,24 +76,23 @@ abstract final class FxSheet {
              platform == TargetPlatform.iOS);
         final hasDismissGuard = onDismissRequested != null;
         final handleOnly = mobileBottom &&
-            hasDismissGuard &&
-            (showDragHandle ?? true);
-        // A simple, safely dismissible action sheet may use ShadSheet's
-        // native drag; its requested indicator was previously ignored.
-        // Never show a dead drag affordance on non-draggable forms.
-        final passiveHandle = mobileBottom &&
-            !hasDismissGuard &&
-            showDragHandle == true &&
-            effectiveDraggable &&
-            effectiveDismissible &&
-            title == null;
-        // Guarded forms never let ShadSheet drag the entire scrollable body,
-        // even if their owner explicitly hides the handle.
-        double dragDistance = 0;
-        bool dragging = false;
-        int? activePointer;
-        double startY = 0;
-        VelocityTracker? tracker;
+            (showDragHandle ?? (hasDismissGuard || effectiveDraggable)) &&
+            (hasDismissGuard || (effectiveDraggable && effectiveDismissible));
+
+        Future<void> requestDismiss() async {
+          if (dismissPending || !sheetContext.mounted ||
+              ModalRoute.of(sheetContext)?.isCurrent != true) return;
+          dismissPending = true;
+          try {
+            if (onDismissRequested != null) {
+              await onDismissRequested();
+            } else {
+              await Navigator.of(sheetContext).maybePop();
+            }
+          } finally {
+            dismissPending = false;
+          }
+        }
         final reduceMotion = MediaQuery.disableAnimationsOf(sheetContext);
         final viewInsets = MediaQuery.viewInsetsOf(sheetContext);
         final insetPadding = switch (side) {
@@ -90,34 +104,81 @@ abstract final class FxSheet {
 
         Widget content = builder(sheetContext);
         if (useSafeArea) content = SafeArea(child: content);
+        if (managedBody) {
+          content = SingleChildScrollView(
+            key: const ValueKey('fx.sheet.body.scroll'),
+            primary: false,
+            padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+            child: content,
+          );
+        }
+        Widget? buildTitle(Widget? grip) {
+          final heading = title == null ? null : (managedBody
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SlowlightSpacing.xxxl,
+                    vertical: SlowlightSpacing.md,
+                  ),
+                  child: title,
+                )
+              : title);
+          if (grip == null) return heading;
+          if (heading == null) return grip;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [grip, heading],
+          );
+        }
 
         Widget buildSheet(Widget? grip) => ShadSheet(
-          closeIcon: showCloseButton ? null : const SizedBox.shrink(),
+          closeIcon: showCloseButton ? FxIconButton(
+            icon: LucideIcons.x,
+            tooltip: '关闭',
+            onPressed: requestDismiss,
+          ) : const SizedBox.shrink(),
           // Use the compact visual grip as the header; only its top 44dp
           // gesture band may request dismissal, leaving the body scrollable.
-          title: grip ?? title,
-          description: description,
+          title: buildTitle(grip),
+          description: description == null || !managedBody ? description : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl),
+            child: description,
+          ),
           titleTextAlign: TextAlign.start,
           descriptionTextAlign: TextAlign.start,
-          actions: actions,
+          actions: footerBuilder == null ? actions : [
+            Container(
+              key: const ValueKey('fx.sheet.footer'),
+              width: double.infinity,
+              decoration: BoxDecoration(border: Border(top: BorderSide(
+                color: Theme.of(sheetContext).colorScheme.outlineVariant,
+              ))),
+              padding: const EdgeInsets.symmetric(
+                horizontal: SlowlightSpacing.xxxl,
+                vertical: SlowlightSpacing.md,
+              ),
+              child: SafeArea(top: false, child: Builder(builder: footerBuilder)),
+            ),
+          ],
+          actionsAxis: footerBuilder == null ? null : Axis.vertical,
+          actionsMainAxisSize: footerBuilder == null ? null : MainAxisSize.min,
+          actionsVerticalDirection: footerBuilder == null ? null : VerticalDirection.down,
+          expandActionsWhenTiny: footerBuilder == null ? null : false,
           // Grip already occupies the header slot; add no duplicate gap.
-          gap: grip != null ? 0 : null,
+          gap: grip != null || managedBody ? 0 : null,
           constraints: constraints,
-          padding: padding,
-          radius: radius ?? (mobileBottom
-              ? const BorderRadius.vertical(
-                  top: Radius.circular(SlowlightRadius.xl))
-              : null),
+          padding: managedBody ? EdgeInsets.zero : padding,
+          radius: mobileBottom
+              ? const BorderRadius.vertical(top: Radius.circular(SlowlightRadius.xl))
+              : radius,
           backgroundColor: backgroundColor,
           // ShadDialog otherwise strips the painted radius below 640dp.
           removeBorderRadiusWhenTiny: mobileBottom ? false : null,
-          draggable: hasDismissGuard && mobileBottom
-              ? false
-              : effectiveDraggable,
+          draggable: mobileBottom ? false : effectiveDraggable && !hasDismissGuard,
           isScrollControlled: isScrollControlled,
           enterDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 250),
           exitDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
-          scrollable: scrollable,
+          scrollable: managedBody ? false : scrollable,
           child: content,
         );
 
@@ -126,23 +187,24 @@ abstract final class FxSheet {
         Widget gripIndicator({Key? key}) => SizedBox(
           key: key,
           width: double.infinity,
-          height: SlowlightSpacing.page,
+          height: SlowlightSheetGrip.height,
           child: Center(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: Theme.of(sheetContext).colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(SlowlightSheetGrip.lineHeight),
               ),
-              child: const SizedBox(width: 36, height: 4),
+              child: const SizedBox(
+                width: SlowlightSheetGrip.lineWidth,
+                height: SlowlightSheetGrip.lineHeight,
+              ),
             ),
           ),
         );
 
         Widget sheet;
         if (!handleOnly) {
-          sheet = buildSheet(passiveHandle
-              ? gripIndicator(key: const ValueKey('fx.sheet.visualHandle'))
-              : null);
+          sheet = buildSheet(null);
         } else {
           sheet = StatefulBuilder(
             builder: (context, setDragState) {
@@ -160,13 +222,12 @@ abstract final class FxSheet {
                 label: '下滑关闭弹窗',
                 button: true,
                 // Accessibility dismissal follows the original draft guard.
-                onTap: () {
-                  onDismissRequested?.call();
-                },
+                onTap: requestDismiss,
                 child: SizedBox(
                   key: gripRegionKey,
                   child: gripIndicator(
-                    key: const ValueKey('fx.sheet.dragHandle'),
+                    key: ValueKey(hasDismissGuard
+                        ? 'fx.sheet.dragHandle' : 'fx.sheet.visualHandle'),
                   ),
                 ),
               );
@@ -182,14 +243,15 @@ abstract final class FxSheet {
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
                   onPointerDown: (event) {
-                    if (activePointer != null) return;
+                    if (activePointer != null || dismissPending ||
+                        ModalRoute.of(context)?.isCurrent != true) return;
                     final render =
                         gripRegionKey.currentContext?.findRenderObject();
                     if (render is! RenderBox || !render.hasSize) return;
                     final top = render.localToGlobal(Offset.zero).dy;
                     if (event.position.dy < top ||
                         event.position.dy >
-                            top + SlowlightControlSize.minTouchTarget) {
+                            top + SlowlightSheetGrip.dragStartRegion) {
                       return;
                     }
                     activePointer = event.pointer;
@@ -216,10 +278,11 @@ abstract final class FxSheet {
                         (event.position.dy - startY).clamp(0.0, 1000.0);
                     final speed =
                         tracker?.getVelocity().pixelsPerSecond.dy ?? 0;
-                    final close = distance > 120 ||
-                        (distance > 40 && speed > 750);
+                    final close = distance > SlowlightSheetGrip.dismissDistance ||
+                        (distance > SlowlightSheetGrip.flingDistance &&
+                         speed > SlowlightSheetGrip.flingSpeed);
                     reset();
-                    if (close) await onDismissRequested?.call();
+                    if (close) await requestDismiss();
                   },
                   onPointerCancel: (event) {
                     if (event.pointer == activePointer) reset();
@@ -258,7 +321,7 @@ abstract final class FxSheet {
         context: context,
         barrierColor: barrierColor ?? SlowlightSemanticColor.sheetBarrier,
         barrierLabel: barrierLabel,
-        barrierDismissible: effectiveDismissible,
+        barrierDismissible: barrierCanDismiss,
         useRootNavigator: useRootNavigator,
         useSafeArea: false,
         routeSettings: routeSettings,
@@ -277,7 +340,7 @@ abstract final class FxSheet {
       barrierLabel: barrierLabel ??
           MaterialLocalizations.of(context).modalBarrierDismissLabel,
       shape: shape,
-      isDismissible: effectiveDismissible,
+      isDismissible: barrierCanDismiss,
       useRootNavigator: useRootNavigator,
       routeSettings: routeSettings,
       anchorPoint: anchorPoint,
