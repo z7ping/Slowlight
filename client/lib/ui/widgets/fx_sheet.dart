@@ -115,9 +115,13 @@ abstract final class FxSheet {
         Widget? buildTitle(Widget? grip) {
           final heading = title == null ? null : (managedBody
               ? Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SlowlightSpacing.xxxl,
-                    vertical: SlowlightSpacing.md,
+                  padding: EdgeInsets.fromLTRB(
+                    SlowlightSpacing.xxxl,
+                    SlowlightSpacing.md,
+                    SlowlightSpacing.xxxl + (showCloseButton && grip == null
+                        ? SlowlightControlSize.minTouchTarget + SlowlightSpacing.md
+                        : 0),
+                    SlowlightSpacing.md,
                   ),
                   child: title,
                 )
@@ -131,6 +135,15 @@ abstract final class FxSheet {
           );
         }
 
+        // ShadSheet's native drag wrapper used to impose the short-sheet
+        // height ratio. Preserve that constraint when replacing its drag.
+        final availableHeight = (MediaQuery.sizeOf(sheetContext).height -
+            viewInsets.vertical).clamp(0.0, double.infinity).toDouble();
+        final effectiveConstraints = mobileBottom && !isScrollControlled
+            ? (constraints ?? const BoxConstraints()).enforce(
+                BoxConstraints(maxHeight: availableHeight * 9 / 16),
+              )
+            : constraints;
         Widget buildSheet(Widget? grip) => ShadSheet(
           closeIcon: showCloseButton ? FxIconButton(
             icon: LucideIcons.x,
@@ -166,7 +179,7 @@ abstract final class FxSheet {
           expandActionsWhenTiny: footerBuilder == null ? null : false,
           // Grip already occupies the header slot; add no duplicate gap.
           gap: grip != null || managedBody ? 0 : null,
-          constraints: constraints,
+          constraints: effectiveConstraints,
           padding: managedBody ? EdgeInsets.zero : padding,
           radius: mobileBottom
               ? const BorderRadius.vertical(top: Radius.circular(SlowlightRadius.xl))
