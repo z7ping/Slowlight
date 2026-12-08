@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../layout_tokens.dart';
@@ -50,7 +51,8 @@ typedef FxMenuContentBuilder = Widget Function(
 /// Slowlight 统一弹出菜单。
 ///
 /// API 兼容项目中既有 PopupMenuButton / PopupMenuItem 常用调用形态；
-/// 视觉与浮层统一由 shadcn_ui 提供。
+/// Fx owns the visual rows; reuse the keyboard-safe Flutter popup route
+/// for modal ordering, focus traversal and barrier/Back/Escape handling.
 class FxMenu<T> extends StatefulWidget {
   const FxMenu({
     super.key,
@@ -86,7 +88,7 @@ class FxMenu<T> extends StatefulWidget {
   });
 
   final FxMenuItemBuilder<T>? itemBuilder;
-  /// Reuse the same anchored ShadPopover for interactive multi-select content.
+  /// Interactive multi-select content; dismiss means explicit completion.
   final FxMenuContentBuilder? contentBuilder;
   final T? initialValue;
   final ValueChanged<T>? onSelected;
@@ -111,9 +113,7 @@ class FxMenu<T> extends StatefulWidget {
   final ShapeBorder? shape;
   final Color? color;
   final EdgeInsetsGeometry? menuPadding;
-  /// Open above the trigger. Rich quick menus use Flutter's native popup
-  /// route with keyboard-safe height and scrolling; ordinary Shad popovers
-  /// keep their previous behavior.
+  /// Prefer above the trigger, flipping when the visible space is insufficient.
   final bool preferAbove;
   final Object? position;
   final Clip clipBehavior;
@@ -125,255 +125,383 @@ class FxMenu<T> extends StatefulWidget {
   State<FxMenu<T>> createState() => _FxMenuState<T>();
 }
 
-class _FxMenuState<T> extends State<FxMenu<T>> {
-  late final ShadPopoverController _controller;
-  bool _wasOpen = false;
-  bool _routeMenuOpen = false;
-  final GlobalKey _quickAnchorKey = GlobalKey();
+// Private route adapter, not a second visual component. PopupMenuItem's
+// disabled wrapper used to dim rich content and expose disabled semantics.
+// Keep the native popup route/scroll shell but let existing Fx rows and
+// buttons own their own enabled, focus and activation semantics.
+class _FxMenuEntry extends PopupMenuEntry<Object?> {
+  const _FxMenuEntry({required this.child});
+
+  final Widget child;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = ShadPopoverController();
-    _controller.addListener(_handleVisibilityChanged);
+  double get height => 0;
+
+  @override
+  bool represents(Object? value) => false;
+
+  @override
+  State<_FxMenuEntry> createState() => _FxMenuEntryState();
+}
+
+class _FxMenuEntryState extends State<_FxMenuEntry> {
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+typedef _MenuGeometry = ({
+  RelativeRect position,
+  double width,
+  double height,
+  bool above,
+  Rect anchor,
+});
+
+class _FxMenuState<T> extends State<FxMenu<T>> {
+  final GlobalKey _anchorKey = GlobalKey();
+  final FocusNode _triggerFocus = FocusNode(debugLabel: 'FxMenu trigger');
+  ModalRoute<dynamic>? _menuRoute;
+  bool _menuOpen = false;
+  final List<ScrollPosition> _anchorScrolls = [];
+  Rect? _lastAnchor;
+
+  void _stopWatching() {
+    for (final position in _anchorScrolls) {
+      position.removeListener(_anchorMoved);
+    }
+    _anchorScrolls.clear();
   }
 
-  void _handleVisibilityChanged() {
-    final open = _controller.isOpen;
-    if (open && !_wasOpen) widget.onOpened?.call();
-    if (!open && _wasOpen) widget.onCanceled?.call();
-    _wasOpen = open;
+  void _watchAnchor() {
+    _stopWatching();
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        final scroll = (element.state as ScrollableState).position;
+        if (!_anchorScrolls.contains(scroll)) {
+          _anchorScrolls.add(scroll);
+          scroll.addListener(_anchorMoved);
+        }
+      }
+      return true;
+    });
+  }
+
+  void _removeMenuAfterFrame() {
+    final route = _menuRoute;
+    if (route == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Remove only the captured menu, never pop a newly opened parent/child.
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  void _anchorMoved() {
+    if (!_menuOpen || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_menuOpen || !mounted) return;
+      final route = _menuRoute;
+      if (route == null || !route.isActive) return;
+      final overlay = route.navigator?.overlay?.context.findRenderObject();
+      if (overlay is! RenderBox) return;
+      final anchor = _visibleAnchor(overlay);
+      // The modal barrier blocks user scrolling in the parent. If a
+      // programmatic scroll moves/removes the trigger, dismiss stale geometry.
+      // Window/IME relayouts use positionBuilder below to reposition instead.
+      if (anchor == null || anchor != _lastAnchor) _removeMenuAfterFrame();
+    });
   }
 
   @override
   void dispose() {
-    _controller
-      ..removeListener(_handleVisibilityChanged)
-      ..dispose();
+    _stopWatching();
+    _removeMenuAfterFrame();
+    _triggerFocus.dispose();
     super.dispose();
   }
 
-  BoxConstraints _effectiveConstraints(BoxConstraints base) {
-    if (!widget.preferAbove) return base;
-    final target = context.findRenderObject();
-    if (target is! RenderBox || !target.hasSize || !target.attached) {
-      return base;
+  Rect? _visibleAnchor(RenderBox overlay) {
+    if (!mounted || !overlay.attached || !overlay.hasSize) return null;
+    final target = _anchorKey.currentContext?.findRenderObject();
+    if (target is! RenderBox || !target.attached || !target.hasSize) return null;
+    final rect = target.localToGlobal(Offset.zero, ancestor: overlay) & target.size;
+    var visible = rect.intersect(Offset.zero & overlay.size);
+    for (RenderObject? ancestor = target.parent;
+        ancestor != null && ancestor != overlay;
+        ancestor = ancestor.parent) {
+      if (ancestor is RenderBox && ancestor is RenderAbstractViewport &&
+          ancestor.hasSize) {
+        visible = visible.intersect(
+          ancestor.localToGlobal(Offset.zero, ancestor: overlay) & ancestor.size,
+        );
+      }
     }
-    // Legacy simple-menu path: constrain by the visible space above the
-    // trigger. Rich task menus use _openKeyboardSafeMenu instead.
-    final triggerTop = target.localToGlobal(Offset.zero).dy;
-    final available = math.max(
-      SlowlightControlSize.minTouchTarget,
-      triggerTop - MediaQuery.viewPaddingOf(context).top - 20,
-    );
-    final height = math.min(base.maxHeight, available);
-    return base.copyWith(
-      minHeight: math.min(base.minHeight, height),
-      maxHeight: height,
+    return visible.isEmpty ? null : rect;
+  }
+
+  _MenuGeometry? _geometry(
+    RenderBox overlay,
+    BoxConstraints desired,
+    double desiredHeight,
+  ) {
+    final anchor = _visibleAnchor(overlay);
+    if (anchor == null) return null;
+    // FxSheet consumes viewInsets in its subtree. Read the actual view as
+    // well as inherited media data, otherwise an open IME is mistaken for
+    // free space. Convert the safe viewport to overlay-local coordinates.
+    final view = MediaQueryData.fromView(View.of(context));
+    final media = MediaQuery.of(context);
+    final origin = overlay.localToGlobal(Offset.zero);
+    const screenPadding = 8.0; // Flutter popup route's own safe inset.
+    final safe = Rect.fromLTRB(
+      math.max(view.viewPadding.left, media.viewPadding.left) + screenPadding - origin.dx,
+      math.max(view.viewPadding.top, media.viewPadding.top) + screenPadding - origin.dy,
+      view.size.width - math.max(view.viewPadding.right, media.viewPadding.right) -
+          screenPadding - origin.dx,
+      view.size.height - math.max(
+        math.max(view.viewInsets.bottom, media.viewInsets.bottom),
+        math.max(view.viewPadding.bottom, media.viewPadding.bottom),
+      ) - screenPadding - origin.dy,
+    ).intersect(Offset.zero & overlay.size);
+    if (safe.isEmpty || !safe.overlaps(anchor)) return null;
+    final gap = SlowlightSpacing.xs;
+    final above = math.max(0.0, anchor.top - gap - safe.top);
+    final below = math.max(0.0, safe.bottom - anchor.bottom - gap);
+    final preferAbove = widget.preferAbove || view.viewInsets.bottom > 0 ||
+        media.viewInsets.bottom > 0;
+    final openAbove = preferAbove
+        ? above >= desiredHeight || above >= below
+        : below < desiredHeight && above > below;
+    final available = openAbove ? above : below;
+    if (available <= 0) return null;
+    final height = math.min(desiredHeight, available);
+    final width = math.min(desired.maxWidth, safe.width);
+    if (height <= 0 || width <= 0) return null;
+    final x = (anchor.left + (anchor.width - width) / 2 + widget.offset.dx)
+        .clamp(safe.left, safe.right - width).toDouble();
+    final y = (openAbove ? anchor.top - gap - height : anchor.bottom + gap)
+        .clamp(safe.top, safe.bottom - height).toDouble();
+    return (
+      position: RelativeRect.fromLTRB(
+        x, y, overlay.size.width - x - width, overlay.size.height - y - height,
+      ),
+      width: width,
+      height: height,
+      above: openAbove,
+      anchor: anchor,
     );
   }
 
-  /// The locked shadcn_ui 0.26.5 auto anchor measures against the entire
-  /// overlay, not the unobscured area above Android's IME. Use Flutter's
-  /// built-in popup route for keyboard-preserving task quick menus: its
-  /// positioning delegate clamps horizontal bounds, while the explicit
-  /// above-trigger position and bounded scroll content avoid the IME.
-  Future<void> _openKeyboardSafeMenu() async {
-    if (_routeMenuOpen || !mounted || !widget.enabled) return;
+  Future<void> _openMenu() async {
+    if (_menuOpen || !mounted || !widget.enabled) return;
     final navigator = Navigator.of(context, rootNavigator: widget.useRootNavigator);
     final overlay = navigator.overlay?.context.findRenderObject();
-    final target = _quickAnchorKey.currentContext?.findRenderObject();
-    if (overlay is! RenderBox || target is! RenderBox ||
-        !target.attached || !target.hasSize) return;
+    if (overlay is! RenderBox) return;
+    final ownerRoute = ModalRoute.of(context);
+    final theme = Theme.of(context);
+    final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
+    final custom = widget.contentBuilder;
+    final items = custom == null ? widget.itemBuilder?.call(context) ?? <FxMenuItem<T>>[] : <FxMenuItem<T>>[];
+    if (custom == null && items.isEmpty) return;
+    final base = widget.constraints ?? (custom == null
+        ? const BoxConstraints(minWidth: 168, maxWidth: 220)
+        : const BoxConstraints(minWidth: 160, maxWidth: 320));
+    final width = base.maxWidth.isFinite ? base.maxWidth : math.max(base.minWidth, 220.0);
+    final desired = base.copyWith(maxWidth: width);
+    final padding = (widget.menuPadding ?? const EdgeInsets.all(5))
+        .resolve(Directionality.of(context));
+    double rowHeight(FxMenuItem<T> item) => math.max(
+      item.height, mobile ? SlowlightControlSize.minTouchTarget : 0,
+    );
+    final preferredHeight = custom != null
+        ? (base.maxHeight.isFinite ? base.maxHeight : 320.0)
+        : items.fold<double>(padding.vertical, (sum, item) =>
+            sum + math.max(rowHeight(item), MediaQuery.textScalerOf(context).scale(18) + 16));
+    final desiredHeight = math.min(preferredHeight, base.maxHeight);
+    var geometry = _geometry(overlay, desired, desiredHeight);
+    if (geometry == null) return;
 
-    final targetTopLeft =
-        target.localToGlobal(Offset.zero, ancestor: overlay);
-    final width = math.min(
-      widget.constraints?.maxWidth ?? 220.0,
-      math.max(SlowlightControlSize.minTouchTarget, overlay.size.width - 24),
-    );
-    final topSafe = MediaQuery.paddingOf(context).top + 8;
-    final availableAbove = math.max(
-      SlowlightControlSize.minTouchTarget,
-      targetTopLeft.dy - topSafe - 8,
-    );
-    final height = math.min(
-      widget.constraints?.maxHeight ?? 320.0,
-      availableAbove,
-    );
-    final x = (targetTopLeft.dx + (target.size.width - width) / 2)
-        .clamp(12.0, math.max(12.0, overlay.size.width - width - 12))
-        .toDouble();
-    final y = math.max(topSafe, targetTopLeft.dy - height - 8);
-    final position = RelativeRect.fromLTRB(
-      x, y, overlay.size.width - x - width, overlay.size.height - y - height,
-    );
-
-    _routeMenuOpen = true;
-    widget.onOpened?.call();
+    // Preserve Android quick-input IME/caret. Other menus request focus by
+    // default; callers may explicitly opt out or in.
+    final keyboardVisible = View.of(context).viewInsets.bottom > 0 ||
+        MediaQuery.viewInsetsOf(context).bottom > 0;
+    final takeFocus = widget.requestFocus ?? !(widget.preferAbove && keyboardVisible);
+    final previousFocus = FocusManager.instance.primaryFocus;
+    final explicitDone = Object();
+    _menuOpen = true;
+    _lastAnchor = geometry.anchor;
+    _watchAnchor();
+    Object? result;
     try {
-      await showMenu<Object?>(
+      final pending = showMenu<Object?>(
         context: context,
         useRootNavigator: widget.useRootNavigator,
-        requestFocus: false,
+        requestFocus: takeFocus,
+        positionBuilder: (routeContext, _) {
+          _menuRoute = ModalRoute.of(routeContext);
+          if (mounted) {
+            final current = _geometry(overlay, desired, desiredHeight);
+            if (current != null) {
+              geometry = current;
+              _lastAnchor = current.anchor;
+            } else {
+              _removeMenuAfterFrame();
+            }
+          } else {
+            _removeMenuAfterFrame();
+          }
+          return geometry!.position;
+        },
         popUpAnimationStyle: MediaQuery.disableAnimationsOf(context)
             ? AnimationStyle.noAnimation
             : AnimationStyle(duration: const Duration(milliseconds: 180)),
-        position: position,
-        constraints: BoxConstraints.tightFor(width: width, height: height),
+        // Child owns the bounded menu width/height; outer route may further
+        // clamp it for display features and safe area.
+        constraints: BoxConstraints(maxWidth: width),
         menuPadding: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
-        color: Theme.of(context).colorScheme.surface,
+        color: theme.colorScheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 8,
         shadowColor: Colors.black.withValues(alpha: .16),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(SlowlightRadius.lg),
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          side: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
         items: [
-          PopupMenuItem<Object?>(
-            enabled: false,
-            padding: EdgeInsets.zero,
-            height: 0,
-            child: SizedBox(
-              width: width,
-              height: height,
-              child: Builder(
-                builder: (routeContext) => DefaultTextStyle.merge(
-                  textAlign: TextAlign.start,
-                  child: widget.contentBuilder!(
-                    routeContext,
-                    () => Navigator.of(routeContext).pop(),
+          _FxMenuEntry(
+            child: Builder(builder: (routeContext) {
+              // Register media changes so the rich content and scroll bounds
+              // update when window size or IME changes.
+              MediaQuery.of(routeContext);
+              final current = mounted
+                  ? _geometry(overlay, desired, desiredHeight) ?? geometry!
+                  : geometry!;
+              void finish(Object value) {
+                if (ModalRoute.of(routeContext)?.isCurrent == true) {
+                  Navigator.of(routeContext).pop(value);
+                }
+              }
+              final initial = items.indexWhere((item) =>
+                  item.enabled && item.value == widget.initialValue);
+              final first = initial >= 0 ? initial : items.indexWhere((item) => item.enabled);
+              final rows = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var index = 0; index < items.length; index++)
+                    Semantics(
+                      selected: items[index].value != null &&
+                          items[index].value == widget.initialValue,
+                      enabled: items[index].enabled,
+                      child: FxInkWell(
+                        autofocus: takeFocus && index == first,
+                        onTap: items[index].enabled ? () => finish(items[index]) : null,
+                        mouseCursor: items[index].mouseCursor,
+                        hoverColor: theme.colorScheme.onSurface.withValues(alpha: .06),
+                        focusColor: theme.colorScheme.onSurface.withValues(alpha: .06),
+                        borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                        child: Container(
+                          constraints: BoxConstraints(minHeight: rowHeight(items[index])),
+                          padding: items[index].padding ??
+                              const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: items[index].value != null &&
+                                items[index].value == widget.initialValue
+                                ? theme.colorScheme.surfaceContainerHighest
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                          ),
+                          child: Opacity(
+                            opacity: items[index].enabled ? 1 : .5,
+                            child: items[index],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+              return SizedBox(
+                key: const ValueKey('fx.menu.surface'),
+                width: current.width,
+                // Above-trigger positioning needs a known height, preserving
+                // the existing keyboard-safe quick-menu geometry.
+                height: current.above ? current.height : null,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: current.height),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(color: theme.colorScheme.onSurface),
+                    textAlign: TextAlign.start,
+                    child: FocusTraversalGroup(
+                      policy: WidgetOrderTraversalPolicy(),
+                      child: CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.arrowDown):
+                              () => FocusScope.of(routeContext).nextFocus(),
+                          const SingleActivator(LogicalKeyboardKey.arrowUp):
+                              () => FocusScope.of(routeContext).previousFocus(),
+                        },
+                        child: custom != null
+                            ? custom(routeContext, () => finish(explicitDone))
+                            : SingleChildScrollView(
+                                primary: false,
+                                padding: padding,
+                                child: rows,
+                              ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
           ),
         ],
       );
+      widget.onOpened?.call();
+      result = await pending;
     } finally {
-      _routeMenuOpen = false;
-      if (mounted) widget.onCanceled?.call();
+      _stopWatching();
+      _menuOpen = false;
+      _menuRoute = null;
+      _lastAnchor = null;
     }
-  }
-
-  void _select(FxMenuItem<T> item) {
-    if (!item.enabled) return;
-    item.onTap?.call();
-    _wasOpen = false;
-    _controller.hide();
-    widget.onSelected?.call(item.value as T);
+    if (!mounted) return;
+    // Native popup routes restore the previous scope. Explicitly restore
+    // the trigger for keyboard menus, but never steal an active IME or the
+    // focus of a newer route.
+    if (ownerRoute?.isCurrent == true && takeFocus) {
+      if (_triggerFocus.context != null && _triggerFocus.canRequestFocus) {
+        _triggerFocus.requestFocus();
+      } else if (previousFocus?.context != null &&
+          previousFocus!.canRequestFocus) {
+        previousFocus.requestFocus();
+      }
+    }
+    if (result is FxMenuItem<T>) {
+      result.onTap?.call();
+      if (result.value != null) widget.onSelected?.call(result.value as T);
+    } else if (!identical(result, explicitDone)) {
+      widget.onCanceled?.call();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final trigger =
         widget.child ?? widget.icon ?? Icon(LucideIcons.ellipsis, size: widget.iconSize ?? 20);
-
-    final keyboardSafe = widget.preferAbove && widget.contentBuilder != null;
     Widget clickable = Padding(
       padding: widget.child == null ? widget.padding : EdgeInsets.zero,
       child: trigger,
     );
     clickable = FxInkWell(
-      onTap: widget.enabled
-          ? (keyboardSafe ? _openKeyboardSafeMenu : _controller.toggle)
-          : null,
+      focusNode: _triggerFocus,
+      onTap: widget.enabled ? _openMenu : null,
       enableFeedback: widget.enableFeedback ?? true,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(SlowlightRadius.md),
       child: clickable,
     );
     if (widget.tooltip case final message? when message.isNotEmpty) {
       clickable = FxTooltip(message: message, child: clickable);
     }
-
-    if (keyboardSafe) {
-      return KeyedSubtree(key: _quickAnchorKey, child: clickable);
-    }
-
-    return ShadPopover(
-      controller: _controller,
-      padding: EdgeInsets.zero,
-      // ShadAnchorAuto uses Flutter's positionDependentBox, so the whole
-      // popup (including list/tags) stays inside the screen horizontally.
-      // Align the measured popup above the trigger without a hand-rolled
-      // left/right offset. The height constraint still leaves room for IME.
-      anchor: widget.preferAbove
-          ? const ShadAnchorAuto(
-              targetAnchor: Alignment.topCenter,
-              followerAnchor: Alignment.topCenter,
-              offset: Offset(0, -8),
-            )
-          : null,
-      child: clickable,
-      popover: (popoverContext) {
-        final custom = widget.contentBuilder;
-        if (custom != null) {
-          return ConstrainedBox(
-            constraints: _effectiveConstraints(widget.constraints ??
-                const BoxConstraints(minWidth: 160, maxWidth: 320)),
-            // ShadPopover (0.26.5) centers its inherited DefaultTextStyle.
-            // Menus are selection lists: override the inherited alignment
-            // here once, preserving Shad's foreground style and the caller's
-            // explicitly aligned content (buttons, icons, etc).
-            child: DefaultTextStyle.merge(
-              textAlign: TextAlign.start,
-              child: custom(popoverContext, _controller.hide),
-            ),
-          );
-        }
-        final items = widget.itemBuilder?.call(popoverContext) ?? [];
-        final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
-        final content = Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final item in items)
-              FxInkWell(
-                onTap: item.enabled ? () => _select(item) : null,
-                mouseCursor: item.mouseCursor,
-                hoverColor: theme.colorScheme.onSurface.withValues(alpha: .06),
-                focusColor: theme.colorScheme.onSurface.withValues(alpha: .06),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  constraints: BoxConstraints(
-                    minHeight: mobile &&
-                            item.height < SlowlightControlSize.minTouchTarget
-                        ? SlowlightControlSize.minTouchTarget
-                        : item.height,
-                  ),
-                  padding: item.padding ??
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: item.value != null && item.value == widget.initialValue
-                        ? theme.colorScheme.surfaceContainerHighest
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Opacity(
-                    opacity: item.enabled ? 1 : .5,
-                    child: item,
-                  ),
-                ),
-              ),
-          ],
-        );
-        // Simple selection menus share a compact, bounded popover.
-        // Rich custom popovers retain their own explicit size contract.
-        return ConstrainedBox(
-          constraints: _effectiveConstraints(widget.constraints ??
-              const BoxConstraints(minWidth: 168, maxWidth: 220)),
-          child: Padding(
-            padding: widget.menuPadding ?? const EdgeInsets.all(5),
-            child: DefaultTextStyle.merge(
-              textAlign: TextAlign.start,
-              child: content,
-            ),
-          ),
-        );
-      },
-    );
+    return KeyedSubtree(key: _anchorKey, child: clickable);
   }
 }
