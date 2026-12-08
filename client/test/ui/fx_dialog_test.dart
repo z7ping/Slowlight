@@ -74,7 +74,8 @@ void main() {
     expect(dialog.constraints?.minWidth, SlowlightDialogWidth.confirm);
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.confirm);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
-    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.padding, EdgeInsets.zero);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
     expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
     expect(dialog.removeBorderRadiusWhenTiny, isFalse);
@@ -411,7 +412,8 @@ void main() {
     expect(dialog.constraints?.maxWidth, SlowlightDialogWidth.confirm);
     expect(dialog.scrollable, isFalse);
     expect(dialog.radius, BorderRadius.circular(SlowlightRadius.lg));
-    expect(dialog.padding, const EdgeInsets.all(SlowlightSpacing.xxxl));
+    expect(dialog.padding, EdgeInsets.zero);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     expect(dialog.closeIconPosition?.top, SlowlightSpacing.md);
     expect(dialog.closeIconPosition?.right, SlowlightSpacing.xxxl);
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
