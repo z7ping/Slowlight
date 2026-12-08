@@ -138,6 +138,20 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  test('UI-16/17 Sheet scrim and grip geometry match the design fixture', () {
+    expectTokens('androidSheet', {
+      'gripHeightDp': SlowlightSheetGrip.height,
+      'gripLineWidthDp': SlowlightSheetGrip.lineWidth,
+      'gripLineHeightDp': SlowlightSheetGrip.lineHeight,
+      'dismissDistanceDp': SlowlightSheetGrip.dismissDistance,
+      'flingDistanceDp': SlowlightSheetGrip.flingDistance,
+      'flingSpeedDpPerSec': SlowlightSheetGrip.flingSpeed,
+    });
+    expect(SlowlightSheetGrip.dragStartRegion, 44);
+    expect(SlowlightSemanticColor.sheetBarrier.a,
+        closeTo(tokens['androidSheet']['scrimAlpha'] as num, 1 / 255));
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('UI-04/${platform.name} 实际平台解析后的语义字号', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
