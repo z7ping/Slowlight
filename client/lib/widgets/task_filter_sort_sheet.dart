@@ -31,8 +31,10 @@ class TaskFilterSortSheet extends StatefulWidget {
     return FxSheet.show<TaskFilterSort>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: false,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
+      showCloseButton: false,
+      padding: EdgeInsets.zero,
+      backgroundColor: fxSurface(context),
       builder: (_) => TaskFilterSortSheet(
         current: current,
         lists: lists,
@@ -120,28 +122,14 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
     return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottomPadding),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.85,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 36,
-            height: 4,
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: AppTheme.warmGray300,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
           Row(
             children: [
               Text(
