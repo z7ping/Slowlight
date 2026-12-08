@@ -37,7 +37,10 @@ class FxDialog {
         iconSize: SlowlightIconSize.sm,
         size: FxIconButtonSize.dialogClose,
         tooltip: '关闭',
-        onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+        onPressed: () async {
+          if (ModalRoute.of(context)?.isCurrent != true) return;
+          await Navigator.of(context).maybePop();
+        },
       );
 
   // shadcn_ui 0.26.5 uses Animate.defaultDuration even for empty
@@ -51,21 +54,13 @@ class FxDialog {
     required bool barrierDismissible,
     bool useRootNavigator = true,
     bool useSafeArea = true,
-    Future<bool> Function()? onDismissRequested,
     RouteSettings? routeSettings,
     Offset? anchorPoint,
     ShadDialogVariant variant = ShadDialogVariant.primary,
   }) {
     Widget buildRoute(BuildContext routeContext) {
-      Widget content = builder(routeContext);
-      if (useSafeArea) content = SafeArea(child: content);
-      if (onDismissRequested != null) {
-        content = _FxDialogDismissGuard(
-          onDismissRequested: onDismissRequested,
-          child: content,
-        );
-      }
-      return content;
+      final content = builder(routeContext);
+      return useSafeArea ? SafeArea(child: content) : content;
     }
 
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -94,18 +89,6 @@ class FxDialog {
     );
   }
 
-  static double _effectiveHeight(BuildContext context, double? requested) {
-    final media = MediaQuery.of(context);
-    final available = (media.size.height -
-            media.padding.vertical -
-            media.viewInsets.vertical -
-            SlowlightSpacing.xxxl * 2)
-        .clamp(0.0, double.infinity)
-        .toDouble();
-    if (requested == null || requested > available) return available;
-    return requested;
-  }
-
   static TextStyle _titleStyle(BuildContext context) =>
       SlowlightTypography.componentDialogTitle(context);
 
@@ -121,28 +104,20 @@ class FxDialog {
     String? title,
     String? description,
     double? width,
-    double? maxHeight,
     FxDialogVariant variant = FxDialogVariant.quick,
-    Widget? actions,
-    bool scrollable = true,
-    EdgeInsetsGeometry bodyPadding = const EdgeInsets.fromLTRB(
-      SlowlightSpacing.xxxl,
-      SlowlightSpacing.xl,
-      SlowlightSpacing.xxxl,
-      SlowlightSpacing.xl,
-    ),
+    // Opt in after the business content has been checked for nested scrolling.
+    // Existing editors retain their own layout until individually migrated.
+    bool fixedBody = false,
+    WidgetBuilder? footerBuilder,
     bool barrierDismissible = true,
     bool showCloseButton = true,
-    Future<bool> Function()? onDismissRequested,
   }) {
-    final effectiveWidth = _effectiveWidth(context, width ?? variant.width);
-    final effectiveHeight = _effectiveHeight(context, maxHeight);
+    final useFixedBody = fixedBody || footerBuilder != null;
     return _show<T>(
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      onDismissRequested: onDismissRequested,
       builder: (ctx) {
         final platform = Theme.of(ctx).platform;
         final isMobilePlatform =
@@ -152,18 +127,106 @@ class FxDialog {
                 ? SlowlightControlSize.minTouchTarget
                 : SlowlightDialogCloseButton.size)
             : 0.0;
-        final footer = actions == null
-            ? null
-            : _FxDialogFooter(child: actions);
-        final body = scrollable
-            ? SingleChildScrollView(
-                key: const ValueKey('fx.dialog.body.scroll'),
-                primary: false,
-                child: child,
-              )
-            : child;
+        final effectiveWidth = _effectiveWidth(ctx, width ?? variant.width);
+        if (useFixedBody) {
+          final insets = MediaQuery.viewInsetsOf(ctx);
+          // ShadDialog provides a bounded Flexible body and non-flex title/actions.
+          // Keep the outer viewport bounded; only the body scrolls.
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              SlowlightSpacing.xxxl,
+              SlowlightSpacing.xxxl + insets.top,
+              SlowlightSpacing.xxxl,
+              SlowlightSpacing.xxxl + insets.bottom,
+            ),
+            child: ShadDialog(
+              closeIcon: showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
+              closeIconPosition: const ShadPosition(
+                top: SlowlightSpacing.md,
+                right: SlowlightSpacing.xxxl,
+              ),
+              radius: BorderRadius.circular(
+                isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
+              ),
+              removeBorderRadiusWhenTiny: false,
+              padding: EdgeInsets.zero,
+              gap: 0,
+              scrollable: false,
+              title: title == null ? null : ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: closeReserve + SlowlightSpacing.md * 2,
+                ),
+                child: Padding(
+                  key: const ValueKey('fx.dialog.title'),
+                  padding: EdgeInsets.fromLTRB(
+                    SlowlightSpacing.xxxl,
+                    SlowlightSpacing.md,
+                    SlowlightSpacing.xxxl + (showCloseButton
+                        ? closeReserve + SlowlightSpacing.md : 0),
+                    SlowlightSpacing.md,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    heightFactor: 1,
+                    child: Text(title, style: _titleStyle(ctx)),
+                  ),
+                ),
+              ),
+              titleTextAlign: TextAlign.start,
+              descriptionTextAlign: TextAlign.start,
+              constraints: BoxConstraints(
+                minWidth: effectiveWidth,
+                maxWidth: effectiveWidth,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: SingleChildScrollView(
+                  key: const ValueKey('fx.dialog.body.scroll'),
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SlowlightSpacing.xxxl,
+                    vertical: SlowlightSpacing.xl,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (description != null && description.trim().isNotEmpty) ...[
+                        Text(description, style: _descriptionStyle(ctx)),
+                        const SizedBox(height: SlowlightSpacing.xl),
+                      ],
+                      child,
+                    ],
+                  ),
+                ),
+              ),
+              // A vertical action flex provides a finite width for FxDialogActions.
+              // A horizontal Flex would give the full-width footer unbounded width.
+              actionsAxis: Axis.vertical,
+              actionsMainAxisSize: MainAxisSize.min,
+              actionsVerticalDirection: VerticalDirection.down,
+              expandActionsWhenTiny: false,
+              actions: [
+                if (footerBuilder != null)
+                  Container(
+                    key: const ValueKey('fx.dialog.footer'),
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(
+                        color: Theme.of(ctx).colorScheme.outlineVariant,
+                      )),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SlowlightSpacing.xxxl,
+                      vertical: SlowlightSpacing.md,
+                    ),
+                    child: Builder(builder: footerBuilder),
+                  ),
+              ],
+            ),
+          );
+        }
         return ShadDialog(
-          key: const ValueKey('fx.dialog.surface'),
           closeIcon:
               showCloseButton ? _closeIcon(ctx) : const SizedBox.shrink(),
           closeIconPosition: ShadPosition(
@@ -174,61 +237,25 @@ class FxDialog {
             isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
           ),
           removeBorderRadiusWhenTiny: false,
-          padding: EdgeInsets.zero,
-          gap: 0,
-          scrollable: false,
+          padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
           title: title != null
-              ? ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 46),
-                  child: Padding(
-                    key: const ValueKey('fx.dialog.title'),
-                    padding: EdgeInsets.fromLTRB(
-                      SlowlightSpacing.xxxl,
-                      SlowlightSpacing.md,
-                      closeReserve,
-                      SlowlightSpacing.md,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(title, style: _titleStyle(ctx)),
-                    ),
-                  ),
+              ? Padding(
+                  padding: EdgeInsets.only(right: closeReserve),
+                  child: Text(title, style: _titleStyle(ctx)),
                 )
               : null,
           description: description != null && description.trim().isNotEmpty
-              ? Padding(
-                  key: const ValueKey('fx.dialog.description'),
-                  padding: const EdgeInsets.fromLTRB(
-                    SlowlightSpacing.xxxl,
-                    0,
-                    SlowlightSpacing.xxxl,
-                    SlowlightSpacing.md,
-                  ),
-                  child: Text(
-                    description,
-                    style: _descriptionStyle(ctx),
-                  ),
-                )
+              ? Text(description, style: _descriptionStyle(ctx))
               : null,
           titleTextAlign: TextAlign.start,
           descriptionTextAlign: TextAlign.start,
           constraints: BoxConstraints(
             minWidth: effectiveWidth,
             maxWidth: effectiveWidth,
-            maxHeight: effectiveHeight,
           ),
-          actions: footer == null ? const <Widget>[] : [footer],
-          actionsAxis: Axis.horizontal,
-          actionsMainAxisSize: MainAxisSize.max,
-          actionsMainAxisAlignment: MainAxisAlignment.start,
-          expandActionsWhenTiny: false,
           child: Material(
             type: MaterialType.transparency,
-            child: Padding(
-              key: const ValueKey('fx.dialog.body'),
-              padding: bodyPadding,
-              child: body,
-            ),
+            child: child,
           ),
         );
       },
@@ -246,7 +273,6 @@ class FxDialog {
     String? barrierLabel,
     bool useSafeArea = true,
     bool useRootNavigator = true,
-    Future<bool> Function()? onDismissRequested,
     RouteSettings? routeSettings,
     Offset? anchorPoint,
     Object? traversalEdgeBehavior,
@@ -261,7 +287,6 @@ class FxDialog {
           MaterialLocalizations.of(context).modalBarrierDismissLabel,
       useRootNavigator: useRootNavigator,
       useSafeArea: useSafeArea,
-      onDismissRequested: onDismissRequested,
       routeSettings: routeSettings,
       anchorPoint: anchorPoint,
       builder: builder,
@@ -583,107 +608,13 @@ class FxDialogSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    final isMobilePlatform =
-        platform == TargetPlatform.android || platform == TargetPlatform.iOS;
     return ShadDialog(
-      closeIcon: showCloseButton
-          ? FxDialog._closeIcon(context)
-          : const SizedBox.shrink(),
-      closeIconPosition: ShadPosition(
-        top: SlowlightSpacing.md,
-        right: SlowlightSpacing.xxxl,
-      ),
-      removeBorderRadiusWhenTiny: false,
+      closeIcon: showCloseButton ? null : const SizedBox.shrink(),
       backgroundColor: backgroundColor,
       padding: padding,
-      radius: _radius ?? BorderRadius.circular(
-        isMobilePlatform ? SlowlightRadius.xl : SlowlightRadius.lg,
-      ),
+      radius: _radius,
       alignment: alignment is Alignment ? alignment as Alignment : null,
       child: child,
-    );
-  }
-}
-
-class _FxDialogFooter extends StatelessWidget {
-  const _FxDialogFooter({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('fx.dialog.footer'),
-      width: double.infinity,
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
-            width: 1,
-          ),
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(
-        SlowlightSpacing.xxxl,
-        SlowlightSpacing.md,
-        SlowlightSpacing.xxxl,
-        SlowlightSpacing.md,
-      ),
-      child: child,
-    );
-  }
-}
-
-class _FxDialogDismissGuard extends StatefulWidget {
-  const _FxDialogDismissGuard({
-    required this.onDismissRequested,
-    required this.child,
-  });
-
-  final Future<bool> Function() onDismissRequested;
-  final Widget child;
-
-  @override
-  State<_FxDialogDismissGuard> createState() => _FxDialogDismissGuardState();
-}
-
-class _FxDialogDismissGuardState extends State<_FxDialogDismissGuard> {
-  bool _allowPop = false;
-  bool _requesting = false;
-
-  Future<void> _requestClose() async {
-    if (_requesting || _allowPop) return;
-    _requesting = true;
-    try {
-      final allowed = await widget.onDismissRequested();
-      if (!mounted || !allowed) return;
-      setState(() => _allowPop = true);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).pop();
-      });
-    } catch (error, stackTrace) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stackTrace,
-          library: 'FxDialog',
-          context: ErrorDescription('while requesting guarded dialog dismissal'),
-        ),
-      );
-    } finally {
-      _requesting = false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: _allowPop,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _requestClose();
-      },
-      child: widget.child,
     );
   }
 }
