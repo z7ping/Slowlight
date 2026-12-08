@@ -164,76 +164,72 @@ class _ListManageScreenState extends State<ListManageScreen> {
     final edit = await FxDialog.show<bool>(
       context: context,
       title: list.name,
+      variant: FxDialogVariant.quick,
+      footerBuilder: (dialogContext) => FxDialogActions(
+        actions: [
+          if (!list.isInbox)
+            FxButton(
+              label: '编辑清单',
+              variant: FxButtonVariant.outline,
+              onPressed: () => Navigator.of(
+                dialogContext, rootNavigator: true,
+              ).pop(true),
+            ),
+          FxButton(
+            label: '关闭',
+            variant: FxButtonVariant.secondary,
+            onPressed: () => Navigator.of(
+              dialogContext, rootNavigator: true,
+            ).pop(false),
+          ),
+        ],
+      ),
+      bodyOwnsScroll: true,
       child: Builder(
-        builder: (dialogContext) => SizedBox(
-          width: MediaQuery.sizeOf(dialogContext).width < 454
-              ? MediaQuery.sizeOf(dialogContext).width - 64
-              : 390,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                confirmed ? '${tasks.length} 条任务' : '任务数量待核对',
-                style: SlowlightTypography.secondary(dialogContext),
-              ),
-              const SizedBox(height: SlowlightSpacing.md),
-              if (!confirmed)
-                Text(
-                  '当前只确认了清单，无法展示完整任务列表；请返回后重试任务数。',
-                  style: SlowlightTypography.secondary(dialogContext),
-                )
-              else if (tasks.isEmpty)
-                Text('暂无任务',
-                    style: SlowlightTypography.secondary(dialogContext))
-              else
-                SizedBox(
-                  height: tasks.length > 5 ? 220 : tasks.length * 44.0,
-                  child: ListView.builder(
-                    key: const ValueKey('lists.detail.tasks'),
-                    itemCount: tasks.length,
-                    itemBuilder: (context, index) {
-                      final task = tasks[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 32),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              task.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.secondary(context),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+        builder: (dialogContext) => ListView.builder(
+          key: confirmed && tasks.isNotEmpty
+              ? const ValueKey('lists.detail.tasks') : null,
+          shrinkWrap: true,
+          primary: false,
+          itemCount: 1 + (confirmed ? tasks.length : 0),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    confirmed ? '${tasks.length} 条任务' : '任务数量待核对',
+                    style: SlowlightTypography.secondary(dialogContext),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.md),
+                  if (!confirmed)
+                    Text(
+                      '当前只确认了清单，无法展示完整任务列表；请返回后重试任务数。',
+                      style: SlowlightTypography.secondary(dialogContext),
+                    )
+                  else if (tasks.isEmpty)
+                    Text('暂无任务',
+                        style: SlowlightTypography.secondary(dialogContext)),
+                ],
+              );
+            }
+            final task = tasks[index - 1];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    task.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.secondary(context),
                   ),
                 ),
-              const SizedBox(height: SlowlightSpacing.xl),
-              FxDialogActions(
-                actions: [
-                  if (!list.isInbox)
-                    FxButton(
-                      label: '编辑清单',
-                      variant: FxButtonVariant.outline,
-                      onPressed: () => Navigator.of(
-                        dialogContext, rootNavigator: true,
-                      ).pop(true),
-                    ),
-                  FxButton(
-                    label: '关闭',
-                    variant: FxButtonVariant.secondary,
-                    onPressed: () => Navigator.of(
-                      dialogContext, rootNavigator: true,
-                    ).pop(false),
-                  ),
-                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -255,220 +251,205 @@ class _ListManageScreenState extends State<ListManageScreen> {
     final saved = await FxDialog.raw<bool>(
       context: context,
       barrierColor: FxDialog.barrierColor,
+      barrierDismissible: false,
       builder:
           (dialogContext) => StatefulBuilder(
             builder: (dialogContext, setDialogState) {
               final theme = Theme.of(dialogContext);
-              return FxDialogSurface(
-                backgroundColor: theme.colorScheme.surface,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 24,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(SlowlightRadius.xl),
-                  side: BorderSide(color: theme.colorScheme.outlineVariant),
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          existing == null ? '新建清单' : '编辑清单',
-                          style: SlowlightTypography.cardTitle(dialogContext),
-                        ),
-                        const SizedBox(height: 8),
-                        FxInput(
-                          controller: nameController,
-                          autofocus: true,
-                          enabled: !saving && !writeUnknown,
-                          placeholder: '清单名称',
-                          style: SlowlightTypography.body(dialogContext),
-                        ),
-                        const SizedBox(height: 14),
-                        _fieldLabel(dialogContext, '图标'),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _presetIcons
-                              .map((icon) {
-                                final selected = icon == selectedIcon;
-                                return FxInkWell(
-                                  onTap:
-                                      saving || writeUnknown
-                                          ? null
-                                          : () => setDialogState(
-                                            () => selectedIcon = icon,
-                                          ),
-                                  borderRadius: BorderRadius.circular(
-                                    SlowlightRadius.md,
-                                  ),
-                                  child: Container(
-                                    width: 44,
-                                    height: 44,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
+              return PopScope<bool>(
+                canPop: !saving,
+                child: FxDialog.surface(
+                  dialogContext,
+                  title: existing == null ? '新建清单' : '编辑清单',
+                  closeEnabled: !saving,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FxInput(
+                        controller: nameController,
+                        autofocus: true,
+                        enabled: !saving && !writeUnknown,
+                        placeholder: '清单名称',
+                        style: SlowlightTypography.body(dialogContext),
+                      ),
+                      const SizedBox(height: 14),
+                      _fieldLabel(dialogContext, '图标'),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _presetIcons
+                            .map((icon) {
+                              final selected = icon == selectedIcon;
+                              return FxInkWell(
+                                onTap:
+                                    saving || writeUnknown
+                                        ? null
+                                        : () => setDialogState(
+                                          () => selectedIcon = icon,
+                                        ),
+                                borderRadius: BorderRadius.circular(
+                                  SlowlightRadius.md,
+                                ),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        selected
+                                            ? activePalette.accent.withValues(
+                                              alpha: .12,
+                                            )
+                                            : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(
+                                      SlowlightRadius.md,
+                                    ),
+                                    border: Border.all(
                                       color:
                                           selected
-                                              ? activePalette.accent.withValues(
-                                                alpha: .12,
-                                              )
-                                              : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(
-                                        SlowlightRadius.md,
-                                      ),
-                                      border: Border.all(
-                                        color:
-                                            selected
-                                                ? activePalette.accent
-                                                : theme
-                                                    .colorScheme
-                                                    .outlineVariant,
-                                      ),
-                                    ),
-                                    child: widget.createRequest != null ? _listGlyph(icon) : Text(
-                                      icon, style: const TextStyle(fontSize: SlowlightIconSize.md),
+                                              ? activePalette.accent
+                                              : theme
+                                                  .colorScheme
+                                                  .outlineVariant,
                                     ),
                                   ),
-                                );
-                              })
-                              .toList(growable: false),
-                        ),
-                        const SizedBox(height: 14),
-                        _fieldLabel(dialogContext, '颜色'),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: _presetColors
-                              .map((value) {
-                                final selected = value == selectedColor;
-                                final color = ColorUtils.safeParse(value);
-                                return FxInkWell(
-                                  onTap:
-                                      saving || writeUnknown
-                                          ? null
-                                          : () => setDialogState(
-                                            () => selectedColor = value,
-                                          ),
-                                  borderRadius: BorderRadius.circular(22),
-                                  child: SizedBox(
-                                    width: 44,
-                                    height: 44,
-                                    child: Center(
-                                      child: Container(
-                                        width: 28,
-                                        height: 28,
-                                        decoration: BoxDecoration(
-                                          color: color,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color:
-                                                selected
-                                                    ? theme
-                                                        .colorScheme
-                                                        .onSurface
-                                                    : Colors.transparent,
-                                            width: 2,
-                                          ),
+                                  child: widget.createRequest != null ? _listGlyph(icon) : Text(
+                                    icon, style: const TextStyle(fontSize: SlowlightIconSize.md),
+                                  ),
+                                ),
+                              );
+                            })
+                            .toList(growable: false),
+                      ),
+                      const SizedBox(height: 14),
+                      _fieldLabel(dialogContext, '颜色'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _presetColors
+                            .map((value) {
+                              final selected = value == selectedColor;
+                              final color = ColorUtils.safeParse(value);
+                              return FxInkWell(
+                                onTap:
+                                    saving || writeUnknown
+                                        ? null
+                                        : () => setDialogState(
+                                          () => selectedColor = value,
+                                        ),
+                                borderRadius: BorderRadius.circular(22),
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Center(
+                                    child: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color:
+                                              selected
+                                                  ? theme
+                                                      .colorScheme
+                                                      .onSurface
+                                                  : Colors.transparent,
+                                          width: 2,
                                         ),
                                       ),
                                     ),
                                   ),
-                                );
-                              })
-                              .toList(growable: false),
-                        ),
-                        if (error != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            error!,
-                            style: SlowlightTypography.caption(
-                              dialogContext,
-                            ).copyWith(color: theme.colorScheme.error),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        FxDialogActions(
-                          actions: [
-                            FxButton(
-                              label: '取消',
-                              variant: FxButtonVariant.outline,
-                              onPressed:
-                                  saving
-                                      ? null
-                                      : () =>
-                                          Navigator.pop(dialogContext, false),
-                            ),
-                            FxButton(
-                              label:
-                                  saving
-                                      ? '保存中…'
-                                      : existing == null
-                                      ? '创建'
-                                      : '保存',
-                              onPressed:
-                                  saving || writeUnknown
-                                      ? null
-                                      : () async {
-                                        final name = nameController.text.trim();
-                                        if (name.isEmpty) {
-                                          setDialogState(
-                                            () => error = '请输入清单名称',
-                                          );
-                                          return;
-                                        }
-                                        if (_lists.any((item) =>
-                                            item.name == name &&
-                                            item.id != existing?.id)) {
-                                          setDialogState(
-                                            () => error = '清单名称不能重复',
-                                          );
-                                          return;
-                                        }
-                                        setDialogState(() {
-                                          saving = true;
-                                          error = null;
-                                        });
-                                        try {
-                                          if (existing == null) {
-                                            await DataService().createList(
-                                              name: name,
-                                              icon: selectedIcon,
-                                              color: selectedColor,
-                                            );
-                                          } else {
-                                            await DataService().updateList(
-                                              localId: existing.id,
-                                              serverId: existing.serverId,
-                                              name: name,
-                                              icon: selectedIcon,
-                                              color: selectedColor,
-                                            );
-                                          }
-                                          if (dialogContext.mounted) {
-                                            Navigator.pop(dialogContext, true);
-                                          }
-                                        } catch (e) {
-                                          if (!dialogContext.mounted) return;
-                                          setDialogState(() {
-                                            saving = false;
-                                            // Network errors do not prove that
-                                            // the remote write was rejected.
-                                            writeUnknown = true;
-                                            error = '保存结果尚未确认，请关闭窗口并刷新核对：$e';
-                                          });
-                                        }
-                                      },
-                            ),
-                          ],
+                                ),
+                              );
+                            })
+                            .toList(growable: false),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          error!,
+                          style: SlowlightTypography.caption(
+                            dialogContext,
+                          ).copyWith(color: theme.colorScheme.error),
                         ),
                       ],
-                    ),
+                    ],
+                  ),
+                  footerBuilder: (_) => FxDialogActions(
+                    actions: [
+                      FxButton(
+                        label: '取消',
+                        variant: FxButtonVariant.outline,
+                        onPressed:
+                            saving
+                                ? null
+                                : () =>
+                                    Navigator.pop(dialogContext, false),
+                      ),
+                      FxButton(
+                        label:
+                            saving
+                                ? '保存中…'
+                                : existing == null
+                                ? '创建'
+                                : '保存',
+                        onPressed:
+                            saving || writeUnknown
+                                ? null
+                                : () async {
+                                  final name = nameController.text.trim();
+                                  if (name.isEmpty) {
+                                    setDialogState(
+                                      () => error = '请输入清单名称',
+                                    );
+                                    return;
+                                  }
+                                  if (_lists.any((item) =>
+                                      item.name == name &&
+                                      item.id != existing?.id)) {
+                                    setDialogState(
+                                      () => error = '清单名称不能重复',
+                                    );
+                                    return;
+                                  }
+                                  setDialogState(() {
+                                    saving = true;
+                                    error = null;
+                                  });
+                                  try {
+                                    if (existing == null) {
+                                      await DataService().createList(
+                                        name: name,
+                                        icon: selectedIcon,
+                                        color: selectedColor,
+                                      );
+                                    } else {
+                                      await DataService().updateList(
+                                        localId: existing.id,
+                                        serverId: existing.serverId,
+                                        name: name,
+                                        icon: selectedIcon,
+                                        color: selectedColor,
+                                      );
+                                    }
+                                    if (dialogContext.mounted) {
+                                      Navigator.pop(dialogContext, true);
+                                    }
+                                  } catch (e) {
+                                    if (!dialogContext.mounted) return;
+                                    setDialogState(() {
+                                      saving = false;
+                                      // Network errors do not prove that
+                                      // the remote write was rejected.
+                                      writeUnknown = true;
+                                      error = '保存结果尚未确认，请关闭窗口并刷新核对：$e';
+                                    });
+                                  }
+                                },
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -528,72 +509,68 @@ class _ListManageScreenState extends State<ListManageScreen> {
       context: context,
       title: '删除清单及其任务？',
       barrierDismissible: false,
-      showCloseButton: false,
-      child: Builder(
-        builder: (dialogContext) => SizedBox(
-          width: MediaQuery.sizeOf(dialogContext).width < 454
-              ? MediaQuery.sizeOf(dialogContext).width - 64
-              : 390,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '删除「${list.name}」将同时删除 ${affected.length} 项任务'
-                '（其中已完成 $completed 项），并影响今天、回顾和统计。',
-                style: SlowlightTypography.secondary(dialogContext),
-              ),
-              const SizedBox(height: SlowlightSpacing.md),
-              if (affected.isNotEmpty)
-                SizedBox(
-                  height: affected.length > 4 ? 176 : affected.length * 44.0,
-                  child: ListView.builder(
-                    key: const ValueKey('lists.delete.affectedTasks'),
-                    itemCount: affected.length,
-                    itemBuilder: (context, index) {
-                      final task = affected[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 32),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${task.title} · ${task.isCancelled ? '已取消' : task.isCompleted ? '已完成' : '未完成'}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.secondary(context),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                )
-              else
-                Text('该清单暂无任务。',
-                    style: SlowlightTypography.secondary(dialogContext)),
-              const SizedBox(height: SlowlightSpacing.xl),
-              FxDialogActions(
-                actions: [
-                  FxButton(
-                    label: '保留清单',
-                    variant: FxButtonVariant.outline,
-                    onPressed: () => Navigator.of(
-                      dialogContext, rootNavigator: true,
-                    ).pop(false),
-                  ),
-                  FxButton(
-                    label: '删除清单与任务',
-                    variant: FxButtonVariant.destructive,
-                    onPressed: () => Navigator.of(
-                      dialogContext, rootNavigator: true,
-                    ).pop(true),
-                  ),
-                ],
-              ),
-            ],
+      showCloseButton: !SlowlightPlatformDensity.usesMobileTouchTargets,
+      variant: FxDialogVariant.confirm,
+      footerBuilder: (dialogContext) => FxDialogActions(
+        actions: [
+          FxButton(
+            label: '保留清单',
+            variant: FxButtonVariant.outline,
+            onPressed: () => Navigator.of(
+              dialogContext, rootNavigator: true,
+            ).pop(false),
           ),
+          FxButton(
+            label: '删除清单与任务',
+            variant: FxButtonVariant.destructive,
+            onPressed: () => Navigator.of(
+              dialogContext, rootNavigator: true,
+            ).pop(true),
+          ),
+        ],
+      ),
+      bodyOwnsScroll: true,
+      child: Builder(
+        builder: (dialogContext) => ListView.builder(
+          key: affected.isNotEmpty
+              ? const ValueKey('lists.delete.affectedTasks') : null,
+          shrinkWrap: true,
+          primary: false,
+          itemCount: 1 + affected.length,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '删除「${list.name}」将同时删除 ${affected.length} 项任务'
+                    '（其中已完成 $completed 项），并影响今天、回顾和统计。',
+                    style: SlowlightTypography.secondary(dialogContext),
+                  ),
+                  const SizedBox(height: SlowlightSpacing.md),
+                  if (affected.isEmpty)
+                    Text('该清单暂无任务。',
+                        style: SlowlightTypography.secondary(dialogContext)),
+                ],
+              );
+            }
+            final task = affected[index - 1];
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 32),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${task.title} · ${task.isCancelled ? '已取消' : task.isCompleted ? '已完成' : '未完成'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.secondary(context),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

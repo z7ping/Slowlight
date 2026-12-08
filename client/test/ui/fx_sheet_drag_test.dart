@@ -152,8 +152,68 @@ void main() {
               )),
     );
     expect(roundedSurface, findsOneWidget);
-    expect(sheet.draggable, isTrue);
+    expect(sheet.draggable, isFalse);
+    expect(tester.widgetList<ModalBarrier>(find.byType(ModalBarrier))
+        .any((barrier) => barrier.color == SlowlightSemanticColor.sheetBarrier), isTrue);
+    await tester.drag(find.text('可安全关闭的选项'), const Offset(0, 170));
+    await tester.pumpAndSettle();
+    expect(grip, findsOneWidget);
+    await tester.drag(grip, const Offset(0, 170));
+    await tester.pumpAndSettle();
+    expect(grip, findsNothing);
     expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('UI-16/17 固定 Sheet 页尾在长正文滚动与 IME 后仍可操作',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(
+        builder: (context) => FxButton(
+          label: '打开长表单',
+          onPressed: () => unawaited(FxSheet.show<void>(
+            context: context,
+            title: const Text('编辑内容'),
+            showCloseButton: false,
+            showDragHandle: true,
+            builder: (_) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 50; i++)
+                  SizedBox(height: 44, child: Text('正文项目 $i')),
+              ],
+            ),
+            footerBuilder: (ctx) => FxButton(
+              label: '完成',
+              expanded: true,
+              onPressed: () => Navigator.of(ctx).pop(),
+            ),
+          )),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('打开长表单'));
+    await tester.pumpAndSettle();
+    final body = find.byKey(const ValueKey('fx.sheet.body.scroll'));
+    final footer = find.byKey(const ValueKey('fx.sheet.footer'));
+    final title = find.text('编辑内容');
+    final headerRect = tester.getRect(title);
+    final footerRect = tester.getRect(footer);
+    await tester.drag(body, const Offset(0, -220));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(title), headerRect);
+    expect(tester.getRect(footer), footerRect);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomRight(footer).dy, lessThanOrEqualTo(551));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(footer, findsNothing);
     await disposeFxTestHost(tester);
   });
 

@@ -1,5 +1,6 @@
 import 'fx_cursor.dart';
 import 'fx_button.dart';
+import 'fx_action_layout.dart';
 import 'fx_icon_button.dart';
 import 'fx_dialog.dart';
 import 'fx_sheet.dart';
@@ -34,28 +35,57 @@ Future<DateTime?> showFxDatePicker({
           ? last
           : initial;
 
-  Widget picker(BuildContext ctx) => _FxDatePickerDialog(
-        initialDate: safeInitial,
-        firstDate: first,
-        lastDate: last,
-      );
+  final pickerKey = GlobalKey<_FxDatePickerDialogState>();
+  final picker = _FxDatePickerDialog(
+    key: pickerKey,
+    initialDate: safeInitial,
+    firstDate: first,
+    lastDate: last,
+  );
+  final today = DateUtils.dateOnly(DateTime.now());
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  bool inRange(DateTime date) => !date.isBefore(first) && !date.isAfter(last);
+  final quick = inRange(today) ? today : inRange(yesterday) ? yesterday : null;
+  Widget footer(BuildContext ctx) => Row(
+    children: [
+      if (quick != null) ...[
+        FxButton(
+          label: isSameDay(quick, today) ? '今天' : '昨天',
+          variant: FxButtonVariant.ghost,
+          onPressed: () => pickerKey.currentState?._selectQuickDate(),
+        ),
+        const SizedBox(width: SlowlightSpacing.md),
+      ],
+      Expanded(
+        child: FxButton(
+          label: '确定',
+          expanded: true,
+          onPressed: () {
+            final state = pickerKey.currentState;
+            if (state != null && ModalRoute.of(ctx)?.isCurrent == true) {
+              Navigator.of(ctx).pop(state._selectedDate);
+            }
+          },
+        ),
+      ),
+    ],
+  );
 
   if (SlowlightPlatformDensity.usesMobileTouchTargets) {
     return FxSheet.show<DateTime>(
       context: context,
       title: Text(title),
       showCloseButton: true,
-      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
-      builder: picker,
+      builder: (_) => picker,
+      footerBuilder: footer,
     );
   }
-  return FxDialog.raw<DateTime>(
+  return FxDialog.show<DateTime>(
     context: context,
-    builder: (ctx) => ShadDialog(
-      title: Text(title),
-      titleTextAlign: TextAlign.start,
-      child: picker(ctx),
-    ),
+    title: title,
+    variant: FxDialogVariant.confirm,
+    child: picker,
+    footerBuilder: footer,
   );
 }
 
@@ -65,6 +95,7 @@ class _FxDatePickerDialog extends StatefulWidget {
   final DateTime lastDate;
 
   const _FxDatePickerDialog({
+    super.key,
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
@@ -232,11 +263,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
-    final quick = _quickDate;
-    return SizedBox(
-      width: mobile ? double.infinity : 328,
-      child: Column(
+    return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
@@ -283,28 +310,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
               ),
             ),
           ),
-          const SizedBox(height: SlowlightSpacing.xxxl),
-          Row(
-            children: [
-              if (quick != null)
-                FxButton(
-                  label: isSameDay(quick, DateTime.now()) ? '今天' : '昨天',
-                  variant: FxButtonVariant.ghost,
-                  onPressed: _selectQuickDate,
-                ),
-              const SizedBox(width: SlowlightSpacing.md),
-              Expanded(
-                child: FxButton(
-                  label: '确定',
-                  size: FxButtonSize.lg,
-                  expanded: true,
-                  onPressed: () => Navigator.of(context).pop(_selectedDate),
-                ),
-              ),
-            ],
-          ),
         ],
-      ),
     );
   }
 }
@@ -327,36 +333,32 @@ Future<TimeOfDay?> showFxTimePicker({
 
   ShadTimeOfDay selected = initial;
 
-  final result = await showShadDialog<bool>(
+  final result = await FxDialog.show<bool>(
     context: context,
-    builder: (ctx) {
-      return ShadDialog(
-        title: Text(title),
-        description: const Text('点击数字可直接输入'),
-        titleTextAlign: TextAlign.start,
-        descriptionTextAlign: TextAlign.start,
-        child: SizedBox(
-          width: 320,
-          child: ShadTimePicker(
-            initialValue: initial,
-            hourLabel: const Text('时'),
-            minuteLabel: const Text('分'),
-            secondLabel: const Text('秒'),
-            onChanged: (v) => selected = v,
-          ),
+    title: title,
+    description: '点击数字可直接输入',
+    variant: FxDialogVariant.confirm,
+    showCloseButton: !SlowlightPlatformDensity.usesMobileTouchTargets,
+    child: ShadTimePicker(
+      initialValue: initial,
+      hourLabel: const Text('时'),
+      minuteLabel: const Text('分'),
+      secondLabel: const Text('秒'),
+      onChanged: (v) => selected = v,
+    ),
+    footerBuilder: (ctx) => FxDialogActions(
+      actions: [
+        FxButton(
+          label: '取消',
+          variant: FxButtonVariant.outline,
+          onPressed: () => Navigator.of(ctx).pop(false),
         ),
-        actions: [
-          ShadButton.outline(
-            child: const Text('取消'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-          ),
-          ShadButton(
-            child: const Text('确定'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-          ),
-        ],
-      );
-    },
+        FxButton(
+          label: '确定',
+          onPressed: () => Navigator.of(ctx).pop(true),
+        ),
+      ],
+    ),
   );
 
   if (result == true) {
