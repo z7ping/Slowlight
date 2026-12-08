@@ -808,11 +808,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                         await FxDialog.show<void>(
                           context: context,
                           title: '习惯记录说明',
-                          child: const SingleChildScrollView(
-                            child: Text(
-                              '允许一天多次记录：每次新增独立记录，支持逐条撤销。\n\n'
-                              '打卡时记录详情：按记录类型填写详情；计数型始终填写实际次数。',
-                            ),
+                          fixedBody: true,
+                          child: const Text(
+                            '允许一天多次记录：每次新增独立记录，支持逐条撤销。\n\n'
+                            '打卡时记录详情：按记录类型填写详情；计数型始终填写实际次数。',
                           ),
                         );
                       },

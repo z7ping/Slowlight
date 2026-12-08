@@ -1834,6 +1834,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
     await FxDialog.show<void>(
       context: context,
       title: record.title,
+      footerBuilder: (dialogContext) => FxDialogActions(
+        actions: [
+          FxButton(
+            label: '关闭',
+            variant: FxButtonVariant.outline,
+            onPressed: () async {
+              await Navigator.of(dialogContext).maybePop();
+            },
+          ),
+        ],
+      ),
       child: Builder(
         builder:
             (dialogContext) => Column(
@@ -1868,21 +1879,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   _detailLine('数量', record.amountLabel),
                 if (record.dimensionLabel.isNotEmpty)
                   _detailLine('历史分类', record.dimensionLabel),
-                const SizedBox(height: 12),
-                FxDialogActions(
-                  actions: [
-                    FxButton(
-                      label: '关闭',
-                      variant: FxButtonVariant.outline,
-                      onPressed:
-                          () =>
-                              Navigator.of(
-                                dialogContext,
-                                rootNavigator: true,
-                              ).pop(),
-                    ),
-                  ],
-                ),
               ],
             ),
       ),

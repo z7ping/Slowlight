@@ -1945,13 +1945,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () => FxDialog.show<void>(
               context: context,
               title: '数据模式说明',
-              child: const SingleChildScrollView(
-                child: Text(
-                  '本地数据仅保存在此设备。云端数据保留本机离线缓存。\n\n'
-                  '切换模式不会自动上传、下载、合并或删除记录；'
-                  '如需迁移，请使用数据迁移入口。\n\n'
-                  '本机迁移记录与云端审计分开保存。',
-                ),
+              fixedBody: true,
+              child: const Text(
+                '本地数据仅保存在此设备。云端数据保留本机离线缓存。\n\n'
+                '切换模式不会自动上传、下载、合并或删除记录；'
+                '如需迁移，请使用数据迁移入口。\n\n'
+                '本机迁移记录与云端审计分开保存。',
               ),
             ),
           ),

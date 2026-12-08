@@ -16,6 +16,65 @@ import '../support/fx_test_host.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('Windows 日历记录详情使用固定标题与关闭页尾', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final date = DateTime(2026, 8, 21);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: CalendarScreen(
+        initialMonth: DateTime(2026, 8),
+        initialSelectedDate: date,
+        monthLoader: (month) async => CalendarMonthData(
+          month: month,
+          records: [
+            CalendarRecord(
+              id: 'detail-record',
+              type: CalendarRecordType.reflection,
+              kind: CalendarRecordKind.actual,
+              date: date,
+              title: '观察详情',
+              description: List.filled(100, '长记录说明').join('\n'),
+              completed: true,
+            ),
+          ],
+        ),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final record = find.byKey(
+      const ValueKey('calendar-grid-record-detail-record'),
+    );
+    expect(record, findsOneWidget);
+    await tester.tap(record);
+    await tester.pumpAndSettle();
+
+    final header = find.byKey(const ValueKey('fx.dialog.title'));
+    final footer = find.byKey(const ValueKey('fx.dialog.footer'));
+    final body = find.byKey(const ValueKey('fx.dialog.body.scroll'));
+    expect(header, findsOneWidget);
+    expect(footer, findsOneWidget);
+    expect(body, findsOneWidget);
+    final headerRect = tester.getRect(header);
+    final footerRect = tester.getRect(footer);
+    await tester.drag(body, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(header), headerRect);
+    expect(tester.getRect(footer), footerRect);
+    final close = find.descendant(
+      of: footer,
+      matching: find.widgetWithText(FxButton, '关闭'),
+    );
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(footer, findsNothing);
+    expect(record, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('错误月份的响应不能覆盖已经确认的月历', (tester) async {
     tester.view.physicalSize = const Size(360, 900);
     tester.view.devicePixelRatio = 1;
