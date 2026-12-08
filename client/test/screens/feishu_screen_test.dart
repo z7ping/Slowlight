@@ -34,6 +34,7 @@ void main() {
       await tester.tap(help);
       await tester.pumpAndSettle();
       expect(find.text('飞书配置说明'), findsWidgets);
+      expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
       expect(find.textContaining('在飞书开放平台创建企业自建应用'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await disposeFxTestHost(tester);
