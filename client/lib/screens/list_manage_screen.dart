@@ -266,191 +266,191 @@ class _ListManageScreenState extends State<ListManageScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                FxInput(
-                  controller: nameController,
-                  autofocus: true,
-                  enabled: !saving && !writeUnknown,
-                  placeholder: '清单名称',
-                  style: SlowlightTypography.body(dialogContext),
-                ),
-                const SizedBox(height: 14),
-                _fieldLabel(dialogContext, '图标'),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: _presetIcons
-                      .map((icon) {
-                        final selected = icon == selectedIcon;
-                        return FxInkWell(
-                          onTap:
-                              saving || writeUnknown
-                                  ? null
-                                  : () => setDialogState(
-                                    () => selectedIcon = icon,
-                                  ),
-                          borderRadius: BorderRadius.circular(
-                            SlowlightRadius.md,
-                          ),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color:
-                                  selected
-                                      ? activePalette.accent.withValues(
-                                        alpha: .12,
-                                      )
-                                      : Colors.transparent,
-                              borderRadius: BorderRadius.circular(
-                                SlowlightRadius.md,
-                              ),
-                              border: Border.all(
-                                color:
-                                    selected
-                                        ? activePalette.accent
-                                        : theme
-                                            .colorScheme
-                                            .outlineVariant,
-                              ),
-                            ),
-                            child: widget.createRequest != null ? _listGlyph(icon) : Text(
-                              icon, style: const TextStyle(fontSize: SlowlightIconSize.md),
-                            ),
-                          ),
-                        );
-                      })
-                      .toList(growable: false),
-                ),
-                const SizedBox(height: 14),
-                _fieldLabel(dialogContext, '颜色'),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: _presetColors
-                      .map((value) {
-                        final selected = value == selectedColor;
-                        final color = ColorUtils.safeParse(value);
-                        return FxInkWell(
-                          onTap:
-                              saving || writeUnknown
-                                  ? null
-                                  : () => setDialogState(
-                                    () => selectedColor = value,
-                                  ),
-                          borderRadius: BorderRadius.circular(22),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: Container(
-                                width: 28,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  color: color,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
+                      FxInput(
+                        controller: nameController,
+                        autofocus: true,
+                        enabled: !saving && !writeUnknown,
+                        placeholder: '清单名称',
+                        style: SlowlightTypography.body(dialogContext),
+                      ),
+                      const SizedBox(height: 14),
+                      _fieldLabel(dialogContext, '图标'),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _presetIcons
+                            .map((icon) {
+                              final selected = icon == selectedIcon;
+                              return FxInkWell(
+                                onTap:
+                                    saving || writeUnknown
+                                        ? null
+                                        : () => setDialogState(
+                                          () => selectedIcon = icon,
+                                        ),
+                                borderRadius: BorderRadius.circular(
+                                  SlowlightRadius.md,
+                                ),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
                                     color:
                                         selected
-                                            ? theme
-                                                .colorScheme
-                                                .onSurface
+                                            ? activePalette.accent.withValues(
+                                              alpha: .12,
+                                            )
                                             : Colors.transparent,
-                                    width: 2,
+                                    borderRadius: BorderRadius.circular(
+                                      SlowlightRadius.md,
+                                    ),
+                                    border: Border.all(
+                                      color:
+                                          selected
+                                              ? activePalette.accent
+                                              : theme
+                                                  .colorScheme
+                                                  .outlineVariant,
+                                    ),
+                                  ),
+                                  child: widget.createRequest != null ? _listGlyph(icon) : Text(
+                                    icon, style: const TextStyle(fontSize: SlowlightIconSize.md),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        );
-                      })
-                      .toList(growable: false),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    error!,
-                    style: SlowlightTypography.caption(
-                      dialogContext,
-                    ).copyWith(color: theme.colorScheme.error),
-                  ),
-                ],
+                              );
+                            })
+                            .toList(growable: false),
+                      ),
+                      const SizedBox(height: 14),
+                      _fieldLabel(dialogContext, '颜色'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _presetColors
+                            .map((value) {
+                              final selected = value == selectedColor;
+                              final color = ColorUtils.safeParse(value);
+                              return FxInkWell(
+                                onTap:
+                                    saving || writeUnknown
+                                        ? null
+                                        : () => setDialogState(
+                                          () => selectedColor = value,
+                                        ),
+                                borderRadius: BorderRadius.circular(22),
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Center(
+                                    child: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: color,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color:
+                                              selected
+                                                  ? theme
+                                                      .colorScheme
+                                                      .onSurface
+                                                  : Colors.transparent,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            })
+                            .toList(growable: false),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          error!,
+                          style: SlowlightTypography.caption(
+                            dialogContext,
+                          ).copyWith(color: theme.colorScheme.error),
+                        ),
+                      ],
                     ],
                   ),
                   footerBuilder: (_) => FxDialogActions(
-                actions: [
-                  FxButton(
-                    label: '取消',
-                    variant: FxButtonVariant.outline,
-                    onPressed:
-                        saving
-                            ? null
-                            : () =>
-                                Navigator.pop(dialogContext, false),
+                    actions: [
+                      FxButton(
+                        label: '取消',
+                        variant: FxButtonVariant.outline,
+                        onPressed:
+                            saving
+                                ? null
+                                : () =>
+                                    Navigator.pop(dialogContext, false),
+                      ),
+                      FxButton(
+                        label:
+                            saving
+                                ? '保存中…'
+                                : existing == null
+                                ? '创建'
+                                : '保存',
+                        onPressed:
+                            saving || writeUnknown
+                                ? null
+                                : () async {
+                                  final name = nameController.text.trim();
+                                  if (name.isEmpty) {
+                                    setDialogState(
+                                      () => error = '请输入清单名称',
+                                    );
+                                    return;
+                                  }
+                                  if (_lists.any((item) =>
+                                      item.name == name &&
+                                      item.id != existing?.id)) {
+                                    setDialogState(
+                                      () => error = '清单名称不能重复',
+                                    );
+                                    return;
+                                  }
+                                  setDialogState(() {
+                                    saving = true;
+                                    error = null;
+                                  });
+                                  try {
+                                    if (existing == null) {
+                                      await DataService().createList(
+                                        name: name,
+                                        icon: selectedIcon,
+                                        color: selectedColor,
+                                      );
+                                    } else {
+                                      await DataService().updateList(
+                                        localId: existing.id,
+                                        serverId: existing.serverId,
+                                        name: name,
+                                        icon: selectedIcon,
+                                        color: selectedColor,
+                                      );
+                                    }
+                                    if (dialogContext.mounted) {
+                                      Navigator.pop(dialogContext, true);
+                                    }
+                                  } catch (e) {
+                                    if (!dialogContext.mounted) return;
+                                    setDialogState(() {
+                                      saving = false;
+                                      // Network errors do not prove that
+                                      // the remote write was rejected.
+                                      writeUnknown = true;
+                                      error = '保存结果尚未确认，请关闭窗口并刷新核对：$e';
+                                    });
+                                  }
+                                },
+                      ),
+                    ],
                   ),
-                  FxButton(
-                    label:
-                        saving
-                            ? '保存中…'
-                            : existing == null
-                            ? '创建'
-                            : '保存',
-                    onPressed:
-                        saving || writeUnknown
-                            ? null
-                            : () async {
-                              final name = nameController.text.trim();
-                              if (name.isEmpty) {
-                                setDialogState(
-                                  () => error = '请输入清单名称',
-                                );
-                                return;
-                              }
-                              if (_lists.any((item) =>
-                                  item.name == name &&
-                                  item.id != existing?.id)) {
-                                setDialogState(
-                                  () => error = '清单名称不能重复',
-                                );
-                                return;
-                              }
-                              setDialogState(() {
-                                saving = true;
-                                error = null;
-                              });
-                              try {
-                                if (existing == null) {
-                                  await DataService().createList(
-                                    name: name,
-                                    icon: selectedIcon,
-                                    color: selectedColor,
-                                  );
-                                } else {
-                                  await DataService().updateList(
-                                    localId: existing.id,
-                                    serverId: existing.serverId,
-                                    name: name,
-                                    icon: selectedIcon,
-                                    color: selectedColor,
-                                  );
-                                }
-                                if (dialogContext.mounted) {
-                                  Navigator.pop(dialogContext, true);
-                                }
-                              } catch (e) {
-                                if (!dialogContext.mounted) return;
-                                setDialogState(() {
-                                  saving = false;
-                                  // Network errors do not prove that
-                                  // the remote write was rejected.
-                                  writeUnknown = true;
-                                  error = '保存结果尚未确认，请关闭窗口并刷新核对：$e';
-                                });
-                              }
-                            },
-                  ),
-                ],
-              ),
                 ),
               );
             },
