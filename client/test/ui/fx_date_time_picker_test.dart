@@ -65,6 +65,8 @@ void main() {
     final dialog = fxDialogSurface(tester);
     expect(dialog.titleTextAlign, TextAlign.start);
     expect(dialog.descriptionTextAlign, TextAlign.start);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -104,6 +106,8 @@ void main() {
     await tester.tap(find.text('打开补记日期'));
     await tester.pumpAndSettle();
     expect(find.text('选择补卡日期'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.sheet.body.scroll')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.sheet.footer')), findsOneWidget);
     expect(find.textContaining('可选日期：'), findsOneWidget);
     expect(find.text('昨天'), findsOneWidget);
     expect(find.text('今天'), findsNothing);
