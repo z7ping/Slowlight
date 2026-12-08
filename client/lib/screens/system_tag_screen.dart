@@ -485,11 +485,10 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
     var writeUnknown = false;
     String? error;
 
-    final saved = await FxDialog.show<bool>(
+    final saved = await FxDialog.raw<bool>(
       context: context,
-      title: existing == null ? '新建标签' : '编辑标签',
-      width: 540,
-      child: StatefulBuilder(
+      barrierDismissible: false,
+      builder: (_) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final theme = Theme.of(dialogContext);
           Widget selectableChip({
@@ -516,9 +515,12 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
             );
           }
 
-          return ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 620),
-            child: SingleChildScrollView(
+          return PopScope<bool>(
+            canPop: !saving,
+            child: FxDialog.surface(
+              dialogContext,
+              title: existing == null ? '新建标签' : '编辑标签',
+              closeEnabled: !saving,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -622,71 +624,70 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                       ).copyWith(color: theme.colorScheme.error),
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  FxDialogActions(
-                    actions: [
-                      FxButton(
-                        label: '取消',
-                        variant: FxButtonVariant.outline,
-                        onPressed:
-                            saving
-                                ? null
-                                : () => Navigator.of(dialogContext).pop(false),
-                      ),
-                      FxButton(
-                        label: saving ? '保存中…' : '保存',
-                        onPressed:
-                            saving || writeUnknown
-                                ? null
-                                : () async {
-                                  final name = nameController.text.trim();
-                                  if (name.isEmpty) {
-                                    setDialogState(() => error = '标签名称不能为空');
-                                    return;
-                                  }
-                                  if (_tags.any((tag) =>
-                                      tag.name == name && tag.id != existing?.id)) {
-                                    setDialogState(() => error = '标签名称已存在');
-                                    return;
-                                  }
-                                  setDialogState(() {
-                                    saving = true;
-                                    error = null;
-                                  });
-                                  try {
-                                    if (existing == null) {
-                                      await _repository.create(
-                                        name: name,
-                                        icon: icon,
-                                        color: color,
-                                        dimensionKey: dimensionKey,
-                                      );
-                                    } else {
-                                      await _repository.update(
-                                        existing,
-                                        name: name,
-                                        icon: icon,
-                                        color: color,
-                                        dimensionKey: dimensionKey,
-                                      );
-                                    }
-                                    if (dialogContext.mounted) {
-                                      Navigator.of(dialogContext).pop(true);
-                                    }
-                                  } catch (e) {
-                                    if (!dialogContext.mounted) return;
-                                    setDialogState(() {
-                                      saving = false;
-                                      writeUnknown = true;
-                                      error = '保存回执未确认，请关闭后重新读取标签，避免重复写入：$e';
-                                    });
-                                  }
-                                },
-                      ),
-                    ],
-                  ),
                 ],
               ),
+              footerBuilder: (_) => FxDialogActions(
+                  actions: [
+                    FxButton(
+                      label: '取消',
+                      variant: FxButtonVariant.outline,
+                      onPressed:
+                          saving
+                              ? null
+                              : () => Navigator.of(dialogContext).pop(false),
+                    ),
+                    FxButton(
+                      label: saving ? '保存中…' : '保存',
+                      onPressed:
+                          saving || writeUnknown
+                              ? null
+                              : () async {
+                                final name = nameController.text.trim();
+                                if (name.isEmpty) {
+                                  setDialogState(() => error = '标签名称不能为空');
+                                  return;
+                                }
+                                if (_tags.any((tag) =>
+                                    tag.name == name && tag.id != existing?.id)) {
+                                  setDialogState(() => error = '标签名称已存在');
+                                  return;
+                                }
+                                setDialogState(() {
+                                  saving = true;
+                                  error = null;
+                                });
+                                try {
+                                  if (existing == null) {
+                                    await _repository.create(
+                                      name: name,
+                                      icon: icon,
+                                      color: color,
+                                      dimensionKey: dimensionKey,
+                                    );
+                                  } else {
+                                    await _repository.update(
+                                      existing,
+                                      name: name,
+                                      icon: icon,
+                                      color: color,
+                                      dimensionKey: dimensionKey,
+                                    );
+                                  }
+                                  if (dialogContext.mounted) {
+                                    Navigator.of(dialogContext).pop(true);
+                                  }
+                                } catch (e) {
+                                  if (!dialogContext.mounted) return;
+                                  setDialogState(() {
+                                    saving = false;
+                                    writeUnknown = true;
+                                    error = '保存回执未确认，请关闭后重新读取标签，避免重复写入：$e';
+                                  });
+                                }
+                              },
+                    ),
+                  ],
+                ),
             ),
           );
         },
