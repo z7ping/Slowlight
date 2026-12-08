@@ -58,6 +58,7 @@ abstract final class FxSheet {
     final effectiveDraggable = enableDrag ?? draggable;
     // Keep the render anchor stable across sheet rebuilds (e.g. keyboard).
     final gripRegionKey = GlobalKey();
+    final closeButtonKey = GlobalKey();
     double dragDistance = 0;
     bool dragging = false;
     bool dismissPending = false;
@@ -118,7 +119,7 @@ abstract final class FxSheet {
                   padding: EdgeInsets.fromLTRB(
                     SlowlightSpacing.xxxl,
                     SlowlightSpacing.md,
-                    SlowlightSpacing.xxxl + (showCloseButton && grip == null
+                    SlowlightSpacing.xxxl + (showCloseButton
                         ? SlowlightControlSize.minTouchTarget + SlowlightSpacing.md
                         : 0),
                     SlowlightSpacing.md,
@@ -146,6 +147,7 @@ abstract final class FxSheet {
             : constraints;
         Widget buildSheet(Widget? grip) => ShadSheet(
           closeIcon: showCloseButton ? FxIconButton(
+            key: closeButtonKey,
             icon: LucideIcons.x,
             tooltip: '关闭',
             onPressed: requestDismiss,
@@ -258,6 +260,10 @@ abstract final class FxSheet {
                   onPointerDown: (event) {
                     if (activePointer != null || dismissPending ||
                         ModalRoute.of(context)?.isCurrent != true) return;
+                    final closeRender = closeButtonKey.currentContext?.findRenderObject();
+                    if (closeRender is RenderBox && closeRender.hasSize &&
+                        (closeRender.localToGlobal(Offset.zero) & closeRender.size)
+                            .contains(event.position)) return;
                     final render =
                         gripRegionKey.currentContext?.findRenderObject();
                     if (render is! RenderBox || !render.hasSize) return;
