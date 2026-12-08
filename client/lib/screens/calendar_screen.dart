@@ -1839,7 +1839,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
           FxButton(
             label: '关闭',
             variant: FxButtonVariant.outline,
-            onPressed: () => Navigator.of(dialogContext).maybePop(),
+            onPressed: () async {
+              await Navigator.of(dialogContext).maybePop();
+            },
           ),
         ],
       ),
@@ -1877,7 +1879,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   _detailLine('数量', record.amountLabel),
                 if (record.dimensionLabel.isNotEmpty)
                   _detailLine('历史分类', record.dimensionLabel),
-
               ],
             ),
       ),
