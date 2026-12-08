@@ -49,13 +49,12 @@ Future<DateTime?> showFxDatePicker({
       builder: picker,
     );
   }
-  return FxDialog.raw<DateTime>(
+  return FxDialog.show<DateTime>(
     context: context,
-    builder: (ctx) => ShadDialog(
-      title: Text(title),
-      titleTextAlign: TextAlign.start,
-      child: picker(ctx),
-    ),
+    title: title,
+    variant: FxDialogVariant.confirm,
+    fixedBody: true,
+    child: picker(context),
   );
 }
 
@@ -327,36 +326,32 @@ Future<TimeOfDay?> showFxTimePicker({
 
   ShadTimeOfDay selected = initial;
 
-  final result = await showShadDialog<bool>(
+  final result = await FxDialog.show<bool>(
     context: context,
-    builder: (ctx) {
-      return ShadDialog(
-        title: Text(title),
-        description: const Text('点击数字可直接输入'),
-        titleTextAlign: TextAlign.start,
-        descriptionTextAlign: TextAlign.start,
-        child: SizedBox(
-          width: 320,
-          child: ShadTimePicker(
-            initialValue: initial,
-            hourLabel: const Text('时'),
-            minuteLabel: const Text('分'),
-            secondLabel: const Text('秒'),
-            onChanged: (v) => selected = v,
-          ),
+    title: title,
+    description: '点击数字可直接输入',
+    variant: FxDialogVariant.confirm,
+    showCloseButton: !SlowlightPlatformDensity.usesMobileTouchTargets,
+    child: ShadTimePicker(
+      initialValue: initial,
+      hourLabel: const Text('时'),
+      minuteLabel: const Text('分'),
+      secondLabel: const Text('秒'),
+      onChanged: (v) => selected = v,
+    ),
+    footerBuilder: (ctx) => FxDialogActions(
+      actions: [
+        FxButton(
+          label: '取消',
+          variant: FxButtonVariant.outline,
+          onPressed: () => Navigator.of(ctx).pop(false),
         ),
-        actions: [
-          ShadButton.outline(
-            child: const Text('取消'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-          ),
-          ShadButton(
-            child: const Text('确定'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-          ),
-        ],
-      );
-    },
+        FxButton(
+          label: '确定',
+          onPressed: () => Navigator.of(ctx).pop(true),
+        ),
+      ],
+    ),
   );
 
   if (result == true) {
