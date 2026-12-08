@@ -393,15 +393,14 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
     await FxDialog.show<void>(
       context: context,
       title: 'CalDAV 配置说明',
-      child: const SingleChildScrollView(
-        child: Text(
-          '1. 获取服务器地址及 CalDAV 账号或访问令牌。\n'
-          '2. 填写任务项目路径，每行一个。\n'
-          '3. 测试连接并确认能查询任务后保存配置。\n\n'
-          'Vikunja、Nextcloud Tasks、Baïkal、Radicale 等服务的实际兼容范围'
-          '以连接测试和任务查询结果为准。\n'
-          '不同服务路径格式可能不同，请使用服务端提供的地址。',
-        ),
+      fixedBody: true,
+      child: const Text(
+        '1. 获取服务器地址及 CalDAV 账号或访问令牌。\n'
+        '2. 填写任务项目路径，每行一个。\n'
+        '3. 测试连接并确认能查询任务后保存配置。\n\n'
+        'Vikunja、Nextcloud Tasks、Baïkal、Radicale 等服务的实际兼容范围'
+        '以连接测试和任务查询结果为准。\n'
+        '不同服务路径格式可能不同，请使用服务端提供的地址。',
       ),
     );
   }

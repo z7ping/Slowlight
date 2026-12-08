@@ -50,7 +50,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('习惯记录说明'), findsOneWidget);
     expect(find.textContaining('计数型始终填写实际次数'), findsOneWidget);
-    Navigator.of(tester.element(find.text('习惯记录说明'))).pop();
+    expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
     await tester.pumpAndSettle();
     expect(find.text('习惯记录说明'), findsNothing);
     expect(find.text('创建习惯'), findsOneWidget);

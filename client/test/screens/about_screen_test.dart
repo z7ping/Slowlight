@@ -37,7 +37,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('about.data.help')));
     await tester.pumpAndSettle();
     expect(find.text('数据说明'), findsOneWidget);
-    Navigator.of(tester.element(find.text('数据说明'))).pop();
+    expect(find.byKey(const ValueKey('fx.dialog.body.scroll')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
     await tester.pumpAndSettle();
     expect(find.text('数据说明'), findsNothing);
 
