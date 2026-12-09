@@ -254,6 +254,8 @@ class CloudCacheRepository {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
+    int? expectedAccountId,
+    int? expectedGeneration,
   }) =>
       SyncService().writeCache<Task>((db, deviceId) async {
     final listLocalId = await _localId(db, 'lists', listId);
@@ -307,7 +309,7 @@ class CloudCacheRepository {
       operation: 'create',
     );
     return taskByLocalId(db, localId);
-  });
+  }, expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
 
   Future<Task> updateTask({
     required int taskId,

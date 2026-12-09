@@ -19,8 +19,20 @@ import 'cloud_task_completion_cache.dart';
 import 'data_source.dart';
 
 class CloudApiService implements ApiDataSource {
-  CloudApiService({this.habitEditorScope});
+  CloudApiService({this.habitEditorScope, this.taskCreationScope});
   final ({int generation, int? account})? habitEditorScope;
+  final ({int generation, int? account})? taskCreationScope;
+
+  Future<void> _requireTaskCreationScope() async {
+    final scope = taskCreationScope;
+    if (scope == null) return;
+    final mode = DataModeManager();
+    if (!mode.isCloud || scope.account == null || mode.generation != scope.generation ||
+        await AuthService.captureCloudAccountId() != scope.account ||
+        !mode.isCloud || mode.generation != scope.generation) {
+      throw const TaskCreateException(message: '账号或数据模式已变化，请重新打开编辑器', confirmedNotCreated: true);
+    }
+  }
 
   Future<void> _requireHabitEditorScope() async {
     final scope = habitEditorScope;
@@ -221,8 +233,11 @@ class CloudApiService implements ApiDataSource {
     int? relatedQuestId,
     String obsidianLink = '',
     String outputLevel = '',
-  }) {
-    Future<Task> cached() => _cache.createTask(
+  }) async {
+    if (taskCreationScope != null) await _requireTaskCreationScope();
+    Future<Task> cached() async {
+      if (taskCreationScope != null) await _requireTaskCreationScope();
+      return _cache.createTask(
           listId: listId,
           title: title,
           description: description,
@@ -243,7 +258,10 @@ class CloudApiService implements ApiDataSource {
           relatedQuestId: relatedQuestId,
           obsidianLink: obsidianLink,
           outputLevel: outputLevel,
+          expectedAccountId: taskCreationScope?.account,
+          expectedGeneration: taskCreationScope?.generation,
         );
+    }
 
     final refs = <int?>[
       listId,
@@ -275,6 +293,8 @@ class CloudApiService implements ApiDataSource {
         relatedQuestId: relatedQuestId,
         obsidianLink: obsidianLink,
         outputLevel: outputLevel,
+        expectedAccountId: taskCreationScope?.account,
+        beforeSend: taskCreationScope == null ? null : _requireTaskCreationScope,
       ),
       cached,
     );
@@ -504,26 +524,32 @@ class CloudApiService implements ApiDataSource {
     if (!parent.hasHierarchyRelation || parent.isRepeat || parent.parentTaskId != null) {
       throw StateError('父任务关系无效');
     }
-    final account = await _hierarchyAccount();
+    if (taskCreationScope != null) await _requireTaskCreationScope();
+    final account = taskCreationScope?.account ?? await _hierarchyAccount();
     await _cache.requireTaskWriteUnreserved(parent.id);
     final siblings = await getChildren(parent);
     final rank = siblings.fold<int>(-1,
         (max, item) => item.sortOrder > max ? item.sortOrder : max) + 1;
     Future<Task> cached() async {
+      if (taskCreationScope != null) await _requireTaskCreationScope();
       final created = await _cache.createTask(listId: parent.listId,
-          title: title, parentTaskId: parent.id, sortOrder: rank);
+          title: title, parentTaskId: parent.id, sortOrder: rank,
+          expectedAccountId: taskCreationScope?.account,
+          expectedGeneration: taskCreationScope?.generation);
       _refreshCacheSoon();
       return created;
     }
     if (parent.id < 0 || parent.listId < 0) return cached();
     return _writeThrough(() async {
+      if (taskCreationScope != null) await _requireTaskCreationScope();
       final confirmed = await TaskApi.getTask(parent.id, expectedAccountId: account);
       if (!confirmed.hasHierarchyRelation || confirmed.parentTaskId != null ||
           confirmed.listId != parent.listId || confirmed.isRepeat) {
         throw StateError('父任务状态已变化');
       }
       return TaskApi.createTask(listId: parent.listId, title: title,
-          parentTaskId: parent.id, sortOrder: rank, expectedAccountId: account);
+          parentTaskId: parent.id, sortOrder: rank, expectedAccountId: account,
+          beforeSend: taskCreationScope == null ? null : _requireTaskCreationScope);
     }, cached);
   }
 
