@@ -180,7 +180,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('actual rest source failure preserves confirmed rest and other timeline facts', (tester) async {
+  testWidgets('UI-32 今天部分来源失败保留已确认记录与重试', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -211,6 +211,9 @@ void main() {
     await tester.widget<FxRefresh>(find.byType(FxRefresh)).onRefresh();
     await tester.pumpAndSettle();
     expect(find.text('轨迹刷新未确认'), findsOneWidget);
+    expect(find.text('重新加载'), findsWidgets);
+    expect(find.textContaining('新协议确认'), findsNothing);
+    expect(find.textContaining('仅展示最多 100 条'), findsNothing);
     expect(find.text('休息 20 秒'), findsOneWidget);
     expect(find.text('已有观察'), findsOneWidget);
     expect(tester.takeException(), isNull);
