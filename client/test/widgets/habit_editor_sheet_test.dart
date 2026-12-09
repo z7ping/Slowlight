@@ -6,11 +6,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/services/data_mode_manager.dart';
+import 'package:slowlight/models/tag.dart';
+import 'package:slowlight/repositories/tag_repository.dart';
+import 'package:slowlight/widgets/tag_picker.dart';
 import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/widgets/habit_editor_dialog.dart';
 
 import '../support/fx_test_host.dart';
 import '../helpers/isolated_test_db.dart';
+
+class _HabitTagFixture extends TagRepository {
+  @override
+  Future<List<Tag>> getTags() async => [
+    Tag(id: 810, name: '读书', color: '#0075de', createdAt: DateTime(2026)),
+    Tag(id: 811, name: '学习', color: '#52c41a', createdAt: DateTime(2026)),
+  ];
+}
 
 void main() {
   setUpAll(() async {
@@ -149,6 +160,9 @@ void main() {
 
     expect(fxDialogSurfaceFinder(), findsWidgets);
     expect(fxSheetSurfaceFinder(), findsNothing);
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    expect(tester.getSize(close).width, closeTo(30, 1));
     expect(find.text('创建习惯'), findsOneWidget);
     expect(
         find.byKey(const ValueKey('habit-editor-mobile-footer')), findsNothing);
@@ -156,6 +170,58 @@ void main() {
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('V3 多选标签浮窗完成后保留选择，父 Sheet 不关闭',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(
+        builder: (context) => FxButton(
+          label: '打开标签习惯',
+          onPressed: () => unawaited(HabitEditorDialog.show(context,
+            tagRepository: _HabitTagFixture())),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('打开标签习惯'));
+    await tester.pumpAndSettle();
+    final trigger = find.byKey(const ValueKey('habit-editor-tags-menu'));
+    expect(trigger, findsOneWidget);
+    expect(find.byType(TagPicker), findsNothing);
+    await tester.ensureVisible(trigger);
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    final surface = find.byKey(const ValueKey('fx.menu.surface'));
+    expect(surface, findsOneWidget);
+    final first = find.descendant(of: surface, matching: find.text('#读书'));
+    final second = find.descendant(of: surface, matching: find.text('#学习'));
+    await tester.ensureVisible(first);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(second);
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(surface, findsOneWidget);
+    await tester.tap(find.descendant(of: surface, matching: find.text('完成')));
+    await tester.pumpAndSettle();
+    expect(surface, findsNothing);
+    expect(find.byType(HabitEditorDialog), findsOneWidget);
+    expect(find.descendant(of: trigger, matching: find.text('#读书、#学习')), findsOneWidget);
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    final picker = tester.widget<TagPicker>(find.byType(TagPicker));
+    expect(picker.selectedTags.map((tag) => tag.id).toSet(), {810, 811});
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(surface, findsNothing);
+    expect(find.byType(HabitEditorDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
 }
