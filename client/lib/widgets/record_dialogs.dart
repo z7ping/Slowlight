@@ -7,6 +7,9 @@ import '../models/observation_tag.dart';
 import '../models/record_draft.dart';
 import '../repositories/cloud_record_intent_store.dart';
 import '../repositories/record_repository.dart';
+import '../repositories/task_repository.dart';
+import '../repositories/habit_repository.dart';
+import '../services/data_mode_manager.dart';
 import '../ui/fx.dart';
 import 'record_configuration_dialog.dart';
 import 'record_markdown_body.dart';
@@ -71,12 +74,13 @@ abstract final class RecordDialogs {
 
   static Future<bool> edit(BuildContext context,RecordKind kind,
       {RecordRepository? repository,Map<String,Object?>? existing,String? day,
-        ({String title,String body,String start,String end})? initialSummary}) async {
+        ({String title,String body,String start,String end})? initialSummary,
+        ValueChanged<int>? onSavedId}) async {
     assert(initialSummary==null||(kind==RecordKind.summary&&existing==null));
     final key=GlobalKey<_RecordEditorState>();
     final title=(existing==null?'记录':'编辑')+recordKindLabel(kind);
     Widget content()=>_RecordEditor(key:key,kind:kind,repository:repository,
-      existing:existing,day:day,initialSummary:initialSummary);
+      existing:existing,day:day,initialSummary:initialSummary,onSavedId:onSavedId);
     if(_mobile(context)){
       return await FxSheet.show<bool>(context:context,showDragHandle:true,
         showCloseButton:false,draggable:false,isDismissible:false,
@@ -103,12 +107,13 @@ abstract final class RecordDialogs {
 }
 
 class _RecordEditor extends StatefulWidget {
-  const _RecordEditor({super.key,required this.kind,this.repository,this.existing,this.day,this.initialSummary});
+  const _RecordEditor({super.key,required this.kind,this.repository,this.existing,this.day,this.initialSummary,this.onSavedId});
   final RecordKind kind;
   final RecordRepository? repository;
   final Map<String,Object?>? existing;
   final String? day;
   final ({String title,String body,String start,String end})? initialSummary;
+  final ValueChanged<int>? onSavedId;
   @override
   State<_RecordEditor> createState()=>_RecordEditorState();
 }
@@ -237,6 +242,7 @@ class _RecordEditorState extends State<_RecordEditor>{
           :await repo.editManual(widget.kind,old['id'] as int,old['local_revision'] as int,draft);
       if(!mounted)return;
       FxNotice.success(context,result.queued?'已保存在本机，待同步':'记录已保存');
+      widget.onSavedId?.call(result.localId);
       _finish(true);
     }on RecordException catch(e){
       if(mounted)setState((){
@@ -334,15 +340,22 @@ class _RecordDetailState extends State<_RecordDetail>{
   Map<String,dynamic>? _pending;
   bool _loading=true,_busy=false,_changed=false,_allowPop=false,_unknown=false;
   String? _error;
+  List<Map<String,Object?>> _links=const [];
+  Map<(String,int),String> _linkNames=const {};
+  bool _linksLoading=false;
+  String? _linksError;
+  late final int _generation;
+
+  bool get _scopeCurrent=>mounted&&DataModeManager().generation==_generation;
 
   @override
-  void initState(){super.initState();_load();}
+  void initState(){super.initState();_generation=DataModeManager().generation;_load();}
 
   Future<void> _load() async{
     setState((){_loading=true;_error=null;});
     try{
       final repo=_repo??await RecordRepository.open();
-      if(widget.expectedScope!=null&&repo.scope!=widget.expectedScope){
+      if(!_scopeCurrent||(widget.expectedScope!=null&&repo.scope!=widget.expectedScope)){
         throw StateError('记录所属账号已变化');
       }
       _repo=repo;
@@ -352,8 +365,10 @@ class _RecordDetailState extends State<_RecordDetail>{
       final tags=await repo.tagChoices();
       final pending=await repo.pendingFor(widget.kind,widget.id);
       if(!mounted)return;
+      if(!_scopeCurrent)throw StateError('记录所属账号已变化');
       setState((){_repo=repo;_row=row;_types=types;_sources=sources;
         _tags=tags;_pending=pending;_loading=false;});
+      if(widget.kind==RecordKind.summary)await _loadLinks(repo);
     }on RecordException catch(e){
       if(!mounted)return;
       if(_changed&&e.code==RecordFailure.notFound){setState(()=>_busy=false);_finish();return;}
@@ -402,8 +417,116 @@ class _RecordDetailState extends State<_RecordDetail>{
     }finally{if(mounted)setState(()=>_busy=false);}
   }
 
-  bool get _writable=>!_loading&&!_busy&&!_unknown&&_error==null&&
+  bool get _writable=>_scopeCurrent&&!_loading&&!_busy&&!_unknown&&_error==null&&
       _row!=null&&_row!['sync_status']=='synced'&&_pending==null;
+  Future<void> _loadLinks(RecordRepository repo) async {
+    if(!_scopeCurrent)return;
+    setState((){_linksLoading=true;_linksError=null;});
+    try{
+      final links=await repo.listLinks(widget.kind,widget.id);
+      if(!_scopeCurrent)return;
+      setState(()=>_links=links);
+      final names=<(String,int),String>{};
+      // Existing public IDs are server IDs in Cloud, SQLite IDs in Local.
+      // Resolve labels in at most two existing repository reads.
+      if(links.any((l)=>l['kind']=='task')){
+        try{
+          final tasks=await TaskRepository().getAll();
+          for(final task in tasks){names[('task',task.id)]=task.title;}
+        }catch(_){/* the relation is still known, only its display name is not */}
+      }
+      if(!_scopeCurrent)return;
+      if(links.any((l)=>l['kind']=='habit')){
+        try{
+          final habits=await HabitRepository().getAll();
+          for(final habit in habits){names[('habit',habit.id)]=habit.name;}
+        }catch(_){}
+      }
+      if(_scopeCurrent)setState(()=>_linkNames=names);
+    }catch(_){
+      if(_scopeCurrent)setState(()=>_linksError='关联读取未确认，请重新核对。');
+    }finally{
+      if(mounted)setState(()=>_linksLoading=false);
+    }
+  }
+
+  bool get _linksWritable=>_writable&&!_linksLoading&&_linksError==null;
+
+  Future<void> _chooseLink(String kind) async {
+    if(!_linksWritable)return;
+    final row=_row!,repo=_repo!;
+    final revision=row['local_revision'] as int;
+    setState(()=>_busy=true);
+    try{
+      final excluded=_links.where((l)=>l['kind']==kind).map((l)=>l['id'] as int).toSet();
+      final label=kind=='task'?'关联任务':'关联习惯';
+      final picker=_RecordLinkPicker(kind:kind,generation:_generation,excluded:excluded);
+      final selected=_mobile(context)
+        ?await FxSheet.show<({int id,String name})>(context:context,
+          title:Text(label),showDragHandle:true,fixedBody:true,builder:(_)=>picker)
+        :await FxDialog.show<({int id,String name})>(context:context,
+          title:label,width:SlowlightDialogWidth.quick,fixedBody:true,child:picker);
+      if(selected==null||!_scopeCurrent)return;
+      final result=await repo.setLink(widget.kind,widget.id,revision,kind,selected.id,
+        attached:true,targetIsServer:!repo.isLocal);
+      if(!_scopeCurrent)return;
+      _changed=true;
+      FxNotice.success(context,result.queued?'关联已提交，待同步核对':'关联已保存');
+      await _load();
+    }on RecordException {
+      if(_scopeCurrent)setState(()=>_linksError='记录或关联目标已变化，请重新核对。');
+    }catch(_){
+      if(_scopeCurrent)setState(()=>_linksError='关联结果未确认，请先重新核对。');
+    }finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  Future<void> _detachLink(Map<String,Object?> link) async {
+    if(!_linksWritable)return;
+    final repo=_repo!,revision=_row!['local_revision'] as int;
+    setState(()=>_busy=true);
+    try{
+      final result=await repo.setLink(widget.kind,widget.id,revision,link['kind'] as String,
+        link['id'] as int,attached:false,targetIsServer:!repo.isLocal);
+      if(!_scopeCurrent)return;
+      _changed=true;
+      FxNotice.success(context,result.queued?'解除关联已提交，待同步核对':'已解除关联');
+      await _load();
+    }on RecordException {
+      if(_scopeCurrent)setState(()=>_linksError='关联版本已变化，请重新核对。');
+    }catch(_){
+      if(_scopeCurrent)setState(()=>_linksError='解除结果未确认，请先重新核对。');
+    }finally{if(mounted)setState(()=>_busy=false);}
+  }
+
+  Widget _summaryLinks(){
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const FxSectionHeader(title:'关联任务与习惯'),
+      if(_linksLoading)const FxSkeletonGroup(child:FxSkeleton(height:32))
+      else if(_linksError!=null)...[
+        Text(_linksError!,style:SlowlightTypography.caption(context)),
+        Align(alignment:Alignment.centerLeft,child:FxButton(label:'重新核对关联',
+          variant:FxButtonVariant.link,size:FxButtonSize.sm,onPressed:_busy||_loading?null:_load)),
+      ]else if(_links.isEmpty)Text('尚未关联',style:SlowlightTypography.caption(context))
+      else for(final link in _links)
+        FxListTile(density:FxListTileDensity.compact,showDivider:true,
+          title:_linkNames[(link['kind'] as String,link['id'] as int)]??
+            '${switch(link['kind']){'task'=>'任务','habit'=>'习惯',_=>'专注'}} #${link['id']}',
+          subtitle:link['available']==true
+            ?(_linkNames.containsKey((link['kind'],link['id']))?'已关联':'名称待核对')
+            :'目标已不可用',
+          trailing:FxButton(label:'解除',size:FxButtonSize.sm,variant:FxButtonVariant.ghost,
+            onPressed:_linksWritable?()=>_detachLink(link):null)),
+      Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,children:[
+        FxButton(label:'关联任务',size:FxButtonSize.sm,variant:FxButtonVariant.outline,
+          onPressed:_linksWritable?()=>_chooseLink('task'):null),
+        FxButton(label:'关联习惯',size:FxButtonSize.sm,variant:FxButtonVariant.outline,
+          onPressed:_linksWritable?()=>_chooseLink('habit'):null),
+      ]),
+      if(!_linksWritable&&_pending!=null)Text('当前记录有待核对的同步操作，确认后可继续关联。',
+        style:SlowlightTypography.caption(context)),
+    ]);
+  }
+
   String _name(List<Map<String,Object?>> rows,Object? id,String fallback){
     for(final row in rows){if(row['id']==id)return row['name'] as String;}
     return fallback;
@@ -459,6 +582,10 @@ class _RecordDetailState extends State<_RecordDetail>{
                   if(summary) RecordMarkdownBody(data:body)
                   else SelectableText(body,style:SlowlightTypography.body(context))
                 else Text('无描述',style:SlowlightTypography.caption(context)),
+                if(summary)...[
+                  const SizedBox(height:SlowlightSpacing.xl),
+                  _summaryLinks(),
+                ],
                 if(selected.isNotEmpty)...[
                   const SizedBox(height:SlowlightSpacing.xl),
                   Text('标签',style:SlowlightTypography.componentFieldLabel(context)),
@@ -494,5 +621,71 @@ class _RecordDetailState extends State<_RecordDetail>{
               if(row!=null)FxButton(label:'编辑',icon:LucideIcons.pencil,onPressed:_writable?_edit:null),
             ]),
         ])));
+  }
+}
+
+
+/// Feature picker composed from existing Fx controls, not a second dialog system.
+class _RecordLinkPicker extends StatefulWidget {
+  const _RecordLinkPicker({required this.kind,required this.generation,required this.excluded});
+  final String kind;
+  final int generation;
+  final Set<int> excluded;
+  @override
+  State<_RecordLinkPicker> createState()=>_RecordLinkPickerState();
+}
+
+class _RecordLinkPickerState extends State<_RecordLinkPicker>{
+  final _query=TextEditingController();
+  List<({int id,String name})> _matches=const [];
+  bool _loading=false,_searched=false,_incomplete=false;
+  String? _error;
+  bool get _current=>mounted&&DataModeManager().generation==widget.generation;
+  @override
+  void dispose(){_query.dispose();super.dispose();}
+
+  Future<void> _search() async {
+    final term=_query.text.trim();
+    if(!_current||term.isEmpty||_loading)return;
+    setState((){_loading=true;_error=null;_matches=const [];_incomplete=false;_searched=true;});
+    try{
+      final List<({int id,String name})> values;
+      var incomplete=false;
+      if(widget.kind=='task'){
+        final tasks=await TaskRepository().search(term);
+        values=[for(final task in tasks)if(task.id>0)(id:task.id,name:task.title)];
+      }else{
+        final result=await HabitRepository().searchContent(term);
+        values=[for(final habit in result.habits)if(habit.id>0)(id:habit.id,name:habit.name)];
+        incomplete=!result.complete;
+      }
+      if(!_current)return;
+      final ids=<int>{};
+      final filtered=values.where((e)=>ids.add(e.id)).toList();
+      setState((){_matches=filtered.take(20).toList();_incomplete=incomplete||filtered.length>20;});
+    }catch(_){
+      if(_current)setState(()=>_error='搜索未确认，请重试。');
+    }finally{if(mounted)setState(()=>_loading=false);}
+  }
+
+  @override
+  Widget build(BuildContext context){
+    return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      FxInput(controller:_query,placeholder:widget.kind=='task'?'搜索任务名称':'搜索习惯名称',
+        maxLength:200,enabled:!_loading,onSubmitted:(_)=>_search()),
+      const SizedBox(height:SlowlightSpacing.md),
+      Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
+        valueListenable:_query,builder:(context,value,_)=>FxButton(label:_loading?'搜索中…':'搜索',
+          size:FxButtonSize.sm,onPressed:!_current||_loading||value.text.trim().isEmpty?null:_search))),
+      if(_loading)const FxSkeletonGroup(child:FxSkeleton(height:48))
+      else if(_error!=null)Text(_error!,style:SlowlightTypography.caption(context))
+      else if(_searched&&_matches.isEmpty)
+        Text('没有可选的匹配项',style:SlowlightTypography.caption(context)),
+      if(_incomplete)Text('仅展示部分匹配项，请缩小关键词范围。',style:SlowlightTypography.caption(context)),
+      for(final item in _matches)FxListTile(title:item.name,density:FxListTileDensity.compact,
+        subtitle:widget.excluded.contains(item.id)?'已关联':'#${item.id}',showDivider:true,
+        enabled:_current&&!widget.excluded.contains(item.id),
+        onTap:!_current||widget.excluded.contains(item.id)?null:()=>Navigator.of(context).pop(item)),
+    ]);
   }
 }

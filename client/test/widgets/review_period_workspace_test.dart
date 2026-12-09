@@ -326,6 +326,75 @@ void main(){
   });
 
 
+  testWidgets('editing a confirmed response uses update, not create, and keeps its identity',(tester) async{
+    var creates=0,updates=0;
+    final window=await _window(ReviewPeriod.today);
+    var saved=ReflectionEntry(id:17,entryType:'reflection',questionId:window.responseQuestionId,
+      content:'原回应',createdAt:DateTime(2026,12,5),revision:'2026-12-05T00:00:00Z');
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      loadTodayQuestions:()async=>{'questions':[]},
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),
+      loadOverview:(w)async=>_overview(w,0),loadResponse:(_)async=>saved,
+      saveResponse:(w,text)async{creates++;return saved;},
+      updateResponse:(w,base,text,{String? questionId})async{
+        updates++;expect(base.id,17);expect(base.revision,'2026-12-05T00:00:00Z');
+        saved=ReflectionEntry(id:base.id,entryType:base.entryType,questionId:base.questionId,
+          content:text,createdAt:base.createdAt,revision:'2026-12-05T00:01:00Z');
+        return saved;
+      },
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    final edit=find.byKey(ValueKey(('review.edit.start',window.responseQuestionId)));
+    await tester.ensureVisible(edit);await tester.tap(edit);await tester.pumpAndSettle();
+    final draft=find.descendant(of:find.byKey(ValueKey(('review.edit.draft',window.responseQuestionId))),
+      matching:find.byType(EditableText));
+    await tester.enterText(draft,'修改后回应');await tester.pumpAndSettle();
+    final save=find.byKey(ValueKey(('review.edit.save',window.responseQuestionId)));
+    await tester.ensureVisible(save);await tester.tap(save);await tester.pumpAndSettle();
+    expect(creates,0);expect(updates,1);expect(find.text('修改后回应'),findsOneWidget);
+    expect(find.text('原回应'),findsNothing);expect(tester.takeException(),isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('lost edit receipt is checked by exact question identity without a second write',(tester) async{
+    var writes=0;
+    var saved=ReflectionEntry(id:81,entryType:'reflection',questionId:'q1',
+      content:'原问题回应',createdAt:DateTime(2026,12,5),
+      revision:'2026-12-05T00:00:00Z',context:const {'question_day':'2026-12-05'});
+    await _pumpHost(tester,ReviewPeriodWorkspace(
+      onOpenRelated:(_){},resolveWindow:_window,openTimeline:_selection,
+      loadTags:(_)async=>const <Tag>[],loadTrend:(w)async=>_trend(w,0),loadResponse:(_)async=>null,
+      loadOverview:(w)async=>_overview(w,2),
+      loadPage:(s,{int limit=40,ReviewTimelineCursor? before})async=>
+        ReviewTimelinePage.fromRows(s,const [],limit:limit,hasMore:false,before:before),
+      loadTodayQuestions:()async=>{'questions':[{'id':'q1','content':'今天想记住什么？','day':'2026-12-05'}]},
+      loadQuestionResponse:(id,{expectedDay})async=>saved,
+      updateResponse:(w,base,content,{String? questionId})async{
+        writes++;expect(questionId,'q1');
+        saved=ReflectionEntry(id:base.id,entryType:base.entryType,questionId:base.questionId,
+          content:content,createdAt:base.createdAt,context:base.context,revision:'2026-12-05T00:01:00Z');
+        throw StateError('lost receipt');
+      },
+    ),size:const Size(1100,800),scale:1,platform:TargetPlatform.windows);
+    await tester.pumpAndSettle();
+    final start=find.byKey(const ValueKey(('review.edit.start','q1')));
+    await tester.ensureVisible(start);await tester.tap(start);await tester.pumpAndSettle();
+    final draft=find.descendant(of:find.byKey(const ValueKey(('review.edit.draft','q1'))),
+      matching:find.byType(EditableText));
+    await tester.enterText(draft,'修改后问题回应');await tester.pumpAndSettle();
+    final save=find.byKey(const ValueKey(('review.edit.save','q1')));
+    await tester.ensureVisible(save);await tester.tap(save);await tester.pumpAndSettle();
+    expect(writes,1);expect(save,findsNothing);
+    expect(tester.widget<EditableText>(draft).controller.text,'修改后问题回应');
+    final check=find.widgetWithText(FxButton,'核对回应');
+    await tester.ensureVisible(check);await tester.tap(check);await tester.pumpAndSettle();
+    expect(writes,1);expect(draft,findsNothing);expect(find.text('修改后问题回应'),findsOneWidget);
+    expect(tester.takeException(),isNull);await disposeFxTestHost(tester);
+  });
+
   testWidgets('trend is independent of timeline and rejects late period results',
     (tester) async{
     final late=Completer<ReviewTrend>();

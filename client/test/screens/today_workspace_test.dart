@@ -148,6 +148,66 @@ void main() {
     }
   }
 
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('Today expands pending tasks and habits in place on $platform',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final width = platform == TargetPlatform.windows ? 1184.0 : 390.0;
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final tapped = <int>[];
+      await tester.pumpWidget(host(
+        width: width,
+        tasks: [
+          for (var id = 1; id <= 7; id++)
+            Task(id: id, listId: 1, title: '待办 $id', priority: 'none',
+                isCompleted: false, createdAt: now),
+        ],
+        habits: [
+          for (var id = 11; id <= 18; id++)
+            Habit(id: id, userId: 1, name: '习惯 $id',
+                checkedToday: id == 18, allowMultiplePerDay: id == 18,
+                createdAt: now),
+        ],
+        onHabitToggle: (habit) => tapped.add(habit.id),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('today-task-7')), findsNothing);
+      final tasks = find.byKey(const ValueKey('today.tasks.pending'));
+      await tester.ensureVisible(tasks);
+      await tester.tap(tasks);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('today-task-7')), findsOneWidget);
+      await tester.ensureVisible(tasks);
+      await tester.tap(tasks);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('today-task-7')), findsNothing);
+      final habits = find.byKey(const ValueKey('today.habits.pending'));
+      await tester.ensureVisible(habits);
+      await tester.tap(habits);
+      await tester.pumpAndSettle();
+      final prefix = platform == TargetPlatform.windows
+          ? 'today.desktop.habit.record.' : 'today.habit.record.';
+      expect(find.byKey(ValueKey('${prefix}17')), findsOneWidget);
+      expect(find.byKey(ValueKey('${prefix}18')), findsNothing);
+      final recorded = find.byKey(const ValueKey('today.habits.recorded'));
+      await tester.ensureVisible(recorded);
+      await tester.tap(recorded);
+      await tester.pumpAndSettle();
+      final append = find.byKey(ValueKey('${prefix}18'));
+      await tester.ensureVisible(append);
+      expect(tester.widget<FxIconButton>(append).icon, LucideIcons.circlePlus);
+      await tester.tap(append);
+      await tester.pumpAndSettle();
+      expect(tapped, [18]);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   testWidgets('P02 Android 今日任务详情、打卡、查看全部和专注入口可达', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -233,7 +293,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('Android 今日前三条优先显示未完成，完成数仍包含全部记录',
+  testWidgets('Android 待办优先且已完成可原地展开，完成数仍包含全部记录',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -262,7 +322,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final section = find.byKey(const ValueKey('today.section.tasks'));
-    for (final id in [4, 5, 1]) {
+    for (final id in [4, 5]) {
       expect(
         find.descendant(
           of: section,
@@ -271,7 +331,7 @@ void main() {
         findsOneWidget,
       );
     }
-    for (final id in [2, 3]) {
+    for (final id in [1, 2, 3]) {
       expect(
         find.descendant(
           of: section,
@@ -284,10 +344,15 @@ void main() {
       tester.getTopLeft(find.byKey(const ValueKey('today-task-4'))).dy,
       lessThan(tester.getTopLeft(find.byKey(const ValueKey('today-task-5'))).dy),
     );
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('today-task-5'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey('today-task-1'))).dy),
-    );
+    final completed = find.byKey(const ValueKey('today.tasks.completed'));
+    await tester.ensureVisible(completed);
+    await tester.tap(completed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('today-task-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-task-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-task-3')), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('today-task-5'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const ValueKey('today-task-1'))).dy));
     expect(find.text('3/5 完成'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -307,7 +372,7 @@ void main() {
       if (width < 600) {
         // Mobile Today is action-first, while review owns the statistics.
         expect(find.text('今日事实'), findsNothing);
-        expect(find.text('最近 7 天 · 四维足迹'), findsNothing);
+        expect(find.text('最近 7 天 · 四维足迹'), findsOneWidget);
         expect(find.byKey(const ValueKey('today.section.tasks')), findsOneWidget);
         expect(find.byKey(const ValueKey('today.section.habits')), findsOneWidget);
         expect(find.byKey(const ValueKey('today.section.timeline')), findsOneWidget);
@@ -393,6 +458,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    final completedFold = find.byKey(const ValueKey('today.tasks.completed'));
+    await tester.ensureVisible(completedFold);
+    await tester.tap(completedFold);
+    await tester.pumpAndSettle();
     final completed = find.byKey(const ValueKey('today-task-51'));
     expect(completed, findsOneWidget);
     final circularBoxes = tester.widgetList<Container>(
@@ -401,6 +470,10 @@ void main() {
         widget.decoration is BoxDecoration &&
         (widget.decoration! as BoxDecoration).shape == BoxShape.circle);
     expect(circularBoxes, isNotEmpty);
+    final recordedFold = find.byKey(const ValueKey('today.habits.recorded'));
+    await tester.ensureVisible(recordedFold);
+    await tester.tap(recordedFold);
+    await tester.pumpAndSettle();
     final habit = find.byKey(const ValueKey('today.habit.61'));
     expect(habit, findsOneWidget);
     expect(find.descendant(of: habit, matching: find.text('🔥 99')),
@@ -574,6 +647,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    final recordedFold = find.byKey(const ValueKey('today.habits.recorded'));
+    await tester.ensureVisible(recordedFold);
+    await tester.tap(recordedFold);
+    await tester.pumpAndSettle();
     for (final (id, icon, hint) in [
       (31, LucideIcons.circle, '记录「今天阅读」今天的打卡'),
       (32, LucideIcons.circleCheck, '已记录「今天散步」，点击可取消今天的打卡'),

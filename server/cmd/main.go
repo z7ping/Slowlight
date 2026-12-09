@@ -215,6 +215,7 @@ func main() {
 		reflectionHandler := handler.NewReflectionHandler(db)
 		r.GET("/api/reflections", integrationTokens.Authorize("mcp:reflections:read"), reflectionHandler.List)
 		r.POST("/api/reflections", integrationTokens.Authorize("mcp:reflections:write"), reflectionHandler.Create)
+		r.PATCH("/api/reflections/:id", integrationTokens.Authorize("mcp:reflections:write"), reflectionHandler.Update)
 
 		analyticsHandler := handler.NewAnalyticsHandler(db)
 		r.GET("/api/analytics/output", integrationTokens.Authorize("mcp:analytics:read"), analyticsHandler.GetOutputStats)
