@@ -119,9 +119,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare bundled UI fonts
-        working-directory: .
-        run: python scripts/fonts/prepare.py
       - name: Resolve dependencies
         working-directory: client
         run: flutter pub get

@@ -69,15 +69,6 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
     BUILD_COMMIT="${BUILD_COMMIT}-dirty"
   fi
   echo "=== [3/7] flutter build windows --release（dart-define + 构建来源） ==="
-  # #596 起内置 UI 字体由 scripts/fonts/prepare.py 在构建时生成，输出目录
-  # client/assets/fonts/generated/ 被 .gitignore 排除、不入库；不先准备会导致
-  # flutter build 报 assets/fonts/generated/* 缺失，原生 keyhook 也找不到
-  # native_font_families.h。prepare.py 自带 manifest 幂等检查，重复调用几乎零成本。
-  echo "准备内置 UI 字体：scripts/fonts/prepare.py"
-  if ! python scripts/fonts/prepare.py; then
-    echo "WARN: 默认 pip 源安装 fonttools==4.63.0 失败，回退 pypi.org 官方源重试" >&2
-    PIP_INDEX_URL="https://pypi.org/simple" python scripts/fonts/prepare.py
-  fi
   echo "BUILD_COMMIT=$BUILD_COMMIT"
   echo "BUILD_COMMIT_TIME=$BUILD_COMMIT_TIME"
   (cd client && /e/DevTools/Flutter/flutter/bin/flutter.bat build windows --release \

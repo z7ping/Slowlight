@@ -6,26 +6,39 @@ import 'package:slowlight/utils/platform_font.dart';
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-  test('默认字体与中文回退在 Material 和 Shad 主题中一致', () {
-    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-      debugDefaultTargetPlatformOverride = platform;
-      for (final theme in [AppTheme.lightTheme(), AppTheme.darkTheme()]) {
-        for (final style in [theme.textTheme.bodyLarge, theme.textTheme.titleLarge,
+  test('Windows uses system Segoe UI and Chinese fallback in both themes', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    const fallback = ['Microsoft YaHei UI', 'Microsoft YaHei'];
+    for (final theme in [AppTheme.lightTheme(), AppTheme.darkTheme()]) {
+      for (final style in [theme.textTheme.bodyLarge, theme.textTheme.titleLarge,
           theme.textTheme.displayLarge, theme.textTheme.labelSmall,
           theme.appBarTheme.titleTextStyle]) {
-          expect(style?.fontFamily, PlatformFont.defaultFontFamily);
-          expect(style?.fontFamilyFallback, [PlatformFont.cjkFontFamily]);
-        }
-      }
-      for (final theme in [shadLightTheme(), shadDarkTheme()]) {
-        expect(theme.textTheme.p.fontFamily, PlatformFont.defaultFontFamily);
-        expect(theme.textTheme.p.fontFamilyFallback, [PlatformFont.cjkFontFamily]);
+        expect(style?.fontFamily, 'Segoe UI');
+        expect(style?.fontFamilyFallback, fallback);
       }
     }
-    final custom = AppTheme.lightTheme(fontFamily: 'Segoe UI');
-    expect(custom.textTheme.bodyLarge?.fontFamily, 'Segoe UI');
+    for (final theme in [shadLightTheme(), shadDarkTheme()]) {
+      expect(theme.textTheme.p.fontFamily, 'Segoe UI');
+      expect(theme.textTheme.p.fontFamilyFallback, fallback);
+    }
+    final custom = AppTheme.lightTheme(fontFamily: 'Microsoft YaHei UI');
+    expect(custom.textTheme.bodyLarge?.fontFamily, 'Microsoft YaHei UI');
     expect(custom.textTheme.bodyLarge?.fontFamilyFallback,
-        [PlatformFont.defaultFontFamily, PlatformFont.cjkFontFamily]);
+        ['Segoe UI', 'Microsoft YaHei']);
+  });
+
+  test('Android leaves font selection to the platform', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(PlatformFont.defaultFontFamily, isNull);
+    expect(PlatformFont.fallbackFor(null), isEmpty);
+    for (final theme in [AppTheme.lightTheme(), AppTheme.darkTheme()]) {
+      expect(theme.textTheme.bodyLarge?.fontFamily, anyOf(isNull, 'Roboto'));
+      expect(theme.textTheme.bodyLarge?.fontFamilyFallback, anyOf(isNull, isEmpty));
+    }
+    for (final theme in [shadLightTheme(), shadDarkTheme()]) {
+      expect(theme.textTheme.p.fontFamily, isNull);
+      expect(theme.textTheme.p.fontFamilyFallback, isEmpty);
+    }
   });
 
   test('Windows Material 与 Shad Theme 使用桌面高密度字号', () {
