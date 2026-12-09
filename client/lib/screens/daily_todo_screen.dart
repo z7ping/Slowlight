@@ -637,7 +637,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     }.where((id) => id.isNotEmpty).toList();
     String? selected;
     bool restore = false;
-    final choice = await _editor<Map<String, dynamic>>(
+    final choice = await _editor<Map<String, dynamic>?>(
       '处理匹配冲突',
       (ctx) => StatefulBuilder(builder: (ctx, update) => Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
@@ -661,17 +661,16 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
                 style: SlowlightTypography.caption(ctx)),
           ],
           const SizedBox(height: SlowlightSpacing.xl),
-          _editorActions(ctx, selected == null ? null : () {
-            Navigator.of(ctx).pop({
-              'Key': todoMap(op['Key']),
-              'RecordID': selected == '__skip' || selected == '__create' ? '' : selected,
-              'Skip': selected == '__skip',
-              'Create': selected == '__create',
-              'Restore': selected != '__skip' && selected != '__create' && restore,
-            });
-          }),
         ],
       )),
+      isDirty: () => false,
+      value: () => selected == null ? null : {
+        'Key': todoMap(op['Key']),
+        'RecordID': selected == '__skip' || selected == '__create' ? '' : selected,
+        'Skip': selected == '__skip',
+        'Create': selected == '__create',
+        'Restore': selected != '__skip' && selected != '__create' && restore,
+      },
     );
     if (choice == null || !mounted || _blocked || _busy) return;
     setState(() {
@@ -739,6 +738,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     if (_busy || !_inspected || _blocked) return;
     final controller = TextEditingController(text: _draft.validate(_fields) == null
         ? const JsonEncoder.withIndent('  ').convert(_draft.exportMapping(_app, _table)) : '');
+    final initialText = controller.text;
     final epoch = _epoch;
     final app = _app, table = _table;
     try {
@@ -749,10 +749,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           const SizedBox(height: SlowlightSpacing.md),
           FxInput(label: 'JSON', controller: controller, minLines: 4, maxLines: 10,
               maxLength: 16000, autocorrect: false, enableSuggestions: false),
-          const SizedBox(height: SlowlightSpacing.md),
-          _editorActions(ctx, () => Navigator.of(ctx).pop(controller.text.trim())),
         ],
-      ));
+      ), isDirty: () => controller.text != initialText,
+          value: () => controller.text.trim());
       if (raw == null || !_current(epoch) || _busy || !_inspected || app != _app || table != _table) return;
       String? error;
       try {
