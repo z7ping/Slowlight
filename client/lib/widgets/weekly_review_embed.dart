@@ -70,7 +70,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
                 '$weekStart ~ $weekEnd',
                 style: SlowlightTypography.secondary(
                   context,
-                ).copyWith(color: AppTheme.warmGray500),
+                ).copyWith(color: AppTheme.textSecondary(context)),
               ),
             ),
           _buildWeekSummary(),
@@ -98,14 +98,14 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
           value,
           style: SlowlightTypography.pageTitle(
             context,
-          ).copyWith(fontWeight: FontWeight.bold, color: AppTheme.warmDark),
+          ).copyWith(fontWeight: FontWeight.bold, color: AppTheme.textColor(context)),
         ),
         const SizedBox(height: 2),
         Text(
           label,
           style: SlowlightTypography.caption(
             context,
-          ).copyWith(color: AppTheme.warmGray500),
+          ).copyWith(color: AppTheme.textSecondary(context)),
         ),
       ],
     );
@@ -126,7 +126,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
             '本周记录',
             style: SlowlightTypography.secondary(
               context,
-            ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.warmDark),
+            ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.textColor(context)),
           ),
           const SizedBox(height: 16),
           Row(
@@ -174,7 +174,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
               delta > 0 ? '+$delta' : '$delta',
               style: SlowlightTypography.caption(
                 context,
-              ).copyWith(color: AppTheme.warmGray500),
+              ).copyWith(color: AppTheme.textSecondary(context)),
             ),
         ],
       ),
@@ -360,7 +360,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
                       h > 0 ? '${h}h${m}m' : '${m}m',
                       style: SlowlightTypography.caption(
                         context,
-                      ).copyWith(color: AppTheme.warmGray500),
+                      ).copyWith(color: AppTheme.textSecondary(context)),
                       textAlign: TextAlign.end,
                     ),
                   ),

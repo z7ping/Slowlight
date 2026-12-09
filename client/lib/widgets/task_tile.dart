@@ -97,13 +97,11 @@ class TaskTile extends StatelessWidget {
                       task.title,
                       style: SlowlightTypography.body(context).copyWith(
                         fontWeight: FontWeight.w500,
-                        color: task.isCompleted
-                            ? AppTheme.warmGray400
-                            : Theme.of(context).colorScheme.onSurface,
+                        color: Theme.of(context).colorScheme.onSurface,
                         decoration: task.isCompleted
                             ? TextDecoration.lineThrough
                             : null,
-                        decorationColor: AppTheme.warmGray400,
+                        decorationColor: Theme.of(context).colorScheme.onSurface,
                       ),
                       maxLines: compactTitleMaxLines,
                       overflow: TextOverflow.ellipsis,
@@ -131,7 +129,7 @@ class TaskTile extends StatelessWidget {
                   if (task.systemTagId != null) ...[
                     const SizedBox(width: 4),
                     Icon(LucideIcons.tag,
-                        size: 14, color: AppTheme.warmGray400),
+                        size: 14, color: AppTheme.textSecondary(context)),
                   ],
                 ],
               ),
@@ -197,7 +195,7 @@ class TaskTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Material(
           color: isSelected
-              ? AppTheme.primaryLight
+              ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
               : task.isCompleted
                   ? Theme.of(context).colorScheme.surfaceContainerLow
                   : Theme.of(context).colorScheme.surface,
@@ -342,18 +340,16 @@ class TaskTile extends StatelessWidget {
           task.title,
           style: SlowlightTypography.body(context).copyWith(
             fontWeight: FontWeight.w500,
-            color: task.isCompleted
-                ? AppTheme.warmGray500
-                : Theme.of(context).colorScheme.onSurface,
+            color: Theme.of(context).colorScheme.onSurface,
             decoration: task.isCompleted ? TextDecoration.lineThrough : null,
-            decorationColor: AppTheme.warmGray500,
+            decorationColor: Theme.of(context).colorScheme.onSurface,
           ),
         ),
 
         // 副信息行
         if (_hasSubtitle()) ...[
           const SizedBox(height: 6),
-          _buildSubtitle(isOverdue),
+          _buildSubtitle(isOverdue, context),
         ],
 
         // 标签
@@ -378,7 +374,7 @@ class TaskTile extends StatelessWidget {
         task.reminderAt != null;
   }
 
-  Widget _buildSubtitle(bool isOverdue) {
+  Widget _buildSubtitle(bool isOverdue, BuildContext context) {
     final chips = <Widget>[];
 
     // 清单名称
@@ -386,7 +382,7 @@ class TaskTile extends StatelessWidget {
       chips.add(_buildChip(
         icon: LucideIcons.folder,
         text: task.list!.name,
-        color: AppTheme.warmGray500,
+        color: AppTheme.textSecondary(context),
       ));
     }
 
@@ -396,7 +392,7 @@ class TaskTile extends StatelessWidget {
       chips.add(_buildChip(
         icon: LucideIcons.clock,
         text: dueText,
-        color: isOverdue ? AppTheme.priorityHigh : AppTheme.warmGray500,
+        color: isOverdue ? AppTheme.priorityHigh : AppTheme.textSecondary(context),
       ));
     }
 
@@ -506,7 +502,7 @@ class TaskTile extends StatelessWidget {
             '${task.completedSubtask}/${task.subtaskCount}',
             style: SlowlightTypography.caption(context).copyWith(
               fontWeight: FontWeight.w500,
-              color: isAllDone ? AppTheme.success : AppTheme.warmGray500,
+              color: isAllDone ? AppTheme.success : AppTheme.textSecondary(context),
             ),
           ),
         ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../app_theme.dart';
 import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 
@@ -31,6 +32,9 @@ class FxSelect<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textStyle = _textStyle(context);
+    final placeholderStyle = textStyle.copyWith(
+      color: AppTheme.placeholderColor(Theme.of(context).brightness),
+    );
     // An option may be removed independently of the stored selection.
     // Preserve that selection until the user explicitly replaces it.
     final available = options.any((option) => option.value == value);
@@ -59,7 +63,7 @@ class FxSelect<T> extends StatelessWidget {
         ),
         placeholder: unavailable
             ? Text('原选项已不可用', style: textStyle)
-            : placeholder != null ? Text(placeholder!, style: textStyle) : null,
+            : placeholder != null ? Text(placeholder!, style: placeholderStyle) : null,
         onChanged: enabled ? onChanged : null,
         selectedOptionBuilder: (context, value) {
           for (final opt in options) {

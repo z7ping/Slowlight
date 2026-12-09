@@ -199,7 +199,7 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
       label,
       style: SlowlightTypography.secondary(
         context,
-      ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.warmGray500),
+      ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.textSecondary(context)),
     );
   }
 
@@ -314,7 +314,7 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
         '暂无标签',
         style: SlowlightTypography.caption(
           context,
-        ).copyWith(color: AppTheme.warmGray400),
+        ).copyWith(color: AppTheme.textSecondary(context)),
       );
     }
     return Wrap(
@@ -346,7 +346,7 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
       ('urgent_important', '重要且紧急', AppTheme.priorityUrgentImportant),
       ('important', '重要不紧急', AppTheme.priorityImportant),
       ('urgent', '紧急不重要', AppTheme.priorityUrgent),
-      ('none', '不重要不紧急', AppTheme.warmGray400),
+      ('none', '不重要不紧急', AppTheme.textSecondary(context)),
     ];
     return Wrap(
       spacing: 8,
@@ -429,7 +429,7 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
               Icon(
                 icon,
                 size: 14,
-                color: isSelected ? chipColor : AppTheme.warmGray500,
+                color: isSelected ? chipColor : AppTheme.textSecondary(context),
               ),
               const SizedBox(width: 4),
             ],
@@ -437,7 +437,7 @@ class _TaskFilterSortSheetState extends State<TaskFilterSortSheet> {
               label,
               style: SlowlightTypography.secondary(context).copyWith(
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                color: isSelected ? chipColor : AppTheme.warmGray500,
+                color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
           ],

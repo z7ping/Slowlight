@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../app_theme.dart';
 import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 
@@ -102,17 +103,16 @@ class FxInput extends StatelessWidget {
       readOnly: readOnly,
       autofocus: autofocus,
       focusNode: focusNode,
-      style: style ?? SlowlightTypography.control(context).copyWith(
+      style: (style ?? SlowlightTypography.control(context)).copyWith(
         color: theme.colorScheme.onSurface,
       ),
       inputFormatters: inputFormatters,
       placeholder: placeholder == null || placeholder!.trim().isEmpty
           ? null : Text(placeholder!),
       placeholderStyle:
-          placeholderStyle ??
-          SlowlightTypography.control(
-            context,
-          ).copyWith(color: theme.colorScheme.onSurfaceVariant),
+          (placeholderStyle ?? SlowlightTypography.control(context)).copyWith(
+            color: AppTheme.placeholderColor(theme.brightness),
+          ),
       leading: leading,
       trailing: trailing,
       // v0.26.5 没有 ShadInput.alignment；输入文本从内部 Stack 顶端布局。
@@ -149,8 +149,7 @@ class FxInput extends StatelessWidget {
     if (label == null && (errorText == null || errorText!.trim().isEmpty)) {
       return field;
     }
-    final labelStyle = SlowlightTypography.fieldLabel(context)
-        .copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final labelStyle = SlowlightTypography.fieldLabel(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
