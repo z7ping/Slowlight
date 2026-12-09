@@ -38,11 +38,10 @@ void main() {
 
     expect(find.byType(MigrationHistoryDialog), findsOneWidget);
     expect(find.byType(ModalBarrier), findsNWidgets(barrierBaseline + 1));
-    // The explicit footer button is the sole visible exit.
-    expect(fxDialogSurface(tester).closeIcon,
-        isA<SizedBox>());
-
-    await tester.tap(find.text('关闭'));
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    await tester.tap(close);
     await tester.pumpAndSettle();
 
     expect(find.byType(MigrationHistoryDialog), findsNothing);

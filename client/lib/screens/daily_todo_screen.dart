@@ -817,24 +817,54 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
     }, write: true);
   }
 
-  Future<T?> _editor<T>(String title, WidgetBuilder builder) {
-    if (Theme.of(context).platform == TargetPlatform.android) {
+  Future<T?> _editor<T>(String title, WidgetBuilder builder, {
+    required bool Function() isDirty,
+    required T Function() value,
+  }) {
+    BuildContext? editorContext;
+    bool closing = false;
+    Future<void> close() async {
+      final ctx = editorContext;
+      if (ctx == null || !ctx.mounted || closing) return;
+      closing = true;
+      try {
+        if (isDirty()) {
+          final discard = await FxDialog.confirm(context: ctx,
+            title: '放弃未保存的修改？',
+            content: '关闭后将丢失本次编辑。',
+            cancelText: '继续编辑', confirmText: '放弃修改',
+            destructive: true, draftDiscard: true);
+          if (discard != true || !ctx.mounted) return;
+        }
+        FxDialog.finish<T>(ctx);
+      } finally { closing = false; }
+    }
+    Widget body(BuildContext ctx) {
+      editorContext = ctx;
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) FxDialog.requestDismiss(ctx, fromBack: true, onDismissRequested: close);
+        },
+        child: builder(ctx),
+      );
+    }
+    Widget footer(BuildContext ctx) => FxDialogActions(actions: [
+      FxButton(label: '取消', variant: FxButtonVariant.outline,
+        onPressed: () => FxDialog.requestDismiss(ctx, onDismissRequested: close)),
+      FxButton(label: '确认', onPressed: () => FxDialog.finish<T>(ctx, value())),
+    ]);
+    if (Theme.of(context).platform == TargetPlatform.android ||
+        Theme.of(context).platform == TargetPlatform.iOS) {
       return FxSheet.show<T>(context: context, title: Text(title),
-        builder: builder, dismissible: false, draggable: false,
-        showCloseButton: false, scrollable: true, useSafeArea: true);
+        builder: body, dismissible: false, draggable: false,
+        showCloseButton: false, showDragHandle: true, fixedBody: true,
+        onDismissRequested: close, footerBuilder: footer, useSafeArea: true);
     }
     return FxDialog.show<T>(context: context, title: title,
-      child: Builder(builder: builder), width: 480,
-      barrierDismissible: false, showCloseButton: false);
+      child: Builder(builder: body), fixedBody: true,
+      barrierDismissible: false, footerBuilder: footer);
   }
-
-  Widget _editorActions(BuildContext ctx, VoidCallback? confirm) => FxDialogActions(
-    actions: [
-      FxButton(label: '取消', variant: FxButtonVariant.outline,
-          onPressed: () => Navigator.of(ctx).pop()),
-      FxButton(label: '确认', onPressed: confirm),
-    ],
-  );
 
   Future<String?> _textEditor(String title, String label, String initial,
       {String? description}) async {
@@ -846,10 +876,9 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           if (description != null) Text(description),
           const SizedBox(height: SlowlightSpacing.md),
           FxInput(label: label, controller: controller),
-          const SizedBox(height: SlowlightSpacing.xl),
-          _editorActions(ctx, () => Navigator.of(ctx).pop(controller.text.trim())),
         ],
-      ));
+      ), isDirty: () => controller.text.trim() != initial.trim(),
+        value: () => controller.text.trim());
     } finally { controller.dispose(); }
   }
 
@@ -881,12 +910,12 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
           Text('可用 {name}、{time}、{duration}；小时排期建议包含时间。', style: SlowlightTypography.caption(ctx)),
           const SizedBox(height: SlowlightSpacing.xl),
           FxInput(label: '飞书分类', controller: category, placeholder: '留空使用当前唯一标签'),
-          const SizedBox(height: SlowlightSpacing.xl),
-          _editorActions(ctx, () => Navigator.of(ctx).pop({
-            'HabitID': id, 'Title': title.text.trim(), 'Category': category.text.trim(),
-          })),
         ],
-      ));
+      ), isDirty: () => title.text.trim() != todoText(current['Title']).trim() ||
+          category.text.trim() != todoText(current['Category']).trim(),
+        value: () => {
+          'HabitID': id, 'Title': title.text.trim(), 'Category': category.text.trim(),
+        });
       if (next != null && mounted) _edit(() => _draft.habits[id] = next);
     } finally { title.dispose(); category.dispose(); }
   }

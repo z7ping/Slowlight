@@ -144,41 +144,20 @@ class _WebhookScreenState extends State<WebhookScreen> {
   Future<void> _addWebhook() async {
     if (_creating) return;
     final editorKey = GlobalKey<_AddWebhookDialogBodyState>();
-    Future<void> dismissEditor() async {
-      if (editorKey.currentState?.hasUnsavedChanges == true) {
-        final discard = await FxDialog.confirm(
-          context: context,
-          title: '放弃未保存的事件回调？',
-          content: '关闭后将丢失当前填写的地址和事件选择。',
-          confirmText: '放弃',
-          cancelText: '继续编辑',
-          draftDiscard: true,
-          barrierDismissible: false,
-        );
-        if (discard != true) return;
-      }
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-    }
     final mobile = Theme.of(context).platform == TargetPlatform.android ||
         Theme.of(context).platform == TargetPlatform.iOS;
     final result = mobile
         ? await FxSheet.show<Map<String, dynamic>>(
-            context: context,
-            useRootNavigator: true,
-            showDragHandle: true,
-            dismissible: false,
-            onDismissRequested: dismissEditor,
+            context: context, useRootNavigator: true,
+            title: const Text('添加事件回调'),
+            showDragHandle: true, dismissible: false,
+            onDismissRequested: () async { await editorKey.currentState?._requestClose(); },
             showCloseButton: false,
-            builder: (_) => _AddWebhookDialogBody(
-              key: editorKey, mobile: true,
-              onCancel: () { dismissEditor(); },
-            ),
+            builder: (_) => _AddWebhookDialogBody(key: editorKey, mobile: true),
           )
-        : await FxDialog.show<Map<String, dynamic>>(
-            context: context,
-            title: '添加事件回调',
-            width: 560,
-            child: const _AddWebhookDialogBody(),
+        : await FxDialog.raw<Map<String, dynamic>>(
+            context: context, barrierDismissible: false,
+            builder: (_) => _AddWebhookDialogBody(key: editorKey),
           );
     if (result == null || !mounted || _creating) return;
     setState(() => _creating = true);
@@ -556,9 +535,8 @@ class _WebhookScreenState extends State<WebhookScreen> {
 }
 
 class _AddWebhookDialogBody extends StatefulWidget {
-  const _AddWebhookDialogBody({super.key, this.mobile = false, this.onCancel});
+  const _AddWebhookDialogBody({super.key, this.mobile = false});
   final bool mobile;
-  final VoidCallback? onCancel;
 
   @override
   State<_AddWebhookDialogBody> createState() => _AddWebhookDialogBodyState();
@@ -581,20 +559,30 @@ class _AddWebhookDialogBodyState extends State<_AddWebhookDialogBody> {
     super.dispose();
   }
 
+  bool _closing = false;
+
+  Future<void> _requestClose() async {
+    if (_closing || !mounted) return;
+    _closing = true;
+    try {
+      if (hasUnsavedChanges) {
+        final discard = await FxDialog.confirm(
+          context: context,
+          title: '放弃未保存的事件回调？',
+          content: '关闭后将丢失当前填写的地址和事件选择。',
+          confirmText: '放弃', cancelText: '继续编辑',
+          draftDiscard: true, destructive: true, barrierDismissible: false,
+        );
+        if (discard != true || !mounted) return;
+      }
+      FxDialog.finish<Map<String, dynamic>>(context);
+    } finally { _closing = false; }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 620),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.mobile) ...[
-              Text('添加事件回调',
-                style: SlowlightTypography.cardTitle(context)),
-              const SizedBox(height: SlowlightSpacing.xxxl),
-            ],
+    final body = Column(mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             FxInput(controller: _nameCtrl, label: '名称（可选）',
               placeholder: '例如：任务完成通知'),
             const SizedBox(height: 12),
@@ -609,27 +597,26 @@ class _AddWebhookDialogBodyState extends State<_AddWebhookDialogBody> {
             Text('选择触发事件（可多选）', style: SlowlightTypography.cardTitle(context)),
             const SizedBox(height: 8),
             ...webhookEvents.map(_buildEventCheckbox),
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FxButton(
-                  label: '取消',
-                  variant: FxButtonVariant.ghost,
-                  onPressed: widget.onCancel ??
-                      () => Navigator.of(context, rootNavigator: true).pop(),
-                ),
-                FxButton(
-                  label: '添加 (${_selectedEvents.length})',
-                  onPressed: _selectedEvents.isEmpty ? null : _submit,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+      ]);
+    final actions = FxDialogActions(actions: [
+      FxButton(label: '取消', variant: FxButtonVariant.outline,
+        onPressed: () => FxDialog.requestDismiss(context, onDismissRequested: _requestClose)),
+      FxButton(label: '添加 (${_selectedEvents.length})',
+        onPressed: _selectedEvents.isEmpty ? null : _submit),
+    ]);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+          onDismissRequested: _requestClose);
+      },
+      child: widget.mobile
+        ? ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .72),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [Flexible(child: SingleChildScrollView(primary: false, child: body)),
+                const SizedBox(height: SlowlightSpacing.md), actions]))
+        : FxDialog.surface(context, title: '添加事件回调',
+            child: body, footerBuilder: (_) => actions),
     );
   }
 
@@ -686,7 +673,7 @@ class _AddWebhookDialogBodyState extends State<_AddWebhookDialogBody> {
           invalid ?? '请至少选择一个触发事件');
       return;
     }
-    Navigator.of(context, rootNavigator: true).pop({
+    FxDialog.finish<Map<String, dynamic>>(context, {
       'url': url,
       'events': _selectedEvents.toList(),
       'name': _nameCtrl.text.trim(),

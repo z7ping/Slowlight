@@ -17,14 +17,21 @@ String recordConfigurationTitle(RecordKind? kind) => switch(kind) {
 /// The existing Data Management section owns the entry; this is a feature
 /// dialog, not a new navigation destination or a second visual component set.
 class RecordConfigurationDialog extends StatefulWidget {
-  const RecordConfigurationDialog({super.key,required this.kind});
+  const RecordConfigurationDialog({super.key,required this.kind,this.desktopDialog=false});
   final RecordKind? kind;
+  final bool desktopDialog;
 
   static Future<void> show(BuildContext context,RecordKind? kind) async {
-    await FxDialog.show<void>(context:context,
-      title:recordConfigurationTitle(kind),width:540,
-      showCloseButton:false,barrierDismissible:false,
-      child:RecordConfigurationDialog(kind:kind));
+    final mobile=Theme.of(context).platform==TargetPlatform.android||
+      Theme.of(context).platform==TargetPlatform.iOS;
+    if(mobile){
+      await FxDialog.show<void>(context:context,title:recordConfigurationTitle(kind),
+        showCloseButton:false,barrierDismissible:false,
+        child:RecordConfigurationDialog(kind:kind));
+    }else{
+      await FxDialog.raw<void>(context:context,barrierDismissible:false,
+        builder:(_)=>RecordConfigurationDialog(kind:kind,desktopDialog:true));
+    }
   }
 
   @override
@@ -65,10 +72,13 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
     if(repo==null||_loading||_editing)return;
     setState(()=>_editing=true);
     try{
-      final changed=await FxDialog.show<bool>(
-        context:context,title:(row==null?'新增':'编辑')+recordConfigurationTitle(widget.kind),
-        width:540,showCloseButton:false,barrierDismissible:false,
-        child:_RecordConfigurationEditor(repo:repo,kind:widget.kind,row:row));
+      final changed=widget.desktopDialog
+        ? await FxDialog.raw<bool>(context:context,barrierDismissible:false,
+            builder:(_)=>_RecordConfigurationEditor(repo:repo,kind:widget.kind,row:row,desktopDialog:true))
+        : await FxDialog.show<bool>(context:context,
+            title:(row==null?'新增':'编辑')+recordConfigurationTitle(widget.kind),
+            showCloseButton:false,barrierDismissible:false,
+            child:_RecordConfigurationEditor(repo:repo,kind:widget.kind,row:row));
       if(!mounted)return;
       if(changed==true)await _load(synchronize:!repo.isLocal);
     }finally{if(mounted)setState(()=>_editing=false);}
@@ -77,9 +87,8 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
   @override
   Widget build(BuildContext context){
     final rows=_rows;
-    return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
+    final body=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
       children:[
-
         if(_loading&&rows==null)
           const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),
             child:FxSkeletonGroup(child:FxSkeletonList(kind:FxSkeletonRowKind.habit,count:2))),
@@ -111,18 +120,32 @@ class _RecordConfigurationDialogState extends State<RecordConfigurationDialog>{
                   trailing:const Icon(LucideIcons.chevronRight),
                   onTap:_loading||_editing||_error!=null?null:()=>_edit(row));
               })),
-        const SizedBox(height:SlowlightSpacing.md),
-        FxDialogActions(actions:[
-          FxButton(label:'关闭',variant:FxButtonVariant.outline,
-            onPressed:_editing?null:()=>Navigator.of(context).pop()),
-          FxButton(label:'新增',onPressed:_loading||_editing||_error!=null||rows==null?null:()=>_edit(null)),
-        ]),
       ]);
+    final actions=FxDialogActions(actions:[
+      FxButton(label:'关闭',variant:FxButtonVariant.outline,
+        onPressed:_editing?null:()=>FxDialog.requestDismiss(context)),
+      FxButton(label:'新增',onPressed:_loading||_editing||_error!=null||rows==null?null:()=>_edit(null)),
+    ]);
+    return PopScope(
+      canPop:!widget.desktopDialog&&!_editing,
+      onPopInvokedWithResult:(didPop,_){
+        if(!didPop&&widget.desktopDialog&&!_editing){
+          FxDialog.requestDismiss(context,onDismissRequested:() async {
+            if(!_editing)FxDialog.finish<void>(context);
+          });
+        }
+      },
+      child:widget.desktopDialog
+      ? FxDialog.surface(context,title:recordConfigurationTitle(widget.kind),
+          bodyOwnsScroll:true,closeEnabled:!_editing,child:body,footerBuilder:(_)=>actions)
+      : Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
+          children:[body,const SizedBox(height:SlowlightSpacing.md),actions]));
   }
 }
 
 class _RecordConfigurationEditor extends StatefulWidget{
-  const _RecordConfigurationEditor({required this.repo,required this.kind,required this.row});
+  const _RecordConfigurationEditor({required this.repo,required this.kind,required this.row,this.desktopDialog=false});
+  final bool desktopDialog;
   final RecordRepository repo;
   final RecordKind? kind;
   final Map<String,Object?>? row;
@@ -214,12 +237,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
   @override
   Widget build(BuildContext context){
     final enabled=!_saving&&!_unknown&&!_refreshRequired;
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_) {if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:_close);},
-      child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
-        children:[
-          ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.48),
-            child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
-              children:[
+    final body=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 FxInput(label:'名称',controller:_name,enabled:enabled,autofocus:true),
                 if(widget.kind!=null)...[
                   const SizedBox(height:SlowlightSpacing.md),
@@ -247,12 +265,20 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
                   const SizedBox(height:SlowlightSpacing.md),
                   Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error)),
                 ],
-              ]))),
-          const SizedBox(height:SlowlightSpacing.md),
-          FxDialogActions(actions:[
+    ]);
+    final actions=FxDialogActions(actions:[
             FxButton(label:_unknown||_refreshRequired?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:_close),
             FxButton(label:_saving?'保存中…':'保存',onPressed:enabled?_save:null),
-          ]),
+          ]);
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){
+      if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:_close);
+    },child:widget.desktopDialog
+      ? FxDialog.surface(context,title:(widget.row==null?'新增':'编辑')+recordConfigurationTitle(widget.kind),
+          closeEnabled:!_saving&&!_allowPop,child:body,footerBuilder:(_)=>actions)
+      : Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.48),
+            child:SingleChildScrollView(primary:false,child:body)),
+          const SizedBox(height:SlowlightSpacing.md),actions,
         ]));
   }
 }
