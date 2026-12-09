@@ -12,12 +12,14 @@
 
 ## UI 写入前置检查
 
-首次写正式 UI 前，执行共享 ui-design 的 [施工预检契约](https://github.com/z7ping/agent-swe-skills/blob/main/skills/ui-design/references/preflight.md)，并从内部 DESIGN.md 的范式登记选择匹配项。施工契约仅为临时任务证据（私有内容不提交）。默认三仓位于同级目录，可指定其他位置：
+首次写正式 UI 前，执行共享 ui-design 的 [施工预检契约](https://github.com/z7ping/agent-swe-skills/blob/main/skills/ui-design/references/preflight.md)，并从内部 DESIGN.md 的范式登记选择匹配项。施工契约仅为临时任务证据（私有内容不提交）。本地施工默认三仓位于同级目录，可指定其他位置：
 
 ```bash
 python scripts/design/check.py --preflight <contract.json>
 python scripts/design/check.py --preflight <contract.json> --skills-root <skills-repo> --knowledge-root <product-internal>/slowlight
 ```
+
+无本地 checkout、通过 GitHub 连接器直接施工时，执行同一共享契约的 [远程适配器](https://github.com/z7ping/agent-swe-skills/blob/main/skills/ui-design/scripts/preflight_github.js)：核验源/设计/独立施工分支实时 HEAD、固定提交的完整 Git tree、blob 身份、锚点与范围，写前再次校验，并以非强推及 expected_sha 更新分支。存在本地工作区时仍执行原本地命令，不用远程模式绕过未提交改动保护。记录实际预检模式、源/设计提交及结果。后置 Flutter、视觉与设备检查不变。
 
 缺少共享脚本、权威设计、真实引用或范围已修改时失败；通过才按已确认设计施工。不支持 Hook 的 Agent 仍必须遵循规则，但命令本身不能阻止任意写入。正常 `check.py` 后置测试不依赖私有仓库，原 CI 命令不变。当前不更新 Golden 基线；首次截图须确认后再用于视觉回归。
 
