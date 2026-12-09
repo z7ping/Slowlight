@@ -19,6 +19,40 @@ void main() {
     expect(ReminderService().isLoaded, isTrue);
   });
   tearDownAll(() { ReminderService().dispose(); });
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('UI-32 休息提醒 $platform 规则默认隐藏且可打开关闭',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = platform == TargetPlatform.windows
+          ? const Size(1100, 800) : const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      ReminderService().stopAll();
+      await tester.pumpWidget(buildFxTestHost(home: const ReminderScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('今日统计'), findsOneWidget);
+      expect(find.text('新增需求'), findsNothing);
+      expect(find.text('系统行为规则'), findsNothing);
+      expect(find.textContaining('写入行为事件'), findsNothing);
+      expect(find.textContaining('电脑睡眠时暂停计时'), findsNothing);
+      final help = find.byKey(const ValueKey('rest.rules.help'));
+      await tester.ensureVisible(help);
+      if (platform == TargetPlatform.android) {
+        final surface = find.descendant(of: help, matching: fxIconButtonSurfaceFinder());
+        expect(tester.getSize(surface).width, greaterThanOrEqualTo(44));
+        expect(tester.getSize(surface).height, greaterThanOrEqualTo(44));
+      }
+      await tester.tap(help);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('电脑睡眠时暂停计时'), findsOneWidget);
+      Navigator.of(tester.element(find.textContaining('电脑睡眠时暂停计时'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('电脑睡眠时暂停计时'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
   group('ReminderScreen 稳定契约', () {
     testWidgets('P16 工作中延后只延长本轮，不触发休息或跳过',
         (tester) async {

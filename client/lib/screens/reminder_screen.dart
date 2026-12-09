@@ -199,16 +199,6 @@ class _ReminderScreenState extends State<ReminderScreen> {
                 ),
                 const SizedBox(height: 16),
                 _todayStats(),
-                const SizedBox(height: SlowlightSpacing.xxxl),
-                _systemRules(),
-                const SizedBox(height: 10),
-                Text(
-                  '每轮工作 / 小憩 / 跳过都记录为事实 · 在「回顾 → 休息数据」中查看',
-                  textAlign: TextAlign.center,
-                  style: SlowlightTypography.caption(
-                    context,
-                  ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
               ],
             ),
           ),
@@ -245,7 +235,25 @@ class _ReminderScreenState extends State<ReminderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const FxSectionHeader(title: '今日统计', trailing: '→ 写入行为事件'),
+          FxSectionHeader(
+            title: '今日统计',
+            trailingWidget: FxIconButton(
+              key: const ValueKey('rest.rules.help'),
+              icon: LucideIcons.info,
+              tooltip: '休息提醒规则',
+              onPressed: () async {
+                await FxDialog.show<void>(
+                  context: context,
+                  title: '休息提醒规则',
+                  child: const Text(
+                    '桌面端休息默认全屏接管。\n\n'
+                    '电脑睡眠时暂停计时，休眠时长不计入工作；锁屏后重置本轮计时，解锁后重新开始。\n\n'
+                    '每轮工作、小憩和跳过可在「回顾 → 休息数据」中查看。',
+                  ),
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 8),
           FxResponsiveFormGrid(
             minColumnWidth: 120,
@@ -254,72 +262,6 @@ class _ReminderScreenState extends State<ReminderScreen> {
             verticalGap: 6,
             children: cells,
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _systemRules() {
-    final theme = Theme.of(context);
-    Widget rule(IconData icon, String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            icon,
-            size: SlowlightTypography.buttonSize,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: SlowlightTypography.secondary(
-                context,
-              ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return FxCard(
-      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
-      color: fxSurface(context),
-      borderRadius: SlowlightRadius.lg,
-      border: Border.all(color: fxBorder(context)),
-      expanded: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '系统行为规则',
-                style: SlowlightTypography.secondary(
-                  context,
-                ).copyWith(fontWeight: FontWeight.w700),
-              ),
-              FxChip(
-                label: '新增需求',
-                backgroundColor: fxSubtleSurface(context),
-                foregroundColor: theme.colorScheme.onSurfaceVariant,
-                borderRadius: SlowlightRadius.pill,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 3,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          rule(LucideIcons.monitor, '仅桌面端 · 休息默认霸屏全屏接管'),
-          rule(LucideIcons.moon, '电脑睡眠 → 计时自动暂停，休眠时长不计入工作'),
-          rule(LucideIcons.lock, '锁屏 → 重置本轮计时，解锁后从零开始'),
         ],
       ),
     );
