@@ -39,9 +39,25 @@ func TestChangeStreamDeliveryAndExpiredIdentity(t *testing.T) {
  }
  next("event: ready");next("data: {}");next("")
  hub.NotifyWorkspace(2)
- hub.NotifyWorkspace(1)
+ hub.publish(1,tasksChanged)
  next("event: workspace.changed");next("data: {}");next("")
  cancel()
+ scopedCtx,scopedCancel:=context.WithTimeout(context.Background(),5*time.Second)
+ defer scopedCancel()
+ scopedReq,err:=http.NewRequestWithContext(scopedCtx,http.MethodGet,server.URL+"/events?scope=domain",nil)
+ if err!=nil { t.Fatal(err) }
+ scopedRes,err:=server.Client().Do(scopedReq)
+ if err!=nil { t.Fatal(err) }
+ defer scopedRes.Body.Close()
+ scanner=bufio.NewScanner(scopedRes.Body)
+ next("event: ready");next("data: {}");next("")
+ hub.publish(1,tasksChanged)
+ next("event: tasks.changed");next("data: {}");next("")
+ hub.publish(1,habitsChanged)
+ next("event: habits.changed");next("data: {}");next("")
+ hub.NotifyWorkspace(1)
+ next("event: workspace.changed");next("data: {}");next("")
+ scopedCancel()
  expired,err:=server.Client().Get(server.URL+"/events?expired=1")
  if err!=nil { t.Fatal(err) }
  defer expired.Body.Close()
