@@ -77,6 +77,7 @@ async function businessError(response: Response): Promise<{ message: string; cod
     }
     const recordErrors: Record<string, string> = {
       invalid_record: '记录参数无效', record_conflict: '记录版本或身份冲突，请先核对',
+      knowledge_identity_conflict: '知识身份冲突：每篇使用独立稳定 external_id，不要只用日期；原请求重试沿用原 ID 和完整内容',
       record_deleted: '记录已删除，请由用户显式恢复', source_owned: '来源字段只读',
       source_disabled: '来源已停用', source_forbidden: '来源权限不足',
       source_token_inactive: '来源令牌已失效', record_not_found: '来源、记录或关联目标不可用',
