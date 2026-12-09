@@ -334,7 +334,11 @@ abstract final class FxSheet {
           removeTop: side == ShadSheetSide.top,
           removeLeft: side == ShadSheetSide.left,
           removeRight: side == ShadSheetSide.right,
-          child: sheet,
+          child: FxDialog.withEscape(sheetContext,
+            allowEscape: effectiveDismissible || hasDismissGuard,
+            onDismissRequested: onDismissRequested,
+            child: sheet,
+          ),
         );
         if (!animateKeyboardInsets || reduceMotion) {
           return Padding(padding: insetPadding, child: keyboardAwareSheet);
