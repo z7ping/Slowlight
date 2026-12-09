@@ -186,7 +186,7 @@ func reflectionCreationMatches(entry model.Reflection, content string) bool {
 
 func (h *ReflectionHandler) Update(c *gin.Context) {
 	userID := c.GetUint("userID")
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	var req struct {
 		Content string `json:"content" binding:"required"`
 		ExpectedRevision string `json:"expected_revision" binding:"required"`

@@ -65,6 +65,19 @@ void main() {
     expect(await db.query('sync_intents'),isEmpty);
   });
 
+  test('replayed creation may acknowledge an edited version using original content identity', () async {
+    final repo=CloudReflectionCacheRepository();
+    final pending=await repo.createPending(content:'original',entryType:'reflection',
+      questionId:'review-today:2026-12-09',context:const {},clientRequestId:'period:test');
+    final edited=ReflectionEntry(id:20,entryType:'reflection',questionId:pending.questionId,
+      content:'edited',createdAt:DateTime.utc(2026,12,9),revision:'2026-12-09T00:00:01.000Z',
+      creationContentHash:sha256.convert(utf8.encode('original')).toString());
+    final db=await CloudCacheDb().database;
+    await repo.markCreateSynced(db,-pending.id,edited);
+    expect((await repo.recent()).single.content,'edited');
+    expect(await db.query('sync_intents'),isEmpty);
+  });
+
   test('离线 Reflection 先落 Cloud Cache 并记录 create intent', () async {
     final repo = CloudReflectionCacheRepository();
     final created = await repo.createPending(

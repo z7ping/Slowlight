@@ -12,10 +12,11 @@ import '../../ui/fx.dart';
 class AiReviewCard extends StatefulWidget {
   final Map<String, dynamic> review;
   final bool periodMode;
+  final bool factsConfirmed;
   final Future<void> Function(String)? onSave;
 
   const AiReviewCard({super.key, required this.review,
-    this.periodMode=false,this.onSave});
+    this.periodMode=false,this.factsConfirmed=true,this.onSave});
 
   @override
   State<AiReviewCard> createState() => _AiReviewCardState();
@@ -49,6 +50,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
   }
 
   Future<void> _run() async {
+    if(_running||!widget.factsConfirmed)return;
     setState(() {
       _running = true;
       _error = null;
@@ -93,7 +95,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
                 label: _running ? '解读中…' : (_result == null ? '解读' : '重新解读'),
                 size: FxButtonSize.sm,
                 variant: FxButtonVariant.secondary,
-                onPressed: _running ? null : _run,
+                onPressed: _running||!widget.factsConfirmed ? null : _run,
               ),
             ],
           ),
@@ -103,7 +105,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
             if(widget.periodMode&&widget.onSave!=null)
               Align(alignment:Alignment.centerRight,child:FxButton(
                 label:'保存为总结',size:FxButtonSize.sm,variant:FxButtonVariant.outline,
-                onPressed:_running?null:()=>widget.onSave!(_result!))),
+                onPressed:_running||!widget.factsConfirmed?null:()=>widget.onSave!(_result!))),
           ],
           if (_error != null) ...[
             const SizedBox(height: 10),
@@ -115,6 +117,8 @@ class _AiReviewCardState extends State<AiReviewCard> {
               ),
             ),
           ],
+          if(widget.periodMode&&!widget.factsConfirmed)
+            Text('本期统计尚未确认，暂不能生成新的复盘。',style:SlowlightTypography.caption(context)),
           if(widget.periodMode)
             Padding(padding:const EdgeInsets.only(bottom:SlowlightSpacing.md),
               child:Text('仅发送本期已确认统计，AI 内容不计作事实。',
