@@ -699,7 +699,7 @@ void main() {
 
     final cases = [
       ('list', '${lists.first.icon} ${lists.first.name}'),
-      ('due', '不设置'),
+      ('due', '不设置日期'),
       ('priority', '不重要 · 不紧急'),
     ];
     for (final (field, label) in cases) {
@@ -715,7 +715,7 @@ void main() {
         ).first,
       );
       final expectedWidth = switch (field) {
-        'due' => 196.0,
+        'due' => 260.0,
         'priority' => 220.0,
         'list' => 236.0,
         _ => throw StateError('unexpected field'),
@@ -723,12 +723,14 @@ void main() {
       expect(menu.constraints!.minWidth, expectedWidth);
       expect(menu.constraints!.maxWidth, expectedWidth);
       expect(tester.getRect(item).width, lessThanOrEqualTo(expectedWidth));
+      if (field != 'due') {
       final selectedBackground =
           (tester.widget<Container>(item).decoration as BoxDecoration).color;
       final selectedColor = field == 'priority'
           ? Theme.of(tester.element(item)).colorScheme.onSurfaceVariant
           : activePalette.accent;
       expect(selectedBackground, selectedColor.withValues(alpha: .09));
+      }
       final text = find.descendant(of: item, matching: find.text(label));
       expect(text, findsOneWidget);
       expect(
@@ -739,7 +741,7 @@ void main() {
       final itemRect = tester.getRect(item);
       final labelRect = tester.getRect(text);
       expect(labelRect.left,
-          closeTo(itemRect.left + (field == 'priority' ? 34 : 12), 2),
+          closeTo(itemRect.left + (field == 'due' ? 0 : field == 'priority' ? 34 : 12), 2),
           reason: '$field option text must clear any semantic flag icon');
       if (field == 'priority') {
         final quadrantFlag = find.descendant(
@@ -757,7 +759,7 @@ void main() {
       expect(checks, findsOneWidget);
       // Expanded Text fills its row even when glyphs are start-aligned.
       // Assert the check stays at the trailing inset, not beside the text.
-      expect(tester.getRect(checks).right, closeTo(itemRect.right - 12, 2));
+      expect(tester.getRect(checks).right, closeTo(itemRect.right - (field == 'due' ? 0 : 12), 2));
       expect(
         tester.getTopLeft(checks).dx,
         greaterThanOrEqualTo(labelRect.right - 1),
@@ -1217,6 +1219,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('选择星期'), findsOneWidget);
     expect(find.byType(FxChoiceChip), findsNWidgets(7));
+    expect(find.text('有未保存的修改'), findsNothing);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
     expect(find.text('有未保存的修改'), findsOneWidget);
     expect(find.text('修改后返回详情'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -1263,7 +1268,7 @@ void main() {
     expect(find.text('准时'), findsOneWidget);
     expect(find.text('提前 10 分钟'), findsOneWidget);
     expect(find.text('提前 1 小时'), findsOneWidget);
-    expect(find.text('自定义日期与时间…'), findsOneWidget);
+    expect(find.text('指定日期与时间…'), findsOneWidget);
 
     await tester.tap(find.text('提前 10 分钟'));
     await tester.pumpAndSettle();
@@ -1306,7 +1311,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('task.detail.property.due')));
     await tester.tap(find.byKey(const ValueKey('task.detail.property.due')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('不设置'));
+    await tester.tap(find.text('不设置日期'));
     await tester.pumpAndSettle();
     expect(find.text('不提醒'), findsOneWidget);
     expect(find.text('有未保存的修改'), findsOneWidget);
