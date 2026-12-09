@@ -8,25 +8,8 @@ import '../ui/fx.dart';
 import '../utils/habit_record_key.dart';
 
 /// Same account feature on desktop (dialog) and Android (sheet).
-Future<void> showAccessTokens(BuildContext context, int accountId) async {
-  final api = AccessTokenApi(accountId);
-  final key = GlobalKey<_AccessTokenPanelState>();
-  final platform = Theme.of(context).platform;
-  final mobile = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
-  if (mobile) {
-    await FxSheet.show<void>(context: context, dismissible: false, draggable: false,
-      showCloseButton: false, showDragHandle: true,
-      onDismissRequested: () async { await key.currentState?._close(); },
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: AccessTokenPanel(key: key, api: api),
-      ));
-  } else {
-    await FxDialog.show<void>(context: context, width: 680,
-      showCloseButton: false, barrierDismissible: false,
-      child: SizedBox(width: 680, child: AccessTokenPanel(key: key, api: api)));
-  }
-}
+Future<void> showAccessTokens(BuildContext context, int accountId) =>
+    AccessTokenPanel.show(context, AccessTokenApi(accountId));
 
 const accessTokenGroups = <String, (String, List<String>)>{
   'tasks': ('任务', ['read','write','delete']),
@@ -53,8 +36,33 @@ const _sourceScopes = {'mcp:outputs:read','mcp:summaries:read','mcp:tag-links:wr
   'mcp:tags:read','mcp:tasks:read','mcp:habits:read','mcp:sessions:read'};
 
 class AccessTokenPanel extends StatefulWidget {
-  const AccessTokenPanel({super.key, required this.api});
+  const AccessTokenPanel({
+    super.key, required this.api, this.desktopDialog = false,
+  });
   final AccessTokenApi api;
+  final bool desktopDialog;
+
+  static Future<void> show(BuildContext context, AccessTokenApi api) async {
+    final key = GlobalKey<_AccessTokenPanelState>();
+    final platform = Theme.of(context).platform;
+    final mobile = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    if (mobile) {
+      await FxSheet.show<void>(
+        context: context, dismissible: false, draggable: false,
+        showCloseButton: false, showDragHandle: true,
+        onDismissRequested: () async { await key.currentState?._close(); },
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: AccessTokenPanel(key: key, api: api),
+        ),
+      );
+    } else {
+      await FxDialog.raw<void>(
+        context: context, barrierDismissible: false,
+        builder: (_) => AccessTokenPanel(key: key, api: api, desktopDialog: true),
+      );
+    }
+  }
   @override
   State<AccessTokenPanel> createState() => _AccessTokenPanelState();
 }
@@ -234,7 +242,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     }
   }
 
-  Future<void> _finishSecret() async {
+  Future<void> _finishSecret({bool closeDialog = false}) async {
     if (_secret == null) return;
     if (!_copied) {
       final yes = await FxDialog.confirm(context: context, title: '确认已保存令牌？',
@@ -242,12 +250,15 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
         cancelText: '继续查看', confirmText: '关闭');
       if (!mounted || yes != true) return;
     }
+    if (closeDialog) { _pop(); return; }
     setState(() { _secret = null; _issued = null; _copied = false; _error = null; });
     await _load();
   }
 
-  Future<void> _cancelEdit() async {
-    if (_busy) return;
+  Future<void> _cancelEdit({bool closeDialog = false}) async {
+    // An unresolved request may only leave the form through the existing
+    // list-reconciliation path, which preserves its request ID and recovery note.
+    if (_busy || (closeDialog && _unknown)) return;
     if (_unknown) {
       final yes = await FxDialog.confirm(context: context, title: '离开未确认的签发？',
         content: '请保存请求 ID：$_issueRequestId。稍后核对列表，避免重复签发。',
@@ -257,13 +268,28 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     }
     if (!_unknown && (_name.text.isNotEmpty || _days != 30 || _scopes.isNotEmpty || _source != 0 || _inbox || !_todayTasks || !_todayReview)) {
       final yes = await FxDialog.confirm(context: context, title: '放弃未保存的令牌？',
-        content: '返回列表将丢弃本次输入。', cancelText: '继续编辑', confirmText: '放弃修改',
+        content: closeDialog ? '关闭后将丢弃本次输入。' : '返回列表将丢弃本次输入。',
+        cancelText: '继续编辑', confirmText: '放弃修改',
         destructive: true, draftDiscard: true);
       if (!mounted || yes != true) return;
     }
     if (!mounted) return;
+    if (closeDialog) { _pop(); return; }
     setState(() { _editing = false; _name.clear(); _error = null; });
     await _load();
+  }
+
+  bool get _wholeCloseEnabled => !_busy && !_allowPop && !(_editing && _unknown);
+
+  Future<void> _closeWhole() async {
+    if (!_wholeCloseEnabled || _closing) return;
+    _closing = true;
+    try {
+      if (_invalid) { _pop(); return; }
+      if (_secret != null) { await _finishSecret(closeDialog: true); return; }
+      if (_editing) { await _cancelEdit(closeDialog: true); return; }
+      _pop();
+    } finally { _closing = false; }
   }
 
   Future<void> _close() async {
@@ -279,7 +305,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
   }
 
   void _pop() {
-    if (!mounted) return;
+    if (!mounted || _allowPop) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !FxDialog.finish<void>(context)) {
@@ -693,17 +719,18 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
 
   List<Widget> _footer() => [
     if (_invalid) FxButton(label: '关闭', onPressed: _busy ? null : _pop)
-    else if (_secret != null) FxButton(label: '完成', onPressed: _finishSecret)
+    else if (_secret != null) FxButton(label: '完成', onPressed: _busy ? null : _close)
     else if (_editing) ...[
       FxButton(label: _unknown ? '返回列表' : '取消', variant: FxButtonVariant.outline,
-        onPressed: _busy ? null : _cancelEdit),
+        onPressed: _busy ? null : _close),
       if (_unknown && !_retrySame)
         FxButton(label: _busy ? '处理中…' : '核对签发', onPressed: _busy ? null : _reconcileIssue)
       else FxButton(key: const ValueKey('access_token.create'), label: _busy ? '处理中…' : _retrySame ? '原请求重试' : '创建令牌',
         onPressed: _busy ? null : _create),
     ] else if (_detail != null) ...[
-      FxButton(label: '返回', variant: FxButtonVariant.outline,
-        onPressed: _busy ? null : () => setState(() => _detailId = null)),
+      if (!widget.desktopDialog)
+        FxButton(label: '返回', variant: FxButtonVariant.outline,
+          onPressed: _busy ? null : _close),
       if (_detail!.revokedAt == null)
         FxButton(label: '撤销令牌', variant: FxButtonVariant.destructive,
           onPressed: _writable ? () => _revoke(_detail!) : null),
@@ -719,25 +746,68 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       .clamp(0.0, height * .84).toDouble();
     final detail = _detail;
     final list = !_invalid && _secret == null && !_editing && detail == null;
-    return PopScope(canPop: _allowPop, onPopInvokedWithResult: (didPop, _) { if (!didPop) FxDialog.requestDismiss(context, fromBack: true, onDismissRequested: _close); },
-      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          FxSectionHeader(title: _title, titleStyle: SlowlightTypography.componentDialogTitle(context),
-            trailingWidget: list ? FxButton(key: const ValueKey('access_token.new'), label: '创建令牌',
-              icon: LucideIcons.plus,
-              onPressed: _writable && _rows != null ? _new : null) : null),
-          const SizedBox(height: SlowlightSpacing.md),
-          Flexible(child: SingleChildScrollView(
-            key: ValueKey(_invalid ? 'invalid' : _secret != null ? 'receipt' : _editing ? 'form' : detail != null ? 'detail.${detail.id}' : 'list'),
-            child: _invalid ? _message(_error!) :
-              _secret != null ? _receipt() : _editing ? _form() : detail != null ? _detailBody(detail) : _list())),
-          const SizedBox(height: SlowlightSpacing.md),
-          const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
-          const SizedBox(height: SlowlightSpacing.md),
-          if (_editing && _error != null) ...[
-            _message(_error!), const SizedBox(height: SlowlightSpacing.xs),
-          ],
-          FxDialogActions(actions: _footer()),
-        ])));
+    final createAction = list ? FxButton(
+      key: const ValueKey('access_token.new'), label: '创建令牌',
+      icon: LucideIcons.plus,
+      onPressed: _writable && _rows != null ? _new : null,
+    ) : null;
+    final scroll = SingleChildScrollView(
+      key: ValueKey(_invalid ? 'invalid' : _secret != null ? 'receipt' : _editing ? 'form' : detail != null ? 'detail.${detail.id}' : 'list'),
+      primary: false,
+      child: _invalid ? _message(_error!) :
+        _secret != null ? _receipt() : _editing ? _form() : detail != null ? _detailBody(detail) : _list(),
+    );
+    final actions = _footer();
+    final hasError = _editing && _error != null;
+    final footer = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasError) ...[
+          _message(_error!), const SizedBox(height: SlowlightSpacing.xs),
+        ],
+        FxDialogActions(actions: actions),
+      ],
+    );
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+          onDismissRequested: widget.desktopDialog ? _closeWhole : _close);
+      },
+      child: widget.desktopDialog
+        ? FxDialog.surface(
+            context,
+            title: _title,
+            variant: FxDialogVariant.fullTask,
+            bodyOwnsScroll: true,
+            closeEnabled: _wholeCloseEnabled,
+            headerLeading: !_invalid && _secret == null && (_editing || detail != null)
+              ? FxIconButton(
+                  key: const ValueKey('access_token.back'),
+                  icon: LucideIcons.chevronLeft,
+                  tooltip: '返回上一层',
+                  onPressed: _busy ? null : () => FxDialog.requestDismiss(
+                    context, onDismissRequested: _close),
+                ) : null,
+            headerTrailing: createAction,
+            child: scroll,
+            footerBuilder: actions.isEmpty && !hasError ? null : (_) => footer,
+          )
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              FxSectionHeader(title: _title,
+                titleStyle: SlowlightTypography.componentDialogTitle(context),
+                trailingWidget: createAction),
+              const SizedBox(height: SlowlightSpacing.md),
+              Flexible(child: scroll),
+              const SizedBox(height: SlowlightSpacing.md),
+              const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+              const SizedBox(height: SlowlightSpacing.md),
+              footer,
+            ]),
+          ),
+    );
   }
 }

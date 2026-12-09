@@ -223,12 +223,17 @@ class FxDialog {
     // Keep one bounded surface, without adding a second content inset or
     // scroll host. Only for the remaining composite editor migrations.
     bool bodyOwnsLayout = false,
+    // Optional feature actions in the same fixed public title slot.
+    Widget? headerLeading,
+    Widget? headerTrailing,
     WidgetBuilder? footerBuilder,
     bool showCloseButton = true,
     bool closeEnabled = true,
   }) {
     final useFixedBody = fixedBody || footerBuilder != null || bodyOwnsScroll || bodyOwnsLayout;
     assert(!bodyOwnsLayout || (title == null && description == null && footerBuilder == null && !showCloseButton));
+    assert((headerLeading == null && headerTrailing == null) ||
+        (title != null && useFixedBody && !bodyOwnsLayout));
     assert(!bodyOwnsScroll || description == null || description.trim().isEmpty,
         'Scrollable body must include its own description');
     final platform = Theme.of(ctx).platform;
@@ -245,6 +250,20 @@ class FxDialog {
     Widget? header;
     if (title != null) {
       final label = Text(title, style: _titleStyle(ctx));
+      final titleContent = headerTrailing == null ? label : OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        overflowAlignment: OverflowBarAlignment.end,
+        spacing: SlowlightSpacing.md,
+        overflowSpacing: SlowlightSpacing.xs,
+        children: [label, headerTrailing],
+      );
+      final headerContent = headerLeading == null ? titleContent : Row(
+        children: [
+          headerLeading,
+          const SizedBox(width: SlowlightSpacing.md),
+          Expanded(child: titleContent),
+        ],
+      );
       header = useFixedBody
           ? ConstrainedBox(
               key: const ValueKey('fx.dialog.title'),
@@ -264,7 +283,7 @@ class FxDialog {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   heightFactor: 1,
-                  child: label,
+                  child: headerContent,
                 ),
               ),
             )
