@@ -312,7 +312,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           ],
         ]else...[
           FxInput(key:ValueKey(('review.daily.draft',id)),controller:state.draft,
-            placeholder:'写下此刻真实的想法…',maxLines:3,readOnly:state.saving),
+            placeholder:'写下此刻真实的想法…',minLines:2,maxLines:4,readOnly:state.saving),
           if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。'),
           if(!state.saving&&!_questionsLoading&&(!state.checked||state.unknown))
             Align(alignment:Alignment.centerRight,child:_action('核对回应',()=>_readQuestions(_epoch,window)))
@@ -401,7 +401,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             ]else...[
               FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
                 controller:state.draft,label:'本期最值得记住的一件事是什么？',
-                placeholder:'写下此刻真实的想法…',maxLines:4,
+                placeholder:'写下此刻真实的想法…',minLines:2,maxLines:4,
                 readOnly:state.saving),
               const SizedBox(height:SlowlightSpacing.xs),
             ],
@@ -670,47 +670,90 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Widget _action(String label,FutureOr<void> Function()? onPressed,{Key? key})=>FxButton(
     key:key,label:label,variant:FxButtonVariant.link,size:FxButtonSize.sm,onPressed:onPressed);
 
+  // Feature geometry from the approved review workspace.
+  static const double _overviewWideWidth=850;
+  static const double _twoColumnWidth=660;
+  static const double _workspaceMaxWidth=1320;
+
   Widget _header(){
     final w=_window;
+    final date=Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,
+      crossAxisAlignment:WrapCrossAlignment.center,children:[
+        Text(w==null?'读取周期范围':w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}',
+          style:SlowlightTypography.cardTitle(context)),
+        _action('刷新',_resolving?null:()=>_reload(),key:const ValueKey('review.period.refresh')),
+      ]);
+    final periods=FxSegmented(labels:_labels,selectedIndex:_period.index,expanded:false,
+      itemKeys:[for(final p in ReviewPeriod.values)ValueKey('review.period.${p.name}')],
+      onChanged:(i)=>unawaited(_choosePeriod(i)));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Wrap(spacing:SlowlightSpacing.md,runSpacing:SlowlightSpacing.xs,
-        crossAxisAlignment:WrapCrossAlignment.center,children:[
-          Text(w==null?'读取周期范围':w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}',
-            style:SlowlightTypography.cardTitle(context)),
-          _action('刷新',_resolving?null:()=>_reload(),key:const ValueKey('review.period.refresh')),
-        ]),
-      const SizedBox(height:SlowlightSpacing.md),
-      FxSegmented(labels:_labels,selectedIndex:_period.index,expanded:false,
-        itemKeys:[for(final p in ReviewPeriod.values)ValueKey('review.period.${p.name}')],
-        onChanged:(i)=>unawaited(_choosePeriod(i))),
+      if(SlowlightPlatformDensity.usesMobileTouchTargets)...[
+        date,const SizedBox(height:SlowlightSpacing.md),periods,
+      ]else OverflowBar(alignment:MainAxisAlignment.spaceBetween,
+        overflowAlignment:OverflowBarAlignment.start,
+        spacing:SlowlightSpacing.md,overflowSpacing:SlowlightSpacing.md,
+        children:[date,periods]),
       if(_period==ReviewPeriod.custom)_customRange(),
       if(w?.includesFuture??false)_quiet('包含尚未发生的日期，不生成上一期对照。'),
     ]);
   }
 
+  bool get _showComparison {
+    if(_window?.comparison==null||_comparisonLoading||_comparisonFailed||
+        _overviewLoading||_overviewFailed)return false;
+    return _metrics.any((m){
+      final a=_comparisonValue(_comparisonCurrent,m.$1);
+      final b=_comparisonValue(_comparisonPrevious,m.$1);
+      return a!=null&&b!=null&&a!=b&&!_staleMeasures.containsKey(m.$1);
+    });
+  }
+
+  String _comparisonRange(ReviewWindow w)=>
+      w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}';
+
+  Widget _comparisonStatus(){
+    final window=_window,pair=_window?.comparison;
+    if(window==null||pair==null)return const SizedBox.shrink();
+    if(_comparisonLoading)return _quiet('正在读取对照…');
+    if(_comparisonFailed)return Align(alignment:Alignment.centerLeft,
+      child:_action('对照读取未确认，重试',()=>_readComparison(_epoch,window,_overviewFailed?null:_overview)));
+    if(!_showComparison)return const SizedBox.shrink();
+    return Column(key:const ValueKey('review.period.comparison'),
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        _quiet('较 ${_comparisonRange(pair.previous)}（等长 · ${pair.current.days} 天）'),
+        if(pair.current.days!=window.days)
+          _quiet('对照本期 ${_comparisonRange(pair.current)}；概况仍为完整本期。'),
+        if(_metrics.any((m)=>_comparisonValue(_comparisonCurrent,m.$1)==null||
+            _comparisonValue(_comparisonPrevious,m.$1)==null||_staleMeasures.containsKey(m.$1)))
+          _quiet('未确认或部分来源不参与比较；— 不代表 0。'),
+      ]);
+  }
+
   Widget _overviewPanel(){
-    if(_overview==null&&_overviewLoading){
-      return const FxSkeletonGroup(child:FxCard(expanded:true,child:FxResponsiveFormGrid(
-        minColumnWidth:96,maxColumns:6,children:[
-          FxSkeleton(height:42),FxSkeleton(height:42),FxSkeleton(height:42),
-          FxSkeleton(height:42),FxSkeleton(height:42),FxSkeleton(height:42),
-        ])));
-    }
     final mobile=SlowlightPlatformDensity.usesMobileTouchTargets;
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      FxSectionHeader(title:_period==ReviewPeriod.today?'今日概况':'本期概况'),
-      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          FxResponsiveFormGrid(minColumnWidth:92,maxColumns:mobile?3:6,
-            horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
-            children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
-          if(_overviewLoading)_quiet('正在刷新，以上为上次数据。'),
-          if(_overviewFailed)_quiet(_overview==null?'概况读取未确认。':'概况读取未确认，以上为上次数据。'),
-          if(_staleMeasures.isNotEmpty)_quiet('标为上次数据的来源本次未确认。'),
-          if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_overview!.measure(k).comparable))
-            _quiet('部分来源未确认；— 不代表 0。'),
-        ])),
-    ]);
+    return LayoutBuilder(builder:(context,box){
+      final scale=MediaQuery.textScalerOf(context).scale(1);
+      final columns=scale>=1.6?2:!mobile&&box.maxWidth>_overviewWideWidth?6:3;
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        FxSectionHeader(title:_period==ReviewPeriod.today?'今日概况':'本期概况'),
+        FxCard(key:const ValueKey('review.period.overview'),expanded:true,
+          padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            if(_overview==null&&_overviewLoading)
+              FxSkeletonGroup(child:FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
+                children:[for(var i=0;i<6;i++)const FxSkeleton(height:42)]))
+            else FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
+              horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
+              children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
+            if(_overviewLoading&&_overview!=null)_quiet('正在刷新，以上为上次数据。'),
+            if(_overviewFailed)_quiet(_overview==null?'概况读取未确认。':'概况读取未确认，以上为上次数据。'),
+            if(_staleMeasures.isNotEmpty)_quiet('标为上次数据的来源本次未确认。'),
+            if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_overview!.measure(k).comparable))
+              _quiet('部分来源未确认；— 不代表 0。'),
+            _comparisonStatus(),
+          ])),
+      ]);
+    });
   }
 
   Widget _metric(String kind,String label){
@@ -725,17 +768,24 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         onTap:_window==null||_resolving?null:()=>unawaited(_filter(kind:selected?null:kind,tag:_tagId)),
         borderRadius:BorderRadius.circular(SlowlightRadius.md),
         child:ConstrainedBox(constraints:BoxConstraints(minHeight:SlowlightPlatformDensity.inputMinHeight),
-          child:FxStatCell(value:_value(kind),label:displayLabel,
-            backgroundColor:selected?Theme.of(context).colorScheme.primary.withValues(alpha:.08):Colors.transparent,
-            padding:const EdgeInsets.all(SlowlightSpacing.md))),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            FxStatCell(value:_value(kind),label:displayLabel,
+              backgroundColor:selected?Theme.of(context).colorScheme.primary.withValues(alpha:.08):Colors.transparent,
+              padding:const EdgeInsets.all(SlowlightSpacing.md)),
+            if(_showComparison)Padding(
+              padding:const EdgeInsets.symmetric(horizontal:SlowlightSpacing.md),
+              child:_comparisonCell(kind)),
+          ])),
       ));
   }
 
   Widget _filters(){
     final tagIds=_tags.map((t)=>t.id).toSet();
     return Column(key:_filtersKey,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':'已载入 ${_rows.length} 条',
+      FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':_timelineFailed?'读取未确认':'已载入 ${_rows.length} 条',
         trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null),
+      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       FxSegmented(labels:['全部',for(final kind in ReviewTimelineSelection.kinds)TimelineTypeLabel.labelFor(kind)],
         itemKeys:[const ValueKey('review.period.filter.all'),for(final kind in ReviewTimelineSelection.kinds)ValueKey('review.period.filter.$kind')],
         selectedIndex:_kind==null?0:ReviewTimelineSelection.kinds.indexOf(_kind!)+1,
@@ -750,6 +800,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       if(_tagMessage!=null)_quiet(_tagMessage!),
       if(_tagsFailed)_action('标签读取失败，重试',_window==null?null:()=>_readTags(_epoch,_window!)),
       if(_tagId!=null&&_kind=='rest')_quiet('休息记录不关联标签。'),
+      ])),
       const SizedBox(height:SlowlightSpacing.md),
     ]);
   }
@@ -821,7 +872,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       if(includeQuestions)_dailyQuestionsPanel(),
       _responsePanel(),
       const FxSectionHeader(title:'复盘与改进'),
-      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.xl),child:Column(
+      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'
             '${_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null?' · 上次数据':''}'),
@@ -850,54 +901,17 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   String _comparisonAmount(String kind,int value)=>
       kind=='rest'||kind=='session_ended'?ActualRest.formatDuration(value):'$value';
 
-  Widget _comparisonPanel(){
-    final window=_window,pair=_window?.comparison;
-    if(window==null||pair==null)return const SizedBox.shrink();
-    final ready=_comparisonCurrent!=null&&_comparisonPrevious!=null;
-    if(window.period==ReviewPeriod.today&&ready&&!_comparisonFailed&&
-        !_metrics.any((m){
-          final a=_comparisonValue(_comparisonCurrent,m.$1);
-          final b=_comparisonValue(_comparisonPrevious,m.$1);
-          return a!=null&&b!=null&&a!=b;
-        }))return const SizedBox.shrink();
-    String range(ReviewWindow w)=>w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}';
-    return Padding(
-      key:const ValueKey('review.period.comparison'),
-      padding:const EdgeInsets.only(bottom:SlowlightSpacing.xl),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        const FxSectionHeader(title:'同期对照'),
-        FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
-          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            _quiet('本期 ${range(pair.current)} · 上期 ${range(pair.previous)}（各 ${pair.current.days} 天）'),
-            if(pair.current.days!=window.days)_quiet('对照范围按等天数截齐；本期概况保持完整。'),
-            if(_comparisonLoading)_quiet('正在读取对照…')
-            else if(_comparisonFailed)
-              _action('对照读取未确认，重试',()=>_readComparison(_epoch,window,_overviewFailed?null:_overview))
-            else if(ready)...[
-              const SizedBox(height:SlowlightSpacing.md),
-              FxResponsiveFormGrid(minColumnWidth:132,maxColumns:3,children:[
-                for(final metric in _metrics)_comparisonCell(metric.$1,metric.$2),
-              ]),
-              if(_metrics.any((m)=>_comparisonValue(_comparisonCurrent,m.$1)==null||
-                  _comparisonValue(_comparisonPrevious,m.$1)==null))
-                _quiet('未确认或部分来源不参与比较；— 不代表 0。'),
-            ],
-          ])),
-      ]));
-  }
-
-  Widget _comparisonCell(String kind,String label){
+  Widget _comparisonCell(String kind){
     final current=_comparisonValue(_comparisonCurrent,kind);
     final previous=_comparisonValue(_comparisonPrevious,kind);
-    final delta=current==null||previous==null?null:current-previous;
-    final value=delta==null?'—':delta==0?'无变化':
+    final delta=current==null||previous==null||_staleMeasures.containsKey(kind)?null:current-previous;
+    final value=delta==null?'—':delta==0?'持平':
       '${delta>0?'+':'−'}${_comparisonAmount(kind,delta.abs())}';
-    return Column(
+    return FxTooltip(
       key:ValueKey('review.period.comparison.$kind'),
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        FxStatCell(value:value,label:label,padding:const EdgeInsets.all(SlowlightSpacing.xs)),
-        _quiet('上期 ${previous==null?'—':_comparisonAmount(kind,previous)} · 本期 ${current==null?'—':_comparisonAmount(kind,current)}'),
-      ]);
+      message:delta==null?'来源未确认，不参与比较':
+        '上期 ${_comparisonAmount(kind,previous!)} · 本期 ${_comparisonAmount(kind,current!)}',
+      child:_quiet(value));
   }
 
   Future<void> _readTrend(int version,ReviewWindow window) async {
@@ -974,7 +988,6 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   }
 
   List<Widget> _timelineSlivers()=>[
-    SliverToBoxAdapter(child:_comparisonPanel()),
     SliverToBoxAdapter(child:_trendPanel()),
     SliverToBoxAdapter(child:_filters()),
     SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(_rows[index]),
@@ -986,11 +999,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Widget build(BuildContext context){
     return Padding(
       padding:EdgeInsets.symmetric(horizontal:SlowlightPageInsets.horizontal(context)),
-      child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:980),
+      child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:_workspaceMaxWidth),
         child:LayoutBuilder(builder:(context,box){
           final scale=MediaQuery.textScalerOf(context).scale(1);
           final wide=!SlowlightPlatformDensity.usesMobileTouchTargets&&
-            box.maxWidth>=760+(scale-1).clamp(0.0,1.0)*180&&
+            box.maxWidth>_twoColumnWidth+(scale-1).clamp(0.0,1.0)*180&&
             box.maxHeight>=480+scale*100+(_period==ReviewPeriod.custom?112:0);
           if(wide){
             return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -998,11 +1011,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
               const SizedBox(height:SlowlightSpacing.xl),_overviewPanel(),
               const SizedBox(height:SlowlightSpacing.xl),
               Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Expanded(flex:12,child:FxRefresh(onRefresh:()=>_reload(),child:CustomScrollView(
+                Expanded(flex:box.maxWidth>_overviewWideWidth?7:6,child:FxRefresh(onRefresh:()=>_reload(),child:CustomScrollView(
                   controller:_scroll,physics:const AlwaysScrollableScrollPhysics(),
                   slivers:_timelineSlivers()))),
-                const SizedBox(width:SlowlightSpacing.page),
-                Expanded(flex:9,child:SingleChildScrollView(child:_related())),
+                const SizedBox(width:SlowlightSpacing.xxxl),
+                Expanded(flex:box.maxWidth>_overviewWideWidth?4:5,child:SingleChildScrollView(child:_related())),
               ])),
             ]);
           }
