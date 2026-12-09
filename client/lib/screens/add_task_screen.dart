@@ -176,7 +176,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     if (_allowPop) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !FxDialog.finish<bool>(context, result)) {
+      if (mounted && !FxDialog.finish<Object>(context, result)) {
         setState(() => _allowPop = false);
       }
     });
