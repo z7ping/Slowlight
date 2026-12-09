@@ -915,7 +915,9 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                 child: AbsorbPointer(
                   absorbing: _submitting,
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                    padding: mobile
+                        ? const EdgeInsets.fromLTRB(20, 16, 20, 18)
+                        : const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.xl),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
