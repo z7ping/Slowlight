@@ -911,6 +911,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('今天还没有留下记录'), findsOneWidget);
     expect(find.text('先记住一件真实发生的事就好。'), findsNothing);
+    expect(find.textContaining('新协议确认'), findsNothing);
+    expect(find.textContaining('仅展示最多 100 条'), findsNothing);
     await tester.ensureVisible(find.text('记录观察'));
     await tester.tap(find.text('记录观察'));
     await tester.pump();
