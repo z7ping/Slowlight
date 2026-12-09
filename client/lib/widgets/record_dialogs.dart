@@ -680,7 +680,7 @@ class _RecordLinkPickerState extends State<_RecordLinkPicker>{
       if(_loading)const FxSkeletonGroup(child:FxSkeleton(height:48))
       else if(_error!=null)Text(_error!,style:SlowlightTypography.caption(context))
       else if(_searched&&_matches.isEmpty)
-        Text('没有可选的已确认匹配项',style:SlowlightTypography.caption(context)),
+        Text('没有可选的匹配项',style:SlowlightTypography.caption(context)),
       if(_incomplete)Text('仅展示部分匹配项，请缩小关键词范围。',style:SlowlightTypography.caption(context)),
       for(final item in _matches)FxListTile(title:item.name,density:FxListTileDensity.compact,
         subtitle:widget.excluded.contains(item.id)?'已关联':'#${item.id}',showDivider:true,

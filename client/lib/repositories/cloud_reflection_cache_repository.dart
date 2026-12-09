@@ -126,7 +126,7 @@ class CloudReflectionCacheRepository {
   static bool _newer(String? known,String? incoming){
     final a=known==null?null:DateTime.tryParse(known);
     final b=incoming==null?null:DateTime.tryParse(incoming);
-    return a!=null&&(b==null||a.isAfter(b));
+    return a!=null&&(b==null||!a.isBefore(b));
   }
 
   Future<List<ReflectionEntry>> recent({int limit = 20}) async {

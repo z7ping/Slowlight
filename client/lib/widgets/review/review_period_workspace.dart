@@ -977,14 +977,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
 
   Widget _periodAi(){
     final window=_window,overview=_overview;
-    if(window==null||overview==null||overview.core==null||_resolving||
-        _overviewLoading||_overviewFailed||window.includesFuture||
-        !_sameWindow(overview.window,window))return const SizedBox.shrink();
+    if(window==null||window.includesFuture)return const SizedBox.shrink();
+    final confirmed=overview!=null&&overview.core!=null&&!_resolving&&
+        !_overviewLoading&&!_overviewFailed&&_sameWindow(overview.window,window);
     final generation=DataModeManager().generation;
     final facts=<String,dynamic>{
       'period_start':window.firstDay,'period_end':window.lastDay,
       'metrics':{
-        for(final metric in _metrics)
+        if(confirmed&&overview!=null)for(final metric in _metrics)
           metric.$1:{
             'label':metric.$2,
             'coverage':_staleMeasures.containsKey(metric.$1)?'stale':overview.measure(metric.$1).coverage.name,
@@ -1000,19 +1000,19 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       key:ValueKey(('review.ai',generation,window.accountId,window.accountTimezone,
         window.firstDay,window.lastDay,window.period)),
       review:{'facts':facts,'patterns':<String,dynamic>{}},
-      periodMode:true,
+      periodMode:true,factsConfirmed:confirmed,
       onSave:RecordRepository.available?(text)=>_saveAiSummary(window,generation,text):null,
     );
   }
 
   Future<void> _saveAiSummary(ReviewWindow window,int generation,String content) async {
-    bool current()=>mounted&&widget.active&&!_resolving&&_window!=null&&
+    bool current()=>mounted&&widget.active&&_window!=null&&
       DataModeManager().generation==generation&&_sameWindow(_window!,window);
-    if(!current())return;
+    if(!current()||_resolving||_overviewLoading||_overviewFailed)return;
     try{
       final repo=await RecordRepository.open();
       final expected=window.isCloud?'cloud:${window.accountId}':'local';
-      if(!current()||repo.scope!=expected)return;
+      if(!current()||_resolving||_overviewLoading||_overviewFailed||repo.scope!=expected)return;
       int? savedId;
       final changed=await RecordDialogs.edit(context,RecordKind.summary,repository:repo,
         initialSummary:(title:'本期 AI 辅助复盘',body:content,

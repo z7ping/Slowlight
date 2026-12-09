@@ -392,6 +392,24 @@ void main() {
     expect(await repo.listLinks(output, id), isEmpty);
   });
 
+  test('AI summary links an existing task and habit without mutating either target', () async {
+    await db.execute('CREATE TABLE habits (id INTEGER PRIMARY KEY, name TEXT, deleted_at TEXT)');
+    await db.insert('habits',{'id':2,'name':'habit'});
+    final row=await repo.createManual(summary,'ai-summary-links',RecordDraft(
+      typeId:summaryType,title:'本期 AI 辅助复盘',periodStart:today,
+      periodEnd:today,contentMarkdown:'复盘材料'));
+    final id=row['id'] as int;
+    await repo.setLink(summary,id,1,'task',1,attached:true);
+    await repo.setLink(summary,id,2,'habit',2,attached:true);
+    final links=await repo.listLinks(summary,id);
+    expect(links.map((r)=>r['kind']).toSet(),{'task','habit'});
+    expect((await db.query('tasks')).single['title'],'unrelated task');
+    expect((await db.query('habits')).single['name'],'habit');
+    await expectLater(repo.setLink(summary,id,2,'habit',2,attached:false),failure(RecordFailure.conflict));
+    await repo.setLink(summary,id,3,'habit',2,attached:false);
+    expect((await repo.listLinks(summary,id)).single['kind'],'task');
+  });
+
   test('legacy tag deletion guard protects live and deleted records', () async {
     await RecordSchema.guardTagDeletion(db, 1);
     final row = await repo.createManual(output, 'guard', draft());
