@@ -11,8 +11,11 @@ import '../../ui/fx.dart';
 /// AiService 内部不依赖 Data Mode，因此 Local Data 也可直接使用 Local/Remote AI。
 class AiReviewCard extends StatefulWidget {
   final Map<String, dynamic> review;
+  final bool periodMode;
+  final Future<void> Function(String)? onSave;
 
-  const AiReviewCard({super.key, required this.review});
+  const AiReviewCard({super.key, required this.review,
+    this.periodMode=false,this.onSave});
 
   @override
   State<AiReviewCard> createState() => _AiReviewCardState();
@@ -49,14 +52,17 @@ class _AiReviewCardState extends State<AiReviewCard> {
     setState(() {
       _running = true;
       _error = null;
+      if(widget.periodMode)_result=null;
     });
     try {
-      final result = await _service.reflectOnReview(widget.review);
+      final result = await _service.reflectOnReview(widget.review,
+        includeRecentReflections:!widget.periodMode);
+      if(result.trim().isEmpty)throw StateError('empty AI result');
       if (!mounted) return;
       setState(() => _result = result);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      setState(() => _error = 'AI 请求未完成，请检查 AI 配置后重试。');
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -66,11 +72,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
   Widget build(BuildContext context) {
     if (_loadingConfig || !_enabled) return const SizedBox.shrink();
 
-    return FxCard(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      borderRadius: 16,
-      padding: const EdgeInsets.all(14),
-      child: Column(
+    final content=Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -78,10 +80,10 @@ class _AiReviewCardState extends State<AiReviewCard> {
               Icon(LucideIcons.sparkles,
                   size: 18, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'AI 解读',
-                  style: TextStyle(
+                  widget.periodMode?'AI 辅助复盘':'AI 解读',
+                  style: const TextStyle(
                     fontSize: SlowlightTypography.buttonSize,
                     fontWeight: FontWeight.w600,
                   ),
@@ -98,6 +100,10 @@ class _AiReviewCardState extends State<AiReviewCard> {
           if (_result != null) ...[
             const SizedBox(height: 10),
             Text(_result!, style: const TextStyle(fontSize: SlowlightTypography.buttonSize, height: 1.6)),
+            if(widget.periodMode&&widget.onSave!=null)
+              Align(alignment:Alignment.centerRight,child:FxButton(
+                label:'保存为总结',size:FxButtonSize.sm,variant:FxButtonVariant.outline,
+                onPressed:_running?null:()=>widget.onSave!(_result!))),
           ],
           if (_error != null) ...[
             const SizedBox(height: 10),
@@ -109,8 +115,14 @@ class _AiReviewCardState extends State<AiReviewCard> {
               ),
             ),
           ],
+          if(widget.periodMode)
+            Padding(padding:const EdgeInsets.only(bottom:SlowlightSpacing.md),
+              child:Text('仅发送本期已确认统计，AI 内容不计作事实。',
+                style:SlowlightTypography.caption(context))),
         ],
-      ),
-    );
+      );
+    if(widget.periodMode)return content;
+    return FxCard(color:Theme.of(context).colorScheme.surfaceContainerLowest,
+      borderRadius:16,padding:const EdgeInsets.all(14),child:content);
   }
 }
