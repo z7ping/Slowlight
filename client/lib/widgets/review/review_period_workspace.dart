@@ -296,8 +296,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool _editable(ReflectionEntry? entry)=>entry!=null&&entry.id>0&&
     entry.revision!=null&&DateTime.tryParse(entry.revision!)!=null;
 
-  bool _sameResponseVersion(ReflectionEntry? a,ReflectionEntry? b)=>
-    _editable(a)&&_editable(b)&&a!.id==b!.id&&a.revision==b.revision&&a.content==b.content;
+  bool _sameResponseVersion(ReflectionEntry? a,ReflectionEntry? b){
+    if(a==null||b==null)return false;
+    return _editable(a)&&_editable(b)&&a.id==b.id&&a.revision==b.revision&&a.content==b.content;
+  }
 
   Future<void> _saveEdited(ReviewWindow window,_PeriodResponseState state,{String? questionId}) async {
     final base=state.editBase,content=state.draft.text.trim();
@@ -1011,9 +1013,15 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       final repo=await RecordRepository.open();
       final expected=window.isCloud?'cloud:${window.accountId}':'local';
       if(!current()||repo.scope!=expected)return;
+      int? savedId;
       final changed=await RecordDialogs.edit(context,RecordKind.summary,repository:repo,
         initialSummary:(title:'本期 AI 辅助复盘',body:content,
-          start:window.firstDay,end:window.lastDay));
+          start:window.firstDay,end:window.lastDay),
+        onSavedId:(id)=>savedId=id);
+      // The same confirmed record detail owns association and version checks.
+      if(savedId!=null&&current()){
+        await RecordDialogs.detail(context,RecordKind.summary,savedId!,expectedScope:expected);
+      }
       if(changed&&current()){
         if(widget.onRecordsChanged!=null){widget.onRecordsChanged!();}
         else{await _reload();}
