@@ -23,6 +23,7 @@ class AddTaskScreen extends StatefulWidget {
   final bool dimensionChanged;
   final bool isEdit;
   final bool embedded;
+  final bool modalSurface;
   final TagRepository? tagRepository;
 
   const AddTaskScreen({
@@ -37,6 +38,7 @@ class AddTaskScreen extends StatefulWidget {
     this.dimensionChanged = false,
     this.isEdit = false,
     this.embedded = false,
+    this.modalSurface = false,
     this.tagRepository,
   });
 
@@ -260,7 +262,14 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
           onDismissRequested: _requestClose);
       },
-      child: widget.embedded
+      child: widget.modalSurface
+          ? FxDialog.surface(context,
+              title: '新建任务',
+              variant: FxDialogVariant.fullTask,
+              closeEnabled: !_isSaving && !_allowPop,
+              child: _form(),
+              footerBuilder: (_) => _actions())
+          : widget.embedded
           ? _editorShell(showBack: false)
           : Scaffold(
               resizeToAvoidBottomInset: true,
@@ -454,7 +463,12 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-        child: FxDialogActions(
+        child: _actions(),
+      ),
+    );
+  }
+
+  Widget _actions() => FxDialogActions(
           leading: widget.isEdit ? FxButton(
             label: '删除',
             variant: FxButtonVariant.ghost,
@@ -472,8 +486,5 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
               onPressed: _isSaving || _creationResultUnknown ? null : _save,
             ),
           ],
-        ),
-      ),
-    );
-  }
+        );
 }

@@ -26,7 +26,6 @@ void main() {
       'lib/widgets/dashboard/dashboard_body.dart',
       'lib/widgets/dashboard/dimension_summary_card.dart',
       'lib/widgets/dashboard/insight_card.dart',
-      'lib/widgets/dashboard/onboarding_guide.dart',
       'lib/widgets/dashboard/rest_reminder_card.dart',
       'lib/widgets/dashboard/today_focus_summary.dart',
       'lib/widgets/dashboard/today_task_summary.dart',
