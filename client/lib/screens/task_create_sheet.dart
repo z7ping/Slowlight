@@ -711,7 +711,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
                     size: FxButtonSize.sm,
                     variant: FxButtonVariant.outline,
                     onPressed: _backMobilePage,
-                  )
+                  ),
                 FxIconButton(
                   icon: LucideIcons.x,
                   tooltip: '取消添加任务',

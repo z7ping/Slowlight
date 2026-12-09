@@ -785,7 +785,7 @@ ShadTextTheme _systemTextTheme([String? family]) {
               SlowlightTypography.secondarySize
           : 19.5 / SlowlightTypography.desktopSecondarySize,
     ),
-    family: family,
+    family: family ?? '',
   );
 }
 
