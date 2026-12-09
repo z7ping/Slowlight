@@ -191,23 +191,35 @@ class _RecordEditorState extends State<_RecordEditor>{
     }finally{_closing=false;}
   }
 
-  Future<void> _pickDay(bool end) async{
-    final current=DateTime.parse(end?_end:_start);
+  Future<void> _pickDay() async{
+    final current=DateTime.parse(_start);
     final now=DateTime.now();
     final chosen=await showFxDatePicker(context:context,initialDate:current,
       firstDate:current.year<2020?DateTime(current.year):DateTime(2020),
-      lastDate:_summary?DateTime(now.year+10,12,31):now);
+      lastDate:now);
     if(chosen==null||!mounted)return;
     setState((){
-      if(end){_end=recordDay(chosen);}
-      else{
-        _start=recordDay(chosen);
-        if(_summary&&_end.compareTo(_start)<0)_end=_start;
-        if(!_summary&&_instant!=null){
-          final old=_instant!.toLocal();
-          _instant=DateTime(chosen.year,chosen.month,chosen.day,old.hour,old.minute,old.second,old.millisecond,old.microsecond);
-        }
+      _start=recordDay(chosen);
+      if(_instant!=null){
+        final old=_instant!.toLocal();
+        _instant=DateTime(chosen.year,chosen.month,chosen.day,old.hour,old.minute,old.second,old.millisecond,old.microsecond);
       }
+    });
+  }
+
+  Future<void> _pickRange() async{
+    final start=DateTime.parse(_start);
+    final end=DateTime.parse(_end);
+    final earliest=start.isBefore(end)?start:end;
+    final now=DateTime.now();
+    final chosen=await showFxDateRangePicker(context:context,
+      initialStart:start,initialEnd:end,
+      firstDate:earliest.year<2020?DateTime(earliest.year):DateTime(2020),
+      lastDate:DateTime(now.year+10,12,31));
+    if(chosen==null||!mounted)return;
+    setState((){
+      _start=recordDay(chosen.start);
+      _end=recordDay(chosen.end);
     });
   }
 
@@ -285,21 +297,23 @@ class _RecordEditorState extends State<_RecordEditor>{
                     if(mounted)await _load();
                   }:null),
               const SizedBox(height:SlowlightSpacing.md),
-              FxFormField(label:_summary?'所属开始日期':'发生日期',
-                child:FxButton(label:_start,variant:FxButtonVariant.outline,
-                  icon:LucideIcons.calendarDays,onPressed:readOnly?null:()=>_pickDay(false))),
-              const SizedBox(height:SlowlightSpacing.md),
               if(_summary)
-                FxFormField(label:'所属结束日期',child:FxButton(label:_end,
+                FxFormField(label:'所属日期范围',child:FxButton(
+                  label:'$_start 至 $_end',expanded:true,
                   variant:FxButtonVariant.outline,icon:LucideIcons.calendarDays,
-                  onPressed:readOnly?null:()=>_pickDay(true)))
-              else
+                  onPressed:readOnly?null:_pickRange))
+              else ...[
+                FxFormField(label:'发生日期',
+                  child:FxButton(label:_start,variant:FxButtonVariant.outline,
+                    icon:LucideIcons.calendarDays,onPressed:readOnly?null:_pickDay)),
+                const SizedBox(height:SlowlightSpacing.md),
                 FxFormField(label:'发生时间（选填）',child:Wrap(spacing:SlowlightSpacing.md,children:[
                   FxButton(label:_instant==null?'未指定':TimeOfDay.fromDateTime(_instant!.toLocal()).format(context),
                     variant:FxButtonVariant.outline,onPressed:readOnly?null:_pickTime),
                   if(_instant!=null)FxButton(label:'清除',variant:FxButtonVariant.ghost,
                     onPressed:readOnly?null:()=>setState(()=>_instant=null)),
                 ])),
+              ],
               const SizedBox(height:SlowlightSpacing.md),
               FxInput(label:_summary?'Markdown 正文':'描述',controller:_body,minLines:4,maxLines:10,
                 readOnly:readOnly,enabled:!_saving),
