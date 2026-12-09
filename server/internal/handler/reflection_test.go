@@ -317,3 +317,42 @@ func TestP09SearchHistoryIsAccountScopedAndWildcardLiteral(t *testing.T) {
     status,_:=query(long,0)
     if status!=400{t.Fatalf("invalid keyword length accepted: %d",status)}
 }
+
+func TestReflection_UpdatePreservesIdentityAndCreationReplay(t *testing.T) {
+	db := beginTx(t, setupTestDB(t))
+	user := createTestUser(t, db)
+	other := createTestUser(t, db)
+	h := NewReflectionHandler(db)
+	router := newTestGin()
+	router.Use(func(c *gin.Context) { withUser(c,user.ID); c.Next() })
+	router.POST("/reflections", h.Create)
+	router.PATCH("/reflections/:id", h.Update)
+	call := func(method,path string, payload map[string]interface{}) (int, reflectionResponse) {
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(method,path,bytes.NewReader(body))
+		req.Header.Set("Content-Type","application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w,req)
+		var result reflectionResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &result)
+		return w.Code,result
+	}
+	create := map[string]interface{}{"content":"original","question_id":"review-today:2026-12-09","client_request_id":"period:test"}
+	code, first := call(http.MethodPost,"/reflections",create)
+	if code != http.StatusCreated { t.Fatalf("create: %d",code) }
+	path := fmt.Sprintf("/reflections/%d",first.ID)
+	update := map[string]interface{}{"content":"edited","expected_revision":first.UpdatedAt.Format(time.RFC3339Nano)}
+	code, edited := call(http.MethodPatch,path,update)
+	if code != http.StatusOK || edited.ID != first.ID || edited.Content != "edited" || !edited.CreatedAt.Equal(first.CreatedAt) || !edited.UpdatedAt.After(first.UpdatedAt) { t.Fatalf("update: %d",code) }
+	if code,_ := call(http.MethodPatch,path,update); code != http.StatusConflict { t.Fatalf("stale update: %d",code) }
+	code,replayed := call(http.MethodPost,"/reflections",create)
+	if code != http.StatusOK || replayed.Content != "edited" || replayed.ID != first.ID || replayed.CreationContentHash != reflectionContentHash("original") { t.Fatalf("creation replay after edit: %d",code) }
+	create["content"] = "edited"
+	if code,_ := call(http.MethodPost,"/reflections",create); code != http.StatusConflict { t.Fatalf("changed creation: %d",code) }
+	foreign := model.Reflection{UserID:other.ID,EntryType:"reflection",Content:"foreign"}
+	if err:=db.Create(&foreign).Error;err!=nil{t.Fatal(err)}
+	if code,_ := call(http.MethodPatch,fmt.Sprintf("/reflections/%d",foreign.ID),update); code != http.StatusNotFound {t.Fatalf("foreign: %d",code)}
+	var count int64
+	if err:=db.Model(&model.Reflection{}).Where("user_id = ?",user.ID).Count(&count).Error;err!=nil{t.Fatal(err)}
+	if count!=1{t.Fatalf("unexpected duplicate: %d",count)}
+}

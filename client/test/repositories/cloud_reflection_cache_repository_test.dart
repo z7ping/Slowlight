@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -42,6 +43,39 @@ void main() {
     CloudSyncCoordinator().stop();
     await CloudCacheDb().close();
     await databaseFactory.deleteDatabase(cloudDbPath);
+  });
+
+  test('edited response survives a late create acknowledgement and stale snapshot', () async {
+    final repo=CloudReflectionCacheRepository();
+    final pending=await repo.createPending(content:'original',entryType:'reflection',
+      questionId:'review-today:2026-12-09',context:const {},clientRequestId:'period:test');
+    final stamp=DateTime.utc(2026,12,9);
+    final old=ReflectionEntry(id:19,entryType:'reflection',questionId:'review-today:2026-12-09',
+      content:'original',createdAt:stamp,revision:'2026-12-09T00:00:00.000Z');
+    final edited=ReflectionEntry(id:19,entryType:'reflection',questionId:old.questionId,
+      content:'edited',createdAt:stamp,revision:'2026-12-09T00:00:01.000Z',
+      creationContentHash:sha256.convert(utf8.encode('original')).toString());
+    await repo.cacheRemote([edited]);
+    await repo.cacheRemote([old]);
+    final db=await CloudCacheDb().database;
+    await repo.markCreateSynced(db,-pending.id,old);
+    final rows=await repo.recent();
+    expect(rows.single.id,19);
+    expect(rows.single.content,'edited');
+    expect(await db.query('sync_intents'),isEmpty);
+  });
+
+  test('replayed creation may acknowledge an edited version using original content identity', () async {
+    final repo=CloudReflectionCacheRepository();
+    final pending=await repo.createPending(content:'original',entryType:'reflection',
+      questionId:'review-today:2026-12-09',context:const {},clientRequestId:'period:test');
+    final edited=ReflectionEntry(id:20,entryType:'reflection',questionId:pending.questionId,
+      content:'edited',createdAt:DateTime.utc(2026,12,9),revision:'2026-12-09T00:00:01.000Z',
+      creationContentHash:sha256.convert(utf8.encode('original')).toString());
+    final db=await CloudCacheDb().database;
+    await repo.markCreateSynced(db,-pending.id,edited);
+    expect((await repo.recent()).single.content,'edited');
+    expect(await db.query('sync_intents'),isEmpty);
   });
 
   test('离线 Reflection 先落 Cloud Cache 并记录 create intent', () async {

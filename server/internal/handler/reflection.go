@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -41,6 +43,8 @@ type reflectionResponse struct {
 	Content      string                 `json:"content"`
 	Context      map[string]interface{} `json:"context"`
 	CreatedAt    time.Time              `json:"created_at"`
+	UpdatedAt    time.Time              `json:"updated_at"`
+	CreationContentHash string `json:"creation_content_hash,omitempty"`
 }
 
 func (h *ReflectionHandler) Create(c *gin.Context) {
@@ -101,6 +105,7 @@ func (h *ReflectionHandler) Create(c *gin.Context) {
 		}
 	}
 	contextBytes, _ := json.Marshal(req.Context)
+	stamp := time.Now().UTC().Truncate(time.Microsecond)
 	entry := model.Reflection{
 		UserID:       userID,
         ClientRequestID: func() *string {
@@ -112,6 +117,9 @@ func (h *ReflectionHandler) Create(c *gin.Context) {
 		QuestionID:   strings.TrimSpace(req.QuestionID),
 		DimensionKey: req.DimensionKey,
 		Content:      content,
+		CreationContentHash: reflectionContentHash(content),
+		CreatedAt: stamp,
+		UpdatedAt: stamp,
 		Context:      string(contextBytes),
 	}
 	if entry.Context == "" || entry.Context == "null" {
@@ -131,7 +139,7 @@ func (h *ReflectionHandler) Create(c *gin.Context) {
             if result.RowsAffected == 0 {
                 if err := tx.Where("user_id = ? AND client_request_id = ?",
                     userID, req.ClientRequestID).First(&saved).Error; err != nil { return err }
-                if saved.Content != content || saved.EntryType != entryType ||
+                if !reflectionCreationMatches(saved, content) || saved.EntryType != entryType ||
                     saved.QuestionID != entry.QuestionID || saved.DimensionKey != entry.DimensionKey {
                     return errRequestCollision
                 }
@@ -162,6 +170,69 @@ func (h *ReflectionHandler) Create(c *gin.Context) {
     code := http.StatusCreated
     if replayed { code = http.StatusOK }
     c.JSON(code, reflectionToResponse(entry))
+}
+
+func reflectionContentHash(content string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+}
+
+// Creation identity remains immutable even after a user edits a response.
+func reflectionCreationMatches(entry model.Reflection, content string) bool {
+	if entry.CreationContentHash == "" {
+		return entry.Content == content
+	}
+	return entry.CreationContentHash == reflectionContentHash(content)
+}
+
+func (h *ReflectionHandler) Update(c *gin.Context) {
+	userID := c.GetUint("userID")
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	var req struct {
+		Content string `json:"content" binding:"required"`
+		ExpectedRevision string `json:"expected_revision" binding:"required"`
+	}
+	if userID == 0 || err != nil || id == 0 || c.ShouldBindJSON(&req) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error":"回应参数无效"})
+		return
+	}
+	content := strings.TrimSpace(req.Content)
+	revision, err := time.Parse(time.RFC3339Nano, req.ExpectedRevision)
+	if err != nil || content == "" || len(content) > 256*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error":"回应内容或版本无效"})
+		return
+	}
+	conflict := errors.New("回应版本已变化")
+	var saved model.Reflection
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		scope := func() *gorm.DB {
+			return tx.Model(&model.Reflection{}).Where("id = ? AND user_id = ? AND entry_type = ?", id, userID, "reflection")
+		}
+		if err := scope().Clauses(clause.Locking{Strength:"UPDATE"}).Take(&saved).Error; err != nil { return err }
+		if !saved.UpdatedAt.Equal(revision) { return conflict }
+		if saved.Content == content { return nil }
+		hash := saved.CreationContentHash
+		if hash == "" { hash = reflectionContentHash(saved.Content) }
+		stamp := time.Now().UTC().Truncate(time.Microsecond)
+		if !stamp.After(saved.UpdatedAt) {
+			stamp = saved.UpdatedAt.UTC().Truncate(time.Microsecond).Add(time.Microsecond)
+		}
+		result := scope().Where("updated_at = ?", saved.UpdatedAt).UpdateColumns(map[string]interface{}{
+			"content": content, "updated_at": stamp, "creation_content_hash": hash,
+		})
+		if result.Error != nil { return result.Error }
+		if result.RowsAffected != 1 { return conflict }
+		return scope().Take(&saved).Error
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error":"回应不存在"})
+	case errors.Is(err, conflict):
+		c.JSON(http.StatusConflict, gin.H{"error":"回应版本已变化，请重新核对"})
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"error":"更新回应未确认"})
+	default:
+		c.JSON(http.StatusOK, reflectionToResponse(saved))
+	}
 }
 
 func (h *ReflectionHandler) List(c *gin.Context) {
@@ -284,5 +355,7 @@ func reflectionToResponse(entry model.Reflection) reflectionResponse {
 		Content:      entry.Content,
 		Context:      contextValue,
 		CreatedAt:    entry.CreatedAt,
+		UpdatedAt:    entry.UpdatedAt,
+		CreationContentHash: entry.CreationContentHash,
 	}
 }
