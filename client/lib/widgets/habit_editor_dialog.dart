@@ -127,7 +127,6 @@ class HabitEditorDialog extends StatefulWidget {
     return FxDialog.raw<HabitEditorValue>(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withValues(alpha: .45),
       builder: editor,
     );
   }
@@ -767,6 +766,71 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     }
   }
 
+  Widget _canonicalTagMenu() {
+    if (!_canonicalTagsReady) {
+      return Text('多标签暂不可编辑，原有关联会保留',
+        style: SlowlightTypography.secondary(context));
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FxMenu<int>(
+        key: const ValueKey('habit-editor-tags-menu'),
+        enabled: !_submitting,
+        constraints: const BoxConstraints(maxWidth: 276, maxHeight: 320),
+        contentBuilder: (menuContext, done) => StatefulBuilder(
+          builder: (menuContext, refresh) => Padding(
+            padding: const EdgeInsets.all(SlowlightSpacing.xs),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(child: SingleChildScrollView(
+                  primary: false,
+                  child: TagPicker(
+                    label: '标签（可多选）',
+                    compactGrid: true,
+                    selectedTags: _selectedTags,
+                    enabled: !_submitting,
+                    onChanged: (tags) {
+                      if (!mounted || _submitting) return;
+                      setState(() => _selectedTags = tags);
+                      refresh(() {});
+                    },
+                  ),
+                )),
+                const SizedBox(height: SlowlightSpacing.xs),
+                FxDialogActions(actions: [
+                  FxButton(label: '完成', size: FxButtonSize.sm, onPressed: done),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: SlowlightControlSize.minTouchTarget,
+            maxWidth: 276,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(LucideIcons.tag, size: SlowlightIconSize.sm),
+              const SizedBox(width: SlowlightSpacing.xs),
+              Flexible(child: Text(
+                _selectedTags.isEmpty ? '添加标签' :
+                    _selectedTags.map((tag) => '#${tag.name}').join('、'),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: SlowlightTypography.componentSecondary(context),
+              )),
+              const SizedBox(width: SlowlightSpacing.xs),
+              const Icon(LucideIcons.chevronDown, size: SlowlightIconSize.sm),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -794,14 +858,21 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                padding: mobile
+                    ? const EdgeInsets.fromLTRB(20, 14, 20, 10)
+                    : const EdgeInsets.symmetric(
+                        horizontal: SlowlightSpacing.xxxl,
+                        vertical: SlowlightSpacing.md,
+                      ),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
                         widget.habit == null ? '添加习惯' : '编辑习惯',
-                        style: SlowlightTypography.cardTitle(context)
-                            .copyWith(fontWeight: FontWeight.w700),
+                        style: mobile
+                            ? SlowlightTypography.cardTitle(context)
+                                .copyWith(fontWeight: FontWeight.w700)
+                            : SlowlightTypography.componentDialogTitle(context),
                       ),
                     ),
                     FxIconButton(
@@ -820,6 +891,11 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                         );
                       },
                     ),
+                    if (!mobile)
+                      FxDialog.closeButton(context,
+                        enabled: !_submitting,
+                        onDismissRequested: _requestClose,
+                      ),
                   ],
                 ),
               ),
@@ -864,6 +940,8 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           label: '习惯名称',
                           placeholder: '例如：每天阅读 20 分钟',
                         ),
+                        const SizedBox(height: SlowlightSpacing.xs),
+                        _canonicalTagMenu(),
                         const SizedBox(height: 14),
                         _buildScheduleFields(),
                         const SizedBox(height: 14),
@@ -897,17 +975,6 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                               style: SlowlightTypography.secondary(context)),
                           const SizedBox(height: SlowlightSpacing.xl),
                         ],
-                        if (_canonicalTagsReady)
-                          TagPicker(
-                            selectedTags: _selectedTags,
-                            onChanged: (tags) =>
-                                setState(() => _selectedTags = tags),
-                          )
-                        else
-                          Text(
-                            '多标签暂不可编辑，原有关联会保留',
-                            style: SlowlightTypography.secondary(context),
-                          ),
                         const SizedBox(height: SlowlightSpacing.xl),
                         _settingsGroup(
                             'record', '记录与目标', _recordSettingsSummary, [
@@ -1175,18 +1242,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       },
       child: mobile
           ? SafeArea(top: false, child: editor)
-          : FxDialogSurface(
+          : FxDialog.surface(
+              context,
+              bodyOwnsLayout: true,
               showCloseButton: false,
-              padding: EdgeInsets.zero,
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 24,
-              ),
-              backgroundColor: fxSurface(context),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(SlowlightRadius.xl),
-                side: BorderSide(color: fxBorder(context)),
-              ),
               child: editor,
             ),
     );
