@@ -184,7 +184,9 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
     if (!mounted) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context);
+      if (mounted && !FxDialog.finish<Map<String, dynamic>>(context)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -193,7 +195,9 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
     // Release it only after a confirmed successful submission.
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context, value);
+      if (mounted && !FxDialog.finish<Map<String, dynamic>>(context, value)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -227,7 +231,10 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _requestClose();
+        if (!didPop) {
+          FxDialog.requestDismiss(context,
+            fromBack: true, onDismissRequested: _requestClose);
+        }
       },
       child: SafeArea(
         top: false,
