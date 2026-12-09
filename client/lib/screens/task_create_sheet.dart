@@ -1124,7 +1124,9 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
     if (!mounted) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
+      if (mounted && !FxDialog.finish<void>(context)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -1144,7 +1146,10 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
       // draft/unknown-result confirmation. Saving never dismisses the editor.
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_saving) _requestClose();
+        if (!didPop && !_saving) {
+          FxDialog.requestDismiss(context,
+            fromBack: true, onDismissRequested: _requestClose);
+        }
       },
       child: _buildEditor(context),
     );
@@ -1316,7 +1321,9 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         _allowPop = true;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.pop(context);
+        if (mounted && !FxDialog.finish<void>(context)) {
+          setState(() => _allowPop = false);
+        }
       });
       notice.showContent(Text(_createdText(task)));
     } catch (e) {
