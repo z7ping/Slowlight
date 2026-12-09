@@ -20,7 +20,9 @@ func (h *ChangeHub) Stream(c *gin.Context) {
  c.Header("Cache-Control", "no-store, no-transform")
  c.Header("X-Accel-Buffering", "no")
  c.Status(http.StatusOK)
+ scoped := c.Query("scope") == "domain"
  send := func(topic string) bool {
+  topic = workspaceTopicForClient(topic, scoped)
   if _, err := c.Writer.WriteString("event: "+topic+"\ndata: {}\n\n"); err != nil { return false }
   c.Writer.Flush()
   return true
