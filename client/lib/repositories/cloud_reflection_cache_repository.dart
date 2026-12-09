@@ -104,14 +104,14 @@ class CloudReflectionCacheRepository {
         final values = _remoteValues(entry);
         final existing = await txn.query(
           'reflections',
-          columns: ['id'],
+          columns: ['id','server_revision'],
           where: 'server_id = ?',
           whereArgs: [entry.id],
           limit: 1,
         );
         if (existing.isEmpty) {
           await txn.insert('reflections', values);
-        } else {
+        } else if (!_newer(existing.first['server_revision'] as String?,entry.revision)) {
           await txn.update(
             'reflections',
             values,
@@ -121,6 +121,12 @@ class CloudReflectionCacheRepository {
         }
       }
     });
+  }
+
+  static bool _newer(String? known,String? incoming){
+    final a=known==null?null:DateTime.tryParse(known);
+    final b=incoming==null?null:DateTime.tryParse(incoming);
+    return a!=null&&(b==null||a.isAfter(b));
   }
 
   Future<List<ReflectionEntry>> recent({int limit = 20}) async {
@@ -197,7 +203,7 @@ class CloudReflectionCacheRepository {
     Map<String, Object?>? expectedIntent,
     Future<bool> Function()? valid,
   }) async {
-    final values = _remoteValues(remote);
+    var values = _remoteValues(remote);
     await db.transaction((txn) async {
       if (valid != null && !await valid()) throw StateError('回应回执已过期');
       if (expectedIntent != null) {
@@ -213,10 +219,14 @@ class CloudReflectionCacheRepository {
         where:'id = ?',whereArgs:[localId],limit:1);
       if(current.isEmpty||
           (current.single['server_id']!=null&&current.single['server_id']!=remote.id)||
-          current.single['content']!=remote.content||
+          !remote.acceptsCreationContent(current.single['content'] as String)||
           (current.single['question_id']??'')!=(remote.questionId??'')||
           current.single['entry_type']!=remote.entryType){
         throw StateError('待补交回应已变化');
+      }
+      final duplicates=await txn.query('reflections',where:"server_id = ? AND id != ? AND sync_status = 'synced'",whereArgs:[remote.id,localId],limit:1);
+      if(duplicates.isNotEmpty&&_newer(duplicates.single['server_revision'] as String?,remote.revision)){
+        values=Map<String,Object?>.of(duplicates.single)..remove('id');
       }
       // A read may cache the remote row before the pending POST replay ACK.
       // Consolidate the already-confirmed duplicate before assigning server_id.
@@ -247,6 +257,7 @@ class CloudReflectionCacheRepository {
         'context_json': jsonEncode(entry.context),
         'created_at': entry.createdAt.toUtc().toIso8601String(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'server_revision': entry.revision,
         'sync_status': 'synced',
       };
 
@@ -264,6 +275,7 @@ class CloudReflectionCacheRepository {
       questionId: row['question_id'] as String?,
       dimensionKey: row['dimension_key'] as String?,
       content: row['content'] as String? ?? '',
+      revision: row['server_revision'] as String?,
       context: context,
       createdAt: DateTime.tryParse(row['created_at']?.toString() ?? '')
               ?.toLocal() ??

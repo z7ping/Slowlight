@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+
 class ReflectionEntry {
   final int id;
   final String entryType; // observation / reflection
@@ -6,6 +9,12 @@ class ReflectionEntry {
   final String content;
   final Map<String, dynamic> context;
   final DateTime createdAt;
+  final String? revision;
+  final String? creationContentHash;
+
+  bool acceptsCreationContent(String original) => creationContentHash == null || creationContentHash!.isEmpty
+      ? content == original
+      : creationContentHash == sha256.convert(utf8.encode(original)).toString();
 
   const ReflectionEntry({
     required this.id,
@@ -15,6 +24,8 @@ class ReflectionEntry {
     required this.content,
     this.context = const {},
     required this.createdAt,
+    this.revision,
+    this.creationContentHash,
   });
 
   factory ReflectionEntry.fromJson(Map<String, dynamic> json) {
@@ -28,6 +39,8 @@ class ReflectionEntry {
       context: context is Map
           ? Map<String, dynamic>.from(context)
           : <String, dynamic>{},
+      revision: json['updated_at'] is String ? json['updated_at'] as String : null,
+      creationContentHash: json['creation_content_hash'] is String ? json['creation_content_hash'] as String : null,
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '')
               ?.toLocal() ??
           DateTime.fromMillisecondsSinceEpoch(0),
@@ -42,5 +55,7 @@ class ReflectionEntry {
         'content': content,
         'context': context,
         'created_at': createdAt.toUtc().toIso8601String(),
+        if (revision != null) 'updated_at': revision,
+        if (creationContentHash != null) 'creation_content_hash': creationContentHash,
       };
 }

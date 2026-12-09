@@ -65,6 +65,53 @@ class ReflectionRepository {
       });
   }
 
+  /// Only an exact confirmed response may be edited; Cloud edits are
+  /// server-first and never become another create intent.
+  Future<ReflectionEntry> updateReviewResponse(ReviewWindow window, ReflectionEntry base,
+      String content,{String? questionId}) async {
+    final generation=DataModeManager().generation;
+    final text=content.trim(), revision=base.revision;
+    bool matches(ReflectionEntry entry)=>questionId==null
+        ? _matchesReview(entry,window) : _matchesQuestion(entry,questionId,window);
+    if(window.includesFuture||base.id<=0||revision==null||DateTime.tryParse(revision)==null||
+        !matches(base)||text.isEmpty||utf8.encode(text).length>256*1024||
+        (questionId!=null&&(window.period!=ReviewPeriod.today||window.dayOf(DateTime.now())!=window.firstDay))){
+      throw StateError('回应身份或版本未确认');
+    }
+    await _assertScope(window,generation);
+    if(window.isCloud){
+      final saved=await ReflectionApi.updateContent(base.id,text,revision,expectedAccountId:window.accountId!);
+      await _assertScope(window,generation);
+      if(saved.id!=base.id||!matches(saved)||saved.content!=text||
+          saved.revision==null||DateTime.tryParse(saved.revision!)==null||
+          !saved.createdAt.isAtSameMomentAs(base.createdAt))throw const FormatException('更新回执未确认');
+      await _cloudCache.cacheRemote([saved],expectedAccountId:window.accountId);
+      await _assertScope(window,generation);
+      DataChangeEvents().publish(DataChangeDomain.workspace);
+      return saved;
+    }
+    await LocalProductCoreSchema.ensureReady();
+    final db=await LocalDb().database;
+    return DataChangeEvents().afterLocalWrite(()=>db.transaction((txn) async{
+      await _assertScope(window,generation);
+      final rows=await txn.query('reflections',where:"id = ? AND deleted_at IS NULL AND entry_type = 'reflection'",
+        whereArgs:[base.id],limit:1);
+      if(rows.length!=1||!matches(_fromLocalRow(rows.single))||
+          rows.single['updated_at']!=revision||rows.single['content']!=base.content){
+        throw StateError('回应版本已变化，请核对');
+      }
+      if(text==base.content)return _fromLocalRow(rows.single);
+      final previous=DateTime.parse(revision);
+      var now=DateTime.now().toUtc();
+      if(!now.isAfter(previous))now=previous.toUtc().add(const Duration(microseconds:1));
+      final changed=await txn.update('reflections',{'content':text,'updated_at':now.toIso8601String()},
+        where:'id = ? AND updated_at = ? AND deleted_at IS NULL',whereArgs:[base.id,revision]);
+      if(changed!=1)throw StateError('回应版本已变化，请核对');
+      await _assertScope(window,generation);
+      return _fromLocalRow((await txn.query('reflections',where:'id = ?',whereArgs:[base.id])).single);
+    }));
+  }
+
   /// An exact same-account, same-day lookup, not an inference from a capped
   /// recent history list. Older responses to a repeating rule do not suppress it.
   Future<ReflectionEntry?> findTodayQuestionResponse(String questionId,{String? expectedDay}) async {
@@ -555,6 +602,7 @@ class ReflectionRepository {
         content: content,
         context: context,
         createdAt: DateTime.parse(now).toLocal(),
+        revision: now,
       );
     });
   }
@@ -585,6 +633,7 @@ class ReflectionRepository {
       content: row['content'] as String? ?? '',
       context: context,
       createdAt: DateTime.parse(row['created_at'] as String).toLocal(),
+      revision: row['updated_at'] as String?,
     );
   }
 
