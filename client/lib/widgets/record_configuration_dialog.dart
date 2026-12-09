@@ -151,7 +151,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
     if(!mounted)return;
     setState(()=>_allowPop=true);
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)Navigator.of(context).pop(changed);
+      if(mounted&&!FxDialog.finish<bool>(context,changed))setState(()=>_allowPop=false);
     });
   }
 
@@ -214,7 +214,7 @@ class _RecordConfigurationEditorState extends State<_RecordConfigurationEditor>{
   @override
   Widget build(BuildContext context){
     final enabled=!_saving&&!_unknown&&!_refreshRequired;
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_) {if(!didPop)_close();},
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_) {if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:_close);},
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,
         children:[
           ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.48),
