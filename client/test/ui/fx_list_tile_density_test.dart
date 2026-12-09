@@ -18,6 +18,27 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('带分隔线的列表行在大字号与零调用方 padding 下仍留净空',
+      (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+        child: child!,
+      ),
+      home: const Scaffold(body: Column(children: [
+        FxListTile(key: ValueKey('lined'), title: '长标题文字',
+          subtitle: '副标题', showDivider: true, padding: EdgeInsets.zero),
+      ])),
+    ));
+    final row = tester.getRect(find.byKey(const ValueKey('lined')));
+    final title = tester.getRect(find.text('长标题文字'));
+    final subtitle = tester.getRect(find.text('副标题'));
+    expect(title.top - row.top, greaterThanOrEqualTo(4));
+    expect(row.bottom - 1 - subtitle.bottom, greaterThanOrEqualTo(4));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('FxListTile 语义密度保持既定行高层级', (tester) async {
     await tester.pumpWidget(
       buildFxTestHost(

@@ -1160,6 +1160,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
             : AppTheme.warning;
     return Container(
       constraints: const BoxConstraints(minHeight: 44),
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: theme.colorScheme.outlineVariant),

@@ -13,7 +13,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
   Widget _actions(List<Widget> children) => FxActionBar(actions: children);
   Widget _statusGroup(List<Widget> children) => Wrap(
       spacing: SlowlightSpacing.md, runSpacing: SlowlightSpacing.md, children: children);
-  Widget _line() => Divider(height: SlowlightSpacing.xl, thickness: 1, color: fxDivider(context));
+  Widget _line() => const FxSeparator.horizontal(height: 1 + 2 * SlowlightSpacing.md);
 
   DailyTodoDraft get _savedDraft => DailyTodoDraft.fromConfig(todoMap(_target['config']));
   String get _tableName => todoText(_display['table_name']).isNotEmpty

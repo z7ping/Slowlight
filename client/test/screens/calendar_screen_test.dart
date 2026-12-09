@@ -924,6 +924,32 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+
+  testWidgets('200% 字体的日期栏留足空间，时间块遮住底层网格线', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({'calendar.view_mode': 'threeDays'});
+    await pumpCalendar(tester, width: 360, height: 900,
+      textScaler: const TextScaler.linear(2));
+    final strip = find.byKey(const ValueKey('calendar-date-strip'));
+    expect(strip, findsOneWidget);
+    expect(tester.getSize(strip).height, greaterThan(56));
+    final block = find.byKey(const ValueKey('calendar-timeline-record-task-plan'));
+    expect(block, findsOneWidget);
+    final surface = find.descendant(of: block, matching: find.byWidgetPredicate((w) {
+      if (w is! DecoratedBox || w.decoration is! BoxDecoration) return false;
+      final decoration = w.decoration as BoxDecoration;
+      return decoration.border is Border &&
+          (decoration.border! as Border).left.width >= 2 &&
+          decoration.color != null;
+    }));
+    expect(surface, findsOneWidget);
+    expect((tester.widget<DecoratedBox>(surface).decoration as BoxDecoration)
+        .color!.alpha, 255);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('Android 时间栏滚动后仍固定，日期与时间列对齐', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

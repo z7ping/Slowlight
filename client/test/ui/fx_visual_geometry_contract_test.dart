@@ -173,6 +173,53 @@ void main() {
     }
   }
 
+  for (final reducedMotion in [false, true]) {
+    testWidgets('modal action text has no fallback underline, reducedMotion=$reducedMotion',
+        (tester) async {
+      await tester.pumpWidget(buildFxTestHost(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reducedMotion),
+          child: child!,
+        ),
+        home: Scaffold(body: Builder(builder: (context) => Column(children: [
+          FxButton(label: '打开 Dialog', onPressed: () async {
+            await FxDialog.show<void>(
+              context: context, title: '标题',
+              child: const Text('正文'),
+              footerBuilder: (_) => const Text('操作区普通文字',
+                key: ValueKey('dialog.plain')),
+            );
+          }),
+          FxButton(label: '打开 Sheet', onPressed: () async {
+            await FxSheet.show<void>(
+              context: context,
+              builder: (_) => const Text('正文', style: TextStyle(
+                decoration: TextDecoration.lineThrough)),
+              actions: const [Text('操作区普通文字',
+                key: ValueKey('sheet.plain'))],
+            );
+          }),
+        ]))),
+      ));
+      TextDecoration? decoration(Key key) => tester.widget<RichText>(
+        find.descendant(of: find.byKey(key), matching: find.byType(RichText)),
+      ).text.style?.decoration;
+      await tester.tap(find.text('打开 Dialog'));
+      await tester.pumpAndSettle();
+      expect(decoration(const ValueKey('dialog.plain')), TextDecoration.none);
+      Navigator.of(tester.element(find.byKey(const ValueKey('dialog.plain')))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开 Sheet'));
+      await tester.pumpAndSettle();
+      expect(decoration(const ValueKey('sheet.plain')), TextDecoration.none);
+      expect(tester.widget<RichText>(
+        find.descendant(of: find.text('正文'), matching: find.byType(RichText)),
+      ).text.style?.decoration, TextDecoration.lineThrough);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
 }
 
 void _ignoreSelection(int _) {}

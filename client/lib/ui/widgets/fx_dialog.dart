@@ -76,7 +76,14 @@ class FxDialog {
             }
           },
         },
-        child: child,
+        // Raw modal routes do not provide a Material text style to every
+        // action slot. Set an undecorated baseline without painting a surface
+        // or intercepting barrier taps; explicit semantic decorations remain.
+        child: DefaultTextStyle(
+          style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+              .copyWith(decoration: TextDecoration.none),
+          child: child,
+        ),
       );
 
   /// Commit a business-authorized result only to its own, current modal.

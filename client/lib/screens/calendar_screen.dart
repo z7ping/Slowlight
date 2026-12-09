@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -926,7 +927,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           SliverPersistentHeader(
             pinned: true,
             delegate: _CalendarDateHeaderDelegate(
-              height: 56,
+              height: _clockDateStripHeight,
               child: ColoredBox(
                 color: Theme.of(context).colorScheme.surface,
                 child: Padding(
@@ -972,6 +973,23 @@ class _CalendarScreenState extends State<CalendarScreen> {
   );
 
 
+  double get _clockDateTextHeight {
+    final style = SlowlightTypography.caption(context);
+    final painter = TextPainter(
+      text: TextSpan(text: '周一', style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  double get _clockDateBadgeSize => math.max(27.0, _clockDateTextHeight + 4);
+
+  double get _clockDateStripHeight =>
+      math.max(56.0, (_clockDateTextHeight + _clockDateBadgeSize + 13).ceilToDouble());
+
   // Clock modes share the same axis width and column count as the date rail.
   Widget _dateStrip() {
     final days = _visibleDays();
@@ -999,7 +1017,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 selected: _sameDay(day, _selected),
                 label: day.month.toString() + '月' + day.day.toString() +
                     '日，周' + weekdays[day.weekday - 1] + '，' + _dateCount(day),
-                child: SizedBox(height: 56, child: Column(
+                child: SizedBox(height: _clockDateStripHeight, child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text('周' + weekdays[day.weekday - 1],
@@ -1007,7 +1025,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       style: SlowlightTypography.caption(context)),
                     const SizedBox(height: 2),
                     Container(
-                      width: 27, height: 27,
+                      width: _clockDateBadgeSize, height: _clockDateBadgeSize,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
@@ -1018,6 +1036,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                             ? Border.all(color: activePalette.accent) : null,
                       ),
                       child: Text(day.day.toString(),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: SlowlightTypography.caption(context).copyWith(
                           fontWeight: FontWeight.w700,
                           color: _sameDay(day, _selected)
@@ -1307,7 +1326,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       : '，未指定结束时间'),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: .13),
+                  // Keep the existing tint, but prevent the hour grid behind
+                  // the block from painting through its text.
+                  color: Color.alphaBlend(color.withValues(alpha: .13),
+                      Theme.of(context).colorScheme.surface),
                   border: Border(left: BorderSide(
                     color: color, width: days.length == 7 ? 2 : 3)),
                   borderRadius: BorderRadius.circular(SlowlightRadius.sm),
@@ -1318,11 +1340,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(record.title,
+                      Flexible(child: Text(record.title,
                         maxLines: height > 75 ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: SlowlightTypography.caption(context).copyWith(
-                          fontWeight: FontWeight.w600)),
+                          fontWeight: FontWeight.w600))),
                       if (height > 90 && days.length <= 3 &&
                           MediaQuery.textScalerOf(context).scale(12) < 18)
                         Text(_timeText(minute),
@@ -1740,6 +1762,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       onTap: () => _openRecord(record),
       child: Container(
         constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(color: theme.colorScheme.outlineVariant),

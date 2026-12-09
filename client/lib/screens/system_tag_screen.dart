@@ -381,6 +381,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
       child: Container(
       key: ValueKey(tag.id),
       constraints: const BoxConstraints(minHeight: 58),
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: fxDivider(context))),
       ),
