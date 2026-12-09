@@ -163,7 +163,7 @@ void main() {
     expect(accountEmailLabel(''), '未设置联系邮箱');
   });
 
-  testWidgets('本地账号不显示不可执行的 GitHub 绑定，而是说明云端登录和迁移',
+  testWidgets('UI-32 本地账号模式状态明确且长说明按需查看',
       (tester) async {
     SharedPreferences.setMockInitialValues(const {});
     await tester.runAsync(() => DataModeManager().setLocal());
@@ -180,6 +180,8 @@ void main() {
     expect(find.text('GH'), findsOneWidget);
     expect(find.text('数据模式'), findsOneWidget);
     expect(find.text('本地使用'), findsOneWidget);
+    expect(find.textContaining('记录保存在本设备，不会自动上传'), findsNothing);
+    expect(find.text('无需账号 · 记录只保存在这台设备'), findsNothing);
     expect(find.text('登录云端账号'), findsOneWidget);
     expect(find.textContaining('当前没有云端身份'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings.github_link')), findsNothing);
@@ -189,6 +191,14 @@ void main() {
     await tester.pump();
     expect(find.text('数据迁移'), findsOneWidget);
     expect(find.text('迁移历史'), findsOneWidget);
+    expect(find.textContaining('切换模式不会自动上传、下载、合并或删除记录'), findsNothing);
+    final help = find.byKey(const ValueKey('settings.data.help'));
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换模式不会自动上传、下载、合并或删除记录'), findsOneWidget);
+    Navigator.of(tester.element(find.textContaining('切换模式不会自动上传、下载、合并或删除记录'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换模式不会自动上传、下载、合并或删除记录'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });

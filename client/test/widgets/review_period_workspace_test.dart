@@ -160,7 +160,7 @@ void main(){
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('wide workspace keeps unknown measures as dashes and preserves native tools',
+  testWidgets('UI-32 回顾复盘说明按需查看且未知指标及工具保留',
     (tester) async{
     String? opened;
     await _pumpHost(tester,ReviewPeriodWorkspace(
@@ -175,6 +175,15 @@ void main(){
     final metric=find.byKey(const ValueKey('review.period.metric.task_completed'));
     expect(find.descendant(of:metric,matching:find.text('—')),findsOneWidget);
     expect(find.descendant(of:metric,matching:find.text('0')),findsNothing);
+    expect(find.textContaining('AI 内容不计作事实'),findsNothing);
+    final help=find.byKey(const ValueKey('review.period.reflection.help'));
+    await tester.ensureVisible(help);
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AI 内容不计作事实'),findsOneWidget);
+    Navigator.of(tester.element(find.textContaining('AI 内容不计作事实'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AI 内容不计作事实'),findsNothing);
     final legacy=find.widgetWithText(FxButton,'近 30 天任务');
     await tester.ensureVisible(legacy);
     await tester.tap(legacy);

@@ -765,7 +765,7 @@ class _WeeklyReviewScreenState extends State<WeeklyReviewScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '部分统计暂时无法读取，未加载的数据不计作零记录。',
+                              '部分统计读取失败',
                               style: SlowlightTypography.secondary(context),
                             ),
                           ),

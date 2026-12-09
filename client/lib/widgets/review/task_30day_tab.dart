@@ -601,7 +601,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '近 30 天数据刷新未确认，以下仍为上次成功读取的统计。',
+                            '近 30 天数据刷新未确认 · 上次数据',
                             style: SlowlightTypography.secondary(context),
                           ),
                           const SizedBox(height: SlowlightSpacing.md),
@@ -616,12 +616,6 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                     ),
                     const SizedBox(height: 14),
                   ],
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('以任务统计为主，轨迹与趋势仅展示已载入记录；完整周期回顾请使用周期入口。',
-                      style: SlowlightTypography.secondary(context)),
-                  ),
-                  const SizedBox(height: SlowlightSpacing.md),
                   _summaryCard(summary),
                   if (SlowlightPlatformDensity.usesMobileTouchTargets &&
                       _trendDays.isNotEmpty && !_trendRefreshing &&
@@ -640,7 +634,7 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        '趋势核对中，当前趋势与习惯汇总仍来自上次读取。',
+                        '趋势刷新中 · 上次数据',
                         style: SlowlightTypography.secondary(context),
                       ),
                     ),
@@ -654,14 +648,11 @@ class _TaskMonthTabState extends State<TaskMonthTab> {
                           const FxSectionHeader(title: '每日完成趋势'),
                           const SizedBox(height: 8),
                           Text(
-                            '趋势暂时无法加载，已载入的任务统计仍可查看。',
+                            _trendDays.isNotEmpty
+                                ? '趋势读取失败 · 上次数据'
+                                : '趋势读取失败',
                             style: SlowlightTypography.secondary(context),
                           ),
-                          if (_trendDays.isNotEmpty)
-                            Text(
-                              '习惯汇总与下方趋势来自上次核对，非本次刷新结果。',
-                              style: SlowlightTypography.caption(context),
-                            ),
                           const SizedBox(height: 8),
                           FxButton(
                             label: '重新加载',

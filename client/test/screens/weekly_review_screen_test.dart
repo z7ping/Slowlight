@@ -45,7 +45,7 @@ Map<String, dynamic> _datedWeek(int count, String start, String end) => {
 };
 
 void main() {
-  testWidgets('P11 未确认的辅助读取不出现正常空态，失败后退出骨架', (tester) async {
+  testWidgets('UI-32 每周回顾部分失败保留真实状态且无重复说明', (tester) async {
     tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -74,6 +74,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('这一周还没有行为记录'), findsNothing);
     expect(find.text('本周行为记录尚未核实'), findsOneWidget);
+    expect(find.text('部分统计读取失败'), findsOneWidget);
+    expect(find.textContaining('不计作零记录'), findsNothing);
     expect(find.byType(FxSkeletonGroup), findsNothing);
     await disposeFxTestHost(tester);
   });
