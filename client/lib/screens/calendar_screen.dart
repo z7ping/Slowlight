@@ -14,7 +14,6 @@ import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import '../widgets/calendar_month_grid.dart';
 import '../widgets/task_detail_sheet.dart';
-import 'task_create_sheet.dart';
 
 enum CalendarViewMode { month, day, threeDays, week }
 
@@ -764,24 +763,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
       await _refresh();
       return;
     }
-    if (SlowlightPlatformDensity.usesMobileTouchTargets) {
-      unawaited(TaskDetailSheet.showCreate(
-        context,
-        lists: widget.createListsOverride,
-        initialDueDate: date,
-        initialDueTime: time,
-        defaultDueToday: false,
-        onChanged: _refresh,
-      ));
-      return;
-    }
-    unawaited(TaskCreateSheet.showFullCreate(
+    await TaskDetailSheet.showCreate(
       context,
-      defaultDueDate: date,
-      defaultToToday: false,
-    ).then((created) async {
-      if (created == true && mounted) await _refresh();
-    }));
+      lists: widget.createListsOverride,
+      initialDueDate: date,
+      initialDueTime: time,
+      defaultDueToday: false,
+      onChanged: _refresh,
+    );
   }
 
   void _showMore(DateTime date) {
