@@ -211,7 +211,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
   }
 
   Widget _buildTextBlock() {
-    final theme = Theme.of(context);
     return Column(
       children: [
         FxInput(
@@ -228,10 +227,9 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         FxInput(
           controller: _descController,
           placeholder: '添加描述...',
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: SlowlightTypography.buttonSize,
             height: 1.5,
-            color: theme.colorScheme.onSurfaceVariant,
           ),
           maxLines: null,
         ),

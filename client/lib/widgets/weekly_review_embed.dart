@@ -98,7 +98,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
           value,
           style: SlowlightTypography.pageTitle(
             context,
-          ).copyWith(fontWeight: FontWeight.bold, color: AppTheme.warmDark),
+          ).copyWith(fontWeight: FontWeight.bold, color: AppTheme.textColor(context)),
         ),
         const SizedBox(height: 2),
         Text(
@@ -126,7 +126,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
             '本周记录',
             style: SlowlightTypography.secondary(
               context,
-            ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.warmDark),
+            ).copyWith(fontWeight: FontWeight.w600, color: AppTheme.textColor(context)),
           ),
           const SizedBox(height: 16),
           Row(
