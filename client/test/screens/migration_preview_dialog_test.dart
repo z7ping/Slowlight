@@ -30,10 +30,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 
-    final dialog = fxDialogSurface(tester);
-    expect(dialog.closeIcon, isA<SizedBox>());
-    final close = fxTooltipFinder('关闭迁移');
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
     expect(close, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    expect(fxTooltipFinder('关闭迁移'), findsNothing);
     await tester.tap(close);
     await tester.pumpAndSettle();
     expect(find.byType(MigrationPreviewDialog), findsNothing);

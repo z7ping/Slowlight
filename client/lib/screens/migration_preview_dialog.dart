@@ -25,14 +25,10 @@ class MigrationPreviewDialog extends StatefulWidget {
         ),
       );
     } else {
-      await FxDialog.show<void>(
+      await FxDialog.raw<void>(
         context: context,
-        width: 840,
         barrierDismissible: false,
-        // The wizard owns its only close action. Shad's extra close icon
-        // bypasses the in-flight migration/Cloud switch guard.
-        showCloseButton: false,
-        child: const MigrationPreviewDialog(),
+        builder: (_) => const MigrationPreviewDialog(),
       );
     }
   }
@@ -340,22 +336,20 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
 
   void _close() {
     if (_executing || _reconciling || _switching) return;
-    Navigator.of(context, rootNavigator: !widget.fullScreen).pop();
+    if (widget.fullScreen) {
+      Navigator.of(context).pop();
+    } else {
+      FxDialog.finish<void>(context);
+    }
   }
 
   Widget _header() {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: SlowlightSpacing.xl, vertical: SlowlightSpacing.md),
+      padding: widget.fullScreen ? const EdgeInsets.symmetric(
+          horizontal: SlowlightSpacing.xl, vertical: SlowlightSpacing.md) :
+          const EdgeInsets.only(bottom: SlowlightSpacing.md),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-              child: Text(widget.fullScreen ? '数据迁移' : '迁移本地数据到云端',
-                  style: SlowlightTypography.pageTitle(context))),
-          if (!_executing && !_reconciling && !_switching)
-            FxIconButton(tooltip: '关闭迁移', icon: LucideIcons.x, onPressed: _close),
-        ]),
         Text('本地数据始终保留；预览阶段不会写入或删除数据。',
             style: SlowlightTypography.caption(context)
                 .copyWith(color: theme.colorScheme.onSurfaceVariant)),
@@ -655,8 +649,9 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
         _button(_executing ? '迁移中…' : '开始迁移',
             onPressed: _ready && !_executing ? _submit : null, primary: true),
       if (_step == _MigrationStep.result)
-        _button('关闭', onPressed: _reconciling ? null : _close),
+        _button('关闭', onPressed: _reconciling || _switching ? null : _close),
     ];
+    if (!widget.fullScreen) return FxDialogActions(actions: actions);
     return Container(
       padding: const EdgeInsets.all(SlowlightSpacing.md),
       decoration: BoxDecoration(
@@ -672,15 +667,15 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final available = MediaQuery.sizeOf(context).height - 110;
     final body = Column(
       mainAxisSize: widget.fullScreen ? MainAxisSize.max : MainAxisSize.min,
       children: [
+        if (widget.fullScreen) FxPageHeader(title: '数据迁移', onBack: _close),
         _header(),
         Flexible(
             child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-              horizontal: SlowlightSpacing.xl, vertical: SlowlightSpacing.md),
+          padding: widget.fullScreen ? const EdgeInsets.symmetric(
+              horizontal: SlowlightSpacing.xl, vertical: SlowlightSpacing.md) : EdgeInsets.zero,
           child: switch (_step) {
             _MigrationStep.inspect => _inspection(),
             _MigrationStep.conflicts => _conflictStep(),
@@ -688,17 +683,25 @@ class _MigrationPreviewDialogState extends State<MigrationPreviewDialog> {
             _MigrationStep.result => _resultStep(),
           },
         )),
-        _footer(),
+        if (widget.fullScreen) _footer(),
       ],
     );
     return PopScope(
-      canPop: !_executing && !_reconciling && !_switching,
+      canPop: widget.fullScreen && !_executing && !_reconciling && !_switching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !widget.fullScreen) {
+          FxDialog.requestDismiss(context, onDismissRequested: () async { _close(); });
+        }
+      },
       child: widget.fullScreen
           ? SizedBox.expand(child: body)
-          : ConstrainedBox(
-              constraints: BoxConstraints(
-                  maxWidth: 840, maxHeight: available > 300 ? available : 300),
-              child: body),
+          : FxDialog.surface(context,
+              title: '迁移本地数据到云端',
+              width: 840,
+              bodyOwnsScroll: true,
+              closeEnabled: !_executing && !_reconciling && !_switching,
+              child: body,
+              footerBuilder: (_) => _footer()),
     );
   }
 }
