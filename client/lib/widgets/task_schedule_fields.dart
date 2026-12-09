@@ -245,23 +245,19 @@ class TaskScheduleFields extends StatelessWidget {
 
   Future<void> _pickCustomReminder(BuildContext context) async {
     if (!enabled || onCustomReminderChanged == null) return;
-    final date = await showFxDatePicker(
+    final now = DateTime.now();
+    final day = customReminderAt ?? dueDate ?? now;
+    final time = customReminderAt == null
+        ? (dueTime ?? TimeOfDay.fromDateTime(now))
+        : TimeOfDay.fromDateTime(customReminderAt!);
+    final selected = await showFxDateTimePicker(
       context: context,
-      initialDate: customReminderAt ?? dueDate ?? DateTime.now(),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+      initialDateTime: DateTime(day.year, day.month, day.day, time.hour, time.minute),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365 * 3)),
     );
-    if (date == null || !context.mounted) return;
-    final time = await showFxTimePicker(
-      context: context,
-      initialTime: customReminderAt == null
-          ? (dueTime ?? TimeOfDay.now())
-          : TimeOfDay.fromDateTime(customReminderAt!),
-    );
-    if (time == null || !context.mounted) return;
-    onCustomReminderChanged!(DateTime(
-      date.year, date.month, date.day, time.hour, time.minute,
-    ));
+    if (selected == null || !context.mounted) return;
+    onCustomReminderChanged!(selected);
   }
 
   String _customReminderLabel(DateTime value) {
