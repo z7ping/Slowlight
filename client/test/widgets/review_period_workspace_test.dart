@@ -210,6 +210,9 @@ void main(){
     final task=find.byKey(const ValueKey('review.period.comparison.task_completed'));
     await tester.ensureVisible(task);
     expect(find.descendant(of:task,matching:find.text('+3')),findsOneWidget);
+    final overview=find.byKey(const ValueKey('review.period.overview'));
+    expect(find.descendant(of:overview,matching:task),findsOneWidget);
+    expect(find.text('同期对照'),findsNothing);
     final output=find.byKey(const ValueKey('review.period.comparison.output'));
     final rest=find.byKey(const ValueKey('review.period.comparison.rest'));
     expect(find.descendant(of:output,matching:find.text('—')),findsOneWidget);
