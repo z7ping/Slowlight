@@ -76,7 +76,7 @@ class CloudCacheDb {
     final path = join(dbPath, 'slowlight_cloud_cache_user_$accountId.db');
     return openDatabase(
       path,
-      version: 16,
+      version: 17,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -371,6 +371,12 @@ class CloudCacheDb {
     if (oldVersion < 15) {
       await db.execute('ALTER TABLE tasks ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0');
     }
+    if (oldVersion < 17) {
+      final columns=await db.rawQuery('PRAGMA table_info(reflections)');
+      if (!columns.any((row)=>row['name']=='server_revision')) {
+        await db.execute('ALTER TABLE reflections ADD COLUMN server_revision TEXT');
+      }
+    }
   }
 
   static Future<void> _ensureHierarchyProtocol(DatabaseExecutor db) async {
@@ -446,6 +452,7 @@ class CloudCacheDb {
         context_json TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        server_revision TEXT,
         sync_status TEXT NOT NULL DEFAULT 'synced'
       )
     ''');
