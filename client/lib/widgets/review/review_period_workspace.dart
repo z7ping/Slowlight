@@ -758,7 +758,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ReviewCoverage.partial=>'部分记录',
     ReviewCoverage.unavailable=>'待核对',
     ReviewCoverage.notEnabled=>'未开放',
-    ReviewCoverage.protocolOnly=>'新协议记录',
+    ReviewCoverage.protocolOnly=>'部分历史',
   };
 
   ReviewMeasure _measure(String kind)=>_staleMeasures[kind]??_overview?.measure(kind)??const ReviewMeasure.unavailable();
@@ -798,7 +798,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         spacing:SlowlightSpacing.md,overflowSpacing:SlowlightSpacing.md,
         children:[date,periods]),
       if(_period==ReviewPeriod.custom)_customRange(),
-      if(w?.includesFuture??false)_quiet('包含尚未发生的日期，不生成上一期对照。'),
+      if(w?.includesFuture??false)_quiet('包含未来日期'),
     ]);
   }
 
@@ -815,21 +815,30 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   String _comparisonRange(ReviewWindow w)=>
       w.firstDay==w.lastDay?w.firstDay:'${w.firstDay} — ${w.lastDay}';
 
-  Widget _comparisonStatus(){
+  Widget? _comparisonStatus(){
     final window=_window,pair=_window?.comparison;
-    if(window==null||pair==null)return const SizedBox.shrink();
-    if(_comparisonLoading)return _quiet('正在读取对照…');
-    if(_comparisonFailed)return Align(alignment:Alignment.centerLeft,
-      child:_action('对照读取未确认，重试',()=>_readComparison(_epoch,window,_overviewFailed?null:_overview)));
-    if(!_showComparison)return const SizedBox.shrink();
-    return Column(key:const ValueKey('review.period.comparison'),
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        _quiet('较 ${_comparisonRange(pair.previous)}（等长 · ${pair.current.days} 天）'),
-        if(pair.current.days!=window.days)
-          _quiet('对照本期 ${_comparisonRange(pair.current)}；概况仍为完整本期。'),
-        if(_metrics.any((m)=>_comparisonValue(_comparisonCurrent,m.$1)==null||
-            _comparisonValue(_comparisonPrevious,m.$1)==null||_staleMeasures.containsKey(m.$1)))
-          _quiet('未确认或部分来源不参与比较；— 不代表 0。'),
+    if(window==null||pair==null)return null;
+    if(_comparisonLoading)return _quiet('对照读取中');
+    if(_comparisonFailed)return _action('重试对照',()=>_readComparison(_epoch,window,_overviewFailed?null:_overview));
+    if(!_showComparison)return null;
+    final label=_period==ReviewPeriod.today
+      ?'较昨日 · ${_comparisonRange(pair.previous)}'
+      :'较 ${_comparisonRange(pair.previous)}';
+    final needsHelp=pair.current.days!=window.days||
+      _metrics.any((m)=>_comparisonValue(_comparisonCurrent,m.$1)==null||
+        _comparisonValue(_comparisonPrevious,m.$1)==null||_staleMeasures.containsKey(m.$1));
+    return Wrap(key:const ValueKey('review.period.comparison'),
+      alignment:WrapAlignment.end,crossAxisAlignment:WrapCrossAlignment.center,
+      spacing:SlowlightSpacing.xs,children:[
+        _quiet(label),
+        if(needsHelp)FxIconButton(
+          key:const ValueKey('review.period.comparison.help'),
+          icon:LucideIcons.info,tooltip:'对照说明',
+          onPressed:()=>FxDialog.show<void>(
+            context:context,title:'对照说明',fixedBody:true,
+            child:Text('比较 ${_comparisonRange(pair.current)} 与 ${_comparisonRange(pair.previous)}。'
+              '\n\n仅比较已确认且范围完整的指标；— 表示无法比较，不是零。'),
+          )),
       ]);
   }
 
@@ -839,7 +848,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       final scale=MediaQuery.textScalerOf(context).scale(1);
       final columns=scale>=1.6?2:!mobile&&box.maxWidth>_overviewWideWidth?6:3;
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        FxSectionHeader(title:_period==ReviewPeriod.today?'今日概况':'本期概况'),
+        FxSectionHeader(title:_period==ReviewPeriod.today?'今日概况':'本期概况',
+          trailingWidget:_comparisonStatus()),
         FxCard(key:const ValueKey('review.period.overview'),expanded:true,
           padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -849,12 +859,8 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             else FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
               horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
               children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
-            if(_overviewLoading&&_overview!=null)_quiet('正在刷新，以上为上次数据。'),
-            if(_overviewFailed)_quiet(_overview==null?'概况读取未确认。':'概况读取未确认，以上为上次数据。'),
-            if(_staleMeasures.isNotEmpty)_quiet('标为上次数据的来源本次未确认。'),
-            if(_overview!=null&&ReviewTimelineSelection.kinds.any((k)=>!_overview!.measure(k).comparable))
-              _quiet('部分来源未确认；— 不代表 0。'),
-            _comparisonStatus(),
+            if(_overviewFailed)_quiet('概况读取失败'),
+            else if(_overviewLoading&&_overview!=null)_quiet('正在刷新…'),
           ])),
       ]);
     });
@@ -957,11 +963,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
         const FxSkeletonGroup(child:FxSkeletonList(kind:FxSkeletonRowKind.timeline,count:3)),
       if(_timelineLoading&&_resolvedPage)_quiet('正在刷新，轨迹为上次数据。'),
       if(_timelineFailed)_quiet('轨迹读取未确认，请重试。'),
-      if(_partial)_quiet('部分候选记录未确认，未将其作为事实展示。'),
+      if(_partial)_quiet('部分记录未确认'),
       if(_extendedUnknown)_quiet(switch(_selection!.extendedCoverage){
-        ReviewCoverage.notEnabled=>'云端扩展记录尚未开放。',
-        ReviewCoverage.unavailable=>'扩展事实暂不可读取。',
-        ReviewCoverage.protocolOnly=>'休息只包含新协议确认的记录，旧历史不自动补齐。',
+        ReviewCoverage.notEnabled=>'部分记录类型未开放',
+        ReviewCoverage.unavailable=>'部分记录读取失败',
+        ReviewCoverage.protocolOnly=>'休息历史不完整',
         _=>'部分休息记录未确认。',
       }),
       if(_rows.isEmpty&&!unknown&&_next==null)
@@ -1042,10 +1048,9 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           _periodAi(),
-          _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'
-            '${_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null?' · 上次数据':''}'),
-          if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_quiet(_coverageLabel(_measure('summary').coverage)),
-          _quiet('总结作为复盘材料，不计作成果。'),
+          _quiet(['本期总结',if(_measure('summary').count!=null)'${_value('summary')} 条',
+            if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_coverageLabel(_measure('summary').coverage),
+            if(_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null)'上次数据'].join(' · ')),
           _action('查看本期总结',_window==null||_resolving?null:()=>_filterAndReveal('summary')),
           const SizedBox(height:SlowlightSpacing.md),
           if(_period==ReviewPeriod.today)_action('今日详细回顾',()=>widget.onOpenRelated(responseTool)),
