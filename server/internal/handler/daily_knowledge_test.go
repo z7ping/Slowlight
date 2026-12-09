@@ -6,6 +6,39 @@ import (
  "testing"
  "github.com/stretchr/testify/require"
 )
+func TestDailyKnowledgeMultipleItemsSameDay(t *testing.T){
+ db:=beginTx(t,setupTestDB(t))
+ t.Setenv("JWT_SECRET","daily-knowledge-multiple-test")
+ owner:=createTestUser(t,db)
+ session,err:=generateToken(owner.ID);require.NoError(t,err)
+ h,tokens:=NewDailyKnowledgeHandler(db),NewIntegrationTokenHandler(db)
+ h.Events=NewChangeHub()
+ r:=newTestGin()
+ r.POST("/tokens",AuthMiddleware(),tokens.Create)
+ r.POST("/api/daily-knowledge",tokens.Authorize("mcp:knowledge:write"),h.Account,h.Create)
+ r.GET("/api/daily-knowledge",AuthMiddleware(),h.Account,h.List)
+ var token struct{Token string `json:"token"`}
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/tokens",session,`{"name":"knowledge","include_default_reads":false,"scopes":["mcp:knowledge:write"]}`,201).Body.Bytes(),&token))
+ first:=`{"source":"agent","external_id":"2026-10-23:worktree","publish_day":"2026-10-23","title":"Worktree","category":"Git","summary":"摘要","body":"正文","minutes":2}`
+ second:=`{"source":"agent","external_id":"2026-10-23:mcp","publish_day":"2026-10-23","title":"MCP","category":"AI","summary":"摘要","body":"正文","minutes":2}`
+ var a,b,replay struct{ID uint `json:"id"`; Status string `json:"status"`}
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,first,201).Body.Bytes(),&a))
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,second,201).Body.Bytes(),&b))
+ require.NotEqual(t,a.ID,b.ID);require.Equal(t,"created",a.Status);require.Equal(t,"created",b.Status)
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,first,200).Body.Bytes(),&replay))
+ require.Equal(t,a.ID,replay.ID);require.Equal(t,"unchanged",replay.Status)
+ changed:=`{"source":"agent","external_id":"2026-10-23:worktree","publish_day":"2026-10-23","title":"Changed","category":"Git","summary":"摘要","body":"正文","minutes":2}`
+ var conflict struct{Code string `json:"code"`}
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"POST","/api/daily-knowledge",token.Token,changed,409).Body.Bytes(),&conflict))
+ require.Equal(t,"knowledge_identity_conflict",conflict.Code)
+ var queue []knowledgeRow
+ require.NoError(t,json.Unmarshal(integrationRequest(t,r,"GET","/api/daily-knowledge?day=2026-10-23",session,"",200).Body.Bytes(),&queue))
+ require.Len(t,queue,2)
+ titles:=map[uint]string{}
+ for _,item:=range queue{titles[item.ID]=item.Title}
+ require.Equal(t,"Worktree",titles[a.ID]);require.Equal(t,"MCP",titles[b.ID])
+}
+
 func TestDailyKnowledgeAccountAndState(t *testing.T){
  db:=beginTx(t,setupTestDB(t))
  t.Setenv("JWT_SECRET","daily-knowledge-test")
