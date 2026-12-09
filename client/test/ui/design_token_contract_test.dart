@@ -99,20 +99,42 @@ void main() {
     expect(AppTheme.warmGray400, AppTheme.warmGray500);
   });
 
-  testWidgets('UI-01 正常控件与占位文字颜色分离', (tester) async {
-    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Column(children: [
-      const FxInput(label: '字段标签', placeholder: '输入提示'),
-      FxSelect<String>(value: 'a', options: const [FxSelectOption(value: 'a', label: '已选值')], onChanged: (_) {}),
-      FxSelect<String>(placeholder: '选择提示', options: const [FxSelectOption(value: 'b', label: '其他值')], onChanged: (_) {}),
-    ]))));
-    final context = tester.element(find.text('字段标签'));
-    final theme = Theme.of(context);
-    expect(SlowlightTypography.control(context).color, theme.colorScheme.onSurface);
-    expect(tester.widget<Text>(find.text('字段标签')).style!.color, theme.colorScheme.onSurface);
-    expect(tester.widget<Text>(find.text('已选值')).style!.color, theme.colorScheme.onSurface);
-    expect(tester.widget<Text>(find.text('选择提示')).style!.color, AppTheme.placeholderColor(theme.brightness));
-    await disposeFxTestHost(tester);
-  });
+  for (final brightness in Brightness.values) {
+    testWidgets('UI-01 ${brightness.name} 正常控件与占位文字颜色分离',
+        (tester) async {
+      final light = brightness == Brightness.light;
+      await tester.pumpWidget(buildFxTestHost(
+        theme: light ? AppTheme.lightTheme() : AppTheme.darkTheme(),
+        shadTheme: light ? shadLightTheme() : shadDarkTheme(),
+        home: Scaffold(
+          body: Column(children: [
+            const FxInput(label: '字段标签', placeholder: '输入提示'),
+            FxSelect<String>(
+              value: 'a',
+              options: const [FxSelectOption(value: 'a', label: '已选值')],
+              onChanged: (_) {},
+            ),
+            FxSelect<String>(
+              placeholder: '选择提示',
+              options: const [FxSelectOption(value: 'b', label: '其他值')],
+              onChanged: (_) {},
+            ),
+          ]),
+        ),
+      ));
+      final context = tester.element(find.text('字段标签'));
+      final theme = Theme.of(context);
+      expect(SlowlightTypography.control(context).color,
+          theme.colorScheme.onSurface);
+      expect(tester.widget<Text>(find.text('字段标签')).style!.color,
+          theme.colorScheme.onSurface);
+      expect(tester.widget<Text>(find.text('已选值')).style!.color,
+          theme.colorScheme.onSurface);
+      expect(tester.widget<Text>(find.text('选择提示')).style!.color,
+          AppTheme.placeholderColor(theme.brightness));
+      await disposeFxTestHost(tester);
+    });
+  }
 
   test('UI-02/03/08 共享间距、圆角、断点和图标尺度', () {
     expectTokens('spacingDp', {

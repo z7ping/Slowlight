@@ -195,7 +195,7 @@ class TaskTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         child: Material(
           color: isSelected
-              ? AppTheme.primaryLight
+              ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
               : task.isCompleted
                   ? Theme.of(context).colorScheme.surfaceContainerLow
                   : Theme.of(context).colorScheme.surface,
