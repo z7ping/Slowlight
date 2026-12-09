@@ -119,10 +119,6 @@ class _AiReviewCardState extends State<AiReviewCard> {
           ],
           if(widget.periodMode&&!widget.factsConfirmed)
             Text('本期统计尚未确认，暂不能生成新的复盘。',style:SlowlightTypography.caption(context)),
-          if(widget.periodMode)
-            Padding(padding:const EdgeInsets.only(bottom:SlowlightSpacing.md),
-              child:Text('仅发送本期已确认统计，AI 内容不计作事实。',
-                style:SlowlightTypography.caption(context))),
         ],
       );
     if(widget.periodMode)return content;

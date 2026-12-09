@@ -429,16 +429,34 @@ Future<TimeOfDay?> showFxTimePicker({
   final result = await FxDialog.show<bool>(
     context: context,
     title: title,
-    description: '点击数字可直接输入',
     variant: FxDialogVariant.confirm,
     showCloseButton: !SlowlightPlatformDensity.usesMobileTouchTargets,
-    child: ShadTimePicker(
-      initialValue: initial,
-      hourLabel: const Text('时'),
-      minuteLabel: const Text('分'),
-      secondLabel: const Text('秒'),
-      onChanged: (v) => selected = v,
-    ),
+    child: Builder(builder: (ctx) => OverflowBar(
+      alignment: MainAxisAlignment.center,
+      overflowAlignment: OverflowBarAlignment.end,
+      spacing: SlowlightSpacing.xs,
+      children: [
+        ShadTimePicker(
+          initialValue: initial,
+          hourLabel: const Text('时'),
+          minuteLabel: const Text('分'),
+          secondLabel: const Text('秒'),
+          onChanged: (v) => selected = v,
+        ),
+        FxIconButton(
+          key: const ValueKey('fx.time.input.help'),
+          icon: LucideIcons.info,
+          tooltip: '时间输入说明',
+          onPressed: () async {
+            await FxDialog.show<void>(
+              context: ctx,
+              title: '时间输入说明',
+              child: const Text('点击数字可直接输入'),
+            );
+          },
+        ),
+      ],
+    )),
     footerBuilder: (ctx) => FxDialogActions(
       actions: [
         FxButton(

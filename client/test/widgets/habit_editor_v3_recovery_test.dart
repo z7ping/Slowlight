@@ -21,7 +21,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await DataModeManager().setLocal();
   });
-  testWidgets('P1-8 历史保护明确拒绝后保留草稿并允许重新保存', (tester) async {
+  testWidgets('UI-32 习惯编辑规则按需展示且明确拒绝后保留草稿', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(1100, 850);
@@ -43,6 +43,15 @@ void main() {
       ),
     )));
     await tester.pumpAndSettle();
+    expect(find.text('预览不等于实际提醒；漏记不顺延周期。'), findsNothing);
+    final help = find.byKey(const ValueKey('habit.schedule.help'));
+    await tester.ensureVisible(help);
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.text('预览不等于实际提醒；漏记不顺延周期。'), findsOneWidget);
+    Navigator.of(tester.element(find.text('预览不等于实际提醒；漏记不顺延周期。'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('预览不等于实际提醒；漏记不顺延周期。'), findsNothing);
     final save = find.text('保存');
     await tester.ensureVisible(save);
     await tester.tap(save);

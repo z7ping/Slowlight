@@ -41,7 +41,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('Windows 时间选择弹窗标题与说明左对齐', (tester) async {
+  testWidgets('UI-32 Windows 时间选择说明默认隐藏且可打开关闭', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -64,7 +64,14 @@ void main() {
 
     final dialog = fxDialogSurface(tester);
     expect(dialog.titleTextAlign, TextAlign.start);
-    expect(dialog.descriptionTextAlign, TextAlign.start);
+    expect(find.text('点击数字可直接输入'), findsNothing);
+    final help = find.byKey(const ValueKey('fx.time.input.help'));
+    await tester.tap(help);
+    await tester.pumpAndSettle();
+    expect(find.text('点击数字可直接输入'), findsOneWidget);
+    Navigator.of(tester.element(find.text('点击数字可直接输入'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('点击数字可直接输入'), findsNothing);
     expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
     await tester.tap(find.text('取消'));

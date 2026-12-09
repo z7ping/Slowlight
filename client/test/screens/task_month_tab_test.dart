@@ -19,7 +19,7 @@ Map<String, dynamic> _month({int completed = 0, int created = 0}) => {
 };
 
 void main() {
-  testWidgets('P12 只有习惯记录不能冒充近30天任务活动', (tester) async {
+  testWidgets('UI-32 近30天无重复口径且习惯不能冒充任务活动', (tester) async {
     await tester.pumpWidget(buildFxTestHost(
       home: Scaffold(body: TaskMonthTab(
         tasksReviewLoader: () async => _month(),
@@ -32,6 +32,7 @@ void main() {
     expect(find.text('习惯记录'), findsOneWidget);
     expect(find.text('5'), findsOneWidget);
     expect(find.text('近 30 天还没有任务记录'), findsOneWidget);
+    expect(find.textContaining('完整周期回顾请使用周期入口'), findsNothing);
     expect(find.text('每日任务完成趋势'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);

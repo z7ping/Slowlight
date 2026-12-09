@@ -862,13 +862,25 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       final next = await _editor<Map<String, dynamic>>('编辑习惯映射', (ctx) => Column(
         mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          FxInput(label: '飞书标题规则', controller: title,
-              placeholder: '留空则跟随习惯名称'),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(child: FxInput(label: '飞书标题规则', controller: title,
+                placeholder: '留空则跟随习惯名称')),
+            FxIconButton(
+              key: const ValueKey('daily-todo.habit-mapping.help'),
+              icon: LucideIcons.info,
+              tooltip: '习惯映射说明',
+              onPressed: () async {
+                await FxDialog.show<void>(
+                  context: ctx,
+                  title: '习惯映射说明',
+                  child: const Text('已有原行按记录 ID 更新，改名不会丢失绑定。'),
+                );
+              },
+            ),
+          ]),
           Text('可用 {name}、{time}、{duration}；小时排期建议包含时间。', style: SlowlightTypography.caption(ctx)),
           const SizedBox(height: SlowlightSpacing.xl),
           FxInput(label: '飞书分类', controller: category, placeholder: '留空使用当前唯一标签'),
-          const SizedBox(height: SlowlightSpacing.md),
-          const Text('已有原行按记录 ID 更新，改名不会丢失绑定。'),
           const SizedBox(height: SlowlightSpacing.xl),
           _editorActions(ctx, () => Navigator.of(ctx).pop({
             'HabitID': id, 'Title': title.text.trim(), 'Category': category.text.trim(),
