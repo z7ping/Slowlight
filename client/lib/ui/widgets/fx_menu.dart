@@ -338,9 +338,9 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
 
     // Preserve Android quick-input IME/caret. Other menus request focus by
     // default; callers may explicitly opt out or in.
-    final keyboardVisible = View.of(context).viewInsets.bottom > 0 ||
-        MediaQuery.viewInsetsOf(context).bottom > 0;
-    final takeFocus = widget.requestFocus ?? !(widget.preferAbove && keyboardVisible);
+    // Task quick-input menus explicitly prefer above and never steal its
+    // title caret, including the frame before the IME publishes insets.
+    final takeFocus = widget.requestFocus ?? !widget.preferAbove;
     final previousFocus = FocusManager.instance.primaryFocus;
     final explicitDone = Object();
     _menuOpen = true;
