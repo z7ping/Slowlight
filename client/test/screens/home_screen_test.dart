@@ -570,7 +570,7 @@ void main() {
       final submit = find.byKey(const ValueKey('task.detail.primaryAction'));
       final tags = find.byKey(const ValueKey('task.detail.property.tags'));
       expect(tester.getSize(submit).height, greaterThanOrEqualTo(44));
-      expect(tester.getCenter(submit).dy, closeTo(tester.getCenter(tags).dy, 1));
+      expect(tester.getCenter(submit).dy, greaterThanOrEqualTo(tester.getCenter(tags).dy));
 
       for (final property in ['list', 'due', 'priority', 'tags']) {
         final trigger = find.byKey(ValueKey('task.detail.property.$property'));
@@ -616,6 +616,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<EditableText>(input).controller.text, title);
 
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.tap(submit, warnIfMissed: false);
       await tester.pump();

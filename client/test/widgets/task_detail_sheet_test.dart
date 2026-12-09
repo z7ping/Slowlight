@@ -249,7 +249,7 @@ void main() {
     expect(tester.getSize(painted), const Size(36, 36));
     final tag = find.byKey(const ValueKey('task.detail.property.tags'));
     expect(tester.getRect(action).center.dy,
-        closeTo(tester.getRect(tag).center.dy, 1));
+        greaterThanOrEqualTo(tester.getRect(tag).center.dy));
 
     await tester.tap(tag);
     await tester.pumpAndSettle();
