@@ -62,6 +62,38 @@ void main() {
     });
   }
 
+  testWidgets('Windows Webhook 公共 X 与 Escape 保护地址草稿', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: WebhookScreen(loadWebhooks: () async => <dynamic>[]),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FxButton, '添加事件回调'));
+    await tester.pumpAndSettle();
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).last, 'https://example.org/hook');
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的事件回调？'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('https://example.org/hook'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的事件回调？'), findsOneWidget);
+    await tester.tap(find.text('放弃'));
+    await tester.pumpAndSettle();
+    expect(close, findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   test('Webhook URL 必须是 HTTP(S)，支持自托管内网服务器', () {
     expect(validateWebhookUrl(''), isNotNull);
     expect(validateWebhookUrl('ftp://example.org/callback'), isNotNull);

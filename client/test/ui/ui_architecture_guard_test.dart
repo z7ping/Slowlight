@@ -248,6 +248,32 @@ void main() {
     );
   });
 
+  test('已迁移的状态化业务弹层必须复用公共表面及页尾', () async {
+    const paths = [
+      'lib/widgets/record_dialogs.dart',
+      'lib/widgets/record_configuration_dialog.dart',
+      'lib/widgets/local_record_import_dialog.dart',
+      'lib/screens/migration_history_dialog.dart',
+      'lib/screens/migration_preview_dialog.dart',
+      'lib/screens/webhook_screen.dart',
+      'lib/screens/access_token_settings.dart',
+      'lib/widgets/sync_status_badge.dart',
+      'lib/screens/account_profile_editor.dart',
+    ];
+    for (final path in paths) {
+      final source = await File(path).readAsString();
+      expect(source, contains('FxDialog.surface('), reason: path);
+      expect(source, contains('footerBuilder:'), reason: path);
+      expect(source, isNot(contains('FxDialogSurface(')), reason: path);
+    }
+    final todo = await File('lib/screens/daily_todo_screen.dart').readAsString();
+    expect(todo, contains('footerBuilder: footer'));
+    expect(todo, contains('onDismissRequested: close'));
+    final wizard = await File('lib/screens/migration_preview_dialog.dart').readAsString();
+    expect(wizard, isNot(contains("tooltip: '关闭迁移'")));
+    expect(wizard, contains('closeEnabled: !_executing && !_reconciling && !_switching'));
+  });
+
   test('RefreshIndicator 只允许存在于 FxRefresh 适配层', () async {
     final lib = Directory('lib');
     expect(lib.existsSync(), isTrue, reason: '测试需从 client 目录运行');

@@ -36,12 +36,9 @@ class MigrationHistoryDialog extends StatefulWidget {
       );
       return;
     }
-    await FxDialog.show<void>(
+    await FxDialog.raw<void>(
       context: context,
-      width: 720,
-      title: '迁移历史',
-      showCloseButton: false,
-      child: const MigrationHistoryDialog(),
+      builder: (_) => const MigrationHistoryDialog(),
     );
   }
 
@@ -106,8 +103,11 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
     final cloudMode = DataModeManager().isCloud;
     if (widget.fullScreen) return _mobilePage(context, cloudMode);
     final theme = Theme.of(context);
-    return SizedBox(
-      width: 660,
+    return FxDialog.surface(
+      context,
+      title: '迁移历史',
+      variant: FxDialogVariant.fullTask,
+      bodyOwnsScroll: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,8 +157,9 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
               },
             ),
           ),
-          const SizedBox(height: SlowlightSpacing.xl),
-          Wrap(
+        ],
+      ),
+      footerBuilder: (_) => Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: SlowlightSpacing.md,
@@ -178,13 +179,10 @@ class _MigrationHistoryDialogState extends State<MigrationHistoryDialog> {
               FxButton(
                 label: '关闭',
                 variant: FxButtonVariant.outline,
-                onPressed:
-                    () => Navigator.of(context, rootNavigator: true).pop(),
+                onPressed: () => FxDialog.requestDismiss(context),
               ),
             ],
           ),
-        ],
-      ),
     );
   }
 
