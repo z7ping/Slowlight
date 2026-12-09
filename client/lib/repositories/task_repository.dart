@@ -19,10 +19,24 @@ import '../services/local_api_service.dart';
 class TaskRepository {
   final ApiDataSource? _fixedDataSource;
 
-  TaskRepository({ApiDataSource? dataSource}) : _fixedDataSource = dataSource;
+  final ({int generation, int? account})? creationScope;
 
-  ApiDataSource get _dataSource => _fixedDataSource ??
-      (DataModeManager().isLocal ? LocalApiService() : CloudApiService());
+  TaskRepository({ApiDataSource? dataSource, this.creationScope}) : _fixedDataSource = dataSource;
+
+  void _requireCreationScope() {
+    final scope = creationScope;
+    if (scope == null) return;
+    final mode = DataModeManager();
+    if (mode.generation != scope.generation || mode.isCloud != (scope.account != null)) {
+      throw const TaskCreateException(message: '账号或数据模式已变化，请重新打开编辑器', confirmedNotCreated: true);
+    }
+  }
+
+  ApiDataSource get _dataSource {
+    _requireCreationScope();
+    return _fixedDataSource ?? (DataModeManager().isLocal
+        ? LocalApiService() : CloudApiService(taskCreationScope: creationScope));
+  }
 
   // The editor only enables these operations for a Task that advertises
   // the relation protocol. Never bypass an injected test data source.
@@ -39,11 +53,12 @@ class TaskRepository {
         : CloudApiService().getChildren(parent);
   }
   Future<Task> createChild(Task parent, String title) {
+    _requireCreationScope();
     _requireHierarchy(parent);
     return DataModeManager().isLocal
         ? DataChangeEvents().afterLocalWrite(() => LocalTaskRepository().create(listId: parent.listId, title: title,
             parentTaskId: parent.id))
-        : CloudApiService().createChild(parent, title);
+        : CloudApiService(taskCreationScope: creationScope).createChild(parent, title);
   }
   Future<void> setParent(Task task, int? target) {
     _requireHierarchy(task);
