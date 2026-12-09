@@ -43,6 +43,8 @@ abstract final class FxSheet {
     bool useSafeArea = false,
     BoxConstraints? constraints,
     EdgeInsets? padding,
+    // Managed body only: compact calendar gutters preserve seven 44dp targets.
+    EdgeInsets? managedBodyPadding,
     Color? backgroundColor,
     Color? barrierColor,
     String? barrierLabel,
@@ -109,7 +111,7 @@ abstract final class FxSheet {
           content = SingleChildScrollView(
             key: const ValueKey('fx.sheet.body.scroll'),
             primary: false,
-            padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+            padding: managedBodyPadding ?? const EdgeInsets.all(SlowlightSpacing.xxxl),
             child: content,
           );
         }
