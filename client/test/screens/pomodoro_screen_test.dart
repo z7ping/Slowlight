@@ -495,6 +495,48 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('专注设置写入未确认时保留草稿并原位重试', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    addTearDown(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+    final first = Completer<bool>();
+    final writes = <String>[];
+    await tester.pumpWidget(buildFxTestHost(home: PomodoroScreen(
+      sessionRepository: _InactiveSessionRepository(),
+      settingsWriter: (encoded) async {
+        writes.add(encoded);
+        return writes.length == 1 ? await first.future : true;
+      },
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(fxTooltipFinder('专注设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('45'));
+    await tester.tap(find.text('保存设置'));
+    await tester.pump();
+    expect(find.text('保存中…'), findsOneWidget);
+    expect(tester.widget<FxIconButton>(
+      find.byKey(const ValueKey('fx.dialog.close'))).onPressed, isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('专注设置'), findsOneWidget);
+    expect(writes, hasLength(1));
+    first.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text('专注设置未确认保存，请重试'), findsOneWidget);
+    expect(find.text('25:00'), findsOneWidget);
+    await tester.tap(find.text('保存设置'));
+    await tester.pumpAndSettle();
+    expect(writes, hasLength(2));
+    expect(writes.last, writes.first);
+    expect((jsonDecode(writes.last) as Map)['workMinutes'], 45);
+    expect(find.text('45:00'), findsOneWidget);
+    expect(find.text('专注设置未确认保存，请重试'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X10 专注设置保存后重新进入页面仍保留，取消不覆盖偏好',
       (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
