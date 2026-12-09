@@ -542,14 +542,18 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     // Windows Escape, cancel and Android Back must follow one draft guard.
     setState(() => _allowMobilePop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context);
+      if (mounted && !FxDialog.finish<HabitEditorValue>(context)) {
+        setState(() => _allowMobilePop = false);
+      }
     });
   }
 
   void _complete(HabitEditorValue value) {
     setState(() => _allowMobilePop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context, value);
+      if (mounted && !FxDialog.finish<HabitEditorValue>(context, value)) {
+        setState(() => _allowMobilePop = false);
+      }
     });
   }
 
@@ -1164,7 +1168,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     return PopScope(
       canPop: _allowMobilePop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _requestClose();
+        if (!didPop) {
+          FxDialog.requestDismiss(context,
+            fromBack: true, onDismissRequested: _requestClose);
+        }
       },
       child: mobile
           ? SafeArea(top: false, child: editor)

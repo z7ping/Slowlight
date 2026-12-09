@@ -96,7 +96,9 @@ class ReflectionComposer {
       if (!observationDirty() && !resultUnknown) {
         setSheetState(() => allowEditorPop = true);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop(false);
+          if (sheetContext.mounted && !FxDialog.finish<bool>(sheetContext, false)) {
+            setSheetState(() => allowEditorPop = false);
+          }
         });
         return;
       }
@@ -115,7 +117,9 @@ class ReflectionComposer {
         if (discard != true || !sheetContext.mounted) return;
         setSheetState(() => allowEditorPop = true);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop(false);
+          if (sheetContext.mounted && !FxDialog.finish<bool>(sheetContext, false)) {
+            setSheetState(() => allowEditorPop = false);
+          }
         });
       } finally {
         closePending = false;
@@ -251,7 +255,9 @@ class ReflectionComposer {
             // Allow the confirmed success to pop only after the guard rebuilds.
             setEntryState(() => allowEditorPop = true);
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (entryContext.mounted) Navigator.of(entryContext).pop(true);
+              if (entryContext.mounted && !FxDialog.finish<bool>(entryContext, true)) {
+                setEntryState(() => allowEditorPop = false);
+              }
             });
           }
         } catch (_) {
@@ -610,7 +616,10 @@ class ReflectionComposer {
             // protection as the Android editor, including unknown results.
             canPop: allowEditorPop,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) requestEntryClose(dialogContext, setDialogState);
+              if (!didPop) {
+                FxDialog.requestDismiss(dialogContext, fromBack: true,
+                  onDismissRequested: () => requestEntryClose(dialogContext, setDialogState));
+              }
             },
             child: ConstrainedBox(
               constraints: BoxConstraints(
@@ -655,7 +664,10 @@ class ReflectionComposer {
             return PopScope(
               canPop: allowEditorPop,
               onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) requestEntryClose(sheetContext, setSheetState);
+                if (!didPop) {
+                  FxDialog.requestDismiss(sheetContext, fromBack: true,
+                    onDismissRequested: () => requestEntryClose(sheetContext, setSheetState));
+                }
               },
               child: ConstrainedBox(
                 constraints: BoxConstraints(
@@ -871,8 +883,8 @@ class ReflectionComposer {
       if (!dialogContext.mounted) return;
       setDialogState(() => allowPop = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (dialogContext.mounted) {
-          Navigator.of(dialogContext, rootNavigator: true).pop(false);
+        if (dialogContext.mounted && !FxDialog.finish<bool>(dialogContext, false)) {
+          setDialogState(() => allowPop = false);
         }
       });
     }
@@ -888,7 +900,10 @@ class ReflectionComposer {
           return PopScope(
             canPop: allowPop,
             onPopInvokedWithResult: (didPop, _) {
-              if (!didPop) requestClose(dialogContext, setState);
+              if (!didPop) {
+                FxDialog.requestDismiss(dialogContext, fromBack: true,
+                  onDismissRequested: () => requestClose(dialogContext, setState));
+              }
             },
             child: SingleChildScrollView(
               child: Column(
@@ -968,9 +983,8 @@ class ReflectionComposer {
                                   if (dialogContext.mounted) {
                                     setState(() => allowPop = true);
                                     WidgetsBinding.instance.addPostFrameCallback((_) {
-                                      if (dialogContext.mounted) {
-                                        Navigator.of(dialogContext, rootNavigator: true)
-                                            .pop(true);
+                                      if (dialogContext.mounted && !FxDialog.finish<bool>(dialogContext, true)) {
+                                        setState(() => allowPop = false);
                                       }
                                     });
                                   }

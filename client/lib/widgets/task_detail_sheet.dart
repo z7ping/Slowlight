@@ -109,7 +109,9 @@ class TaskDetailSheet extends StatefulWidget {
               setRouteState(() => allowRoutePop = true);
               // Give PopScope one frame to update before popping the route.
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (routeContext.mounted) Navigator.of(routeContext).pop();
+                if (routeContext.mounted && !FxDialog.finish<void>(routeContext)) {
+                  setRouteState(() => allowRoutePop = false);
+                }
               });
             }
 
@@ -119,7 +121,10 @@ class TaskDetailSheet extends StatefulWidget {
                 // Reuse the editor's one close path for header, Escape
                 // and Android-style system Back emulation on Windows.
                 if (!didPop && !allowRoutePop) {
-                  editorKey.currentState?._requestDesktopClose();
+                  FxDialog.requestDismiss(dialogContext, fromBack: true,
+                    onDismissRequested: () async {
+                      await editorKey.currentState?._requestDesktopClose();
+                    });
                 }
               },
               child: Align(
@@ -606,7 +611,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     return PopScope(
       canPop: _allowMobilePop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _requestMobileClose(backFromSystem: true);
+        if (!didPop) {
+          FxDialog.requestDismiss(context, fromBack: true,
+            onDismissRequested: () => _requestMobileClose(backFromSystem: true));
+        }
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1539,10 +1547,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       setState(() => _allowMobilePop = true);
       // PopScope must rebuild before the route is allowed to exit.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.pop(context);
+        if (mounted && !FxDialog.finish<void>(context)) {
+          setState(() => _allowMobilePop = false);
+        }
       });
     } else {
-      Navigator.pop(context);
+      FxDialog.finish<void>(context);
     }
   }
 

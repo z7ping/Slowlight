@@ -100,7 +100,7 @@ class CalendarMonthTitle extends StatelessWidget {
         tooltip: '切换年月',
         enabled: !controller.loading,
         constraints: const BoxConstraints(minWidth: 218, maxWidth: 240),
-        contentBuilder: (context, dismiss) => Padding(
+        contentBuilder: (context, dismiss) => SingleChildScrollView(
           padding: const EdgeInsets.all(10),
           child: AnimatedBuilder(
             animation: controller,

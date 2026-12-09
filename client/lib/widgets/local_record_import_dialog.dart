@@ -195,7 +195,9 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
     if (_writing || _picking || _allowPop) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop(_attempted);
+      if (mounted && !FxDialog.finish<bool>(context, _attempted)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -237,7 +239,8 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
     final confirmedCount = outcomes?.where((o) =>
         const ['created', 'updated', 'unchanged'].contains(o.status)).length ?? 0;
     return PopScope(canPop: _allowPop,
-      onPopInvokedWithResult: (didPop, _) { if (!didPop) _close(); },
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+        onDismissRequested: () async { _close(); }); },
       child: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           ConstrainedBox(

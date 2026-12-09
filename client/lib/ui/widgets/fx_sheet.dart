@@ -86,11 +86,10 @@ abstract final class FxSheet {
               ModalRoute.of(sheetContext)?.isCurrent != true) return;
           dismissPending = true;
           try {
-            if (onDismissRequested != null) {
-              await onDismissRequested();
-            } else {
-              await Navigator.of(sheetContext).maybePop();
-            }
+            await FxDialog.requestDismiss(
+              sheetContext,
+              onDismissRequested: onDismissRequested,
+            );
           } finally {
             dismissPending = false;
           }
@@ -335,7 +334,11 @@ abstract final class FxSheet {
           removeTop: side == ShadSheetSide.top,
           removeLeft: side == ShadSheetSide.left,
           removeRight: side == ShadSheetSide.right,
-          child: sheet,
+          child: FxDialog.withEscape(sheetContext,
+            allowEscape: effectiveDismissible || hasDismissGuard,
+            onDismissRequested: onDismissRequested,
+            child: sheet,
+          ),
         );
         if (!animateKeyboardInsets || reduceMotion) {
           return Padding(padding: insetPadding, child: keyboardAwareSheet);
