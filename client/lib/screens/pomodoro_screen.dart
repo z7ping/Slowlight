@@ -894,7 +894,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       }
       editorSetState?.call(() => allowSheetPop = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (active.mounted) Navigator.of(active).pop(save);
+        if (active.mounted && !FxDialog.finish<bool>(active, save)) {
+          editorSetState?.call(() => allowSheetPop = false);
+        }
       });
     }
 
@@ -1059,7 +1061,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         return PopScope(
           canPop: allowSheetPop,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(requestSettingsClose());
+            if (!didPop) unawaited(FxDialog.requestDismiss(dialogContext,
+              fromBack: true, onDismissRequested: requestSettingsClose));
           },
           child: SafeArea(
             top: false,
