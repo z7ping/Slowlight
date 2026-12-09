@@ -163,11 +163,27 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'FxMenu trigger');
   ModalRoute<dynamic>? _menuRoute;
   bool _menuOpen = false;
+  bool _watchingKeys = false;
   Completer<Object?>? _invalidated;
   final List<ScrollPosition> _anchorScrolls = [];
   Rect? _lastAnchor;
 
+  KeyEventResult _handleMenuKey(KeyEvent event) {
+    final route = _menuRoute;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        route?.isCurrent == true) {
+      route?.navigator?.maybePop();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _stopWatching() {
+    if (_watchingKeys) {
+      FocusManager.instance.removeEarlyKeyEventHandler(_handleMenuKey);
+      _watchingKeys = false;
+    }
     for (final position in _anchorScrolls) {
       position.removeListener(_anchorMoved);
     }
@@ -176,6 +192,10 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
 
   void _watchAnchor() {
     _stopWatching();
+    // A quick menu can intentionally leave focus in the parent text field.
+    // Escape still belongs to the current popup, not that parent editor.
+    FocusManager.instance.addEarlyKeyEventHandler(_handleMenuKey);
+    _watchingKeys = true;
     context.visitAncestorElements((element) {
       if (element is StatefulElement && element.state is ScrollableState) {
         final scroll = (element.state as ScrollableState).position;
