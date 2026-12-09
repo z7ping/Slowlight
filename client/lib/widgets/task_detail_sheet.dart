@@ -883,7 +883,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   /// Allow a wider surface only when the system text scale needs it.
   double _mobilePropertyMenuWidth(String field) {
     final baseWidth = switch (field) {
-      'due' => 196.0,
+      'due' || 'time' => 260.0,
       'priority' => 220.0,
       'list' => 236.0,
       'tags' => 276.0,
@@ -1057,9 +1057,29 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           SlowlightSpacing.md,
       _ => 320.0,
     };
+    final scheduleEnabled = !_saving && !_hierarchyBusy && !_hierarchyPending &&
+        !_writeResultUnknown && !widget.writeBlocked;
+    final scheduleConstraints = BoxConstraints(
+      minWidth: menuWidth, maxWidth: menuWidth,
+      maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * .45),
+    );
+    if (field == 'due') {
+      final now = DateTime.now();
+      return taskQuickDateMenu(context: context, value: _dueDate,
+        firstDate: now.subtract(const Duration(days: 365)),
+        lastDate: now.add(const Duration(days: 365 * 3)),
+        onChanged: _setScheduleDate, enabled: scheduleEnabled,
+        preferAbove: quick, constraints: scheduleConstraints,
+        tooltip: quick ? '$label：$value' : null, child: content);
+    }
+    if (field == 'time') {
+      return taskQuickTimeMenu(context: context, value: _dueTime,
+        onChanged: _setScheduleTime, enabled: scheduleEnabled,
+        preferAbove: quick, constraints: scheduleConstraints,
+        tooltip: quick ? '$label：$value' : null, child: content);
+    }
     return FxMenu<String>(
-      enabled: !_saving && !_hierarchyBusy && !_hierarchyPending &&
-          !_writeResultUnknown && !widget.writeBlocked &&
+      enabled: scheduleEnabled &&
           !(field == 'list' && widget.task.parentTaskId != null) &&
           !(field == 'repeat' && (widget.task.parentTaskId != null ||
               (_children?.length ?? widget.task.subtaskCount) > 0)),
@@ -1310,36 +1330,6 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               onTap: () => _mobileSelect(() => _priority = option.$1, dismiss: dismiss, refreshPopover: refreshPopover),
             ),
         ]);
-      case 'due':
-        final now = DateTime.now();
-        final today = DateTime(now.year, now.month, now.day);
-        final tomorrow = DateTime(now.year, now.month, now.day + 1);
-        bool matches(DateTime? other, DateTime date) =>
-            other?.year == date.year &&
-            other?.month == date.month &&
-            other?.day == date.day;
-        return group([
-          _mobileChoice(
-            '不设置',
-            selected: _dueDate == null,
-            onTap: () => _mobileSelect(() => _dueDate = null, dismiss: dismiss, refreshPopover: refreshPopover),
-          ),
-          _mobileChoice(
-            '今天',
-            selected: matches(_dueDate, today),
-            onTap: () => _mobileSelect(() => _dueDate = today, dismiss: dismiss, refreshPopover: refreshPopover),
-          ),
-          _mobileChoice(
-            '明天',
-            selected: matches(_dueDate, tomorrow),
-            onTap: () => _mobileSelect(() => _dueDate = tomorrow, dismiss: dismiss, refreshPopover: refreshPopover),
-          ),
-          _mobileChoice(
-            '选择其他日期…',
-            selected: false,
-            onTap: () => _mobilePickDate(dismiss),
-          ),
-        ]);
       case 'repeat':
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1389,19 +1379,6 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             ],
           ],
         );
-      case 'time':
-        return group([
-          _mobileChoice(
-            '不设置时间',
-            selected: _dueTime == null,
-            onTap: () => _mobileSelect(() => _dueTime = null, dismiss: dismiss, refreshPopover: refreshPopover),
-          ),
-          _mobileChoice(
-            _dueTime == null ? '选择时间…' : '修改时间 · ${_timeLabel(_dueTime!)}',
-            selected: _dueTime != null,
-            onTap: () => _mobilePickTime(dismiss),
-          ),
-        ]);
       case 'reminder':
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1477,32 +1454,6 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         );
       default:
         return const SizedBox.shrink();
-    }
-  }
-
-  Future<void> _mobilePickDate(VoidCallback dismiss) async {
-    final before = _dueDate;
-    await _pickDate();
-    if (!mounted) return;
-    if (_dueDate != before) {
-      setState(() {
-        _mobileRecomputeRelativeReminder();
-        _mobileDirty = _mobileFormSnapshot() != _initialMobileSnapshot;
-      });
-      dismiss();
-    }
-  }
-
-  Future<void> _mobilePickTime(VoidCallback dismiss) async {
-    final before = _dueTime;
-    await _pickTime();
-    if (!mounted) return;
-    if (_dueTime != before) {
-      setState(() {
-        _mobileRecomputeRelativeReminder();
-        _mobileDirty = _mobileFormSnapshot() != _initialMobileSnapshot;
-      });
-      dismiss();
     }
   }
 
@@ -1754,7 +1705,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               label: '到期日期',
               value: _dueDate == null ? '未设置' : _dateLabel(_dueDate!),
               icon: LucideIcons.calendarDays,
-              onTap: _pickDate,
+              menu: (child) {
+                final now = DateTime.now();
+                return taskQuickDateMenu(context: context, child: child,
+                  value: _dueDate, enabled: !_saving && !widget.writeBlocked,
+                  firstDate: now.subtract(const Duration(days: 365)),
+                  lastDate: now.add(const Duration(days: 365 * 3)),
+                  onChanged: _setScheduleDate);
+              },
               onClear: _dueDate == null ? null : () => setState(() {
                 _dueDate = null;
                 _mobileRecomputeRelativeReminder();
@@ -1764,7 +1722,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               label: '时间',
               value: _dueTime == null ? '未设置' : _timeLabel(_dueTime!),
               icon: LucideIcons.clock3,
-              onTap: _pickTime,
+              menu: (child) => taskQuickTimeMenu(context: context, child: child,
+                value: _dueTime, enabled: !_saving && !widget.writeBlocked,
+                onChanged: _setScheduleTime),
               onClear: _dueTime == null ? null : () => setState(() {
                 _dueTime = null;
                 _mobileRecomputeRelativeReminder();
@@ -1911,7 +1871,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     required String label,
     required String value,
     required IconData icon,
-    required VoidCallback onTap,
+    required Widget Function(Widget) menu,
     VoidCallback? onClear,
   }) {
     final theme = Theme.of(context);
@@ -1922,10 +1882,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         Row(
           children: [
             Expanded(
-              child: FxInkWell(
-                onTap: _saving ? null : onTap,
-                borderRadius: BorderRadius.circular(SlowlightRadius.md),
-                child: Container(
+              child: menu(Container(
                   constraints: const BoxConstraints(minHeight: 44),
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 8),
@@ -1948,8 +1905,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                           color: theme.colorScheme.onSurfaceVariant),
                     ],
                   ),
-                ),
-              ),
+                )),
             ),
             if (onClear != null) ...[
               const SizedBox(width: 4),
@@ -2022,28 +1978,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     );
   }
 
-  Future<void> _pickDate() async {
-    final result = await showFxDatePicker(
-      context: context,
-      initialDate: _dueDate ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-    );
-    if (result != null && mounted) setState(() {
-      _dueDate = result;
-      _mobileRecomputeRelativeReminder();
-    });
+  void _setScheduleDate(DateTime? value) {
+    if (!mounted) return;
+    _mobileSelect(() => _dueDate = value, dismiss: () {}, refreshPopover: () {});
   }
 
-  Future<void> _pickTime() async {
-    final result = await showFxTimePicker(
-      context: context,
-      initialTime: _dueTime ?? TimeOfDay.now(),
-    );
-    if (result != null && mounted) setState(() {
-      _dueTime = result;
-      _mobileRecomputeRelativeReminder();
-    });
+  void _setScheduleTime(TimeOfDay? value) {
+    if (!mounted) return;
+    _mobileSelect(() => _dueTime = value, dismiss: () {}, refreshPopover: () {});
   }
 
   Future<void> _pickReminder() async {

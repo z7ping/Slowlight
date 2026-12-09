@@ -113,66 +113,45 @@ class TaskScheduleFields extends StatelessWidget {
   }
 
   Widget _dateField(BuildContext context) {
+    final now = DateTime.now();
     return FxFormField(
       label: '到期日期',
-      child: Row(
-        children: [
-          Expanded(child: _picker(
-            context: context,
+      child: Row(children: [
+        Expanded(child: taskQuickDateMenu(
+          context: context, value: dueDate, enabled: enabled,
+          firstDate: now.subtract(const Duration(days: 365)),
+          lastDate: now.add(const Duration(days: 365 * 3)),
+          onChanged: onDateChanged,
+          child: _picker(context: context,
             text: dueDate == null ? '未设置' : _dateLabel(dueDate!),
-            icon: LucideIcons.calendarDays,
-            onTap: () async {
-              final date = await showFxDatePicker(
-                context: context,
-                initialDate: dueDate ?? DateTime.now(),
-                firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-              );
-              if (date != null && context.mounted) onDateChanged(date);
-            },
-          )),
-          if (dueDate != null) ...[
-            const SizedBox(width: 4),
-            FxIconButton(
-              icon: LucideIcons.x,
-              tooltip: '清除到期日期',
-              iconSize: 15,
-              onPressed: enabled ? () => onDateChanged(null) : null,
-            ),
-          ],
+            icon: LucideIcons.calendarDays),
+        )),
+        if (dueDate != null) ...[
+          const SizedBox(width: 4),
+          FxIconButton(icon: LucideIcons.x, tooltip: '清除到期日期',
+            iconSize: 15, onPressed: enabled ? () => onDateChanged(null) : null),
         ],
-      ),
+      ]),
     );
   }
 
   Widget _timeField(BuildContext context) {
     return FxFormField(
       label: '时间',
-      child: Row(
-        children: [
-          Expanded(child: _picker(
-            context: context,
+      child: Row(children: [
+        Expanded(child: taskQuickTimeMenu(
+          context: context, value: dueTime, enabled: enabled,
+          onChanged: onTimeChanged,
+          child: _picker(context: context,
             text: dueTime == null ? '未设置' : formatTaskDueTime(dueTime)!,
-            icon: LucideIcons.clock3,
-            onTap: () async {
-              final time = await showFxTimePicker(
-                context: context,
-                initialTime: dueTime ?? TimeOfDay.now(),
-              );
-              if (time != null && context.mounted) onTimeChanged(time);
-            },
-          )),
-          if (dueTime != null) ...[
-            const SizedBox(width: 4),
-            FxIconButton(
-              icon: LucideIcons.x,
-              tooltip: '清除时间',
-              iconSize: 15,
-              onPressed: enabled ? () => onTimeChanged(null) : null,
-            ),
-          ],
+            icon: LucideIcons.clock3),
+        )),
+        if (dueTime != null) ...[
+          const SizedBox(width: 4),
+          FxIconButton(icon: LucideIcons.x, tooltip: '清除时间',
+            iconSize: 15, onPressed: enabled ? () => onTimeChanged(null) : null),
         ],
-      ),
+      ]),
     );
   }
 
@@ -272,16 +251,11 @@ class TaskScheduleFields extends StatelessWidget {
     required BuildContext context,
     required String text,
     required IconData icon,
-    required VoidCallback onTap,
+    VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
-    return FxInkWell(
-      key: key,
-      onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(SlowlightRadius.md),
-      hoverColor: theme.colorScheme.onSurface.withValues(alpha: .04),
-      focusColor: activePalette.accent.withValues(alpha: .08),
-      child: Container(
+    final field = Container(
+        key: onTap == null ? key : null,
         constraints: BoxConstraints(minHeight: SlowlightPlatformDensity.inputMinHeight),
         padding: EdgeInsets.symmetric(
           horizontal: SlowlightPlatformDensity.inputHorizontalPadding,
@@ -304,7 +278,15 @@ class TaskScheduleFields extends StatelessWidget {
             Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
           ],
         ),
-      ),
+    );
+    if (onTap == null) return field;
+    return FxInkWell(
+      key: key,
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(SlowlightRadius.md),
+      hoverColor: theme.colorScheme.onSurface.withValues(alpha: .04),
+      focusColor: activePalette.accent.withValues(alpha: .08),
+      child: field,
     );
   }
 
@@ -319,6 +301,148 @@ class TaskScheduleFields extends StatelessWidget {
         value.month.toString().padLeft(2, '0') + '-' +
         value.day.toString().padLeft(2, '0');
   }
+}
+
+
+String _taskDateKey(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+/// Shared civil-day options, including the next calendar week's Monday.
+List<({String label, DateTime date})> taskQuickDates(DateTime now) => [
+  (label: '今天', date: DateTime(now.year, now.month, now.day)),
+  (label: '明天', date: DateTime(now.year, now.month, now.day + 1)),
+  (label: '后天', date: DateTime(now.year, now.month, now.day + 2)),
+  (label: '下周一', date: DateTime(now.year, now.month, now.day + 8 - now.weekday)),
+];
+
+const taskQuickTimes = <(TimeOfDay, String)>[
+  (TimeOfDay(hour: 9, minute: 0), '上午'),
+  (TimeOfDay(hour: 12, minute: 0), '中午'),
+  (TimeOfDay(hour: 14, minute: 0), '下午'),
+  (TimeOfDay(hour: 18, minute: 0), '傍晚'),
+  (TimeOfDay(hour: 21, minute: 0), '晚上'),
+];
+
+String _quickDateDetail(DateTime date, DateTime today) => date.year == today.year
+    ? '${date.month}月${date.day}日' : _taskDateKey(date);
+
+/// FxMenu owns the visual row, surface and keyboard handling.
+Widget taskScheduleMenuLabel(BuildContext context, String label, {
+  String? detail,
+  bool selected = false,
+  bool separate = false,
+  bool submenu = false,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  final row = Row(children: [
+    Expanded(child: Text(label)),
+    if (detail != null) ...[
+      const SizedBox(width: SlowlightSpacing.xs),
+      Flexible(child: Text(detail, textAlign: TextAlign.end,
+        style: SlowlightTypography.caption(context).copyWith(color: colors.onSurfaceVariant))),
+    ],
+    if (selected || submenu) ...[
+      const SizedBox(width: SlowlightSpacing.xs),
+      Icon(selected ? LucideIcons.check : LucideIcons.chevronRight,
+        size: SlowlightIconSize.sm,
+        color: selected ? activePalette.accent : colors.onSurfaceVariant),
+    ],
+  ]);
+  if (!separate) return row;
+  return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const FxSeparator.horizontal(height: 1),
+      const SizedBox(height: SlowlightSpacing.xs),
+      row,
+    ]);
+}
+
+Widget taskQuickDateMenu({
+  required BuildContext context,
+  required Widget child,
+  required DateTime? value,
+  required DateTime firstDate,
+  required DateTime lastDate,
+  required ValueChanged<DateTime?> onChanged,
+  bool enabled = true,
+  bool preferAbove = false,
+  BoxConstraints? constraints,
+  String? tooltip,
+}) {
+  final now = DateTime.now();
+  final first = DateUtils.dateOnly(firstDate), last = DateUtils.dateOnly(lastDate);
+  final options = taskQuickDates(now).where((v) => !v.date.isBefore(first) && !v.date.isAfter(last)).toList();
+  final selected = value == null ? 'none' : options.any((v) => DateUtils.isSameDay(v.date, value))
+      ? _taskDateKey(value) : 'custom';
+  return FxMenu<String>(
+    tooltip: tooltip,
+    enabled: enabled,
+    preferAbove: preferAbove,
+    constraints: constraints ?? const BoxConstraints(minWidth: 200, maxWidth: 260),
+    initialValue: selected,
+    itemBuilder: (ctx) => [
+      for (final option in options)
+        FxMenuItem(value: _taskDateKey(option.date),
+          child: taskScheduleMenuLabel(ctx, option.label,
+            detail: _quickDateDetail(option.date, now), selected: _taskDateKey(option.date) == selected)),
+      FxMenuItem(value: 'custom', height: 48, enabled: !first.isAfter(last),
+        child: taskScheduleMenuLabel(ctx, '其他日期…',
+          separate: true, submenu: true, selected: selected == 'custom')),
+      FxMenuItem(value: 'none', child: taskScheduleMenuLabel(ctx, '不设置日期', selected: selected == 'none')),
+    ],
+    onSelected: (choice) async {
+      if (!context.mounted) return;
+      if (choice == 'none') { onChanged(null); return; }
+      if (choice != 'custom') { onChanged(DateTime.parse(choice)); return; }
+      final picked = await showFxDatePicker(context: context,
+        initialDate: value ?? now, firstDate: first, lastDate: last);
+      if (picked != null && context.mounted) onChanged(picked);
+    },
+    child: child,
+  );
+}
+
+Widget taskQuickTimeMenu({
+  required BuildContext context,
+  required Widget child,
+  required TimeOfDay? value,
+  required ValueChanged<TimeOfDay?> onChanged,
+  bool enabled = true,
+  bool preferAbove = false,
+  BoxConstraints? constraints,
+  String? tooltip,
+}) {
+  final selected = value == null ? 'none' : taskQuickTimes.any((v) => v.$1 == value)
+      ? formatTaskDueTime(value)! : 'custom';
+  return FxMenu<String>(
+    tooltip: tooltip,
+    enabled: enabled,
+    preferAbove: preferAbove,
+    constraints: constraints ?? const BoxConstraints(minWidth: 200, maxWidth: 260),
+    initialValue: selected,
+    itemBuilder: (ctx) => [
+      for (final option in taskQuickTimes)
+        FxMenuItem(value: formatTaskDueTime(option.$1)!,
+          child: taskScheduleMenuLabel(ctx, formatTaskDueTime(option.$1)!,
+            detail: option.$2, selected: formatTaskDueTime(option.$1) == selected)),
+      FxMenuItem(value: 'custom', height: 48,
+        child: taskScheduleMenuLabel(ctx, '其他时间…',
+          separate: true, submenu: true, selected: selected == 'custom')),
+      FxMenuItem(value: 'none', child: taskScheduleMenuLabel(ctx, '不设置时间', selected: selected == 'none')),
+    ],
+    onSelected: (choice) async {
+      if (!context.mounted) return;
+      if (choice == 'none') { onChanged(null); return; }
+      if (choice != 'custom') {
+        final parts = choice.split(':');
+        onChanged(TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])));
+        return;
+      }
+      final picked = await showFxTimePicker(context: context, initialTime: value ?? TimeOfDay.now());
+      if (picked != null && context.mounted) onChanged(picked);
+    },
+    child: child,
+  );
 }
 
 String? formatTaskDueTime(TimeOfDay? time) {

@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../services/data_service.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
+import '../widgets/task_schedule_fields.dart';
 
 /// 桌面端任务详情面板（右侧三栏）
 class HomeTaskDetailPanel extends StatefulWidget {
@@ -399,70 +400,29 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
     );
   }
 
-  Widget _dateMenu() {
-    return FxMenu<String>(
-      tooltip: '设置日期',
-      onSelected: (value) async {
-        final now = DateTime.now();
-        final today = DateTime(now.year, now.month, now.day);
-        if (value == 'today') setState(() => _dueDate = today);
-        if (value == 'tomorrow') {
-          setState(() => _dueDate = today.add(const Duration(days: 1)));
-        }
-        if (value == 'none') setState(() => _dueDate = null);
-        if (value == 'custom') {
-          final picked = await showFxDatePicker(
-            context: context,
-            initialDate: _dueDate ?? today,
-            firstDate: DateTime(2020),
-            lastDate: DateTime(2030),
-          );
-          if (picked != null) setState(() => _dueDate = picked);
-        }
-      },
-      itemBuilder:
-          (_) => const [
-            FxMenuItem(value: 'today', child: Text('今天')),
-            FxMenuItem(value: 'tomorrow', child: Text('明天')),
-            FxMenuItem(value: 'none', child: Text('无日期')),
-            FxMenuItem(value: 'custom', child: Text('选择日期...')),
-          ],
-      child: _propertyRow(
-        icon: Icons.today_outlined,
-        label: '日期',
-        value: _formatDate(_dueDate),
-        muted: _dueDate == null,
-      ),
-    );
-  }
+  Widget _dateMenu() => taskQuickDateMenu(
+    context: context,
+    tooltip: '设置日期',
+    value: _dueDate,
+    enabled: !_isSaving,
+    firstDate: DateTime(2020),
+    lastDate: DateTime(2030),
+    onChanged: (value) => setState(() => _dueDate = value),
+    child: _propertyRow(
+      icon: Icons.today_outlined, label: '日期',
+      value: _formatDate(_dueDate), muted: _dueDate == null),
+  );
 
-  Widget _timeMenu() {
-    return FxMenu<String>(
-      tooltip: '设置时间',
-      onSelected: (value) async {
-        if (value == 'none') {
-          setState(() => _dueTime = null);
-          return;
-        }
-        final time = await showFxTimePicker(
-          context: context,
-          initialTime: _dueTime ?? TimeOfDay.now(),
-        );
-        if (time != null) setState(() => _dueTime = time);
-      },
-      itemBuilder:
-          (_) => const [
-            FxMenuItem(value: 'custom', child: Text('选择时间...')),
-            FxMenuItem(value: 'none', child: Text('无时间')),
-          ],
-      child: _propertyRow(
-        icon: Icons.access_time_outlined,
-        label: '时间',
-        value: _formatTime(_dueTime),
-        muted: _dueTime == null,
-      ),
-    );
-  }
+  Widget _timeMenu() => taskQuickTimeMenu(
+    context: context,
+    tooltip: '设置时间',
+    value: _dueTime,
+    enabled: !_isSaving,
+    onChanged: (value) => setState(() => _dueTime = value),
+    child: _propertyRow(
+      icon: Icons.access_time_outlined, label: '时间',
+      value: _formatTime(_dueTime), muted: _dueTime == null),
+  );
 
   Widget _priorityMenu() {
     return FxMenu<String>(
