@@ -60,7 +60,7 @@ class FxStatCell extends StatelessWidget {
           const SizedBox(height: 3),
           Text(
             label,
-            style: SlowlightTypography.caption(context).copyWith(
+            style: SlowlightTypography.secondary(context).copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),

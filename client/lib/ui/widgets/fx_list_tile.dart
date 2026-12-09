@@ -122,7 +122,9 @@ class FxListTile extends StatelessWidget {
     Object value, {
     required TextStyle fallbackStyle,
   }) {
-    if (value is Widget) return value;
+    if (value is Widget) {
+      return DefaultTextStyle.merge(style: fallbackStyle, child: value);
+    }
     return Text(value as String, style: fallbackStyle);
   }
 
@@ -216,7 +218,10 @@ class FxListTile extends StatelessWidget {
                     title,
                     fallbackStyle: titleTextStyle ??
                         titleStyle ??
-                        SlowlightTypography.componentSecondary(context).copyWith(
+                        (density == FxListTileDensity.sidebar ||
+                                density == FxListTileDensity.compact
+                            ? SlowlightTypography.control(context)
+                            : SlowlightTypography.body(context)).copyWith(
                           fontWeight: FontWeight.w600,
                           color: effectiveForeground,
                         ),
@@ -228,7 +233,7 @@ class FxListTile extends StatelessWidget {
                     subtitle!,
                     fallbackStyle: subtitleTextStyle ??
                         subtitleStyle ??
-                        SlowlightTypography.caption(context).copyWith(
+                        SlowlightTypography.secondary(context).copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                   ),
