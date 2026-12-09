@@ -282,7 +282,9 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
     if (!mounted) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop();
+      if (mounted && !FxDialog.finish<void>(context)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -717,7 +719,7 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
       .clamp(0.0, height * .84).toDouble();
     final detail = _detail;
     final list = !_invalid && _secret == null && !_editing && detail == null;
-    return PopScope(canPop: _allowPop, onPopInvokedWithResult: (didPop, _) { if (!didPop) _close(); },
+    return PopScope(canPop: _allowPop, onPopInvokedWithResult: (didPop, _) { if (!didPop) FxDialog.requestDismiss(context, fromBack: true, onDismissRequested: _close); },
       child: ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FxSectionHeader(title: _title, titleStyle: SlowlightTypography.componentDialogTitle(context),
