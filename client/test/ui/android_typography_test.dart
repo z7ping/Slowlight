@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/services/theme_settings.dart';
-import 'package:slowlight/ui/app_theme.dart';
-import 'package:slowlight/ui/typography_tokens.dart';
+import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/utils/platform_font.dart';
 
 import '../support/fx_test_host.dart';
@@ -109,6 +108,65 @@ void main() {
     expect(cardTitle.fontSize, SlowlightTypography.cardTitleSize);
     await disposeFxTestHost(tester);
   });
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('Fx 公共语义字号 ${platform.name}/$scale', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final android = platform == TargetPlatform.android;
+        await tester.pumpWidget(buildFxTestHost(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  const FxSectionHeader(title: '区块标题', trailing: '区块说明'),
+                  const FxListTile(title: '业务名称', subtitle: '业务说明'),
+                  const FxListTile(
+                    title: Text('导航名称'),
+                    density: FxListTileDensity.sidebar,
+                    subtitle: Text('导航说明'),
+                  ),
+                  const FxMenuItem<String>(child: Text('菜单文字')),
+                  FxSegmented(labels: const ['筛选项'], selectedIndex: 0,
+                      onChanged: (_) {}),
+                  const FxStatCell(value: '12', label: '统计说明'),
+                  const FxEmptyState(icon: Icons.inbox, title: '空状态标题',
+                      subtitle: '空状态说明'),
+                ],
+              ),
+            ),
+          ),
+        ));
+        await tester.pump();
+        void expectSize(String label, double expected) {
+          final finder = find.text(label);
+          final text = tester.widget<Text>(finder);
+          final context = tester.element(finder);
+          final style = DefaultTextStyle.of(context).style.merge(text.style);
+          expect(style.fontSize, expected, reason: label);
+          expect(MediaQuery.textScalerOf(context).scale(style.fontSize!),
+              closeTo(expected * scale, 0.01), reason: label);
+        }
+        expectSize('区块标题', android ? 18 : 16);
+        expectSize('区块说明', 12);
+        expectSize('业务名称', android ? 16 : 14);
+        expectSize('业务说明', android ? 14 : 13);
+        expectSize('导航名称', android ? 14 : 13);
+        expectSize('导航说明', android ? 14 : 13);
+        expectSize('菜单文字', android ? 14 : 13);
+        expectSize('筛选项', android ? 14 : 13);
+        expectSize('统计说明', android ? 14 : 13);
+        expectSize('空状态标题', android ? 16 : 15);
+        expectSize('空状态说明', android ? 14 : 13);
+        expect(tester.takeException(), isNull);
+        await disposeFxTestHost(tester);
+      });
+    }
+  }
 
   test('按钮排版不覆盖按钮变体提供的前景色', () {
     expect(SlowlightTypography.button.color, isNull);

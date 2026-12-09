@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../layout_tokens.dart';
+import '../typography_tokens.dart';
 import 'fx_cursor.dart';
 import 'fx_tooltip.dart';
 
@@ -37,9 +38,13 @@ class FxMenuItem<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final control = SlowlightTypography.control(context);
     final style = labelTextStyle?.resolve(const <WidgetState>{}) ?? textStyle;
-    if (style == null) return child;
-    return DefaultTextStyle.merge(style: style, child: child);
+    return DefaultTextStyle.merge(
+      style: TextStyle(fontSize: control.fontSize, height: control.height)
+          .merge(style),
+      child: child,
+    );
   }
 }
 
@@ -349,10 +354,12 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
     double rowHeight(FxMenuItem<T> item) => math.max(
       item.height, mobile ? SlowlightControlSize.minTouchTarget : 0,
     );
+    final menuText = SlowlightTypography.control(context);
     final preferredHeight = custom != null
         ? (base.maxHeight.isFinite ? base.maxHeight : 320.0)
         : items.fold<double>(padding.vertical, (sum, item) =>
-            sum + math.max(rowHeight(item), MediaQuery.textScalerOf(context).scale(18) + 16));
+            sum + math.max(rowHeight(item), MediaQuery.textScalerOf(context).scale(menuText.fontSize!) *
+                (menuText.height ?? 1.5) + 16));
     final desiredHeight = math.min(preferredHeight, base.maxHeight);
     final firstGeometry = _geometry(overlay, desired, desiredHeight);
     if (firstGeometry == null) return;

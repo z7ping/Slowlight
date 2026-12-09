@@ -82,7 +82,7 @@ class FxSegmented extends StatelessWidget {
               child: Text(
                 labels[index],
                 textAlign: TextAlign.center,
-                style: SlowlightTypography.componentChip(context).copyWith(
+                style: SlowlightTypography.control(context).copyWith(
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: selected
                       ? theme.colorScheme.onSurface
