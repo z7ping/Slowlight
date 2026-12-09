@@ -56,7 +56,44 @@ void main() {
     ),
   ];
 
-  testWidgets('新建任务与详情共享相同字段树，并仅在输入标题后可创建',
+  testWidgets('新建任务子任务连续录入、排序、移除与重复互斥', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final draft = Task(id: 0, listId: 1, title: '父任务', priority: 'none',
+      isCompleted: false, createdAt: DateTime(2026, 12, 10));
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: TaskDetailSheet(
+      task: draft, isCreating: true, lists: lists, sidePanel: true, onChanged: () {},
+    ))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task.create.addChild')));
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: find.byKey(const ValueKey('task.create.childInput')),
+      matching: find.byType(EditableText));
+    for (final title in ['第一步', '第二步']) {
+      await tester.enterText(field, title);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('第一步'), findsOneWidget);
+    expect(find.text('第二步'), findsOneWidget);
+    expect(find.text('有子任务时不能设置重复'), findsOneWidget);
+    final up = find.byWidgetPredicate((w) => w is FxIconButton && w.tooltip == '上移');
+    await tester.tap(up.last);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('第二步')).dy, lessThan(tester.getTopLeft(find.text('第一步')).dy));
+    final remove = find.byWidgetPredicate((w) => w is FxIconButton && w.tooltip == '移除子任务');
+    await tester.tap(remove.first);
+    await tester.pumpAndSettle();
+    expect(find.text('第二步'), findsNothing);
+    expect(find.text('第一步'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('新建任务使用紧凑编辑区，并仅在输入标题后可创建',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -95,20 +132,20 @@ void main() {
     ).showPlainFocusUnderline, isFalse);
     expect(tester.widget<FxInput>(
       find.byKey(const ValueKey('task.detail.title')),
-    ).minLines, 4);
-    for (final field in ['list', 'due', 'priority', 'tags']) {
+    ).minLines, 1);
+    expect(find.byKey(const ValueKey('task.detail.description')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task.detail.moreSettings')), findsNothing);
+    expect(find.byKey(const ValueKey('task.create.addChild')), findsOneWidget);
+    for (final field in ['list', 'due', 'priority', 'tags', 'time', 'repeat', 'reminder']) {
       expect(find.byKey(ValueKey('task.detail.property.$field')),
           findsOneWidget);
     }
     expect(find.byKey(const ValueKey('task.detail.complete')), findsNothing);
-    expect(find.byType(FxMenu<String>), findsNWidgets(4));
     final quickbar = find.byKey(const ValueKey('task.detail.quickbar'));
     expect(quickbar, findsOneWidget);
-    final titleRect = tester.getRect(
-      find.byKey(const ValueKey('task.detail.title')),
-    );
-    expect(titleRect.height, greaterThan(tester.getRect(quickbar).height),
-        reason: 'Four visible title lines must dominate the compact quickbar');
+    expect(tester.widget<Wrap>(quickbar).children.length, 8);
+    expect(tester.getRect(find.byKey(const ValueKey('task.detail.title'))).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('task.detail.description'))).top));
     expect(tester.getSize(
       find.byKey(const ValueKey('task.detail.property.list')),
     ).width, lessThan(140), reason: 'List trigger must wrap its content');
@@ -1433,10 +1470,10 @@ void main() {
     expect(fxDialogSurfaceFinder(), findsOneWidget);
     expect(fxSheetSurfaceFinder(), findsNothing);
     final rect = tester.getRect(detail);
-    expect(fxDialogSurface(tester).constraints?.maxWidth, SlowlightDialogWidth.fullTask);
-    expect(rect.width, closeTo(SlowlightDialogWidth.fullTask, 1));
+    expect(fxDialogSurface(tester).constraints?.maxWidth, SlowlightDialogWidth.quick);
+    expect(rect.width, closeTo(SlowlightDialogWidth.quick, 1));
     expect(rect.center.dx, closeTo(640, 1));
-    expect(find.text('创建任务'), findsOneWidget);
+    expect(find.text('添加任务'), findsOneWidget);
     expect(find.widgetWithText(FxButton, '删除'), findsNothing);
     expect(changed, 0);
     await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));

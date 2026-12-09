@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../repositories/observation_tag_repository.dart';
 import '../repositories/tag_repository.dart';
 import '../services/data_service.dart';
 import '../services/data_mode_manager.dart';
+import '../services/auth_service.dart';
 import '../screens/pomodoro_screen.dart';
 import '../repositories/task_repository.dart';
 import '../services/api/task_api.dart';
@@ -125,7 +127,7 @@ class TaskDetailSheet extends StatefulWidget {
               },
               child: FxDialog.surface(
                 routeContext,
-                variant: FxDialogVariant.fullTask,
+                variant: isCreating ? FxDialogVariant.quick : FxDialogVariant.fullTask,
                 bodyOwnsLayout: true,
                 showCloseButton: false,
                 child: TaskDetailSheet(
@@ -299,6 +301,21 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   bool _mobileClosePending = false;
   final _childTitle = TextEditingController();
   final _childFocus = FocusNode();
+  final _draftChildren = <TextEditingController>[];
+  final _createdChildren = <Task>[];
+  bool _draftChildOpen = false;
+  Task? _createdParent;
+  bool _creationPending = false;
+  bool _creationBlocked = false;
+  String? _creationStatus;
+  late final int _creationGeneration;
+  int? _creationAccount;
+  bool get _creationLocked => _saving || _createdParent != null ||
+      _writeResultUnknown || _creationBlocked || widget.writeBlocked;
+  bool get _hasDraftChildren => _draftChildren.isNotEmpty || _childTitle.text.trim().isNotEmpty;
+  bool get _validDraftChildren => _draftChildren.every((c) => c.text.trim().isNotEmpty);
+  bool get _canSaveCreation => !_saving && !_writeResultUnknown &&
+      !_creationBlocked && !widget.writeBlocked && _mobileTitleNonEmpty && _validDraftChildren;
   final _formScroll = ScrollController();
   double _parentOffset = 0;
   bool _sortingChildren = false;
@@ -320,6 +337,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   void initState() {
     super.initState();
     final task = widget.task;
+    _creationGeneration = DataModeManager().generation;
     _title = TextEditingController(text: task.title);
     _mobileTitleNonEmpty = _title.text.trim().isNotEmpty;
     _description = TextEditingController(text: task.description ?? '');
@@ -368,6 +386,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     _title.dispose();
     _description.dispose();
     _childTitle.dispose();
+    for (final child in _draftChildren) { child.dispose(); }
     _childFocus.dispose();
     _formScroll.dispose();
     super.dispose();
@@ -416,8 +435,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             child: _form(),
           ),
         ),
-        FxSeparator.horizontal(height: 1, color: fxDivider(context)),
-        _footer(),
+        if (!widget.isCreating) ...[
+          FxSeparator.horizontal(height: 1, color: fxDivider(context)),
+          _footer(),
+        ],
       ],
     );
   }
@@ -427,6 +448,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         _title.text.trim(),
         _description.text.trim(),
         _mobileValueSnapshot(),
+        if (widget.isCreating) jsonEncode([..._draftChildren.map((c) => c.text.trim()), _childTitle.text.trim()]),
       ].join('\u0000');
 
   /// Used by the workspace refresh to preserve an unsubmitted draft even if
@@ -458,13 +480,13 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       );
       return mounted && leave == true;
     }
-    if (_mobileFormSnapshot() == _initialMobileSnapshot &&
+    if (_createdParent == null && _mobileFormSnapshot() == _initialMobileSnapshot &&
         _childTitle.text.trim().isEmpty &&
         !(widget.isCreating && _title.text.trim().isNotEmpty)) return true;
     final discard = await FxDialog.confirm(
       context: context,
       title: '放弃未保存的修改？',
-      content: '切换任务或关闭详情后，当前未保存的修改将丢失。',
+      content: _createdParent != null ? '父任务已创建；关闭将丢弃剩余子任务草稿，不会撤销已创建任务。' : '切换任务或关闭详情后，当前未保存的修改将丢失。',
       confirmText: '放弃修改',
       destructive: true,
       draftDiscard: true,
@@ -582,7 +604,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     _mobileClosePending = true;
     try {
-      if (_mobileDirty || _writeResultUnknown || _childTitle.text.trim().isNotEmpty ||
+      if (_mobileDirty || _writeResultUnknown || _createdParent != null || _childTitle.text.trim().isNotEmpty ||
           (widget.isCreating && _title.text.trim().isNotEmpty)) {
         final discard = await FxDialog.confirm(
           context: context,
@@ -591,6 +613,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               : widget.isCreating ? '放弃新建任务？' : '放弃未保存的修改？',
           content: _writeResultUnknown
               ? '请求可能已完成。请关闭后核对任务列表或详情，避免重复操作。'
+              : _createdParent != null
+                  ? '父任务已创建；关闭将丢弃剩余子任务草稿，不会撤销已创建任务。'
               : widget.isCreating
                   ? '尚未创建任务，关闭后将丢弃填写的内容。'
                   : '本次编辑尚未保存，关闭后不会写入任务。',
@@ -639,7 +663,166 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     );
   }
 
+  // New tasks share one compact composer across the existing desktop/mobile shells.
+  Widget _creationComposer() {
+    final selected = widget.lists.where((list) => list.id == _listId);
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final due = _dueDate == null ? '不安排' : DateUtils.isSameDay(_dueDate, now)
+        ? '今天' : DateUtils.isSameDay(_dueDate, tomorrow) ? '明天' : _dateLabel(_dueDate!);
+    return FxCard(
+      key: const ValueKey('task.detail.workspace'),
+      padding: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.md, vertical: SlowlightSpacing.xs),
+      expanded: true, borderRadius: SlowlightRadius.lg, color: fxSurface(context),
+      border: Border.all(color: Theme.of(context).colorScheme.primary),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        FxInput(key: const ValueKey('task.detail.title'), controller: _title,
+          enabled: !_creationLocked, autofocus: true, plain: true, showPlainFocusUnderline: false,
+          minLines: 1, maxLines: 6, maxLength: 180, keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline, onPressedOutside: (_) {},
+          onChanged: _mobileChanged, style: SlowlightTypography.emphasizedInput(context),
+          placeholder: '要做什么？'),
+        FxInput(key: const ValueKey('task.detail.description'), controller: _description,
+          enabled: !_creationLocked, plain: true, showPlainFocusUnderline: false,
+          minLines: 1, maxLines: 4, keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline, onPressedOutside: (_) {},
+          onChanged: _mobileChanged, style: SlowlightTypography.componentSecondary(context),
+          placeholder: '添加描述…'),
+        _creationChildren(),
+        const SizedBox(height: SlowlightSpacing.xs),
+        Wrap(key: const ValueKey('task.detail.quickbar'), spacing: SlowlightSpacing.xs,
+          runSpacing: SlowlightSpacing.xs, crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _mobilePropertyRow('list', LucideIcons.folder, '清单', selected.isEmpty ? '未选择' : selected.first.name, quick: true),
+            _mobilePropertyRow('due', LucideIcons.calendarDays, '日期', due, quick: true),
+            _mobilePropertyRow('priority', LucideIcons.flag, '优先级', switch (_priority) {
+              'urgent_important' => '重要 · 紧急', 'important' => '重要 · 不紧急',
+              'urgent' => '不重要 · 紧急', _ => '不重要 · 不紧急',
+            }, quick: true),
+            _mobilePropertyRow('tags', LucideIcons.tag, '标签', _selectedTags.isEmpty ? '未设置' : _selectedTags.map((t) => t.name).join('、'), quick: true),
+            _mobilePropertyRow('time', LucideIcons.clock3, '时间', _dueTime == null ? '未设置' : _timeLabel(_dueTime!), quick: true),
+            _mobilePropertyRow('repeat', LucideIcons.repeat, '重复', taskRepeatSummary(_repeatType, _repeatInterval, _weekdays), quick: true),
+            _mobilePropertyRow('reminder', LucideIcons.bell, '提醒', _mobileReminderLabel(), quick: true),
+            if (widget.sidePanel)
+              FxButton(key: const ValueKey('task.detail.primaryAction'), size: FxButtonSize.sm,
+                label: _saving ? '添加中…' : _createdParent != null ? '继续添加剩余子任务' : '添加任务',
+                onPressed: _canSaveCreation ? _save : null)
+            else _mobileInlineAction(),
+          ]),
+        if (_creationStatus != null || _writeResultUnknown)
+          Padding(padding: const EdgeInsets.only(top: SlowlightSpacing.xs),
+            child: Text(_creationStatus ?? '任务变更结果未确认，请先核对',
+              key: const ValueKey('task.detail.status'), style: SlowlightTypography.caption(context))),
+      ]),
+    );
+  }
+
+  void _draftChanged() => _mobileDirty = _mobileFormSnapshot() != _initialMobileSnapshot;
+
+  void _commitDraftChild() {
+    if (_creationLocked || _repeatType != 'none') return;
+    final value = _childTitle.text.trim();
+    if (value.isEmpty || (_childTitle.value.composing.isValid && !_childTitle.value.composing.isCollapsed)) return;
+    setState(() {
+      _draftChildren.add(TextEditingController(text: value));
+      _childTitle.clear();
+      _draftChanged();
+    });
+    _childFocus.requestFocus();
+  }
+
+  void _moveDraftChild(int from, int to) {
+    if (_creationLocked || to < 0 || to >= _draftChildren.length) return;
+    setState(() { _draftChildren.insert(to, _draftChildren.removeAt(from)); _draftChanged(); });
+  }
+
+  void _removeDraftChild(int index) {
+    if (_creationLocked) return;
+    final removed = _draftChildren[index];
+    setState(() { _draftChildren.removeAt(index); _draftChanged(); });
+    WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+  }
+
+  Widget _creationChildren() {
+    final writable = !_creationLocked && _repeatType == 'none';
+    final style = SlowlightTypography.componentSecondary(context);
+    return Column(key: const ValueKey('task.create.children'),
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var i = 0; i < _draftChildren.length; i++)
+          Row(key: ObjectKey(_draftChildren[i]), children: [
+            const Icon(LucideIcons.circle, size: SlowlightIconSize.sm),
+            const SizedBox(width: SlowlightSpacing.xs),
+            Expanded(child: FxInput(controller: _draftChildren[i], enabled: writable,
+              plain: true, showPlainFocusUnderline: false, maxLength: 180,
+              style: style, placeholder: '子任务名称', onPressedOutside: (_) {},
+              onChanged: (_) => setState(_draftChanged))),
+            if (i < _createdChildren.length)
+              Text(_createdChildren[i].syncStatus == 'synced' ? '已创建' : '待同步', style: style)
+            else if (widget.sidePanel) ...[
+              FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移', onPressed: writable && i > 0 ? () => _moveDraftChild(i, i - 1) : null),
+              FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移', onPressed: writable && i + 1 < _draftChildren.length ? () => _moveDraftChild(i, i + 1) : null),
+              FxIconButton(icon: LucideIcons.x, tooltip: '移除子任务', onPressed: writable ? () => _removeDraftChild(i) : null),
+            ] else
+              FxMenu<String>(tooltip: '子任务操作', enabled: writable,
+                child: const SizedBox(width: SlowlightControlSize.minTouchTarget, height: SlowlightControlSize.minTouchTarget,
+                  child: Icon(LucideIcons.ellipsis, size: SlowlightIconSize.sm)),
+                itemBuilder: (_) => [
+                  FxMenuItem<String>(value: 'up', enabled: i > 0, child: const Text('上移')),
+                  FxMenuItem<String>(value: 'down', enabled: i + 1 < _draftChildren.length, child: const Text('下移')),
+                  FxMenuItem<String>(value: 'remove', child: const Text('移除子任务')),
+                ],
+                onSelected: (value) {
+                  if (value == 'up') _moveDraftChild(i, i - 1);
+                  if (value == 'down') _moveDraftChild(i, i + 1);
+                  if (value == 'remove') _removeDraftChild(i);
+                }),
+          ]),
+        if (_draftChildOpen && _createdParent == null)
+          Row(children: [
+            Expanded(child: FxInput(key: const ValueKey('task.create.childInput'),
+              controller: _childTitle, focusNode: _childFocus, enabled: writable,
+              plain: true, showPlainFocusUnderline: false, maxLength: 180, style: style,
+              placeholder: '子任务名称', onPressedOutside: (_) {}, textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _commitDraftChild(), onChanged: (_) => setState(_draftChanged))),
+            FxIconButton(icon: LucideIcons.plus, tooltip: '添加并继续',
+              onPressed: writable && _childTitle.text.trim().isNotEmpty ? _commitDraftChild : null),
+            FxIconButton(icon: LucideIcons.x, tooltip: '取消添加', onPressed: writable ? () =>
+              setState(() { _childTitle.clear(); _draftChildOpen = false; _draftChanged(); }) : null),
+          ])
+        else if (_createdParent == null)
+          FxButton(key: const ValueKey('task.create.addChild'), label: '添加子任务',
+            icon: LucideIcons.plus, variant: FxButtonVariant.ghost, size: FxButtonSize.sm,
+            onPressed: writable ? () {
+              setState(() => _draftChildOpen = true);
+              WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _childFocus.requestFocus(); });
+            } : null),
+        if (_repeatType != 'none') Text('重复任务不能添加子任务', style: style)
+        else if (_hasDraftChildren && _createdParent == null) Text('有子任务时不能设置重复', style: style),
+      ],
+    );
+  }
+
+  Future<bool> _checkCreationSource({bool capture = false}) async {
+    final mode = DataModeManager();
+    if (mode.generation != _creationGeneration) return false;
+    if (mode.isCloud) {
+      final account = await AuthService.captureCloudAccountId();
+      if (account == null || mode.generation != _creationGeneration) return false;
+      if (capture && _creationAccount == null) _creationAccount = account;
+      if (_creationAccount != account) return false;
+    }
+    return true;
+  }
+
+  void _stopCreation(String message) {
+    if (!mounted) return;
+    setState(() { _saving = false; _creationBlocked = true; _creationStatus = message; });
+    if (_createdParent != null) widget.onChanged();
+    if (mounted) FxNotice.showContent(context, Text(message));
+  }
+
   Widget _mobileMainForm() {
+    if (widget.isCreating) return _creationComposer();
     final theme = Theme.of(context);
     final selectedList = [
       for (final list in widget.lists)
@@ -902,7 +1085,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     // Priority is conveyed by the semantic-coloured flag; the full quadrant
     // label remains available through the menu and tooltip.
     final showQuickValue = field == 'list' || field == 'due' ||
-        (field == 'tags' && _selectedTags.isNotEmpty);
+        (field == 'tags' && _selectedTags.isNotEmpty) ||
+        (widget.isCreating && ((field == 'time' && _dueTime != null) || (field == 'repeat' && _repeatType != 'none') || (field == 'reminder' && _reminderAt != null)));
     final triggerKey = ValueKey('task.detail.property.$field');
     final isConfigured = switch (field) {
       'list' => _listId != null && _listId! > 0,
@@ -921,9 +1105,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         ? Container(
             key: triggerKey,
             constraints: BoxConstraints(
-              minWidth: SlowlightControlSize.minTouchTarget,
-              minHeight: SlowlightControlSize.minTouchTarget,
-              maxWidth: MediaQuery.sizeOf(context).width * .5,
+              minWidth: widget.isCreating && widget.sidePanel ? SlowlightPlatformDensity.iconButtonVisualSize : SlowlightControlSize.minTouchTarget,
+              minHeight: widget.isCreating && widget.sidePanel ? SlowlightPlatformDensity.iconButtonVisualSize : SlowlightControlSize.minTouchTarget,
+              maxWidth: math.min(MediaQuery.sizeOf(context).width * .5, widget.isCreating && widget.sidePanel ? SlowlightDialogWidth.quick / 2 : double.infinity),
             ),
             decoration: BoxDecoration(
               // Selected state is carried by the icon, not a wide tinted tile.
@@ -1052,7 +1236,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       _ => 320.0,
     };
     final scheduleEnabled = !_saving && !_hierarchyBusy && !_hierarchyPending &&
-        !_writeResultUnknown && !widget.writeBlocked;
+        !_writeResultUnknown && !widget.writeBlocked && !(widget.isCreating && _creationLocked);
     final scheduleConstraints = BoxConstraints(
       minWidth: menuWidth, maxWidth: menuWidth,
       maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * .45),
@@ -1077,7 +1261,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     if (field == 'repeat') {
       return FxInkWell(onTap: scheduleEnabled && widget.task.parentTaskId == null &&
-        (_children?.length ?? widget.task.subtaskCount) == 0 ? _editRepeatRule : null, child: content);
+        (_children?.length ?? widget.task.subtaskCount) == 0 && !(widget.isCreating && _hasDraftChildren) ? _editRepeatRule : null, child: content);
     }
     return FxMenu<String>(
       enabled: scheduleEnabled &&
@@ -1349,9 +1533,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Widget _mobileInlineAction() {
-    final canSave = !widget.writeBlocked && !_saving && !_writeResultUnknown &&
-        !_hierarchyBusy && !_hierarchyPending && _childTitle.text.trim().isEmpty &&
-        (widget.isCreating ? _mobileTitleNonEmpty : _mobileDirty);
+    final canSave = widget.isCreating ? _canSaveCreation :
+        !widget.writeBlocked && !_saving && !_writeResultUnknown &&
+        !_hierarchyBusy && !_hierarchyPending && _childTitle.text.trim().isEmpty && _mobileDirty;
     return FxIconButton(
       key: const ValueKey('task.detail.primaryAction'),
       icon: widget.isCreating ? LucideIcons.arrowUp : LucideIcons.check,
@@ -1362,7 +1546,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       tooltip: _writeResultUnknown
           ? '结果待核对'
           : widget.isCreating
-              ? (_saving ? '添加中…' : '添加任务')
+              ? (_saving ? '添加中…' : _createdParent != null ? '继续添加剩余子任务' : '添加任务')
               : (_saving ? '保存中…' : '保存修改'),
       onPressed: canSave ? _save : null,
     );
@@ -1520,6 +1704,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Widget _form() {
+    if (widget.isCreating) return _creationComposer();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1798,6 +1983,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _editRepeatRule() async {
+    if (widget.isCreating && (_hasDraftChildren || _creationLocked)) return;
     final selected = await showTaskRepeatPicker(context, _repeatType, _repeatInterval, _weekdays);
     if (!mounted || selected == null) return;
     _mobileSelect(() { _repeatType = selected.type; _repeatInterval = selected.interval; _weekdays = {...selected.weekdays}; },
@@ -2112,7 +2298,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       FxNotice.showContent(context, const Text('父子关系尚未同步，请关闭后核对'));
       return;
     }
-    if (_hierarchyBusy || _childTitle.text.trim().isNotEmpty) {
+    if (_hierarchyBusy || (!widget.isCreating && _childTitle.text.trim().isNotEmpty)) {
       FxNotice.showContent(context, const Text('请先完成子任务操作或清空输入'));
       return;
     }
@@ -2122,7 +2308,15 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       );
       return;
     }
-    if (_saving || _writeResultUnknown) return;
+    if (_saving || _writeResultUnknown || _creationBlocked) return;
+    if (widget.isCreating && (!_validDraftChildren || (_hasDraftChildren && _repeatType != 'none'))) {
+      FxNotice.showContent(context, const Text('请填写子任务名称，且父子任务不能设置重复'));
+      return;
+    }
+    if (widget.isCreating && _createdParent == null && _childTitle.text.trim().isNotEmpty) {
+      _commitDraftChild();
+      if (_childTitle.text.trim().isNotEmpty) return;
+    }
     final title = _title.text.trim();
     final listId =
         _listId ?? (widget.lists.isEmpty ? null : widget.lists.first.id);
@@ -2140,7 +2334,13 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     try {
       final Task saved;
       if (widget.isCreating) {
-        saved = await DataService().createTask(
+        if (DataModeManager().generation != _creationGeneration ||
+            (_draftChildren.isNotEmpty && !await _checkCreationSource(capture: true))) {
+          _stopCreation('数据来源已变化或账号未确认，请关闭后重新核对任务');
+          return;
+        }
+        if (!mounted) return;
+        saved = _createdParent ?? await DataService().createTask(
           listId: listId,
           title: title,
           description:
@@ -2157,6 +2357,27 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           tagIds: _selectedTags.map((tag) => tag.id).toList(),
           systemTagId: widget.task.systemTagId,
         );
+        if (!mounted) return;
+        _createdParent = saved;
+        _creationPending = _creationPending || saved.syncStatus != 'synced';
+        if (_draftChildren.isNotEmpty && !saved.hasHierarchyRelation) {
+          _stopCreation('父任务已创建，当前数据源不支持子任务；剩余草稿已保留');
+          return;
+        }
+        while (_createdChildren.length < _draftChildren.length) {
+          if (!await _checkCreationSource()) {
+            _stopCreation('数据来源已变化，已停止添加剩余子任务，请核对已创建任务');
+            return;
+          }
+          if (!mounted) return;
+          final child = await _hierarchyRepo.createChild(saved, _draftChildren[_createdChildren.length].text.trim());
+          if (!mounted) return;
+          if (child.id == 0 || !child.hasHierarchyRelation || child.parentTaskId != saved.id) {
+            throw StateError('子任务创建回执未确认');
+          }
+          _createdChildren.add(child);
+          _creationPending = _creationPending || child.syncStatus != 'synced';
+        }
       } else {
         saved = await DataService().updateTask(
           localId: widget.task.id,
@@ -2185,7 +2406,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           outputLevel: widget.task.outputLevel,
         );
       }
-      if (mounted && saved.syncStatus != 'synced') {
+      if (mounted && (saved.syncStatus != 'synced' || _creationPending)) {
         FxNotice.showContent(context, const Text('已保存在本机，等待同步'));
       }
       widget.onChanged();
@@ -2197,17 +2418,24 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       final uncertain = widget.isCreating
           ? (e is! TaskCreateException || !e.confirmedNotCreated)
           : (e is! TaskUpdateException || !e.confirmedNotUpdated);
+      final partial = widget.isCreating && _createdParent != null;
       setState(() {
         _saving = false;
         _writeResultUnknown = uncertain;
+        if (partial) {
+          _creationStatus = '父任务已创建，子任务已确认 ${_createdChildren.length}/${_draftChildren.length}。'
+              + (uncertain ? '剩余结果未确认，请关闭后核对，避免重复创建。' : '其余未创建，可继续添加。');
+        }
       });
+      if (partial) widget.onChanged();
+      if (!mounted) return;
       FxNotice.showContent(
         context,
-        Text(uncertain
+        Text(_creationStatus ?? (uncertain
             ? '任务变更结果未确认，请关闭后核对，避免重复操作'
             : widget.isCreating
                 ? '创建失败，请检查输入后重试'
-                : '修改未生效，请检查后重试'),
+                : '修改未生效，请检查后重试')),
       );
     }
   }
