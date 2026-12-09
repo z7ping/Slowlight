@@ -46,7 +46,7 @@ class TodayFocusSummary extends StatelessWidget {
                   '今日专注',
                   style: TextStyle(
                     fontSize: SlowlightTypography.secondarySize,
-                    color: AppTheme.warmGray500,
+                    color: AppTheme.textSecondary(context),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -65,7 +65,7 @@ class TodayFocusSummary extends StatelessWidget {
                         ' · ',
                         style: TextStyle(
                           fontSize: SlowlightTypography.buttonSize,
-                          color: AppTheme.warmGray400,
+                          color: AppTheme.textSecondary(context),
                         ),
                       ),
                       Text(

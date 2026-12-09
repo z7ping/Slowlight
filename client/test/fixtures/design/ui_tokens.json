@@ -3,19 +3,21 @@
     "light": {
       "page": "#FAFAFA",
       "card": "#FFFFFF",
-      "text": "#18181B",
-      "secondaryText": "#52525B",
-      "navigationText": "#3F3F46",
-      "navigationGroup": "#71717A",
+      "text": "#09090B",
+      "secondaryText": "#27272A",
+      "placeholderText": "#52525B",
+      "navigationText": "#09090B",
+      "navigationGroup": "#27272A",
       "navigationSelectedBackground": "#E4E4E7"
     },
     "dark": {
       "page": "#09090B",
       "card": "#111113",
       "text": "#FAFAFA",
-      "secondaryText": "#A1A1AA",
-      "navigationText": "#D4D4D8",
-      "navigationGroup": "#A1A1AA",
+      "secondaryText": "#D4D4D8",
+      "placeholderText": "#A1A1AA",
+      "navigationText": "#FAFAFA",
+      "navigationGroup": "#D4D4D8",
       "navigationSelectedBackground": "#27272A"
     },
     "defaultAccent": "#3B82F6"

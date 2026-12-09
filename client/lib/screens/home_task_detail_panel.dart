@@ -228,7 +228,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         FxInput(
           controller: _descController,
           placeholder: '添加描述...',
-          placeholderStyle: TextStyle(color: theme.colorScheme.outline),
           style: TextStyle(
             fontSize: SlowlightTypography.buttonSize,
             height: 1.5,
