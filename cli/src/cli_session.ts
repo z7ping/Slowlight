@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SlowlightApi, SlowlightError } from './api.js';
 
-const defaultUrl = 'https://todo.7ping.site';
+const defaultUrl = 'http://localhost:8080';
 type Mode = 'business' | 'session' | 'public';
 type Credentials = { token: string; refresh_token: string };
 

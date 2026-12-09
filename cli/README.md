@@ -85,7 +85,7 @@ slowlight-cli logout
 
 会话保存在系统凭据库中，按服务端隔离。本机 CLI 像客户端一样自动续期，`status` 可查询当前账号（支持 `--json`），`logout` 撤销该 CLI 会话的刷新凭据并删除本机记录。系统凭据库无法使用时，CLI 会报告错误。
 
-默认连接 `https://todo.7ping.site`。自建实例通过 `SLOWLIGHT_URL` 指定，接受服务根地址或以 `/api` 结尾的地址。远程地址必须使用 HTTPS，本机联调可使用回环 HTTP。同时设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_SESSION_TOKEN` 可临时覆盖已保存会话。集成脚本和 MCP 可独立设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_TOKEN`。
+默认连接 `http://localhost:8080`。部署实例通过 `SLOWLIGHT_URL` 指定，接受服务根地址或以 `/api` 结尾的地址。远程地址必须使用 HTTPS，本机联调可使用回环 HTTP。同时设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_SESSION_TOKEN` 可临时覆盖已保存会话。集成脚本和 MCP 可独立设置 `SLOWLIGHT_URL` 和 `SLOWLIGHT_TOKEN`。
 
 ## 签发、使用和撤销集成令牌
 
