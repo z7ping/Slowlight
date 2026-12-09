@@ -55,7 +55,8 @@ String recordImportFailure(String? code) => switch (code) {
 
 class LocalRecordImportDialog extends StatefulWidget {
   const LocalRecordImportDialog({super.key, this.pickFile, this.service,
-    this.loadConfiguration});
+    this.loadConfiguration, this.desktopDialog = false});
+  final bool desktopDialog;
   final Future<XFile?> Function()? pickFile;
   final LocalRecordImportService? service;
   final Future<({List<Map<String,Object?>> sources,
@@ -86,9 +87,8 @@ class LocalRecordImportDialog extends StatefulWidget {
         )),
       ) == true;
     }
-    return await FxDialog.show<bool>(context: context, title: '导入记录',
-      width: 560, showCloseButton: false, barrierDismissible: false,
-      child: LocalRecordImportDialog(key: key)) == true;
+    return await FxDialog.raw<bool>(context: context, barrierDismissible: false,
+      builder: (_) => LocalRecordImportDialog(key: key, desktopDialog: true)) == true;
   }
 
   @override
@@ -238,15 +238,8 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
     final outcomes = _outcomes;
     final confirmedCount = outcomes?.where((o) =>
         const ['created', 'updated', 'unchanged'].contains(o.status)).length ?? 0;
-    return PopScope(canPop: _allowPop,
-      onPopInvokedWithResult: (didPop, _) { if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
-        onDismissRequested: () async { _close(); }); },
-      child: Column(mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .52),
-            child: SingleChildScrollView(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final body = Column(mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _caption('仅导入本机成果与总结 · UTF-8 JSON · 1–100 项 / 4 MiB'),
                 const SizedBox(height: SlowlightSpacing.md),
                 if (_loading)
@@ -310,11 +303,8 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
                   Text(_error!, style: SlowlightTypography.caption(context)
                     .copyWith(color: Theme.of(context).colorScheme.error)),
                 ],
-              ],
-            )),
-          ),
-          const SizedBox(height: SlowlightSpacing.md),
-          FxDialogActions(actions: [
+      ]);
+    final actions = FxDialogActions(actions: [
             FxButton(label: _attempted ? '关闭' : '取消',
               variant: FxButtonVariant.outline,
               onPressed: _picking || _writing ? null : _close),
@@ -322,9 +312,23 @@ class _LocalRecordImportDialogState extends State<LocalRecordImportDialog> {
               FxButton(key: const ValueKey('record-import.confirm'),
                 label: _writing ? '导入中…' : '确认导入',
                 onPressed: _busy || _attempted || plan == null ? null : _execute),
-          ]),
-        ],
-      ));
+          ]);
+    return PopScope(canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+          onDismissRequested: () async { _close(); });
+      },
+      child: widget.desktopDialog
+        ? FxDialog.surface(context, title: '导入记录',
+            closeEnabled: !_writing && !_picking && !_allowPop,
+            child: body, footerBuilder: (_) => actions)
+        : Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .52),
+                child: SingleChildScrollView(primary: false, child: body)),
+              const SizedBox(height: SlowlightSpacing.md), actions,
+            ]),
+    );
   }
 
   Widget _item(LocalRecordImportItem item, int index, LocalRecordImportOutcome? outcome) {

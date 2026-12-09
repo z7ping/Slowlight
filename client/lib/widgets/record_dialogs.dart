@@ -49,7 +49,7 @@ abstract final class RecordDialogs {
       context:context,showDragHandle:true,showCloseButton:false,
       fixedBody:true,builder:content,useSafeArea:true);
     return FxDialog.show<QuickRecordChoice>(context:context,title:'快速记录',
-      width:360,child:Builder(builder:content));
+      fixedBody:true,child:Builder(builder:content));
   }
 
   static Future<bool> detail(BuildContext context,RecordKind kind,int id,
@@ -68,8 +68,8 @@ abstract final class RecordDialogs {
             SlowlightSpacing.xxxl,SlowlightSpacing.xxxl),
           child:content())))==true;
     }
-    return await FxDialog.show<bool>(context:context,title:recordKindLabel(kind)+'详情',
-      width:560,barrierDismissible:false,showCloseButton:false,child:content())==true;
+    return await FxDialog.raw<bool>(context:context,barrierDismissible:false,
+      builder:(_)=>content())==true;
   }
 
   static Future<bool> edit(BuildContext context,RecordKind kind,
@@ -100,9 +100,8 @@ abstract final class RecordDialogs {
                 Flexible(child:content()),
               ])))))==true;
     }
-    return await FxDialog.show<bool>(context:context,title:title,width:560,
-      showCloseButton:false,barrierDismissible:false,
-      child:content())==true;
+    return await FxDialog.raw<bool>(context:context,barrierDismissible:false,
+      builder:(_)=>content())==true;
   }
 }
 
@@ -272,15 +271,12 @@ class _RecordEditorState extends State<_RecordEditor>{
     final readOnly=_external||!_enabled;
     final options=_types.where((t)=>t['disabled_at']==null||t['id']==_type).toList();
     final hasType=options.any((t)=>t['id']==_type);
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:requestClose);},
-      child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.66),
-        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          if(_loading)
-            const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),child:Center(child:FxSpinner()))
-          else if(!_loaded)
-            FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_load)
-          else Flexible(child:SingleChildScrollView(child:Column(
-            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    final fields=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(_loading)
+        const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),child:Center(child:FxSpinner()))
+      else if(!_loaded)
+        FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_load)
+      else ...[
               if(_external)Text('来源字段只读；本地可补充标签、备注。',style:SlowlightTypography.caption(context)),
               FxInput(label:'标题',controller:_title,readOnly:readOnly,enabled:!_saving,autofocus:widget.existing==null),
               const SizedBox(height:SlowlightSpacing.md),
@@ -325,15 +321,24 @@ class _RecordEditorState extends State<_RecordEditor>{
                 onMultipleChanged:(v)=>setState(()=>_selected=v)),
               const SizedBox(height:SlowlightSpacing.md),
               FxInput(label:'本地备注（选填）',controller:_note,minLines:2,maxLines:5,enabled:_enabled),
-            ]))),
+      ],
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
             child:Text(_error!,style:SlowlightTypography.caption(context).copyWith(color:Theme.of(context).colorScheme.error))),
-          const SizedBox(height:SlowlightSpacing.md),
-          FxDialogActions(actions:[
+    ]);
+    final actions=FxDialogActions(actions:[
             FxButton(label:_unknown?'返回核对':'取消',variant:FxButtonVariant.outline,onPressed:_saving?null:requestClose),
             FxButton(label:_saving?'保存中…':'保存',onPressed:_enabled&&(_external||hasType)?_save:null),
-          ]),
-        ])));
+          ]);
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){
+      if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:requestClose);
+    },child:_mobile(context)
+      ? Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Flexible(child:SingleChildScrollView(primary:false,child:fields)),
+          const SizedBox(height:SlowlightSpacing.md),actions,
+        ])
+      : FxDialog.surface(context,
+          title:(widget.existing==null?'记录':'编辑')+recordKindLabel(widget.kind),
+          closeEnabled:!_saving&&!_allowPop,child:fields,footerBuilder:(_)=>actions));
   }
 }
 
@@ -560,13 +565,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     final body=row?[summary?'content_markdown':'description'] as String? ?? '';
     final note=row?['local_note'] as String? ?? '';
     final stamp=DateTime.tryParse(row?[summary?'recorded_at':'occurred_at'] as String? ?? '')?.toLocal();
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:() async{_finish();});},
-      child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.72),
-        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          if(_mobile(context))...[
-            Text(recordKindLabel(widget.kind)+'详情',style:SlowlightTypography.cardTitle(context)),
-            const SizedBox(height:SlowlightSpacing.md),
-          ],
+    final fields=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(_loading&&row==null)
             const Padding(padding:EdgeInsets.all(SlowlightSpacing.xl),child:Center(child:FxSpinner())),
           if(_error!=null)...[
@@ -574,8 +573,7 @@ class _RecordDetailState extends State<_RecordDetail>{
             if(!_unknown)FxButton(label:'重新读取',variant:FxButtonVariant.outline,onPressed:_busy||_loading?null:_load),
           ],
           if(row!=null&&_error==null)
-            Flexible(child:SingleChildScrollView(child:Column(
-              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            ...[
                 Text(row['title'] as String,style:SlowlightTypography.cardTitle(context)),
                 const SizedBox(height:SlowlightSpacing.xs),
                 Text('${_name(_types,row['type_id'],'类型未确认')} · ${source==null?'手动记录':_name(_sources,source,'来源未确认')} · $date',
@@ -626,15 +624,26 @@ class _RecordDetailState extends State<_RecordDetail>{
                       }),
                   ]),
                 ],
-              ]))),
-          const SizedBox(height:SlowlightSpacing.md),
-          FxDialogActions(
+            ],
+    ]);
+    final actions=FxDialogActions(
             leading:row==null?null:FxButton(label:'删除',icon:LucideIcons.trash2,variant:FxButtonVariant.ghost,onPressed:_writable?_delete:null),
             actions:[
               FxButton(label:'关闭',variant:FxButtonVariant.outline,onPressed:_busy?null:_finish),
               if(row!=null)FxButton(label:'编辑',icon:LucideIcons.pencil,onPressed:_writable?_edit:null),
-            ]),
-        ])));
+            ]);
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){
+      if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:() async{_finish();});
+    },child:_mobile(context)
+      ? ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.72),
+          child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text(recordKindLabel(widget.kind)+'详情',style:SlowlightTypography.cardTitle(context)),
+            const SizedBox(height:SlowlightSpacing.md),
+            Flexible(child:SingleChildScrollView(primary:false,child:fields)),
+            const SizedBox(height:SlowlightSpacing.md),actions,
+          ]))
+      : FxDialog.surface(context,title:recordKindLabel(widget.kind)+'详情',
+          closeEnabled:!_busy&&!_allowPop,child:fields,footerBuilder:(_)=>actions));
   }
 }
 
