@@ -165,7 +165,7 @@ class _RecordEditorState extends State<_RecordEditor>{
     if(!mounted)return;
     setState(()=>_allowPop=true);
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)Navigator.of(context).pop(changed);
+      if(mounted&&!FxDialog.finish<bool>(context,changed))setState(()=>_allowPop=false);
     });
   }
 
@@ -251,7 +251,7 @@ class _RecordEditorState extends State<_RecordEditor>{
     final readOnly=_external||!_enabled;
     final options=_types.where((t)=>t['disabled_at']==null||t['id']==_type).toList();
     final hasType=options.any((t)=>t['id']==_type);
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)requestClose();},
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:requestClose);},
       child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.66),
         child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(_loading)
@@ -362,7 +362,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     if(_busy||_allowPop)return;
     setState(()=>_allowPop=true);
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)Navigator.of(context).pop(_changed||_unknown);
+      if(mounted&&!FxDialog.finish<bool>(context,_changed||_unknown))setState(()=>_allowPop=false);
     });
   }
 
@@ -420,7 +420,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     final body=row?[summary?'content_markdown':'description'] as String? ?? '';
     final note=row?['local_note'] as String? ?? '';
     final stamp=DateTime.tryParse(row?[summary?'recorded_at':'occurred_at'] as String? ?? '')?.toLocal();
-    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)_finish();},
+    return PopScope(canPop:_allowPop,onPopInvokedWithResult:(didPop,_){if(!didPop)FxDialog.requestDismiss(context,fromBack:true,onDismissRequested:() async{_finish();});},
       child:ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.72),
         child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(_mobile(context))...[
