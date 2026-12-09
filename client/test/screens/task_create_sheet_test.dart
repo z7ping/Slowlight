@@ -116,6 +116,49 @@ class _ReminderCaptureData extends _TwoListData {
 void main() {
   setUpAll(() async { await initializeDateFormatting('zh_CN'); });
 
+  test('快捷日期按自然日计算，周一与跨年边界正确', () {
+    final sunday = taskQuickDates(DateTime(2026, 12, 27));
+    expect(sunday.map((v) => v.label), ['今天', '明天', '后天', '下周一']);
+    expect(sunday.last.date, DateTime(2026, 12, 28));
+    expect(taskQuickDates(DateTime(2026, 12, 28)).last.date, DateTime(2027, 1, 4));
+    expect(taskQuickDates(DateTime(2026, 12, 31))[2].date, DateTime(2027, 1, 2));
+    expect(taskQuickTimes.map((v) => formatTaskDueTime(v.$1)), ['09:00', '12:00', '14:00', '18:00', '21:00']);
+  });
+
+  testWidgets('日程快捷时间单击回填，取消其他日期保留草稿', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    DateTime? date = DateTime(2026, 12, 9);
+    TimeOfDay? time = const TimeOfDay(hour: 14, minute: 20);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: StatefulBuilder(builder: (context, refresh) => TaskScheduleFields(
+        enabled: true, dueDate: date, onDateChanged: (v) => refresh(() => date = v),
+        dueTime: time, onTimeChanged: (v) => refresh(() => time = v),
+        repeatType: 'none', onRepeatChanged: (_) {}, selectedWeekdays: const <int>{},
+        onWeekdayToggled: (_) {}, reminderAdvanceMinutes: -1, onReminderChanged: (_) {},
+      ))),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('14:20'));
+    await tester.pumpAndSettle();
+    expect(find.text('其他时间…'), findsOneWidget);
+    await tester.tap(find.text('21:00'));
+    await tester.pumpAndSettle();
+    expect(time, const TimeOfDay(hour: 21, minute: 0));
+    final dateMenu = find.byWidgetPredicate((w) => w is FxMenu<String> &&
+        w.initialValue != null && w.initialValue != '21:00');
+    await tester.tap(dateMenu.first);
+    await tester.pumpAndSettle();
+    final previous = date;
+    await tester.tap(find.text('其他日期…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(date, previous);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('P04 统一日程字段可清除已回填的日期与时间', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
