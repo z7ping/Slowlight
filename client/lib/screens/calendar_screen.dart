@@ -385,8 +385,17 @@ class CalendarScreen extends StatefulWidget {
 
 class _CalendarScreenState extends State<CalendarScreen> {
   final _dayPanelKey = GlobalKey();
-  static const _calendarAxisWidth = 36.0;
-  static const _calendarHourHeight = 54.0;
+  // The date strip, grid and input coordinates share the same scaled axis.
+  double get _calendarAxisWidth =>
+      36.0 * MediaQuery.textScalerOf(context).scale(12) / 12;
+  double get _calendarHourHeight =>
+      54.0 * MediaQuery.textScalerOf(context).scale(12) / 12;
+  double get _calendarGridHeight => 14 * _calendarHourHeight;
+  double get _calendarAxisTextHeight =>
+      MediaQuery.textScalerOf(context).scale(
+        SlowlightTypography.resolvedCaptionSize,
+      ) * (SlowlightTypography.captionLineHeight /
+          SlowlightTypography.resolvedCaptionSize);
   static const _calendarStartMinute = 8 * 60;
   static const _calendarEndMinute = 22 * 60;
   late final CalendarHeaderController _headerController;
@@ -1007,7 +1016,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           bottom: BorderSide(color: colors.outlineVariant),
         )),
         child: Row(children: [
-          const SizedBox(width: _calendarAxisWidth),
+          SizedBox(width: _calendarAxisWidth),
           for (final day in days)
             Expanded(child: FxInkWell(
               key: ValueKey('calendar-period-day-' + day.year.toString() +
@@ -1153,7 +1162,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       children: [
         for (var hour = 0; hour < 14; hour++)
           SizedBox(height: _calendarHourHeight, child: Row(children: [
-            const SizedBox(width: _calendarAxisWidth,
+            SizedBox(width: _calendarAxisWidth,
               child: FxSkeleton(width: 28, height: 10)),
             for (final _ in days)
               const Expanded(child: Padding(
@@ -1217,17 +1226,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
           final colWidth =
               (constraints.maxWidth - _calendarAxisWidth) / days.length;
           return SizedBox(
-            height: 14 * _calendarHourHeight,
+            height: _calendarGridHeight,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(width: _calendarAxisWidth, child: Stack(children: [
                   for (var hour = 8; hour < 22; hour++)
                     Positioned(top: (hour - 8) * _calendarHourHeight,
                       right: 4, child: Transform.translate(
-                        offset: const Offset(0, -6),
+                        offset: Offset(0, -_calendarAxisTextHeight / 2),
                         child: Text(hour.toString().padLeft(2, '0') + ':00',
                           style: SlowlightTypography.caption(context).copyWith(
-                            fontSize: SlowlightTypography.calendarTimeAxisSize,
                             color: colors.onSurfaceVariant)))),
                 ])),
                 for (var i = 0; i < days.length; i++)
@@ -1279,14 +1287,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget _timeBlock(
       CalendarRecord record, List<DateTime> days, int index, double width) {
     final minute = _clockMinute(record)!;
+    final minHeight = math.max(
+      SlowlightPlatformDensity.usesMobileTouchTargets
+          ? SlowlightControlSize.minTouchTarget
+          : 24.0,
+      _calendarAxisTextHeight + 6,
+    );
     final top = ((minute - _calendarStartMinute) *
-        _calendarHourHeight / 60).clamp(0.0, 732.0).toDouble();
-    // Start-only tasks are short markers, not invented one-hour meetings.
+        _calendarHourHeight / 60)
+        .clamp(0.0, _calendarGridHeight - minHeight).toDouble();
+    // Preserve the start-only marker and scale durations with the shared axis.
     final rawHeight = record.layoutMinutes > 0
         ? (record.layoutMinutes * _calendarHourHeight / 60)
-            .clamp(25.0, 180.0).toDouble()
-        : 33.0;
-    final height = rawHeight.clamp(24.0, 756.0 - top).toDouble();
+            .clamp(minHeight, 180.0 * _calendarHourHeight / 54.0).toDouble()
+        : math.max(minHeight, 33.0 * _calendarHourHeight / 54.0);
+    final height = rawHeight.clamp(minHeight, _calendarGridHeight - top).toDouble();
     final color = calendarRecordColor(record, context);
     final canMove = record.kind == CalendarRecordKind.plan &&
         record.task != null;
@@ -1345,8 +1360,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: SlowlightTypography.caption(context).copyWith(
                           fontWeight: FontWeight.w600))),
-                      if (height > 90 && days.length <= 3 &&
-                          MediaQuery.textScalerOf(context).scale(12) < 18)
+                      if (height > _calendarAxisTextHeight * 3 + 8 && days.length <= 3)
                         Text(_timeText(minute),
                           style: SlowlightTypography.caption(context)
                               .copyWith(color: color)),

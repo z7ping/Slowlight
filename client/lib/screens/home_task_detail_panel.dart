@@ -170,9 +170,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
               children: [
                 Text(
                   '任务详情',
-                  style: TextStyle(
-                    fontSize: SlowlightTypography.buttonSize,
-                    height: 1.5,
+                  style: SlowlightTypography.sectionTitle(context).copyWith(
                     fontWeight: FontWeight.w600,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -216,21 +214,14 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         FxInput(
           controller: _titleController,
           placeholder: '任务标题',
-          style: const TextStyle(
-            fontSize: SlowlightTypography.sectionTitleSize,
-            height: 1.3,
-            fontWeight: FontWeight.w600,
-          ),
+          style: SlowlightTypography.emphasizedInput(context),
           maxLines: null,
         ),
         const SizedBox(height: 10),
         FxInput(
           controller: _descController,
           placeholder: '添加描述...',
-          style: const TextStyle(
-            fontSize: SlowlightTypography.buttonSize,
-            height: 1.5,
-          ),
+          style: SlowlightTypography.control(context),
           maxLines: null,
         ),
       ],
@@ -280,8 +271,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
                   const SizedBox(width: 10),
                   Text(
                     '更多设置',
-                    style: TextStyle(
-                      fontSize: SlowlightTypography.buttonSize,
+                    style: SlowlightTypography.control(context).copyWith(
                       fontWeight: FontWeight.w600,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -366,8 +356,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
             width: 70,
             child: Text(
               label,
-              style: TextStyle(
-                fontSize: SlowlightTypography.buttonSize,
+              style: SlowlightTypography.fieldLabel(context).copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -375,8 +364,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
           Expanded(
             child: Text(
               value,
-              style: TextStyle(
-                fontSize: SlowlightTypography.buttonSize,
+              style: SlowlightTypography.control(context).copyWith(
                 color: color,
                 fontWeight: muted ? FontWeight.w400 : FontWeight.w500,
               ),

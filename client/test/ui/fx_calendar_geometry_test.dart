@@ -37,6 +37,7 @@ void main() {
       await tester.pump();
       final weekday = find.text('周一');
       final text = tester.widget<Text>(weekday);
+      expect(text.style?.fontSize, SlowlightTypography.resolvedCaptionSize);
       final painter = TextPainter(
         text: TextSpan(text: text.data, style: text.style),
         textDirection: TextDirection.ltr,

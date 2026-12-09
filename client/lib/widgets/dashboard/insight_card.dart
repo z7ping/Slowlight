@@ -97,7 +97,7 @@ class InsightCard extends StatelessWidget {
       child: Text(
         '今天暂时没有特别需要关注的变化。',
         style: TextStyle(
-          fontSize: SlowlightTypography.secondarySize,
+          fontSize: SlowlightTypography.resolvedSecondarySize,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),

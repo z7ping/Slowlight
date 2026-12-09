@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
@@ -62,6 +64,11 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
     final h = (totalMin / 60).floor();
     final m = totalMin % 60;
     final pad = widget.dense ? 12.0 : 16.0;
+    final centerLabel = TextSpan(
+      text: '$totalMin',
+      style: SlowlightTypography.statValue(context),
+      children: [TextSpan(text: '\n分钟', style: SlowlightTypography.secondary(context))],
+    );
 
     return FxRefresh(
       onRefresh: _loadData,
@@ -85,27 +92,23 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
             ),
             child: Column(
               children: [
-                const Text(
+                Text(
                   '近 7 天总投入',
-                  style: TextStyle(
-                    fontSize: SlowlightTypography.buttonSize,
+                  style: SlowlightTypography.secondary(context).copyWith(
                     color: AppTheme.white70,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   h > 0 ? '$h 小时 $m 分钟' : '$m 分钟',
-                  style: const TextStyle(
-                    fontSize: SlowlightTypography.sectionTitleSize,
-                    fontWeight: FontWeight.bold,
+                  style: SlowlightTypography.statValue(context).copyWith(
                     color: AppTheme.white,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '覆盖 ${tags.length} 个标签',
-                  style: const TextStyle(
-                    fontSize: SlowlightTypography.captionSize,
+                  style: SlowlightTypography.secondary(context).copyWith(
                     color: AppTheme.white60,
                   ),
                 ),
@@ -125,17 +128,27 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Center(
-                  child: SizedBox(
-                    width: 180,
-                    height: 180,
-                    child: CustomPaint(
-                      painter: _PieChartPainter(
-                        tags: tags,
-                        totalMin: totalMin,
-                        background: Theme.of(context).colorScheme.surface,
-                        foreground: AppTheme.textColor(context),
-                        secondaryForeground: AppTheme.textSecondary(context),
+                LayoutBuilder(builder: (context, constraints) {
+                  final size = math.min(180.0, constraints.maxWidth);
+                  final metrics = TextPainter(
+                    text: centerLabel,
+                    textDirection: Directionality.of(context),
+                    textAlign: TextAlign.center,
+                    textScaler: MediaQuery.textScalerOf(context),
+                  )..layout();
+                  final inside = math.sqrt(metrics.width * metrics.width +
+                      metrics.height * metrics.height) <= size * 110 / 180 - 4;
+                  metrics.dispose();
+                  final label = Text.rich(centerLabel, textAlign: TextAlign.center);
+                  return Center(child: Column(children: [
+                    SizedBox(
+                      width: size,
+                      height: size,
+                      child: Stack(alignment: Alignment.center, children: [
+                        Positioned.fill(child: CustomPaint(
+                          painter: _PieChartPainter(
+                            tags: tags,
+                            background: Theme.of(context).colorScheme.surface,
                         colors: [
                           AppTheme.primary,
                           AppTheme.success,
@@ -144,10 +157,14 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                           AppTheme.textSecondary(context),
                           AppTheme.warmGray300,
                         ],
-                      ),
+                          ),
+                        )),
+                        if (inside) label,
+                      ]),
                     ),
-                  ),
-                ),
+                    if (!inside) label,
+                  ]));
+                }),
                 const SizedBox(height: 16),
                 ...tags.asMap().entries.map((entry) {
                   final tag = entry.value;
@@ -285,26 +302,20 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
 
 class _PieChartPainter extends CustomPainter {
   final List<Map<String, dynamic>> tags;
-  final int totalMin;
   final List<Color> colors;
   final Color background;
-  final Color foreground;
-  final Color secondaryForeground;
 
   _PieChartPainter({
     required this.tags,
-    required this.totalMin,
     required this.colors,
     required this.background,
-    required this.foreground,
-    required this.secondaryForeground,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2;
-    const innerRadius = 55.0;
+    final innerRadius = radius * 55 / 90;
     double startAngle = -3.1415926535897932 / 2;
     final paint = Paint()..style = PaintingStyle.fill;
 
@@ -325,37 +336,11 @@ class _PieChartPainter extends CustomPainter {
     paint.color = background;
     canvas.drawCircle(center, innerRadius, paint);
 
-    final tp = TextPainter(
-      textDirection: TextDirection.ltr,
-      text: TextSpan(
-        text: '$totalMin',
-        style: TextStyle(
-          fontSize: SlowlightTypography.sectionTitleSize,
-          fontWeight: FontWeight.bold,
-          color: foreground,
-        ),
-        children: [
-          TextSpan(
-            text: '\n分钟',
-            style: TextStyle(
-              fontSize: SlowlightTypography.captionSize,
-              fontWeight: FontWeight.normal,
-              color: secondaryForeground,
-            ),
-          ),
-        ],
-      ),
-      textAlign: TextAlign.center,
-    )..layout();
-    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
   @override
   bool shouldRepaint(covariant _PieChartPainter oldDelegate) =>
       oldDelegate.tags != tags ||
-      oldDelegate.totalMin != totalMin ||
       oldDelegate.background != background ||
-      oldDelegate.foreground != foreground ||
-      oldDelegate.secondaryForeground != secondaryForeground ||
       !listEquals(oldDelegate.colors, colors);
 }

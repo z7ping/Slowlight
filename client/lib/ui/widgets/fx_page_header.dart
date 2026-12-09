@@ -77,8 +77,6 @@ class FxPageHeader extends StatelessWidget {
             padding: EdgeInsets.only(top: largeText ? 6 : 0),
             child: Text(
               title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: SlowlightTypography.componentPageTitle(context)
                   .copyWith(color: theme.colorScheme.onSurface),
             ),

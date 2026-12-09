@@ -626,22 +626,16 @@ class _CalDAVScreenState extends State<CalDAVScreen> {
               children: [
                 Icon(LucideIcons.circleAlert, color: AppTheme.error, size: 20),
                 const SizedBox(width: 8),
-                const Text(
+                Flexible(child: Text(
                   '错误信息',
-                  style: TextStyle(
-                    fontSize: SlowlightTypography.buttonSize,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                  style: SlowlightTypography.cardTitle(context),
+                )),
               ],
             ),
             const SizedBox(height: 8),
             Text(
               _lastError!,
-              style: const TextStyle(
-                fontSize: SlowlightTypography.buttonSize,
-                height: 1.5,
+              style: SlowlightTypography.secondary(context).copyWith(
                 color: AppTheme.error,
               ),
             ),
