@@ -55,6 +55,8 @@ TARGETS = (
     "test/screens/reminder_screen_test.dart",
     "test/screens/about_screen_test.dart",
     "test/screens/account_profile_editor_test.dart",
+    "test/screens/access_token_manager_test.dart",
+    "test/widgets/sync_status_badge_test.dart",
     "test/screens/diagnostics_screen_test.dart",
     "test/screens/feishu_flow_direct_entry_test.dart",
     "test/screens/feishu_screen_test.dart",
