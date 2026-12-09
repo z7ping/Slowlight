@@ -70,10 +70,21 @@ function git(args) {
   return (r.stdout || '').trim();
 }
 
+/** 子进程环境：PATH 只保留盘符完整条目并前置 Git usr\bin。
+ *  继承的 PATH 若含断裂/无盘符条目（如 "s\Mr.wang\..."、孤立相对路径），
+ *  MSYS 会把整个 PATH 误判为 POSIX 形式、不再追加 /usr/bin，
+ *  构建脚本里 dirname 等 coreutils 会 command not found。 */
+function cleanEnv() {
+  const keep = (process.env.PATH || '')
+    .split(';')
+    .filter((p) => /^[A-Za-z]:\\/.test(p));
+  return { ...process.env, PATH: ['C:\\Program Files\\Git\\usr\\bin', ...keep].join(';') };
+}
+
 /** 实时转发子进程输出，同时留一份日志，返回 { status, error, log } */
 function runStream(cmd, args) {
   return new Promise((resolve) => {
-    const c = spawn(cmd, args, { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(cmd, args, { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: cleanEnv() });
     let log = '';
     c.stdout.on('data', (d) => { const s = d.toString('utf8'); log += s; process.stdout.write(s); });
     c.stderr.on('data', (d) => { const s = d.toString('utf8'); log += s; process.stderr.write(s); });
