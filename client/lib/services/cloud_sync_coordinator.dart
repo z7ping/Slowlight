@@ -739,7 +739,7 @@ class CloudSyncCoordinator {
         );
         if (!await _isRunValid(accountId: accountId, generation: generation, modeGeneration: modeGeneration))
           break;
-        if (remote.id<=0||remote.content!=(row['content'] as String? ?? '')||
+        if (remote.id<=0||!remote.acceptsCreationContent(row['content'] as String? ?? '')||
             remote.entryType!=(row['entry_type'] as String? ?? 'reflection')||
             (remote.questionId??'')!=(row['question_id'] as String? ?? '')) {
           throw const FormatException('观察同步回执身份未确认');

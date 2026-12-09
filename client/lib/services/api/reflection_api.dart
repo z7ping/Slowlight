@@ -39,6 +39,19 @@ class ReflectionApi {
     );
   }
 
+  static Future<ReflectionEntry> updateContent(int id, String content, String revision, {
+    required int expectedAccountId,
+  }) async {
+    final headers = await ApiService.authHeaders();
+    final response = await HttpUtil.patch(
+      Uri.parse('${ApiService.baseUrl}/reflections/$id'), headers: headers,
+      expectedAccountId: expectedAccountId,
+      body: jsonEncode({'content':content,'expected_revision':revision}),
+    ).timeout(ApiService.postTimeout);
+    if (response.statusCode != 200) throw StateError('回应更新未确认：${response.statusCode}');
+    return ReflectionEntry.fromJson(Map<String,dynamic>.from(jsonDecode(response.body) as Map));
+  }
+
   /// Period submissions use one stable idempotency key across direct POST and
   /// deferred cloud sync, including when the server committed but ACK was lost.
   static String? periodClientRequestId(String? questionId) {
