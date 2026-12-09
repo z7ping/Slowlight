@@ -86,11 +86,10 @@ abstract final class FxSheet {
               ModalRoute.of(sheetContext)?.isCurrent != true) return;
           dismissPending = true;
           try {
-            if (onDismissRequested != null) {
-              await onDismissRequested();
-            } else {
-              await Navigator.of(sheetContext).maybePop();
-            }
+            await FxDialog.requestDismiss(
+              sheetContext,
+              onDismissRequested: onDismissRequested,
+            );
           } finally {
             dismissPending = false;
           }
