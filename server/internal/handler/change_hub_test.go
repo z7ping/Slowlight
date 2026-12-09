@@ -61,3 +61,32 @@ func TestChangeHubBoundedConcurrentPublishAndDisconnect(t *testing.T) {
  if !ok { t.Fatal("capacity not returned") }
  cancel()
 }
+
+func TestWorkspaceTopicAndLegacyCompatibility(t *testing.T) {
+ cases := map[string]string{
+  "POST /api/tasks": tasksChanged,
+  "PATCH /api/tasks/:id/complete": tasksChanged,
+  "PUT /api/tasks/:id/subtasks/:subtaskId": tasksChanged,
+  "POST /api/habits": habitsChanged,
+  "DELETE /api/habits/:id/checkin": habitsChanged,
+  "POST /api/habits/:id/occurrences/import": habitsChanged,
+  "PUT /api/tag-links/:entity/:id": workspaceChanged,
+  "POST /api/inbox/:id/move": workspaceChanged,
+  "POST /api/migration/execute": workspaceChanged,
+  "POST /api/caldav/sync": workspaceChanged,
+  "POST /api/record-sources/:id/records/import": workspaceChanged,
+  "POST /api/tasks-other": workspaceChanged,
+  "invalid": workspaceChanged,
+ }
+ for route, want := range cases {
+  got := workspaceTopic(route)
+  if got != want { t.Fatalf("%s: got %s, want %s", route, got, want) }
+  if workspaceTopicForClient(got, false) != workspaceChanged { t.Fatal("legacy invalidation lost", route) }
+  if workspaceTopicForClient(got, true) != want { t.Fatal("scoped invalidation lost", route) }
+ }
+ for _, topic := range []string{"ready", "resync", knowledgeChanged, sessionChanged, recordsChanged} {
+  if workspaceTopicForClient(topic, false) != topic || workspaceTopicForClient(topic, true) != topic {
+   t.Fatal("non-workspace topic modified", topic)
+  }
+ }
+}
