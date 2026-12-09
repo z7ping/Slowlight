@@ -3,6 +3,8 @@ import 'package:slowlight/models/subtask.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/repositories/task_repository.dart';
 import 'package:slowlight/services/data_source.dart';
+import 'package:slowlight/services/data_mode_manager.dart';
+import 'package:slowlight/services/api/task_api.dart';
 
 /// TaskRepository 只关心任务/子任务能力；其余 ApiDataSource 成员由
 /// noSuchMethod forwarding 提供测试桩，避免测试复制整份数据源接口。
@@ -285,6 +287,16 @@ void main() {
     setUp(() {
       dataSource = MockTaskDataSource();
       repository = TaskRepository(dataSource: dataSource);
+    });
+
+    test('scoped task creation rejects a changed generation before writing', () async {
+      final mode = DataModeManager();
+      final scoped = TaskRepository(dataSource: dataSource,
+          creationScope: (generation: mode.generation - 1, account: 1));
+      await expectLater(scoped.create(listId: 1, title: 'stale'),
+          throwsA(isA<TaskCreateException>().having((e) => e.confirmedNotCreated,
+              'confirmedNotCreated', true)));
+      expect(await repository.getAll(), isEmpty);
     });
 
     test('creates and reads tasks through data source', () async {

@@ -40,6 +40,7 @@ class TaskDetailSheet extends StatefulWidget {
   final ObservationTagRepository? tagsRepository;
   final TagRepository? taskTagsRepository;
   final TaskRepository? hierarchyRepository;
+  final ({int generation, int? account})? creationScope;
   final String? parentTitle;
   // A nested editor returns via onClose, but X may close the whole modal.
   final Future<void> Function()? onCloseWhole;
@@ -60,6 +61,7 @@ class TaskDetailSheet extends StatefulWidget {
     this.tagsRepository,
     this.taskTagsRepository,
     this.hierarchyRepository,
+    this.creationScope,
     this.parentTitle,
     this.onCloseWhole,
   });
@@ -74,7 +76,10 @@ class TaskDetailSheet extends StatefulWidget {
     DateTime? initialDueDate,
     TimeOfDay? initialDueTime,
     TagRepository? taskTagsRepository,
+    ({int generation, int? account})? creationScope,
   }) async {
+    final scope = isCreating ? (creationScope ?? await _captureCreationScope()) : null;
+    if (!context.mounted) return;
     // Different tool routes may not have loaded lists yet. Resolve their
     // canonical list options before opening an editor, never treat an empty
     // source as a safe fallback to a guessed list ID.
@@ -140,6 +145,7 @@ class TaskDetailSheet extends StatefulWidget {
                   lists: availableLists,
                   onChanged: onChanged,
                   taskTagsRepository: taskTagsRepository,
+                  creationScope: scope,
                   onClose: closeRoute,
                   sidePanel: true,
                   modalEditor: true,
@@ -195,10 +201,18 @@ class TaskDetailSheet extends StatefulWidget {
             lists: availableLists,
             onChanged: onChanged,
             taskTagsRepository: taskTagsRepository,
+            creationScope: scope,
           ),
         ),
       ),
     );
+  }
+
+  static Future<({int generation, int? account})> _captureCreationScope() async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    final account = mode.isCloud ? await AuthService.captureCloudAccountId() : null;
+    return (generation: generation, account: account);
   }
 
   /// Task creation uses the same draft editor as editing on each platform.
@@ -216,6 +230,8 @@ class TaskDetailSheet extends StatefulWidget {
     int? systemTagId,
     TagRepository? taskTagsRepository,
   }) async {
+    final scope = await _captureCreationScope();
+    if (!context.mounted) return;
     List<TodoList> available;
     try {
       available = lists == null || lists.isEmpty
@@ -267,6 +283,7 @@ class TaskDetailSheet extends StatefulWidget {
       onChanged: onChanged,
       isCreating: true,
       taskTagsRepository: taskTagsRepository,
+      creationScope: scope,
     );
   }
 
@@ -308,10 +325,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   bool _creationPending = false;
   bool _creationBlocked = false;
   String? _creationStatus;
-  late final int _creationGeneration;
-  int? _creationAccount;
-  bool get _creationLocked => _saving || _createdParent != null ||
-      _writeResultUnknown || _creationBlocked || widget.writeBlocked;
+  late final Future<({int generation, int? account})> _creationScope;
+  bool get _creationRowsLocked => _saving || _writeResultUnknown ||
+      _creationBlocked || widget.writeBlocked;
+  bool get _creationLocked => _creationRowsLocked || _createdParent != null;
   bool get _hasDraftChildren => _draftChildren.isNotEmpty || _childTitle.text.trim().isNotEmpty;
   bool get _validDraftChildren => _draftChildren.every((c) => c.text.trim().isNotEmpty);
   bool get _canSaveCreation => !_saving && !_writeResultUnknown &&
@@ -337,7 +354,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   void initState() {
     super.initState();
     final task = widget.task;
-    _creationGeneration = DataModeManager().generation;
+    _creationScope = widget.creationScope != null
+        ? Future.value(widget.creationScope!)
+        : widget.isCreating
+            ? TaskDetailSheet._captureCreationScope()
+            : Future.value((generation: DataModeManager().generation, account: null));
     _title = TextEditingController(text: task.title);
     _mobileTitleNonEmpty = _title.text.trim().isNotEmpty;
     _description = TextEditingController(text: task.description ?? '');
@@ -732,19 +753,22 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   void _moveDraftChild(int from, int to) {
-    if (_creationLocked || to < 0 || to >= _draftChildren.length) return;
+    if (_creationRowsLocked || from < _createdChildren.length ||
+        to < _createdChildren.length || from >= _draftChildren.length ||
+        to >= _draftChildren.length) return;
     setState(() { _draftChildren.insert(to, _draftChildren.removeAt(from)); _draftChanged(); });
   }
 
   void _removeDraftChild(int index) {
-    if (_creationLocked) return;
+    if (_creationRowsLocked || index < _createdChildren.length ||
+        index >= _draftChildren.length) return;
     final removed = _draftChildren[index];
     setState(() { _draftChildren.removeAt(index); _draftChanged(); });
     WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
   }
 
   Widget _creationChildren() {
-    final writable = !_creationLocked && _repeatType == 'none';
+    final writable = !_creationRowsLocked && _repeatType == 'none';
     final style = SlowlightTypography.componentSecondary(context);
     return Column(key: const ValueKey('task.create.children'),
       crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -752,14 +776,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           Row(key: ObjectKey(_draftChildren[i]), children: [
             const Icon(LucideIcons.circle, size: SlowlightIconSize.sm),
             const SizedBox(width: SlowlightSpacing.xs),
-            Expanded(child: FxInput(controller: _draftChildren[i], enabled: writable,
+            Expanded(child: FxInput(controller: _draftChildren[i], enabled: writable && i >= _createdChildren.length,
               plain: true, showPlainFocusUnderline: false, maxLength: 180,
               style: style, placeholder: '子任务名称', onPressedOutside: (_) {},
               onChanged: (_) => setState(_draftChanged))),
             if (i < _createdChildren.length)
               Text(_createdChildren[i].syncStatus == 'synced' ? '已创建' : '待同步', style: style)
             else if (widget.sidePanel) ...[
-              FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移', onPressed: writable && i > 0 ? () => _moveDraftChild(i, i - 1) : null),
+              FxIconButton(icon: LucideIcons.chevronUp, tooltip: '上移', onPressed: writable && i > _createdChildren.length ? () => _moveDraftChild(i, i - 1) : null),
               FxIconButton(icon: LucideIcons.chevronDown, tooltip: '下移', onPressed: writable && i + 1 < _draftChildren.length ? () => _moveDraftChild(i, i + 1) : null),
               FxIconButton(icon: LucideIcons.x, tooltip: '移除子任务', onPressed: writable ? () => _removeDraftChild(i) : null),
             ] else
@@ -767,7 +791,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                 child: const SizedBox(width: SlowlightControlSize.minTouchTarget, height: SlowlightControlSize.minTouchTarget,
                   child: Icon(LucideIcons.ellipsis, size: SlowlightIconSize.sm)),
                 itemBuilder: (_) => [
-                  FxMenuItem<String>(value: 'up', enabled: i > 0, child: const Text('上移')),
+                  FxMenuItem<String>(value: 'up', enabled: i > _createdChildren.length, child: const Text('上移')),
                   FxMenuItem<String>(value: 'down', enabled: i + 1 < _draftChildren.length, child: const Text('下移')),
                   FxMenuItem<String>(value: 'remove', child: const Text('移除子任务')),
                 ],
@@ -802,16 +826,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     );
   }
 
-  Future<bool> _checkCreationSource({bool capture = false}) async {
+  Future<bool> _checkCreationSource() async {
+    final scope = await _creationScope;
     final mode = DataModeManager();
-    if (mode.generation != _creationGeneration) return false;
-    if (mode.isCloud) {
-      final account = await AuthService.captureCloudAccountId();
-      if (account == null || mode.generation != _creationGeneration) return false;
-      if (capture && _creationAccount == null) _creationAccount = account;
-      if (_creationAccount != account) return false;
-    }
-    return true;
+    if (mode.generation != scope.generation) return false;
+    if (!mode.isCloud) return scope.account == null;
+    final account = await AuthService.captureCloudAccountId();
+    return scope.account != null && account == scope.account &&
+        mode.isCloud && mode.generation == scope.generation;
   }
 
   void _stopCreation(String message) {
@@ -1461,6 +1483,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     required VoidCallback dismiss,
     required VoidCallback refreshPopover,
   }) {
+    if (widget.isCreating && _creationLocked) {
+      dismiss();
+      return;
+    }
     final oldDueDate = _dueDate;
     final oldDueTime = _dueTime;
     setState(() {
@@ -1985,7 +2011,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   Future<void> _editRepeatRule() async {
     if (widget.isCreating && (_hasDraftChildren || _creationLocked)) return;
     final selected = await showTaskRepeatPicker(context, _repeatType, _repeatInterval, _weekdays);
-    if (!mounted || selected == null) return;
+    if (!mounted || selected == null ||
+        (widget.isCreating && (_hasDraftChildren || _creationLocked))) return;
     _mobileSelect(() { _repeatType = selected.type; _repeatInterval = selected.interval; _weekdays = {...selected.weekdays}; },
       dismiss: () {}, refreshPopover: () {});
   }
@@ -2010,7 +2037,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       firstDate: now,
       lastDate: now.add(const Duration(days: 365 * 3)),
     );
-    if (selected == null || !mounted) return;
+    if (selected == null || !mounted || (widget.isCreating && _creationLocked)) return;
     setState(() {
       _reminderAt = selected;
       _reminderAdvanceMinutes = 0;
@@ -2334,13 +2361,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     try {
       final Task saved;
       if (widget.isCreating) {
-        if (DataModeManager().generation != _creationGeneration ||
-            (_draftChildren.isNotEmpty && !await _checkCreationSource(capture: true))) {
+        if (!await _checkCreationSource()) {
           _stopCreation('数据来源已变化或账号未确认，请关闭后重新核对任务');
           return;
         }
         if (!mounted) return;
-        saved = _createdParent ?? await DataService().createTask(
+        final repository = TaskRepository(creationScope: await _creationScope);
+        if (!mounted) return;
+        saved = _createdParent ?? await repository.create(
           listId: listId,
           title: title,
           description:
@@ -2358,6 +2386,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           systemTagId: widget.task.systemTagId,
         );
         if (!mounted) return;
+        if (saved.id == 0 || saved.listId != listId || saved.parentTaskId != null) {
+          throw StateError('父任务创建回执未确认');
+        }
         _createdParent = saved;
         _creationPending = _creationPending || saved.syncStatus != 'synced';
         if (_draftChildren.isNotEmpty && !saved.hasHierarchyRelation) {
@@ -2370,9 +2401,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             return;
           }
           if (!mounted) return;
-          final child = await _hierarchyRepo.createChild(saved, _draftChildren[_createdChildren.length].text.trim());
+          final child = await repository.createChild(saved, _draftChildren[_createdChildren.length].text.trim());
           if (!mounted) return;
-          if (child.id == 0 || !child.hasHierarchyRelation || child.parentTaskId != saved.id) {
+          if (child.id == 0 || !child.hasHierarchyRelation || child.parentTaskId != saved.id ||
+              child.listId != saved.listId || _createdChildren.any((item) => item.id == child.id)) {
             throw StateError('子任务创建回执未确认');
           }
           _createdChildren.add(child);
