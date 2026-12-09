@@ -20,6 +20,7 @@ import '../../utils/local_time_boundary.dart';
 import '../record_dialogs.dart';
 import '../timeline_type_label.dart';
 import 'review_timeline_item.dart';
+import 'ai_review_card.dart';
 
 /// Six-period fact workspace. A selection never consumes a response from
 /// another period/filter/account. Drafts remain scoped to stable civil periods.
@@ -60,6 +61,8 @@ class ReviewPeriodWorkspace extends StatefulWidget {
 
 class _PeriodResponseState {
   final draft=TextEditingController();
+  final focus=FocusNode();
+  void dispose(){draft.dispose();focus.dispose();}
   ReflectionEntry? saved;
   bool loading=false,checked=false,saving=false,unknown=false;
   int revision=0;
@@ -147,7 +150,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     _epoch++;_timelineEpoch++;
     DataModeManager().removeListener(_modeChanged);
     _scroll.dispose();
-    for(final response in [..._responses.values,..._questionStates.values]){response.draft.dispose();}
+    for(final response in [..._responses.values,..._questionStates.values]){response.dispose();}
     super.dispose();
   }
 
@@ -311,8 +314,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             FxInput(controller:state.draft,readOnly:true,maxLines:3),
           ],
         ]else...[
-          FxInput(key:ValueKey(('review.daily.draft',id)),controller:state.draft,
-            placeholder:'写下此刻真实的想法…',minLines:2,maxLines:4,readOnly:state.saving),
+          AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
+            key:ValueKey(('review.daily.draft',id)),controller:state.draft,focusNode:state.focus,
+            placeholder:'写下此刻真实的想法…',minLines:state.focus.hasFocus?3:2,
+            maxLines:5,readOnly:state.saving)),
           if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。'),
           if(!state.saving&&!_questionsLoading&&(!state.checked||state.unknown))
             Align(alignment:Alignment.centerRight,child:_action('核对回应',()=>_readQuestions(_epoch,window)))
@@ -399,10 +404,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                   controller:state.draft,readOnly:true,maxLines:4),
               ],
             ]else...[
-              FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
-                controller:state.draft,label:'本期最值得记住的一件事是什么？',
-                placeholder:'写下此刻真实的想法…',minLines:2,maxLines:4,
-                readOnly:state.saving),
+              AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
+                key:ValueKey(('review.response.draft',_responseKey(window))),
+                controller:state.draft,focusNode:state.focus,label:'本期最值得记住的一件事是什么？',
+                placeholder:'写下此刻真实的想法…',minLines:state.focus.hasFocus?3:2,
+                maxLines:5,readOnly:state.saving)),
               const SizedBox(height:SlowlightSpacing.xs),
             ],
             if(state.loading)_quiet('正在核对回应…')
@@ -527,9 +533,9 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     await _readFirstPage(_epoch,window);
   }
 
-  Future<void> _filterAndReveal(String kind) async {
+  Future<void> _filterAndReveal(String? kind,{int? tag}) async {
     final version=_epoch;
-    final pending=_filter(kind:kind,tag:null);
+    final pending=_filter(kind:kind,tag:tag);
     final filterVersion=_timelineEpoch;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target=_filtersKey.currentContext;
@@ -765,7 +771,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     return Semantics(button:true,selected:selected,label:'$displayLabel ${_value(kind)}',
       child:FxInkWell(
         key:ValueKey('review.period.metric.$kind'),
-        onTap:_window==null||_resolving?null:()=>unawaited(_filter(kind:selected?null:kind,tag:_tagId)),
+        onTap:_window==null||_resolving?null:()=>unawaited(_filterAndReveal(selected?null:kind,tag:_tagId)),
         borderRadius:BorderRadius.circular(SlowlightRadius.md),
         child:ConstrainedBox(constraints:BoxConstraints(minHeight:SlowlightPlatformDensity.inputMinHeight),
           child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -779,13 +785,13 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       ));
   }
 
+  Widget _timelineHeading()=>FxSectionHeader(title:'发生过的事',
+    trailing:_timelineLoading?'读取中':_timelineFailed?'读取未确认':'已载入 ${_rows.length} 条',
+    trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null);
+
   Widget _filters(){
     final tagIds=_tags.map((t)=>t.id).toSet();
     return Column(key:_filtersKey,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      FxSectionHeader(title:'发生过的事',trailing:_timelineLoading?'读取中':_timelineFailed?'读取未确认':'已载入 ${_rows.length} 条',
-        trailingWidget:_kind!=null||_tagId!=null?_action('清除筛选',()=>_filter(kind:null,tag:null)):null),
-      FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       FxSegmented(labels:['全部',for(final kind in ReviewTimelineSelection.kinds)TimelineTypeLabel.labelFor(kind)],
         itemKeys:[const ValueKey('review.period.filter.all'),for(final kind in ReviewTimelineSelection.kinds)ValueKey('review.period.filter.$kind')],
         selectedIndex:_kind==null?0:ReviewTimelineSelection.kinds.indexOf(_kind!)+1,
@@ -800,12 +806,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       if(_tagMessage!=null)_quiet(_tagMessage!),
       if(_tagsFailed)_action('标签读取失败，重试',_window==null?null:()=>_readTags(_epoch,_window!)),
       if(_tagId!=null&&_kind=='rest')_quiet('休息记录不关联标签。'),
-      ])),
       const SizedBox(height:SlowlightSpacing.md),
+      FxSeparator.horizontal(color:fxDivider(context)),
     ]);
   }
 
-  Widget _row(ReviewFact fact){
+  Widget _row(int index){
+    final fact=_rows[index];
+    final startsDay=index==0||_rows[index-1].day!=fact.day;
     final time=fact.calendarTime;
     final clock=time==null?'—':'${time.hour.toString().padLeft(2,'0')}:${time.minute.toString().padLeft(2,'0')}';
     final title=switch(fact.kind){
@@ -822,12 +830,16 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     return Padding(key:ValueKey(fact.identity),
       padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(startsDay)Padding(padding:const EdgeInsets.symmetric(vertical:SlowlightSpacing.xs),
+          child:Text(fact.day,style:SlowlightTypography.caption(context).copyWith(
+            fontWeight:FontWeight.w600,color:Theme.of(context).colorScheme.onSurfaceVariant))),
         ReviewTimelineItem(color:fact.kind=='rest'?Theme.of(context).colorScheme.onSurfaceVariant:
           TimelineTypeLabel.baseColorFor(fact.kind),
-          time:'${fact.day} $clock',title:title,note:detail.isEmpty?null:detail,
+          time:clock,title:title,note:detail.isEmpty?null:detail,
           kind:fact.kind,compact:true),
         if(record)Align(alignment:Alignment.centerRight,child:_action('查看详情',
           _timelineLoading||_timelineFailed?null:()=>_openRecord(fact))),
+        if(index<_rows.length-1)FxSeparator.horizontal(color:fxDivider(context)),
       ]));
   }
 
@@ -865,6 +877,57 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     ]);
   }
 
+  Widget _periodAi(){
+    final window=_window,overview=_overview;
+    if(window==null||overview==null||overview.core==null||_resolving||
+        _overviewLoading||_overviewFailed||window.includesFuture||
+        !_sameWindow(overview.window,window))return const SizedBox.shrink();
+    final generation=DataModeManager().generation;
+    final facts=<String,dynamic>{
+      'period_start':window.firstDay,'period_end':window.lastDay,
+      'metrics':{
+        for(final metric in _metrics)
+          metric.$1:{
+            'label':metric.$2,
+            'coverage':_staleMeasures.containsKey(metric.$1)?'stale':overview.measure(metric.$1).coverage.name,
+            if(!_staleMeasures.containsKey(metric.$1)&&overview.measure(metric.$1).comparable)
+              'count':overview.measure(metric.$1).count,
+            if(!_staleMeasures.containsKey(metric.$1)&&overview.measure(metric.$1).comparable&&
+                overview.measure(metric.$1).seconds!=null)
+              'duration_seconds':overview.measure(metric.$1).seconds,
+          },
+      },
+    };
+    return AiReviewCard(
+      key:ValueKey(('review.ai',generation,window.accountId,window.accountTimezone,
+        window.firstDay,window.lastDay,window.period)),
+      review:{'facts':facts,'patterns':<String,dynamic>{}},
+      periodMode:true,
+      onSave:RecordRepository.available?(text)=>_saveAiSummary(window,generation,text):null,
+    );
+  }
+
+  Future<void> _saveAiSummary(ReviewWindow window,int generation,String content) async {
+    bool current()=>mounted&&widget.active&&!_resolving&&_window!=null&&
+      DataModeManager().generation==generation&&_sameWindow(_window!,window);
+    if(!current())return;
+    try{
+      final repo=await RecordRepository.open();
+      final expected=window.isCloud?'cloud:${window.accountId}':'local';
+      if(!current()||repo.scope!=expected)return;
+      final changed=await RecordDialogs.edit(context,RecordKind.summary,repository:repo,
+        initialSummary:(title:'本期 AI 辅助复盘',body:content,
+          start:window.firstDay,end:window.lastDay));
+      if(changed&&current()){
+        if(widget.onRecordsChanged!=null){widget.onRecordsChanged!();}
+        else{await _reload();}
+      }
+    }catch(_){
+      if(current())FxNotice.showContent(context,const Text('总结编辑器尚未就绪，请重试'),
+        variant:FxNoticeVariant.warning);
+    }
+  }
+
   Widget _related({bool includeQuestions=true}){
     final responseLabel=_period==ReviewPeriod.week?'每周回顾与回应':'今日详细回顾';
     final responseTool=_period==ReviewPeriod.week?'weekly':'today';
@@ -874,6 +937,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       const FxSectionHeader(title:'复盘与改进'),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
+          _periodAi(),
           _quiet('本期总结 ${_measure('summary').count==null?'待核对':'${_value('summary')} 条'}'
             '${_staleMeasures.containsKey('summary')||(_overviewLoading||_overviewFailed)&&_measure('summary').count!=null?' · 上次数据':''}'),
           if(_coverageLabel(_measure('summary').coverage).isNotEmpty)_quiet(_coverageLabel(_measure('summary').coverage)),
@@ -989,10 +1053,20 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
 
   List<Widget> _timelineSlivers()=>[
     SliverToBoxAdapter(child:_trendPanel()),
-    SliverToBoxAdapter(child:_filters()),
-    SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(_rows[index]),
-      childCount:_rows.length)),
-    SliverToBoxAdapter(child:_timelineFooter()),
+    SliverToBoxAdapter(child:_timelineHeading()),
+    // FxCard is box-based. Compose the shared surface tokens around the
+    // slivers so paging never requires an eagerly built list.
+    DecoratedSliver(
+      decoration:BoxDecoration(color:fxSurface(context),
+        border:Border.all(color:fxBorder(context)),
+        borderRadius:BorderRadius.circular(SlowlightRadius.lg)),
+      sliver:SliverPadding(padding:const EdgeInsets.all(SlowlightSpacing.md),
+        sliver:SliverMainAxisGroup(slivers:[
+          SliverToBoxAdapter(child:_filters()),
+          SliverList(delegate:SliverChildBuilderDelegate((context,index)=>_row(index),
+            childCount:_rows.length)),
+          SliverToBoxAdapter(child:_timelineFooter()),
+        ]))),
   ];
 
   @override
