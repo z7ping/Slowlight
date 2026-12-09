@@ -633,7 +633,9 @@ class _AccessTokenPanelState extends State<AccessTokenPanel> {
         FxSectionHeader(title: group.title),
         for (final row in group.rows) ...[
           Row(children: [
-            Expanded(child: Text(row.name, style: SlowlightTypography.body(context))),
+            Expanded(child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+              child: Text(row.name, style: SlowlightTypography.body(context)))),
             for (var i = 0; i < row.keys.length; i++)
               _permissionCell(row.name, row.keys[i], i, width, enabled, grants),
           ]),

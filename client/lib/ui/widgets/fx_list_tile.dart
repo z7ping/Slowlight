@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../layout_tokens.dart';
@@ -143,7 +145,14 @@ class FxListTile extends StatelessWidget {
     final effectiveForeground = selected
         ? selectedColor ?? textColor ?? theme.colorScheme.onSurface
         : textColor ?? theme.colorScheme.onSurface;
-    final effectivePadding = contentPadding ?? padding;
+    final resolvedPadding = (contentPadding ?? padding)
+        .resolve(Directionality.of(context));
+    final effectivePadding = showDivider
+        ? resolvedPadding.copyWith(
+            top: math.max(resolvedPadding.top, SlowlightSpacing.xs),
+            bottom: math.max(resolvedPadding.bottom, SlowlightSpacing.xs),
+          )
+        : resolvedPadding;
     final gap = horizontalTitleGap ?? SlowlightSpacing.md;
     final leadingWidth = minLeadingWidth ?? 0;
     final showSubtitle = subtitle is Widget ||

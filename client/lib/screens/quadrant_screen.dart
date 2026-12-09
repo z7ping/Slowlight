@@ -986,6 +986,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Container(
+          padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
