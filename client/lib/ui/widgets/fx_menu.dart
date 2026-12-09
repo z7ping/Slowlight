@@ -454,9 +454,9 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
                       child: CallbackShortcuts(
                         bindings: {
                           const SingleActivator(LogicalKeyboardKey.arrowDown):
-                              () => FocusScope.of(routeContext).nextFocus(),
+                              () => FocusManager.instance.primaryFocus?.nextFocus(),
                           const SingleActivator(LogicalKeyboardKey.arrowUp):
-                              () => FocusScope.of(routeContext).previousFocus(),
+                              () => FocusManager.instance.primaryFocus?.previousFocus(),
                         },
                         child: custom != null
                             ? custom(routeContext, () => finish(explicitDone))
