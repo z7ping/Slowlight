@@ -213,7 +213,10 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
     final invalidated = _invalidated;
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!route.isActive) return;
+      if (!route.isActive) {
+        if (invalidated != null && !invalidated.isCompleted) invalidated.complete(null);
+        return;
+      }
       // Flutter 3.29 removeRoute does not complete its pushed Future.
       // Complete our invalidation race explicitly for a covered stale menu.
       if (route.isCurrent) {
@@ -355,6 +358,8 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
     if (firstGeometry == null) return;
     var geometry = firstGeometry;
     final selectedValue = widget.initialValue;
+    final onSelected = widget.onSelected;
+    final onCanceled = widget.onCanceled;
 
     // Preserve Android quick-input IME/caret. Other menus request focus by
     // default; callers may explicitly opt out or in.
@@ -517,9 +522,9 @@ class _FxMenuState<T> extends State<FxMenu<T>> {
     }
     if (result is FxMenuItem<T>) {
       result.onTap?.call();
-      if (result.value != null) widget.onSelected?.call(result.value as T);
+      if (result.value != null) onSelected?.call(result.value as T);
     } else if (!identical(result, explicitDone)) {
-      widget.onCanceled?.call();
+      onCanceled?.call();
     }
   }
 
