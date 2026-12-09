@@ -26,7 +26,6 @@ class HomeTaskDetailPanel extends StatefulWidget {
 class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
   late TextEditingController _titleController;
   late TextEditingController _descController;
-  late TextEditingController _repeatIntervalController;
 
   late String _priority;
   late String _taskType;
@@ -35,6 +34,8 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
   DateTime? _dueDate;
   TimeOfDay? _dueTime;
   DateTime? _reminderAt;
+  late int _reminderAdvance;
+  late bool _reminderCustom;
   int? _systemTagId;
   final Set<int> _selectedWeekdays = {};
   List<Map<String, dynamic>> _systemTags = [];
@@ -61,9 +62,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
             : null;
     _repeatType = widget.task.repeatType;
     _repeatInterval = widget.task.repeatInterval;
-    _repeatIntervalController = TextEditingController(
-      text: _repeatInterval.toString(),
-    );
     if (widget.task.repeatDays.isNotEmpty) {
       _selectedWeekdays.addAll(
         widget.task.repeatDays
@@ -73,6 +71,8 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
       );
     }
     _reminderAt = widget.task.reminderAt;
+    _reminderAdvance = widget.task.reminderAdvanceMinutes;
+    _reminderCustom = _reminderAt != null && _reminderAt != buildTaskReminderAt(dueDate: _dueDate, dueTime: _dueTime, advanceMinutes: _reminderAdvance);
     _systemTagId = widget.task.systemTagId;
     _loadSystemTags();
   }
@@ -81,7 +81,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
   void dispose() {
     _titleController.dispose();
     _descController.dispose();
-    _repeatIntervalController.dispose();
     super.dispose();
   }
 
@@ -124,7 +123,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         repeatInterval: _repeatInterval,
         repeatDays: weekdays.isNotEmpty ? weekdays.join(',') : '',
         reminderAt: _reminderAt,
-        reminderAdvanceMinutes: widget.task.reminderAdvanceMinutes,
+        reminderAdvanceMinutes: _reminderAdvance,
         systemTagId: _systemTagId,
       );
       widget.onRefresh();
@@ -311,8 +310,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
                 children: [
                   _taskTypeMenu(),
                   _repeatMenu(),
-                  if (_repeatType == 'weekly') _weekdayPicker(),
-                  if (_repeatType != 'none') _repeatIntervalInput(),
                   _reminderPicker(),
                 ],
               ),
@@ -407,7 +404,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
     enabled: !_isSaving,
     firstDate: DateTime(2020),
     lastDate: DateTime(2030),
-    onChanged: (value) => setState(() => _dueDate = value),
+    onChanged: (value) => setState(() { _dueDate = value; _recomputeReminder(); }),
     child: _propertyRow(
       icon: Icons.today_outlined, label: '日期',
       value: _formatDate(_dueDate), muted: _dueDate == null),
@@ -418,7 +415,7 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
     tooltip: '设置时间',
     value: _dueTime,
     enabled: !_isSaving,
-    onChanged: (value) => setState(() => _dueTime = value),
+    onChanged: (value) => setState(() { _dueTime = value; _recomputeReminder(); }),
     child: _propertyRow(
       icon: Icons.access_time_outlined, label: '时间',
       value: _formatTime(_dueTime), muted: _dueTime == null),
@@ -515,142 +512,40 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
     );
   }
 
-  Widget _repeatMenu() {
-    return FxMenu<String>(
-      tooltip: '设置重复',
-      onSelected: (value) {
-        setState(() {
-          _repeatType = value;
-          _selectedWeekdays.clear();
-        });
-      },
-      itemBuilder:
-          (_) =>
-              ['none', 'daily', 'weekly', 'monthly'].map((type) {
-                return FxMenuItem(
-                  value: type,
-                  child: Text(_repeatLabel(type)),
-                );
-              }).toList(),
-      child: _propertyRow(
-        icon: Icons.repeat_outlined,
-        label: '重复',
-        value: _repeatLabel(_repeatType),
-        muted: _repeatType == 'none',
-      ),
-    );
+  Widget _repeatMenu() => FxInkWell(
+    onTap: _isSaving || widget.task.parentTaskId != null || widget.task.subtaskCount > 0 ? null : () async {
+      final selected = await showTaskRepeatPicker(context, _repeatType, _repeatInterval, _selectedWeekdays);
+      if (selected == null || !mounted) return;
+      setState(() { _repeatType = selected.type; _repeatInterval = selected.interval; _selectedWeekdays..clear()..addAll(selected.weekdays); });
+    },
+    child: _propertyRow(icon: Icons.repeat_outlined, label: '重复',
+      value: taskRepeatSummary(_repeatType, _repeatInterval, _selectedWeekdays), muted: _repeatType == 'none'),
+  );
+  void _recomputeReminder() {
+    if (_reminderCustom || _reminderAt == null) return;
+    _reminderAt = buildTaskReminderAt(dueDate: _dueDate, dueTime: _dueTime, advanceMinutes: _reminderAdvance);
+    if (_reminderAt == null) _reminderAdvance = 0;
   }
-
-  Widget _weekdayPicker() {
-    const days = ['一', '二', '三', '四', '五', '六', '日'];
-    return Padding(
-      padding: const EdgeInsets.only(left: 34, bottom: 8),
-      child: Wrap(
-        spacing: 6,
-        children:
-            days.asMap().entries.map((entry) {
-              final day = entry.key + 1;
-              final selected = _selectedWeekdays.contains(day);
-              return FxChip(
-                label: entry.value,
-                backgroundColor:
-                    selected ? AppTheme.primaryLight : fxSubtleSurface(context),
-                foregroundColor:
-                    selected
-                        ? activePalette.accent
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                borderColor:
-                    selected ? activePalette.accent : fxBorder(context),
-                borderRadius: 999,
-                onTap: () {
-                  setState(() {
-                    if (selected) {
-                      _selectedWeekdays.remove(day);
-                    } else {
-                      _selectedWeekdays.add(day);
-                    }
-                  });
-                },
-              );
-            }).toList(),
-      ),
-    );
-  }
-
-  Widget _repeatIntervalInput() {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 34, bottom: 8),
-      child: Row(
-        children: [
-          Text(
-            '每',
-            style: TextStyle(
-              fontSize: SlowlightTypography.buttonSize,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 64,
-            child: FxInput(
-              controller: _repeatIntervalController,
-              keyboardType: TextInputType.number,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 8,
-              ),
-              onChanged: (value) {
-                final parsed = int.tryParse(value);
-                if (parsed != null && parsed > 0) _repeatInterval = parsed;
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            {'daily': '天', 'weekly': '周', 'monthly': '月'}[_repeatType] ?? '',
-            style: TextStyle(
-              fontSize: SlowlightTypography.buttonSize,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _reminderPicker() {
-    return FxMenu<String>(
-      tooltip: '设置提醒',
-      onSelected: (value) async {
-        if (value == 'none') {
-          setState(() => _reminderAt = null);
-          return;
-        }
-        final now = DateTime.now();
-        final picked = await showFxDateTimePicker(
-          context: context,
-          initialDateTime: _reminderAt ?? now,
-          firstDate: now,
-          lastDate: now.add(const Duration(days: 365)),
-        );
-        if (picked == null || !mounted) return;
-        setState(() => _reminderAt = picked);
-      },
-      itemBuilder:
-          (_) => const [
-            FxMenuItem(value: 'custom', child: Text('选择提醒时间...')),
-            FxMenuItem(value: 'none', child: Text('无提醒')),
-          ],
-      child: _propertyRow(
-        icon: Icons.notifications_outlined,
-        label: '提醒',
-        value: _formatReminder(_reminderAt),
-        muted: _reminderAt == null,
-      ),
-    );
-  }
-
+  Widget _reminderPicker() => taskReminderMenu(
+    context: context, dueDate: _dueDate, dueTime: _dueTime,
+    advance: _reminderAt == null ? -1 : _reminderAdvance, custom: _reminderCustom ? _reminderAt : null, enabled: !_isSaving,
+    onRelative: (minutes) => setState(() {
+      _reminderCustom = false; _reminderAdvance = minutes < 0 ? 0 : minutes;
+      _reminderAt = buildTaskReminderAt(dueDate: _dueDate, dueTime: _dueTime, advanceMinutes: minutes);
+    }),
+    onCustom: () async {
+      final now = DateTime.now(), day = _reminderAt ?? _dueDate ?? DateTime.now();
+      final clock = _reminderAt == null ? (_dueTime ?? TimeOfDay.fromDateTime(now)) : TimeOfDay.fromDateTime(_reminderAt!);
+      final picked = await showFxDateTimePicker(context: context,
+        initialDateTime: DateTime(day.year, day.month, day.day, clock.hour, clock.minute),
+        firstDate: now, lastDate: now.add(const Duration(days: 365)));
+      if (picked == null || !mounted) return;
+      setState(() { _reminderAt = picked; _reminderAdvance = 0; _reminderCustom = true; });
+    },
+    child: _propertyRow(icon: Icons.notifications_outlined, label: '提醒',
+      value: _reminderAt == null ? '不提醒' : _reminderCustom ? _formatReminder(_reminderAt) : taskReminderLabel(_reminderAdvance),
+      muted: _reminderAt == null),
+  );
   String _formatDate(DateTime? date) {
     if (date == null) return '无日期';
     final now = DateTime.now();
@@ -713,19 +608,6 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
         return '探索';
       default:
         return '日常';
-    }
-  }
-
-  String _repeatLabel(String type) {
-    switch (type) {
-      case 'daily':
-        return '每天';
-      case 'weekly':
-        return '每周';
-      case 'monthly':
-        return '每月';
-      default:
-        return '不重复';
     }
   }
 

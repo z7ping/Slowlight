@@ -299,13 +299,11 @@ void main() {
       ));
       await tester.pump();
 
-      final pickers = find.byType(FxInkWell);
-      expect(pickers, findsNWidgets(2));
+      final menus = find.byType(FxMenu<String>);
+      expect(menus, findsNWidgets(3));
       final heights = [
-        tester.getSize(pickers.at(0)).height,
-        tester.getSize(pickers.at(1)).height,
-        tester.getSize(find.byType(FxSelect<String>)).height,
-        tester.getSize(find.byType(FxSelect<int>)).height,
+        for (var index = 0; index < 3; index++) tester.getSize(menus.at(index)).height,
+        tester.getSize(find.byKey(const ValueKey('task-repeat-picker'))).height,
       ];
       final minHeight = platform == TargetPlatform.android ? 44.0 : 36.0;
       for (final height in heights) {
