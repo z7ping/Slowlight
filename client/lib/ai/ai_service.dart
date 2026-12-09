@@ -39,7 +39,9 @@ class AiService {
   ///
   /// 当前事实和模式来自系统；最近 Reflection 来自用户本人。AI 必须把后者视为
   /// 更高优先级的第一方解释，而不是用统计替用户重新定义感受。
-  Future<String> reflectOnReview(Map<String, dynamic> review) async {
+  Future<String> reflectOnReview(Map<String, dynamic> review, {
+    bool includeRecentReflections = true,
+  }) async {
     final facts = review['facts'] is Map
         ? Map<String, dynamic>.from(review['facts'] as Map)
         : <String, dynamic>{};
@@ -49,7 +51,8 @@ class AiService {
 
     var reflections = <Map<String, dynamic>>[];
     try {
-      final recent = await ReflectionRepository().recent(limit: 8);
+      if (includeRecentReflections) {
+        final recent = await ReflectionRepository().recent(limit: 8);
       reflections = recent
           .map((entry) => {
                 'entry_type': entry.entryType,
@@ -58,6 +61,7 @@ class AiService {
                 'created_at': entry.createdAt.toIso8601String(),
               })
           .toList();
+      }
     } catch (_) {
       // Reflection 不可用不应阻断一次 AI 解读。
     }

@@ -70,11 +70,13 @@ abstract final class RecordDialogs {
   }
 
   static Future<bool> edit(BuildContext context,RecordKind kind,
-      {RecordRepository? repository,Map<String,Object?>? existing,String? day}) async {
+      {RecordRepository? repository,Map<String,Object?>? existing,String? day,
+        ({String title,String body,String start,String end})? initialSummary}) async {
+    assert(initialSummary==null||(kind==RecordKind.summary&&existing==null));
     final key=GlobalKey<_RecordEditorState>();
     final title=(existing==null?'记录':'编辑')+recordKindLabel(kind);
     Widget content()=>_RecordEditor(key:key,kind:kind,repository:repository,
-      existing:existing,day:day);
+      existing:existing,day:day,initialSummary:initialSummary);
     if(_mobile(context)){
       return await FxSheet.show<bool>(context:context,showDragHandle:true,
         showCloseButton:false,draggable:false,isDismissible:false,
@@ -101,25 +103,26 @@ abstract final class RecordDialogs {
 }
 
 class _RecordEditor extends StatefulWidget {
-  const _RecordEditor({super.key,required this.kind,this.repository,this.existing,this.day});
+  const _RecordEditor({super.key,required this.kind,this.repository,this.existing,this.day,this.initialSummary});
   final RecordKind kind;
   final RecordRepository? repository;
   final Map<String,Object?>? existing;
   final String? day;
+  final ({String title,String body,String start,String end})? initialSummary;
   @override
   State<_RecordEditor> createState()=>_RecordEditorState();
 }
 
 class _RecordEditorState extends State<_RecordEditor>{
   late final _requestId=CloudRecordIntentStore.newRequestId();
-  late final _title=TextEditingController(text:_old('title'));
-  late final _body=TextEditingController(text:_old(_summary?'content_markdown':'description'));
+  late final _title=TextEditingController(text:widget.initialSummary?.title??_old('title'));
+  late final _body=TextEditingController(text:widget.initialSummary?.body??_old(_summary?'content_markdown':'description'));
   late final _url=TextEditingController(text:_old('source_url'));
   late final _note=TextEditingController(text:_old('local_note'));
-  late final _defaultDay=widget.day??recordDay(DateTime.now());
+  late final _defaultDay=widget.initialSummary?.start??widget.day??recordDay(DateTime.now());
   late String _start=widget.existing==null?_defaultDay:
       _old(_summary?'period_start':'occurred_date');
-  late String _end=_summary?(widget.existing==null?_start:_old('period_end')):'';
+  late String _end=_summary?(widget.existing==null?(widget.initialSummary?.end??_start):_old('period_end')):'';
   late DateTime? _instant=DateTime.tryParse(_old('occurred_at'));
   late int? _type=widget.existing?['type_id'] as int?;
   late Set<int> _selected={..._originalTags};

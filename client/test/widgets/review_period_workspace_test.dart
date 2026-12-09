@@ -294,8 +294,10 @@ void main(){
     final input=find.byWidgetPredicate((w)=>w is FxInput&&w.label=='本期最值得记住的一件事是什么？');
     final editor=find.descendant(of:input,matching:find.byType(EditableText));
     await tester.ensureVisible(editor);
+    expect(tester.widget<FxInput>(input).minLines,2);
     await tester.enterText(editor,'今天的草稿');
     await tester.pumpAndSettle();
+    expect(tester.widget<FxInput>(input).minLines,3);
     await tester.tap(find.byKey(const ValueKey('review.period.week')));
     await tester.pumpAndSettle();
     expect(tester.widget<EditableText>(editor).controller.text,isEmpty);
