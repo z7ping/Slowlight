@@ -827,13 +827,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               ),
               _mobilePropertyRow(
                 'repeat', LucideIcons.repeat, '重复',
-                switch (_repeatType) {
-                  'daily' => '每天',
-                  'weekly' => '每周',
-                  'monthly' => '每月',
-                  'yearly' => '每年',
-                  _ => '不重复',
-                },
+                taskRepeatSummary(_repeatType, _repeatInterval, _weekdays),
                 compactSetting: true,
               ),
               _mobilePropertyRow(
@@ -887,7 +881,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       'priority' => 220.0,
       'list' => 236.0,
       'tags' => 276.0,
-      'reminder' => 244.0,
+      'reminder' => 300.0,
       _ => 224.0,
     };
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5).toDouble();
@@ -1077,6 +1071,13 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         onChanged: _setScheduleTime, enabled: scheduleEnabled,
         preferAbove: quick, constraints: scheduleConstraints,
         tooltip: quick ? '$label：$value' : null, child: content);
+    }
+    if (field == 'reminder') {
+      return _scheduleReminderMenu(content, enabled: scheduleEnabled, preferAbove: quick, constraints: scheduleConstraints);
+    }
+    if (field == 'repeat') {
+      return FxInkWell(onTap: scheduleEnabled && widget.task.parentTaskId == null &&
+        (_children?.length ?? widget.task.subtaskCount) == 0 ? _editRepeatRule : null, child: content);
     }
     return FxMenu<String>(
       enabled: scheduleEnabled &&
@@ -1330,116 +1331,6 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
               onTap: () => _mobileSelect(() => _priority = option.$1, dismiss: dismiss, refreshPopover: refreshPopover),
             ),
         ]);
-      case 'repeat':
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            group([
-              for (final option in const [
-                ('none', '不重复'),
-                ('daily', '每天'),
-                ('weekly', '每周'),
-                ('monthly', '每月'),
-                ('yearly', '每年'),
-              ])
-                _mobileChoice(
-                  option.$2,
-                  selected: _repeatType == option.$1,
-                  onTap: () => _mobileSelect(() {
-                    if (_repeatType != option.$1) {
-                      _repeatType = option.$1;
-                      // A new frequency starts at its natural 1× cadence.
-                      _repeatInterval = 1;
-                    }
-                    if (_repeatType != 'weekly') _weekdays.clear();
-                  }, stay: option.$1 == 'weekly', dismiss: dismiss, refreshPopover: refreshPopover),
-                ),
-            ]),
-            if (_repeatType == 'weekly') ...[
-              const SizedBox(height: SlowlightSpacing.xl),
-              Text('选择星期',
-                style: SlowlightTypography.caption(context).copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                )),
-              const SizedBox(height: SlowlightSpacing.md),
-              Wrap(
-                spacing: SlowlightSpacing.md,
-                runSpacing: SlowlightSpacing.md,
-                children: [
-                  for (var i = 0; i < 7; i++)
-                    FxChoiceChip(
-                      label: const ['一','二','三','四','五','六','日'][i],
-                      selected: _weekdays.contains(i + 1),
-                      onTap: () => _mobileSelect(() {
-                        if (!_weekdays.add(i + 1)) _weekdays.remove(i + 1);
-                      }, stay: true, dismiss: dismiss, refreshPopover: refreshPopover),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        );
-      case 'reminder':
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_dueDate == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: SlowlightSpacing.md,
-                  vertical: SlowlightSpacing.xs,
-                ),
-                child: Text(
-                  '提前提醒需先安排日期；也可指定独立提醒时间',
-                  style: SlowlightTypography.caption(context).copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            group([
-          _mobileChoice(
-            '不提醒',
-            selected: _reminderAt == null,
-            onTap: () => _mobileSelect(() {
-              _reminderAt = null;
-              _reminderAdvanceMinutes = 0;
-              _mobileReminderCustom = false;
-            }, dismiss: dismiss, refreshPopover: refreshPopover),
-          ),
-          for (final option in const [
-            (0, '准时'),
-            (5, '提前 5 分钟'),
-            (10, '提前 10 分钟'),
-            (15, '提前 15 分钟'),
-            (30, '提前 30 分钟'),
-            (60, '提前 1 小时'),
-          ])
-            _mobileChoice(
-              option.$2,
-              selected: _reminderAt != null &&
-                  !_mobileReminderCustom &&
-                  _reminderAdvanceMinutes == option.$1,
-              onTap: _dueDate == null ? null : () {
-                _mobileSelect(() {
-                  _mobileReminderCustom = false;
-                  _reminderAdvanceMinutes = option.$1;
-                  _reminderAt = buildTaskReminderAt(
-                    dueDate: _dueDate,
-                    dueTime: _dueTime,
-                    advanceMinutes: option.$1,
-                  );
-                }, dismiss: dismiss, refreshPopover: refreshPopover);
-              },
-            ),
-          _mobileChoice(
-            '自定义日期与时间…',
-            selected: _reminderAt != null && _mobileReminderCustom,
-            onTap: () => _mobilePickReminder(dismiss),
-          ),
-            ]),
-          ],
-        );
       case 'tags':
         return TagPicker(
           label: '标签',
@@ -1454,19 +1345,6 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         );
       default:
         return const SizedBox.shrink();
-    }
-  }
-
-  Future<void> _mobilePickReminder(VoidCallback dismiss) async {
-    final before = _mobileValueSnapshot();
-    await _pickReminder();
-    if (!mounted) return;
-    if (_mobileValueSnapshot() != before) {
-      setState(() {
-        _mobileReminderCustom = true;
-        _mobileDirty = _mobileFormSnapshot() != _initialMobileSnapshot;
-      });
-      dismiss();
     }
   }
 
@@ -1733,48 +1611,13 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           ],
         ),
         const SizedBox(height: 12),
-        _repeatField(),
-        if (_repeatType == 'weekly') ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: List.generate(7, (index) {
-              final day = index + 1;
-              const labels = ['一', '二', '三', '四', '五', '六', '日'];
-              return FxChoiceChip(
-                label: labels[index],
-                selected: _weekdays.contains(day),
-                onTap: _saving ? null : () => setState(() {
-                  if (!_weekdays.add(day)) _weekdays.remove(day);
-                }),
-              );
-            }),
-          ),
-        ],
+        _settingRow(label: '重复', value: taskRepeatSummary(_repeatType, _repeatInterval, _weekdays),
+          icon: LucideIcons.repeat, onTap: _saving || widget.writeBlocked || _hierarchyBusy ||
+            _hierarchyPending || widget.task.parentTaskId != null ||
+            (_children?.length ?? widget.task.subtaskCount) > 0 ? null : _editRepeatRule),
         const SizedBox(height: 8),
-        _settingRow(
-          label: '提醒',
-          value: _reminderAt == null
-              ? '不提醒'
-              : '${_dateLabel(_reminderAt!)} ${_timeLabel(TimeOfDay.fromDateTime(_reminderAt!))}',
-          icon: LucideIcons.bell,
-          onTap: _pickReminder,
-        ),
-        if (_reminderAt != null)
-          Align(
-            alignment: Alignment.centerRight,
-            child: FxButton(
-              label: '清除提醒',
-              variant: FxButtonVariant.ghost,
-              size: FxButtonSize.sm,
-              onPressed: _saving ? null : () => setState(() {
-                _reminderAt = null;
-                _reminderAdvanceMinutes = 0;
-                _mobileReminderCustom = false;
-              }),
-            ),
-          ),
+        _scheduleReminderMenu(_settingRow(label: '提醒', value: _mobileReminderLabel(),
+          icon: LucideIcons.bell, onTap: null), enabled: !_saving && !widget.writeBlocked),
         const SizedBox(height: 16),
         FxSeparator.horizontal(height: 1, color: fxDivider(context)),
         const SizedBox(height: 16),
@@ -1790,49 +1633,14 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     );
   }
 
-  Widget _repeatField() {
-    const options = [
-      FxSelectOption(value: 'none', label: '不重复'),
-      FxSelectOption(value: 'daily', label: '每天'),
-      FxSelectOption(value: 'weekly', label: '每周'),
-      FxSelectOption(value: 'monthly', label: '每月'),
-      FxSelectOption(value: 'yearly', label: '每年'),
-    ];
-    return Row(
-      children: [
-        Icon(LucideIcons.repeat, size: 16,
-            color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(width: 8),
-        Text('重复', style: SlowlightTypography.componentControl(context)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FxSelect<String>(
-            value: _repeatType,
-            enabled: !_saving && !_hierarchyBusy && !_hierarchyPending &&
-                widget.task.parentTaskId == null &&
-                (_children?.length ?? widget.task.subtaskCount) == 0,
-            options: options,
-            onChanged: (value) => setState(() {
-              _repeatType = value ?? 'none';
-              if (_repeatType != 'weekly') _weekdays.clear();
-            }),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _settingRow({
     required String label,
     required String value,
     required IconData icon,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     final colors = Theme.of(context).colorScheme;
-    return FxInkWell(
-      onTap: _saving ? null : onTap,
-      borderRadius: BorderRadius.circular(SlowlightRadius.md),
-      child: ConstrainedBox(
+    final row = ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Row(
           children: [
@@ -1854,8 +1662,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
             Icon(LucideIcons.chevronRight, size: 16, color: colors.onSurfaceVariant),
           ],
         ),
-      ),
     );
+    return onTap == null ? row : FxInkWell(
+      onTap: _saving ? null : onTap, borderRadius: BorderRadius.circular(SlowlightRadius.md), child: row);
   }
 
   Widget _priorityChip(String value, String label) => FxChoiceChip(
@@ -1988,6 +1797,21 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     _mobileSelect(() => _dueTime = value, dismiss: () {}, refreshPopover: () {});
   }
 
+  Future<void> _editRepeatRule() async {
+    final selected = await showTaskRepeatPicker(context, _repeatType, _repeatInterval, _weekdays);
+    if (!mounted || selected == null) return;
+    _mobileSelect(() { _repeatType = selected.type; _repeatInterval = selected.interval; _weekdays = {...selected.weekdays}; },
+      dismiss: () {}, refreshPopover: () {});
+  }
+  Widget _scheduleReminderMenu(Widget child, {required bool enabled, bool preferAbove = false, BoxConstraints? constraints}) =>
+    taskReminderMenu(context: context, child: child, dueDate: _dueDate, dueTime: _dueTime,
+      advance: _reminderAt == null ? -1 : _reminderAdvanceMinutes, custom: _mobileReminderCustom ? _reminderAt : null,
+      enabled: enabled, preferAbove: preferAbove, constraints: constraints,
+      onRelative: (minutes) => _mobileSelect(() {
+        _mobileReminderCustom = false; _reminderAdvanceMinutes = minutes < 0 ? 0 : minutes;
+        _reminderAt = buildTaskReminderAt(dueDate: _dueDate, dueTime: _dueTime, advanceMinutes: minutes);
+      }, dismiss: () {}, refreshPopover: () {}), onCustom: _pickReminder);
+
   Future<void> _pickReminder() async {
     final now = DateTime.now();
     final day = _reminderAt ?? _dueDate ?? now;
@@ -2005,6 +1829,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       _reminderAt = selected;
       _reminderAdvanceMinutes = 0;
       _mobileReminderCustom = true;
+      _mobileDirty = _mobileFormSnapshot() != _initialMobileSnapshot;
     });
   }
 
