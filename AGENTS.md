@@ -70,6 +70,7 @@ go build -o slowlight ./cmd
 
 UI 规则：
 
+- **UI 前置施工预检**：使用共享 `ui-design` Skill，首次修改任何正式 UI 前选择内部 DESIGN.md 登记的页面范式、核对权威原型与复用入口、生成临时 JSON 契约并运行 `python scripts/design/check.py --preflight <contract.json>`。缺资料、引用过期、检查失败或设计未确认不得写入 UI；范围变化重新核对。局部修复只填必要范围，契约保存在临时位置（不提交私有内容），不新增平行规范。详见本仓 DESIGN.md。
 - 涉及 UI 时先读根目录 `DESIGN.md`；有内部设计库时再读 `product-internal/slowlight/DESIGN.md` 并定位本次页面对应专题。`DESIGN.md` 是显式读取入口，不假定由 Codex 自动载入。
 - 用户可见变更收口前运行 `python scripts/design/check.py`（复用现有 Fx/Token/几何契约）；无关后端或纯文案改动不机械运行 UI 测试。契约通过与整页视觉/设备验收必须分开记录。
 - 修改已机器化的 UI 设计值时，先核对权威条款并记录旧值和新值。改公共组件或 Token 时，沿调用链确认受影响的业务入口，从实际入口验证最终渲染与交互，并在验收模板记录通过条件、证据和待验项。Android 底部 Sheet 数值试点见 `DESIGN.md`。
