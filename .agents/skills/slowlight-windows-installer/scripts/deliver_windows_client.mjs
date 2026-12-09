@@ -115,7 +115,7 @@ function preflight() {
 async function build() {
   const started = Date.now();
   console.log('\n=== 构建 Inno Setup 安装包（--pull，约 1-2 分钟）===');
-  const r = await runStream('bash', [toPosix(BUILD_SCRIPT), '--pull']);
+  const r = await runStream('C:/Program Files/Git/usr/bin/bash.exe', [toPosix(BUILD_SCRIPT), '--pull']);
   fs.writeFileSync(BUILD_LOG, r.log);
   if (r.error) fail('无法启动构建脚本（bash 不在 PATH？）', r.error.message);
   if (r.status !== 0) {
