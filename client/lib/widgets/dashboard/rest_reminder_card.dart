@@ -147,7 +147,7 @@ class RestReminderCard extends StatelessWidget {
                   icon: LucideIcons.repeat,
                   label: '轮次',
                   value: '${stats!.workCount}',
-                  color: AppTheme.warmGray500,
+                  color: AppTheme.textSecondary(context),
                 ),
               ),
             ],
@@ -205,7 +205,7 @@ class RestReminderCard extends StatelessWidget {
                 '今日跳过 ${stats!.skippedCount} 次休息',
                 style: TextStyle(
                   fontSize: SlowlightTypography.captionSize,
-                  color: AppTheme.warmGray500,
+                  color: AppTheme.textSecondary(context),
                 ),
               ),
             ),
@@ -238,7 +238,7 @@ class RestReminderCard extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: SlowlightTypography.captionSize,
-            color: AppTheme.warmGray500,
+            color: AppTheme.textSecondary(context),
           ),
         ),
       ],

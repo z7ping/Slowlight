@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../services/api/analytics_api.dart';
@@ -54,7 +55,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
           '暂无专注数据',
           style: SlowlightTypography.secondary(
             context,
-          ).copyWith(color: AppTheme.warmGray400),
+          ).copyWith(color: AppTheme.textSecondary(context)),
         ),
       );
     }
@@ -120,7 +121,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                   '时间分布',
                   style: SlowlightTypography.secondary(context).copyWith(
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.warmDark,
+                    color: AppTheme.textColor(context),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -132,12 +133,15 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                       painter: _PieChartPainter(
                         tags: tags,
                         totalMin: totalMin,
+                        background: Theme.of(context).colorScheme.surface,
+                        foreground: AppTheme.textColor(context),
+                        secondaryForeground: AppTheme.textSecondary(context),
                         colors: [
                           AppTheme.primary,
                           AppTheme.success,
                           AppTheme.warning,
                           AppTheme.priorityHigh,
-                          AppTheme.warmGray400,
+                          AppTheme.textSecondary(context),
                           AppTheme.warmGray300,
                         ],
                       ),
@@ -153,7 +157,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                         AppTheme.success,
                         AppTheme.warning,
                         AppTheme.priorityHigh,
-                        AppTheme.warmGray400,
+                        AppTheme.textSecondary(context),
                         AppTheme.warmGray300,
                       ][entry.key % 6];
                   final percent = (tag['percent'] as num?)?.toDouble() ?? 0;
@@ -174,7 +178,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                           '${tag['icon'] ?? ''} ${tag['name'] ?? ''}',
                           style: SlowlightTypography.secondary(
                             context,
-                          ).copyWith(color: AppTheme.warmDark),
+                          ).copyWith(color: AppTheme.textColor(context)),
                         ),
                         const Spacer(),
                         Text(
@@ -200,7 +204,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                     '每日明细',
                     style: SlowlightTypography.secondary(context).copyWith(
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.warmDark,
+                      color: AppTheme.textColor(context),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -218,7 +222,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               _weekdayLabel(day['date'] ?? ''),
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray500),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -236,7 +240,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               '${dayMin}分钟',
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray500),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                               textAlign: TextAlign.end,
                             ),
                           ),
@@ -247,7 +251,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               '$workCount次',
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray400),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                               textAlign: TextAlign.end,
                             ),
                           ),
@@ -283,11 +287,17 @@ class _PieChartPainter extends CustomPainter {
   final List<Map<String, dynamic>> tags;
   final int totalMin;
   final List<Color> colors;
+  final Color background;
+  final Color foreground;
+  final Color secondaryForeground;
 
   _PieChartPainter({
     required this.tags,
     required this.totalMin,
     required this.colors,
+    required this.background,
+    required this.foreground,
+    required this.secondaryForeground,
   });
 
   @override
@@ -312,7 +322,7 @@ class _PieChartPainter extends CustomPainter {
       startAngle += sweepAngle;
     }
 
-    paint.color = AppTheme.warmWhite;
+    paint.color = background;
     canvas.drawCircle(center, innerRadius, paint);
 
     final tp = TextPainter(
@@ -322,7 +332,7 @@ class _PieChartPainter extends CustomPainter {
         style: TextStyle(
           fontSize: SlowlightTypography.sectionTitleSize,
           fontWeight: FontWeight.bold,
-          color: AppTheme.warmDark,
+          color: foreground,
         ),
         children: [
           TextSpan(
@@ -330,7 +340,7 @@ class _PieChartPainter extends CustomPainter {
             style: TextStyle(
               fontSize: SlowlightTypography.captionSize,
               fontWeight: FontWeight.normal,
-              color: AppTheme.warmGray500,
+              color: secondaryForeground,
             ),
           ),
         ],
@@ -341,5 +351,11 @@ class _PieChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _PieChartPainter oldDelegate) =>
+      oldDelegate.tags != tags ||
+      oldDelegate.totalMin != totalMin ||
+      oldDelegate.background != background ||
+      oldDelegate.foreground != foreground ||
+      oldDelegate.secondaryForeground != secondaryForeground ||
+      !listEquals(oldDelegate.colors, colors);
 }

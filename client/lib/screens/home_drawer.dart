@@ -84,6 +84,7 @@ class HomeDrawer extends StatelessWidget {
             ),
             FxSeparator.horizontal(height: 1, color: AppTheme.warmBorder),
             _buildDrawerItem(
+              context: context,
               icon: Icons.tune_outlined,
               title: '清单',
               onTap: () {
@@ -92,6 +93,7 @@ class HomeDrawer extends StatelessWidget {
               },
             ),
             _buildDrawerItem(
+              context: context,
               icon: Icons.label_outlined,
               title: '标签',
               onTap: () {
@@ -100,6 +102,7 @@ class HomeDrawer extends StatelessWidget {
               },
             ),
             _buildDrawerItem(
+              context: context,
               icon: Icons.timer_outlined,
               title: '番茄钟',
               onTap: () {
@@ -113,6 +116,7 @@ class HomeDrawer extends StatelessWidget {
             if (!kIsWeb &&
                 (Platform.isWindows || Platform.isLinux || Platform.isMacOS))
               _buildDrawerItem(
+                context: context,
                 icon: Icons.self_improvement,
                 title: '休息提醒',
                 onTap: () {
@@ -121,6 +125,7 @@ class HomeDrawer extends StatelessWidget {
                 },
               ),
             _buildDrawerItem(
+              context: context,
               icon: Icons.settings_outlined,
               title: '设置',
               onTap: () {
@@ -132,6 +137,7 @@ class HomeDrawer extends StatelessWidget {
               },
             ),
             _buildDrawerItem(
+              context: context,
               icon: Icons.help_outline,
               title: '关于',
               onTap: () {
@@ -145,6 +151,7 @@ class HomeDrawer extends StatelessWidget {
             const SizedBox(height: 24),
             FxSeparator.horizontal(height: 1),
             _buildDrawerItem(
+              context: context,
               icon: Icons.logout,
               title: '退出登录',
               iconColor: AppTheme.priorityHigh,
@@ -216,7 +223,7 @@ class HomeDrawer extends StatelessWidget {
                   style: TextStyle(
                     fontSize: SlowlightTypography.buttonSize,
                     height: 1.5,
-                    color: AppTheme.warmGray500,
+                    color: AppTheme.textSecondary(context),
                   ),
                 ),
               ],
@@ -241,7 +248,9 @@ class HomeDrawer extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: isActive ? AppTheme.primaryLight : Colors.transparent,
+          color: isActive
+              ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -250,7 +259,7 @@ class HomeDrawer extends StatelessWidget {
             Icon(
               isActive ? activeIcon : icon,
               size: 20,
-              color: isActive ? AppTheme.primary : AppTheme.warmGray500,
+              color: AppTheme.navigationText(Theme.of(context).brightness),
             ),
             const SizedBox(height: 2),
             Text(
@@ -258,7 +267,7 @@ class HomeDrawer extends StatelessWidget {
               style: TextStyle(
                 fontSize: SlowlightTypography.captionSize,
                 height: 1.2,
-                color: isActive ? AppTheme.primary : AppTheme.warmGray500,
+                color: AppTheme.navigationText(Theme.of(context).brightness),
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
@@ -269,6 +278,7 @@ class HomeDrawer extends StatelessWidget {
   }
 
   Widget _buildDrawerItem({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required VoidCallback onTap,
@@ -279,7 +289,9 @@ class HomeDrawer extends StatelessWidget {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       decoration: BoxDecoration(
-        color: isSelected ? AppTheme.primaryLight : Colors.transparent,
+        color: isSelected
+            ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border:
             isSelected
@@ -292,7 +304,7 @@ class HomeDrawer extends StatelessWidget {
           size: 20,
           color:
               iconColor ??
-              (isSelected ? AppTheme.primary : AppTheme.warmGray500),
+              AppTheme.navigationText(Theme.of(context).brightness),
         ),
         title: Text(
           title,
@@ -302,7 +314,7 @@ class HomeDrawer extends StatelessWidget {
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
             color:
                 textColor ??
-                (isSelected ? AppTheme.primary : AppTheme.warmGray500),
+                AppTheme.navigationText(Theme.of(context).brightness),
           ),
         ),
         dense: true,
@@ -334,7 +346,7 @@ class HomeDesktopSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppTheme.warmWhite,
+      color: Theme.of(context).colorScheme.surface,
       child: Column(
         children: [
           // 顶部：App 名称（紧凑）
@@ -403,16 +415,19 @@ class HomeDesktopSidebar extends StatelessWidget {
               child: Column(
                 children: [
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.tune_outlined,
                     title: '清单',
                     onTap: () => onDrawerSubviewChanged('list_manage'),
                   ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.label_outlined,
                     title: '标签',
                     onTap: () => onDrawerSubviewChanged('system_tag'),
                   ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.timer_outlined,
                     title: '番茄钟',
                     onTap:
@@ -428,11 +443,13 @@ class HomeDesktopSidebar extends StatelessWidget {
                           Platform.isLinux ||
                           Platform.isMacOS))
                     _buildDrawerItem(
+                      context: context,
                       icon: Icons.self_improvement,
                       title: '休息提醒',
                       onTap: () => onOpenReminder(),
                     ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.settings_outlined,
                     title: '设置',
                     onTap:
@@ -452,6 +469,7 @@ class HomeDesktopSidebar extends StatelessWidget {
 
           // 底部：退出登录（钉在左下角）
           _buildDrawerItem(
+            context: context,
             icon: Icons.logout,
             title: '退出登录',
             iconColor: AppTheme.priorityHigh,
@@ -495,7 +513,9 @@ class HomeDesktopSidebar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: isActive ? AppTheme.primaryLight : Colors.transparent,
+          color: isActive
+              ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -504,7 +524,7 @@ class HomeDesktopSidebar extends StatelessWidget {
             Icon(
               isActive ? activeIcon : icon,
               size: 20,
-              color: isActive ? AppTheme.primary : AppTheme.warmGray500,
+              color: AppTheme.navigationText(Theme.of(context).brightness),
             ),
             const SizedBox(height: 2),
             Text(
@@ -512,7 +532,7 @@ class HomeDesktopSidebar extends StatelessWidget {
               style: TextStyle(
                 fontSize: SlowlightTypography.captionSize,
                 height: 1.2,
-                color: isActive ? AppTheme.primary : AppTheme.warmGray500,
+                color: AppTheme.navigationText(Theme.of(context).brightness),
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
               ),
             ),
@@ -523,6 +543,7 @@ class HomeDesktopSidebar extends StatelessWidget {
   }
 
   Widget _buildDrawerItem({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required VoidCallback onTap,
@@ -533,7 +554,9 @@ class HomeDesktopSidebar extends StatelessWidget {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 12, vertical: 1),
       decoration: BoxDecoration(
-        color: isSelected ? AppTheme.primaryLight : Colors.transparent,
+        color: isSelected
+            ? AppTheme.navigationSelectedBackground(Theme.of(context).brightness)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border:
             isSelected
@@ -546,7 +569,7 @@ class HomeDesktopSidebar extends StatelessWidget {
           size: 20,
           color:
               iconColor ??
-              (isSelected ? AppTheme.primary : AppTheme.warmGray500),
+              AppTheme.navigationText(Theme.of(context).brightness),
         ),
         title: Text(
           title,
@@ -556,7 +579,7 @@ class HomeDesktopSidebar extends StatelessWidget {
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
             color:
                 textColor ??
-                (isSelected ? AppTheme.primary : AppTheme.warmGray500),
+                AppTheme.navigationText(Theme.of(context).brightness),
           ),
         ),
         dense: true,

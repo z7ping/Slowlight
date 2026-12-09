@@ -57,8 +57,12 @@ class ThemePalette {
 
 const _surfaceBg = Color(0xFFFAFAFA);
 const _surfaceCard = Color(0xFFFFFFFF);
-const _surfaceText = Color(0xFF18181B);
-const _surfaceText2 = Color(0xFF52525B);
+const _surfaceText = Color(0xFF09090B);
+const _surfaceText2 = Color(0xFF27272A);
+const _surfacePlaceholder = Color(0xFF52525B);
+const _darkText = Color(0xFFFAFAFA);
+const _darkText2 = Color(0xFFD4D4D8);
+const _darkPlaceholder = Color(0xFFA1A1AA);
 const _surfaceBorder = Color(0xFFE4E4E7);
 const _surfaceDivider = Color(0xFFF4F4F5);
 const _darkBg = Color(0xFF09090B);
@@ -201,20 +205,19 @@ class AppTheme {
   static Color get warmWhite => _active.bg;
   static Color get warmDark => _active.darkBg;
   static Color get warmGray300 => _active.border;
-  static Color get warmGray400 => _active.textSecondary.withValues(alpha: 0.65);
+  // Legacy non-contextual chart/status color; never attenuate text with alpha.
+  static Color get warmGray400 => _active.textSecondary;
   static Color get warmGray500 => _active.textSecondary;
   static Color get warmBorder => _active.border;
 
-  /// Navigation text has a stronger hierarchy than explanatory text.
   static Color navigationText(Brightness brightness) =>
-      brightness == Brightness.dark
-          ? const Color(0xFFD4D4D8)
-          : const Color(0xFF3F3F46);
+      brightness == Brightness.dark ? _darkText : _surfaceText;
 
   static Color navigationGroup(Brightness brightness) =>
-      brightness == Brightness.dark
-          ? const Color(0xFFA1A1AA)
-          : const Color(0xFF71717A);
+      brightness == Brightness.dark ? _darkText2 : _surfaceText2;
+
+  static Color placeholderColor(Brightness brightness) =>
+      brightness == Brightness.dark ? _darkPlaceholder : _surfacePlaceholder;
 
   static Color navigationSelectedBackground(Brightness brightness) =>
       brightness == Brightness.dark
@@ -223,13 +226,13 @@ class AppTheme {
 
   static Color textColor(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFFAFAFA)
+        ? _darkText
         : _active.textPrimary;
   }
 
   static Color textSecondary(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFA1A1AA)
+        ? _darkText2
         : _active.textSecondary;
   }
 
@@ -497,6 +500,8 @@ class AppTheme {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
       inputDecorationTheme: InputDecorationTheme(
+        hintStyle: const TextStyle(color: _surfacePlaceholder),
+        labelStyle: TextStyle(color: p.textPrimary),
         filled: true,
         fillColor: p.bg,
         border: OutlineInputBorder(
@@ -555,8 +560,8 @@ class AppTheme {
   static ThemeData darkTheme({String? fontFamily}) {
     fontFamily ??= PlatformFont.defaultFontFamily;
     final p = _active;
-    const foreground = Color(0xFFFAFAFA);
-    const secondary = Color(0xFFA1A1AA);
+    const foreground = _darkText;
+    const secondary = _darkText2;
     final colorScheme = ColorScheme.fromSeed(
       seedColor: p.accent,
       brightness: Brightness.dark,
@@ -619,6 +624,8 @@ class AppTheme {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       ),
       inputDecorationTheme: InputDecorationTheme(
+        hintStyle: const TextStyle(color: _darkPlaceholder),
+        labelStyle: const TextStyle(color: _darkText),
         filled: true,
         fillColor: p.darkBg,
         border: OutlineInputBorder(
@@ -856,7 +863,7 @@ ShadThemeData shadLightTheme([String? fontFamily]) {
       primary: p.primary,
       primaryForeground: p.primaryBtnFg,
       secondary: p.primaryLight,
-      secondaryForeground: p.primary,
+      secondaryForeground: p.textPrimary,
       muted: p.divider,
       mutedForeground: p.textSecondary,
       accent: p.accent,
@@ -886,8 +893,8 @@ ShadThemeData shadLightTheme([String? fontFamily]) {
 
 ShadThemeData shadDarkTheme([String? fontFamily]) {
   final p = _active;
-  const foreground = Color(0xFFFAFAFA);
-  const secondary = Color(0xFFA1A1AA);
+  const foreground = _darkText;
+  const secondary = _darkText2;
   return ShadThemeData(
     colorScheme: ShadZincColorScheme.dark(
       background: p.darkBg,
