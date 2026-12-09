@@ -108,7 +108,7 @@ void main() {
     await DataModeManager().setCloud();
   });
 
-  testWidgets('mapping preview updates locally and hides technical IDs by default',
+  testWidgets('UI-32 每日TODO映射去除操作说明且技术ID默认隐藏',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 1200);
     tester.view.devicePixelRatio = 1;
@@ -122,6 +122,8 @@ void main() {
     await tester.tap(find.text('读取数据表'));
     await tester.pumpAndSettle();
     expect(find.text('映射关系预览'), findsOneWidget);
+    expect(find.textContaining('直接选择即可修改映射'), findsNothing);
+    expect(find.text('Slowlight → 飞书状态选项'), findsNothing);
     final save = find.widgetWithText(FxButton, '保存配置');
     final discard = find.widgetWithText(FxButton, '放弃草稿');
     final saveRect = tester.getRect(save);
