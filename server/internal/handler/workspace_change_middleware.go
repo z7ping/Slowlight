@@ -96,7 +96,7 @@ func (h *ChangeHub) WorkspaceChanges() gin.HandlerFunc {
   }
   if status >= 200 && status < 300 && c.GetUint("userID") != 0 {
    account := c.GetUint("userID")
-   if workspace { h.NotifyWorkspace(account) }
+   if workspace { h.publish(account, workspaceTopic(route)) }
    if session { h.publish(account, sessionChanged) }
    if record { h.publish(account, recordsChanged) }
   }

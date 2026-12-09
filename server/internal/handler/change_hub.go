@@ -1,6 +1,9 @@
 package handler
 
-import "sync"
+import (
+ "strings"
+ "sync"
+)
 
 // ChangeHub distributes bounded account-scoped invalidations, not data.
 type ChangeHub struct {
@@ -11,6 +14,32 @@ type ChangeHub struct {
 
 const knowledgeChanged = "daily_knowledge.changed"
 const workspaceChanged = "workspace.changed"
+const tasksChanged = "tasks.changed"
+const habitsChanged = "habits.changed"
+
+// Only use narrow topics for audited task/habit route families. The caller
+// must first confirm membership in the explicit workspace write inventory.
+func workspaceTopic(route string) string {
+ _, path, ok := strings.Cut(route, " ")
+ if ok {
+  switch {
+  case path == "/api/tasks" || strings.HasPrefix(path, "/api/tasks/"):
+   return tasksChanged
+  case path == "/api/habits" || strings.HasPrefix(path, "/api/habits/"):
+   return habitsChanged
+  }
+ }
+ return workspaceChanged
+}
+
+// Old clients understand only the broad workspace topic. Negotiate narrower
+// hints explicitly; a server-first deployment must not lose invalidations.
+func workspaceTopicForClient(topic string, scoped bool) string {
+ if !scoped && (topic == tasksChanged || topic == habitsChanged) {
+  return workspaceChanged
+ }
+ return topic
+}
 const sessionChanged = "session.changed"
 const recordsChanged = "records.changed"
 
