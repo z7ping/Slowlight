@@ -14,6 +14,39 @@ bool _accountMobile(BuildContext context) {
   return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
 }
 
+// The form owns its existing request state; Fx owns the desktop surface.
+Widget _accountEditorLayout(
+  BuildContext context, {
+  required String title,
+  required bool busy,
+  required List<Widget> fields,
+  required List<Widget> actions,
+}) {
+  final body = Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: fields,
+  );
+  if (_accountMobile(context)) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        body,
+        const SizedBox(height: SlowlightSpacing.xl),
+        FxDialogActions(actions: actions),
+      ],
+    );
+  }
+  return FxDialog.surface(
+    context,
+    title: title,
+    closeEnabled: !busy,
+    child: body,
+    footerBuilder: (_) => FxDialogActions(actions: actions),
+  );
+}
+
 Future<bool> authorizeCliLogin(BuildContext context, User user) async {
   const title = '授权命令行';
   if (_accountMobile(context)) {
@@ -42,13 +75,10 @@ Future<bool> authorizeCliLogin(BuildContext context, User user) async {
     );
     return done == true;
   }
-  final done = await FxDialog.show<bool>(
+  final done = await FxDialog.raw<bool>(
     context: context,
-    title: title,
-    width: 430,
     barrierDismissible: false,
-    showCloseButton: false,
-    child: _CliLoginForm(user: user),
+    builder: (_) => _CliLoginForm(user: user),
   );
   return done == true;
 }
@@ -111,10 +141,11 @@ class _CliLoginFormState extends State<_CliLoginForm> {
       if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
         onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    child: _accountEditorLayout(
+      context,
+      title: '授权命令行',
+      busy: _sending,
+      fields: [
         Text('确认后，终端可访问账号「${widget.user.nickname.isEmpty ? widget.user.username : widget.user.nickname}」的云端数据。请仅使用你自己发起的授权码。'),
         const SizedBox(height: 12),
         FxInput(
@@ -135,16 +166,13 @@ class _CliLoginFormState extends State<_CliLoginForm> {
           const SizedBox(height: 8),
           Text(_requestError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
-        const SizedBox(height: 16),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FxButton(label: '取消', variant: FxButtonVariant.ghost, onPressed: _sending ? null : _cancel),
-            FxButton(label: _sending ? '授权中…' : '确认授权', onPressed: _sending ? null : _approve),
-          ],
-        ),
+      ],
+      actions: [
+        FxButton(label: '取消', variant: FxButtonVariant.outline,
+          onPressed: _sending ? null : () => FxDialog.requestDismiss(context,
+            onDismissRequested: () async { await Future<void>.sync(_cancel); })),
+        FxButton(label: _sending ? '授权中…' : '确认授权',
+          onPressed: _sending ? null : _approve),
       ],
     ),
   );
@@ -175,13 +203,10 @@ Future<bool> editCloudNickname(BuildContext context, User user) async {
     );
     return done == true;
   }
-  final done = await FxDialog.show<bool>(
+  final done = await FxDialog.raw<bool>(
     context: context,
-    title: '修改昵称',
-    width: 400,
     barrierDismissible: false,
-    showCloseButton: false,
-    child: _NicknameForm(initialName: user.nickname),
+    builder: (_) => _NicknameForm(initialName: user.nickname),
   );
   return done == true;
 }
@@ -223,13 +248,10 @@ Future<bool> manageAccountPassword(BuildContext context, {
     );
     return done == true;
   }
-  final done = await FxDialog.show<bool>(
+  final done = await FxDialog.raw<bool>(
     context: context,
-    title: alreadySet ? '修改登录密码' : '设置账号密码',
-    width: 430,
     barrierDismissible: false,
-    showCloseButton: false,
-    child: _PasswordForm(alreadySet: alreadySet, username: username),
+    builder: (_) => _PasswordForm(alreadySet: alreadySet, username: username),
   );
   return done == true;
 }
@@ -302,10 +324,11 @@ class _NicknameFormState extends State<_NicknameForm> {
       if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
         onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
-    child: Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
+    child: _accountEditorLayout(
+      context,
+      title: '修改昵称',
+      busy: _saving,
+      fields: [
       FxInput(
         key: const ValueKey('account.nickname.input'),
         controller: _name,
@@ -319,16 +342,15 @@ class _NicknameFormState extends State<_NicknameForm> {
         onSubmitted: (_) { if (!_saving) _save(); },
         enabled: !_saving,
       ),
-      const SizedBox(height: 18),
-      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        FxButton(label: '取消', variant: FxButtonVariant.ghost,
-          onPressed: _saving ? null : _cancel),
-        const SizedBox(width: 8),
+      ],
+      actions: [
+        FxButton(label: '取消', variant: FxButtonVariant.outline,
+          onPressed: _saving ? null : () => FxDialog.requestDismiss(context,
+            onDismissRequested: () async { await Future<void>.sync(_cancel); })),
         FxButton(key: const ValueKey('account.nickname.save'),
           label: _saving ? '保存中…' : '保存',
           onPressed: _saving ? null : _save),
-      ]),
-    ],
+      ],
     ),
   );
 }
@@ -454,10 +476,11 @@ class _PasswordFormState extends State<_PasswordForm> {
       if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
         onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
-    child: Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
+    child: _accountEditorLayout(
+      context,
+      title: widget.alreadySet ? '修改登录密码' : '设置账号密码',
+      busy: _saving,
+      fields: [
       if (!widget.alreadySet) ...[
         const Text('设置后可以使用 GitHub 或账号密码登录同一个 Slowlight 账号。保存前需要重新验证 GitHub 身份。'),
         const SizedBox(height: 12),
@@ -551,16 +574,15 @@ class _PasswordFormState extends State<_PasswordForm> {
               .copyWith(color: Theme.of(context).colorScheme.error),
         ),
       ],
-      const SizedBox(height: 20),
-      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        FxButton(label: '取消', variant: FxButtonVariant.ghost,
-          onPressed: _saving ? null : _cancel),
-        const SizedBox(width: 8),
+      ],
+      actions: [
+        FxButton(label: '取消', variant: FxButtonVariant.outline,
+          onPressed: _saving ? null : () => FxDialog.requestDismiss(context,
+            onDismissRequested: () async { await Future<void>.sync(_cancel); })),
         FxButton(key: const ValueKey('account.password.save'),
           label: _saving ? '处理中…' : widget.alreadySet ? '修改密码' : '验证并设置',
           onPressed: _saving ? null : _save),
-      ]),
-    ],
+      ],
     ),
   );
 }
