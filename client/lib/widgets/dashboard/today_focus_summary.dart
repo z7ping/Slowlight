@@ -45,17 +45,18 @@ class TodayFocusSummary extends StatelessWidget {
                 Text(
                   '今日专注',
                   style: TextStyle(
-                    fontSize: SlowlightTypography.secondarySize,
+                    fontSize: SlowlightTypography.resolvedSecondarySize,
                     color: AppTheme.textSecondary(context),
                   ),
                 ),
                 const SizedBox(height: 2),
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '$sessionCount 个番茄',
                       style: TextStyle(
-                        fontSize: SlowlightTypography.buttonSize,
+                        fontSize: SlowlightTypography.resolvedBodySize,
                         fontWeight: FontWeight.w600,
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
@@ -64,14 +65,14 @@ class TodayFocusSummary extends StatelessWidget {
                       Text(
                         ' · ',
                         style: TextStyle(
-                          fontSize: SlowlightTypography.buttonSize,
+                          fontSize: SlowlightTypography.resolvedBodySize,
                           color: AppTheme.textSecondary(context),
                         ),
                       ),
                       Text(
                         '$totalMinutes 分钟',
                         style: TextStyle(
-                          fontSize: SlowlightTypography.buttonSize,
+                          fontSize: SlowlightTypography.resolvedBodySize,
                           fontWeight: FontWeight.w600,
                           color: Theme.of(context).colorScheme.onSurface,
                         ),

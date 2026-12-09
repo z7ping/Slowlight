@@ -97,7 +97,7 @@ class RestReminderCard extends StatelessWidget {
                   child: Text(
                     '进行中',
                     style: TextStyle(
-                      fontSize: SlowlightTypography.captionSize,
+                      fontSize: SlowlightTypography.resolvedCaptionSize,
                       color: AppTheme.success,
                       fontWeight: FontWeight.w600,
                     ),
@@ -177,7 +177,7 @@ class RestReminderCard extends StatelessWidget {
                     child: Text(
                       '已经工作 ${_formatMinutes(stats!.workMinutes)}，休息不足！建议休息 15 分钟。',
                       style: TextStyle(
-                        fontSize: SlowlightTypography.secondarySize,
+                        fontSize: SlowlightTypography.resolvedSecondarySize,
                         color: AppTheme.warning,
                       ),
                     ),
@@ -204,7 +204,7 @@ class RestReminderCard extends StatelessWidget {
               child: Text(
                 '今日跳过 ${stats!.skippedCount} 次休息',
                 style: TextStyle(
-                  fontSize: SlowlightTypography.captionSize,
+                  fontSize: SlowlightTypography.resolvedCaptionSize,
                   color: AppTheme.textSecondary(context),
                 ),
               ),
@@ -229,7 +229,7 @@ class RestReminderCard extends StatelessWidget {
         Text(
           value,
           style: TextStyle(
-            fontSize: SlowlightTypography.bodySize,
+            fontSize: SlowlightTypography.resolvedBodySize,
             fontWeight: FontWeight.bold,
             color: Theme.of(context).colorScheme.onSurface,
           ),
@@ -237,7 +237,7 @@ class RestReminderCard extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: SlowlightTypography.captionSize,
+            fontSize: SlowlightTypography.resolvedCaptionSize,
             color: AppTheme.textSecondary(context),
           ),
         ),

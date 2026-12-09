@@ -124,7 +124,7 @@ class TaskTodayTab extends StatelessWidget {
                 ? '今天有什么值得记住、困惑或想补充的吗？'
                 : '系统看到了一些变化。先不用找答案，只写下你自己的理解。',
             style: TextStyle(
-              fontSize: SlowlightTypography.secondarySize,
+              fontSize: SlowlightTypography.resolvedSecondarySize,
               height: 1.5,
               color: theme.colorScheme.onSurfaceVariant,
             ),
