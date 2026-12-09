@@ -75,7 +75,7 @@ class _CliLoginFormState extends State<_CliLoginForm> {
   }
 
   void _cancel() {
-    if (!_sending) Navigator.of(context).pop(false);
+    if (!_sending) FxDialog.finish<bool>(context, false);
   }
 
   Future<void> _approve() async {
@@ -92,7 +92,7 @@ class _CliLoginFormState extends State<_CliLoginForm> {
     });
     try {
       await AuthService.approveCliLogin(code, widget.user.id);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) FxDialog.finish<bool>(context, true);
     } catch (error) {
       if (mounted) {
         setState(() => _requestError = error is StateError
@@ -108,7 +108,8 @@ class _CliLoginFormState extends State<_CliLoginForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) _cancel();
+      if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+        onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -267,7 +268,7 @@ class _NicknameFormState extends State<_NicknameForm> {
       );
       if (confirmed != true || !mounted) return;
     }
-    if (mounted) Navigator.of(context).pop(false);
+    if (mounted) FxDialog.finish<bool>(context, false);
   }
 
   Future<void> _save() async {
@@ -283,7 +284,7 @@ class _NicknameFormState extends State<_NicknameForm> {
     });
     try {
       await AuthService.updateNickname(value);
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) FxDialog.finish<bool>(context, true);
     } catch (error) {
       FxNotice.recordError('保存昵称失败', error);
       if (mounted) {
@@ -298,7 +299,8 @@ class _NicknameFormState extends State<_NicknameForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) _cancel();
+      if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+        onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
     child: Column(
     mainAxisSize: MainAxisSize.min,
@@ -382,7 +384,7 @@ class _PasswordFormState extends State<_PasswordForm> {
       );
       if (confirmed != true || !mounted) return;
     }
-    if (mounted) Navigator.of(context).pop(false);
+    if (mounted) FxDialog.finish<bool>(context, false);
   }
 
   Future<void> _save() async {
@@ -425,7 +427,7 @@ class _PasswordFormState extends State<_PasswordForm> {
         if (!verified || !mounted) return;
         await AuthService.setupPassword(username: username, password: password);
       }
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) FxDialog.finish<bool>(context, true);
     } catch (error) {
       FxNotice.recordError('账号密码操作失败', error);
       if (mounted) {
@@ -449,7 +451,8 @@ class _PasswordFormState extends State<_PasswordForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) _cancel();
+      if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+        onDismissRequested: () async { await Future<void>.sync(_cancel); });
     },
     child: Column(
     mainAxisSize: MainAxisSize.min,
