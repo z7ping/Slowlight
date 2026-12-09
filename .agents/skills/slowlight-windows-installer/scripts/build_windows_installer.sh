@@ -80,7 +80,7 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
   fi
   echo "BUILD_COMMIT=$BUILD_COMMIT"
   echo "BUILD_COMMIT_TIME=$BUILD_COMMIT_TIME"
-  (cd client && /e/DevTools/Flutter/flutter/bin/flutter build windows --release \
+  (cd client && /e/DevTools/Flutter/flutter/bin/flutter.bat build windows --release \
     --dart-define-from-file=.dart_defines.json \
     --dart-define=SLOWLIGHT_BUILD_COMMIT_HASH="$BUILD_COMMIT" \
     --dart-define=SLOWLIGHT_BUILD_COMMIT_TIME="$BUILD_COMMIT_TIME")
