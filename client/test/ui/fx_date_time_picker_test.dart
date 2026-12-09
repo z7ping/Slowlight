@@ -8,7 +8,7 @@ import 'package:slowlight/ui/fx.dart';
 import '../support/fx_test_host.dart';
 
 void main() {
-  testWidgets('FxTimePicker 中文界面使用时分秒标签', (tester) async {
+  testWidgets('FxTimePicker 中文界面仅使用时分标签', (tester) async {
     await tester.pumpWidget(
       buildFxTestHost(
         home: Builder(
@@ -28,9 +28,9 @@ void main() {
     await tester.tap(find.text('选择时间'));
     await tester.pumpAndSettle();
 
-    expect(find.text('时'), findsOneWidget);
-    expect(find.text('分'), findsOneWidget);
-    expect(find.text('秒'), findsOneWidget);
+    expect(find.text('小时'), findsOneWidget);
+    expect(find.text('分钟'), findsOneWidget);
+    expect(find.text('秒'), findsNothing);
     expect(find.text('Hours'), findsNothing);
     expect(find.text('Minutes'), findsNothing);
     expect(find.text('Seconds'), findsNothing);
@@ -195,6 +195,110 @@ void main() {
     expect(tester.getSize(cell).height, greaterThanOrEqualTo(44));
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+
+  testWidgets('时间非法值禁止确定，分钟快捷项及步进正确回填', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    TimeOfDay? result;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开时分', onPressed: () async {
+          result = await showFxTimePicker(context: context,
+            initialTime: const TimeOfDay(hour: 23, minute: 59));
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开时分'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fx.time.hour.up')));
+    await tester.pumpAndSettle();
+    expect(find.text('00:59'), findsOneWidget);
+    final minute = find.descendant(
+      of: find.byKey(const ValueKey('fx.time.minute.input')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(minute, '60');
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(FxButton, '确定');
+    expect(tester.widget<FxButton>(confirm).onPressed, isNull);
+    await tester.enterText(minute, '');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FxButton>(confirm).onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('fx.time.minute.15')));
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(result, const TimeOfDay(hour: 0, minute: 15));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('Android 时分使用 Sheet 且取消不提交', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    TimeOfDay? result;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开时分', onPressed: () async {
+          result = await showFxTimePicker(context: context,
+            initialTime: const TimeOfDay(hour: 9, minute: 30));
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开时分'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fx.sheet.footer')), findsOneWidget);
+    final shortcut = find.byKey(const ValueKey('fx.time.minute.45'));
+    await tester.ensureVisible(shortcut);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('组合选择器同时选择日期与时分，一次确定', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    DateTime? result;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开组合', onPressed: () async {
+          result = await showFxDateTimePicker(context: context,
+            initialDateTime: DateTime(2026, 2, 1, 9, 30),
+            firstDate: DateTime(2026), lastDate: DateTime(2026, 12, 31));
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开组合'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期与时间'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.time.hour.input')), findsOneWidget);
+    final day = find.byKey(const ValueKey('fx.date.day.2026-2-12'));
+    await tester.ensureVisible(day);
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    final shortcut = find.byKey(const ValueKey('fx.time.minute.45'));
+    await tester.ensureVisible(shortcut);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.text('2026-02-12 09:45'), findsOneWidget);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(result, DateTime(2026, 2, 12, 9, 45));
+    expect(find.text('选择日期与时间'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });

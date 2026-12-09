@@ -2023,29 +2023,20 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   }
 
   Future<void> _pickReminder() async {
-    final date = await showFxDatePicker(
+    final now = DateTime.now();
+    final day = _reminderAt ?? _dueDate ?? now;
+    final time = _reminderAt == null
+        ? (_dueTime ?? TimeOfDay.fromDateTime(now))
+        : TimeOfDay.fromDateTime(_reminderAt!);
+    final selected = await showFxDateTimePicker(
       context: context,
-      initialDate: _reminderAt ?? _dueDate ?? DateTime.now(),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+      initialDateTime: DateTime(day.year, day.month, day.day, time.hour, time.minute),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365 * 3)),
     );
-    if (date == null || !mounted) return;
-    final time = await showFxTimePicker(
-      context: context,
-      initialTime:
-          _reminderAt == null
-              ? (_dueTime ?? TimeOfDay.now())
-              : TimeOfDay.fromDateTime(_reminderAt!),
-    );
-    if (time == null || !mounted) return;
+    if (selected == null || !mounted) return;
     setState(() {
-      _reminderAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
+      _reminderAt = selected;
       _reminderAdvanceMinutes = 0;
       _mobileReminderCustom = true;
     });
