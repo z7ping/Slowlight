@@ -176,7 +176,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     if (_allowPop) return;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop(result);
+      if (mounted && !FxDialog.finish<bool>(context, result)) {
+        setState(() => _allowPop = false);
+      }
     });
   }
 
@@ -255,7 +257,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _requestClose();
+        if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+          onDismissRequested: _requestClose);
       },
       child: widget.embedded
           ? _editorShell(showBack: false)
