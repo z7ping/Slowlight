@@ -111,6 +111,11 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _timelineLoading = true;
   bool _timelineLoadFailed = false;
   bool _timelineExpanded = false;
+  bool _tasksExpanded = false;
+  bool _completedTasksExpanded = false;
+  bool _habitsExpanded = false;
+  bool _recordedHabitsExpanded = false;
+  DateTime _expansionDay = DateUtils.dateOnly(DateTime.now());
   List<TodayTimelineItem> _timeline = const [];
   List<TodayTimelineItem> _recordTimeline=const [];
   int? _outputCount,_recordTotal;
@@ -139,6 +144,12 @@ class _DashboardBodyState extends State<DashboardBody> {
   @override
   void didUpdateWidget(covariant DashboardBody oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final day = DateUtils.dateOnly(DateTime.now());
+    if (day != _expansionDay) {
+      _expansionDay = day;
+      _tasksExpanded = _completedTasksExpanded = false;
+      _habitsExpanded = _recordedHabitsExpanded = _timelineExpanded = false;
+    }
     if (oldWidget.refreshTick != widget.refreshTick) _load();
   }
 
@@ -424,7 +435,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       LayoutBuilder(builder: (context, constraints) {
         final columns = TodayWorkspaceLayout.columns(constraints.maxWidth);
         final tasks = _taskCard(maxItems: 4, mobile: false);
-        final habits = _habitCard(maxItems: 4, mobile: false);
+        final habits = _habitCard(maxItems: 5, mobile: false);
         final timeline = _timelineCard();
         final knowledge = widget.knowledgeEnabled ? _knowledge(mobile: false) : null;
         final question = _shouldShowQuestion ? _questionCard() : null;
@@ -460,20 +471,27 @@ class _DashboardBodyState extends State<DashboardBody> {
   Widget _mobile() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _taskCard(maxItems: 3, mobile: true),
+      _taskCard(maxItems: 4, mobile: true),
       const SizedBox(height: SlowlightSpacing.xl),
-      _habitCard(maxItems: 3, mobile: true),
+      _habitCard(maxItems: 5, mobile: true),
       if (widget.knowledgeEnabled) ...[
         const SizedBox(height: SlowlightSpacing.xl),
         _knowledge(mobile: true),
       ],
       const SizedBox(height: SlowlightSpacing.xl),
       _timelineCard(mobile: true),
+      if (_shouldShowQuestion) ...[
+        const SizedBox(height: SlowlightSpacing.xl),
+        _questionCard(mobile: true),
+      ],
+      const SizedBox(height: SlowlightSpacing.xl),
+      _dimensionCard(mobile: true),
     ],
   );
 
   Widget _overviewCard() {
-    final theme = Theme.of(context);
+    final now = DateTime.now();
+    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     final counts = <(String, String)>[
       ('任务完成', _factNumber('task_completed')),
       ('专注分钟', _factNumber('focus_minutes')),
@@ -486,6 +504,7 @@ class _DashboardBodyState extends State<DashboardBody> {
         children: [
           FxSectionHeader(
             title: '今日事实',
+            trailing: '${now.month}月${now.day}日 · ${weekdays[now.weekday - 1]}',
             trailingWidget: widget.onStartFocus == null
                 ? null
                 : FxButton(
@@ -496,32 +515,20 @@ class _DashboardBodyState extends State<DashboardBody> {
                     onPressed: widget.onStartFocus,
                   ),
           ),
-          const SizedBox(height: SlowlightSpacing.md),
-          Row(
+          const SizedBox(height: SlowlightSpacing.xs),
+          FxResponsiveFormGrid(
+            minColumnWidth: 92,
+            maxColumns: counts.length,
+            horizontalGap: SlowlightSpacing.md,
+            verticalGap: SlowlightSpacing.xs,
             children: [
-              for (var i = 0; i < counts.length; i++) ...[
-                if (i > 0)
-                  Container(
-                    height: 36,
-                    width: 1,
-                    margin: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.md),
-                    color: fxDivider(context),
-                  ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(counts[i].$2,
-                          style: SlowlightTypography.hero(context)
-                              .copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 3),
-                      Text(counts[i].$1,
-                          style: SlowlightTypography.caption(context).copyWith(
-                              color: theme.colorScheme.onSurfaceVariant)),
-                    ],
-                  ),
+              for (var i = 0; i < counts.length; i++)
+                FxStatCell(
+                  value: counts[i].$2,
+                  label: counts[i].$1,
+                  padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+                  backgroundColor: Colors.transparent,
                 ),
-              ],
             ],
           ),
           if (_reviewLoadFailed) ...[
@@ -545,7 +552,7 @@ class _DashboardBodyState extends State<DashboardBody> {
     final combined=_combinedTimeline;
     final failed=_timelineLoadFailed||_recordFailed||_restFailed;
     final loading=_timelineLoading||_recordLoading||_restLoading;
-    final previewLimit = mobile ? 3 : 5;
+    const previewLimit = 4;
     final items = _timelineExpanded
         ? combined
         : combined.take(previewLimit).toList(growable: false);
@@ -765,7 +772,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       _ => LucideIcons.bookOpen,
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -849,7 +856,7 @@ class _DashboardBodyState extends State<DashboardBody> {
             ),
         ],
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+      padding: EdgeInsets.all(mobile ? SlowlightSpacing.xl : SlowlightSpacing.xxxl),
     );
   }
 
@@ -940,16 +947,43 @@ class _DashboardBodyState extends State<DashboardBody> {
     );
   }
 
+  Widget _todayFoldAction({
+    required String keyName,
+    required String label,
+    required VoidCallback onPressed,
+  }) => FxButton(
+    key: ValueKey(keyName),
+    label: label,
+    variant: FxButtonVariant.ghost,
+    size: FxButtonSize.sm,
+    onPressed: onPressed,
+  );
+
+  Widget _todayFoldActions(List<Widget> actions) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FxSeparator.horizontal(color: fxDivider(context)),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: SlowlightSpacing.xs,
+        runSpacing: SlowlightSpacing.xs,
+        children: actions,
+      ),
+    ],
+  );
+
   Widget _taskCard({required int maxItems, required bool mobile}) {
     final completed = widget.tasks.where((task) => task.isCompleted).length;
-    // Pending tasks take priority; keep completed rows available for undo.
-    final previewTasks = widget.tasks.where((task) => !task.isCompleted)
-        .followedBy(widget.tasks.where((task) => task.isCompleted));
-    final visible = previewTasks.take(maxItems).toList(growable: false);
+    // Fold only the presentation. The parent owns confirmed writes and undo.
+    final pending = widget.tasks.where((task) => !task.isCompleted).toList(growable: false);
+    final completedTasks = widget.tasks.where((task) => task.isCompleted).toList(growable: false);
+    final visible = (_tasksExpanded ? pending : pending.take(maxItems)).toList(growable: false);
+    final more = pending.length > maxItems;
+    final showCompleted = _completedTasksExpanded && completedTasks.isNotEmpty;
     final status = widget.tasksLoading
         ? '读取中'
         : widget.tasksError
-            ? (visible.isEmpty ? '数量未知' : '上次数据')
+            ? (widget.tasks.isEmpty ? '数量未知' : '上次数据')
             : '${completed}/${widget.tasks.length} 完成';
     final header = FxSectionHeader(
       title: '今日任务',
@@ -992,8 +1026,8 @@ class _DashboardBodyState extends State<DashboardBody> {
       children: [
         if (widget.tasksLoading || widget.tasksError)
           _coreStatus('任务', widget.tasksLoading, widget.tasksError,
-              visible.isNotEmpty),
-        if (visible.isEmpty && !widget.tasksLoading && !widget.tasksError)
+              widget.tasks.isNotEmpty),
+        if (widget.tasks.isEmpty && !widget.tasksLoading && !widget.tasksError)
           mobile
               ? Padding(
                   padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
@@ -1025,13 +1059,32 @@ class _DashboardBodyState extends State<DashboardBody> {
                     ],
                   ),
                 )
-        else
+        else ...[
+          if (visible.isEmpty && completedTasks.isNotEmpty &&
+              !widget.tasksLoading && !widget.tasksError)
+            _empty('今日任务已全部完成', compact: true),
           for (var i = 0; i < visible.length; i++)
-            _taskRow(
-              visible[i],
-              mobile,
-              last: mobile && i == visible.length - 1,
-            ),
+            _taskRow(visible[i], mobile, last: mobile && i == visible.length - 1),
+          if (more || completedTasks.isNotEmpty)
+            _todayFoldActions([
+              if (more)
+                _todayFoldAction(
+                  keyName: 'today.tasks.pending',
+                  label: _tasksExpanded ? '收起待办' : '展开剩余 ${pending.length - maxItems} 项',
+                  onPressed: () => setState(() => _tasksExpanded = !_tasksExpanded),
+                ),
+              if (completedTasks.isNotEmpty)
+                _todayFoldAction(
+                  keyName: 'today.tasks.completed',
+                  label: '${_completedTasksExpanded ? '收起' : '查看'}已完成 $completed 项',
+                  onPressed: () => setState(() => _completedTasksExpanded = !_completedTasksExpanded),
+                ),
+            ]),
+          if (showCompleted)
+            for (var i = 0; i < completedTasks.length; i++)
+              _taskRow(completedTasks[i], mobile,
+                last: mobile && i == completedTasks.length - 1),
+        ],
       ],
     );
     if (mobile) {
@@ -1215,11 +1268,22 @@ class _DashboardBodyState extends State<DashboardBody> {
 
   Widget _habitCard({required int maxItems, required bool mobile}) {
     final checked = widget.habits.where((habit) => habit.checkedToday).length;
-    final visible = widget.habits.take(maxItems).toList(growable: false);
+    // Retain every existing habit and its record/append/cancel action.
+    // Sort unrecorded rows by the authoritative availability signal, without
+    // deriving schedules or changing the repository order within a group.
+    final unrecorded = widget.habits.where((habit) => !habit.checkedToday);
+    final pending = [
+      ...unrecorded.where((h) => !h.currentSlotCancelled && h.canCheckIn == true),
+      ...unrecorded.where((h) => !h.currentSlotCancelled && h.canCheckIn == null),
+      ...unrecorded.where((h) => h.currentSlotCancelled || h.canCheckIn == false),
+    ];
+    final recorded = widget.habits.where((habit) => habit.checkedToday).toList(growable: false);
+    final visible = (_habitsExpanded ? pending : pending.take(maxItems)).toList(growable: false);
+    final more = pending.length > maxItems;
     final status = widget.habitsLoading
         ? '读取中'
         : widget.habitsError
-            ? (visible.isEmpty ? '数量未知' : '上次数据')
+            ? (widget.habits.isEmpty ? '数量未知' : '上次数据')
             : '${checked}/${widget.habits.length} 已打卡';
     final header = FxSectionHeader(
       title: '习惯',
@@ -1249,8 +1313,8 @@ class _DashboardBodyState extends State<DashboardBody> {
       children: [
         if (widget.habitsLoading || widget.habitsError)
           _coreStatus('习惯', widget.habitsLoading, widget.habitsError,
-              visible.isNotEmpty),
-        if (!mobile && !widget.habitsLoading && !widget.habitsError &&
+              widget.habits.isNotEmpty),
+        if (!widget.habitsLoading && !widget.habitsError &&
             widget.habits.isNotEmpty) ...[
           const SizedBox(height: SlowlightSpacing.xs),
           FxProgress(
@@ -1261,7 +1325,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           ),
           const SizedBox(height: SlowlightSpacing.md),
         ],
-        if (visible.isEmpty && !widget.habitsLoading && !widget.habitsError)
+        if (widget.habits.isEmpty && !widget.habitsLoading && !widget.habitsError)
           mobile
               ? Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1291,13 +1355,31 @@ class _DashboardBodyState extends State<DashboardBody> {
                   '添加习惯',
                   widget.onCreateHabit ?? widget.onViewAllHabits,
                 )
-        else
+        else ...[
+          if (visible.isEmpty && recorded.isNotEmpty &&
+              !widget.habitsLoading && !widget.habitsError)
+            _empty('今天的习惯都留下记录了', compact: true),
           for (var i = 0; i < visible.length; i++)
-            _habitRow(
-              visible[i],
-              mobile,
-              last: i == visible.length - 1,
-            ),
+            _habitRow(visible[i], mobile, last: i == visible.length - 1),
+          if (more || recorded.isNotEmpty)
+            _todayFoldActions([
+              if (more)
+                _todayFoldAction(
+                  keyName: 'today.habits.pending',
+                  label: _habitsExpanded ? '收起待记录' : '展开剩余 ${pending.length - maxItems} 项',
+                  onPressed: () => setState(() => _habitsExpanded = !_habitsExpanded),
+                ),
+              if (recorded.isNotEmpty)
+                _todayFoldAction(
+                  keyName: 'today.habits.recorded',
+                  label: '${_recordedHabitsExpanded ? '收起' : '查看'}已打卡 $checked 项',
+                  onPressed: () => setState(() => _recordedHabitsExpanded = !_recordedHabitsExpanded),
+                ),
+            ]),
+          if (_recordedHabitsExpanded)
+            for (var i = 0; i < recorded.length; i++)
+              _habitRow(recorded[i], mobile, last: i == recorded.length - 1),
+        ],
       ],
     );
     if (mobile) {
@@ -1404,13 +1486,17 @@ class _DashboardBodyState extends State<DashboardBody> {
                         style: SlowlightTypography.secondary(context)
                             .copyWith(fontWeight: FontWeight.w600),
                       ),
-                      Text(
-                        cancelled ? '本次排期已取消' : habit.frequencyText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SlowlightTypography.caption(context).copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                      Wrap(
+                        spacing: SlowlightSpacing.xs,
+                        runSpacing: SlowlightSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(cancelled ? '本次排期已取消' : habit.frequencyText,
+                            style: SlowlightTypography.caption(context).copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )),
+                          _habitRecentDays(habit),
+                        ],
                       ),
                     ],
                   ),
@@ -1616,7 +1702,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       _reviewLoadFailed || _questionCheckFailed ||
       _insights.any((item) => !_ignored.contains(item.id));
 
-  Widget _questionCard() {
+  Widget _questionCard({bool mobile = false}) {
     final theme = Theme.of(context);
     final visible = _insights
         .where((item) => !_ignored.contains(item.id))
@@ -1675,7 +1761,7 @@ class _DashboardBodyState extends State<DashboardBody> {
           ],
         ),
       ),
-      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+      padding: EdgeInsets.all(mobile ? SlowlightSpacing.xl : SlowlightSpacing.xxxl),
     );
   }
 

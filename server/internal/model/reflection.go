@@ -16,6 +16,7 @@ type Reflection struct {
 	QuestionID   string         `json:"question_id" gorm:"size:120;default:'';index"`
 	DimensionKey DimensionKey   `json:"dimension_key" gorm:"size:30;default:'';index"`
 	Content      string         `json:"content" gorm:"type:text;not null"`
+	CreationContentHash string `json:"-" gorm:"size:64;default:''"`
 	Context      string         `json:"-" gorm:"type:text;default:'{}'"`
 	CreatedAt    time.Time      `json:"created_at"`
 	UpdatedAt    time.Time      `json:"updated_at"`

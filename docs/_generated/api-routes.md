@@ -121,6 +121,7 @@
 | GET | `/api/review/tasks` |
 | GET | `/api/reflections` |
 | POST | `/api/reflections` |
+| PATCH | `/api/reflections/:id` |
 | GET | `/api/analytics/output` |
 | GET | `/api/analytics/time-distribution` |
 | GET | `/api/analytics/weekly-review` |
@@ -191,4 +192,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 184 条路由。
+共 185 条路由。
