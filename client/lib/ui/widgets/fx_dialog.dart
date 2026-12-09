@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -56,6 +57,28 @@ class FxDialog {
     }
   }
 
+  /// ShadDialog's underlying raw route ties native Escape to the barrier
+  /// flag. A guarded editor intentionally disables its barrier, but Escape
+  /// must still dispatch its PopScope rather than become a dead key.
+  static Widget withEscape(
+    BuildContext context, {
+    required Widget child,
+    required bool allowEscape,
+    Future<void> Function()? onDismissRequested,
+  }) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (!context.mounted) return;
+            final route = ModalRoute.of(context);
+            if (route == null || !route.isCurrent) return;
+            if (allowEscape || route.popDisposition == RoutePopDisposition.doNotPop) {
+              requestDismiss(context, onDismissRequested: onDismissRequested);
+            }
+          },
+        },
+        child: child,
+      );
+
   /// Commit a business-authorized result only to its own, current modal.
   /// Unlike a dismissal request, a confirmed Save/Discard may complete a
   /// PopScope-protected route; never use this to ask whether it may close.
@@ -97,12 +120,16 @@ class FxDialog {
     required bool barrierDismissible,
     bool useRootNavigator = true,
     bool useSafeArea = true,
+    bool allowEscape = false,
     RouteSettings? routeSettings,
     Offset? anchorPoint,
     ShadDialogVariant variant = ShadDialogVariant.primary,
   }) {
     Widget buildRoute(BuildContext routeContext) {
-      final content = builder(routeContext);
+      final content = withEscape(routeContext,
+        allowEscape: barrierDismissible || allowEscape,
+        child: builder(routeContext),
+      );
       return useSafeArea ? SafeArea(child: content) : content;
     }
 
@@ -161,6 +188,7 @@ class FxDialog {
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
+      allowEscape: showCloseButton,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (ctx) => surface(
         ctx,
@@ -392,6 +420,7 @@ class FxDialog {
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      allowEscape: true,
       variant: destructive && !usePairedLayout
           ? ShadDialogVariant.alert
           : ShadDialogVariant.primary,
@@ -474,7 +503,7 @@ class FxDialog {
           return FxDialogActions(
             actions: [
               Focus(
-                autofocus: destructive,
+                autofocus: true,
                 child: FxButton(
                   label: cancelText,
                   variant: FxButtonVariant.outline,
