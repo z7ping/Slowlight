@@ -1596,6 +1596,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Windows 子任务返回父层，公共 X 则关闭整层并保护草稿', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final parent = Task(id: 21, listId: 1, title: '父任务', priority: 'none',
+      isCompleted: false, createdAt: DateTime(2026,12,1),
+      hasHierarchyRelation: true, subtaskCount: 1);
+    final child = Task(id: 22, listId: 1, title: '子任务', priority: 'none',
+      isCompleted: false, createdAt: DateTime(2026,12,1),
+      parentTaskId: parent.id, hasHierarchyRelation: true);
+    final repo = _HierarchyFixture([child]);
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Builder(
+      builder: (context) => FxButton(label: '打开任务', onPressed: () {
+        FxDialog.raw<void>(context: context, barrierDismissible: false,
+          builder: (ctx) => FxDialog.surface(ctx, variant: FxDialogVariant.fullTask,
+            bodyOwnsLayout: true, showCloseButton: false,
+            child: TaskDetailSheet(task: parent, lists: lists, sidePanel: true,
+              modalEditor: true, hierarchyRepository: repo, onChanged: () {},
+              onClose: () { FxDialog.finish<void>(ctx); })));
+      })))));
+    await tester.tap(find.text('打开任务'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('展开子任务'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('子任务'));
+    await tester.pumpAndSettle();
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    await tester.tap(find.byTooltip('返回父任务'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('收起子任务'), findsOneWidget);
+    await tester.tap(find.text('子任务'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).first, '未保存子任务');
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的修改？'), findsOneWidget);
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
+    expect(find.text('未保存子任务'), findsWidgets);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TaskDetailSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   for (final desktop in [true, false]) {
     testWidgets('${desktop ? "Windows" : "Android"}：折叠、子任务独立属性、排序模式、原详情返回',
         (tester) async {
