@@ -65,3 +65,4 @@ agent-swe/
 # 本地临时脚本
 scripts/restart_tmp.bat
 check_braces.py
+.agents/skills/*/scripts/build_and_run.ps1
