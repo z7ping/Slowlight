@@ -125,22 +125,19 @@ class TaskDetailSheet extends StatefulWidget {
                 variant: FxDialogVariant.fullTask,
                 bodyOwnsLayout: true,
                 showCloseButton: false,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 680),
-                  child: TaskDetailSheet(
-                    key: editorKey,
-                    task: task,
-                    isCreating: isCreating,
-                    initialPriority: initialPriority,
-                    initialDueDate: initialDueDate,
-                    initialDueTime: initialDueTime,
-                    lists: availableLists,
-                    onChanged: onChanged,
-                    taskTagsRepository: taskTagsRepository,
-                    onClose: closeRoute,
-                    sidePanel: true,
-                    modalEditor: true,
-                  ),
+                child: TaskDetailSheet(
+                  key: editorKey,
+                  task: task,
+                  isCreating: isCreating,
+                  initialPriority: initialPriority,
+                  initialDueDate: initialDueDate,
+                  initialDueTime: initialDueTime,
+                  lists: availableLists,
+                  onChanged: onChanged,
+                  taskTagsRepository: taskTagsRepository,
+                  onClose: closeRoute,
+                  sidePanel: true,
+                  modalEditor: true,
                 ),
               ),
             );
@@ -399,10 +396,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     if (!widget.sidePanel) return _mobileEditor();
     return Column(
+      mainAxisSize: widget.modalEditor ? MainAxisSize.min : MainAxisSize.max,
       children: [
         _header(),
         FxSeparator.horizontal(height: 1, color: fxDivider(context)),
-        Expanded(
+        Flexible(
+          fit: widget.modalEditor ? FlexFit.loose : FlexFit.tight,
           child: SingleChildScrollView(
             controller: _formScroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -1675,6 +1674,7 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           controller: _title,
           enabled: !_saving,
           autofocus: widget.modalEditor && widget.isCreating,
+          onChanged: _mobileChanged,
           style: SlowlightTypography.emphasizedInput(context),
           placeholder: '任务标题',
         ),
@@ -1977,7 +1977,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                         ? '结果待核对'
                         : _saving ? '保存中…' : widget.isCreating ? '创建任务' : '保存修改',
                     onPressed: widget.writeBlocked || _saving || _hierarchyBusy ||
-                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty
+                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty ||
+                        (widget.isCreating && !_mobileTitleNonEmpty)
                         ? null : _save,
                   ),
                 ],
