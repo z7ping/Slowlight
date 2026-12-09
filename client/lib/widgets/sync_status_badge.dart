@@ -261,18 +261,16 @@ class SyncStatusBadge extends StatelessWidget {
       FxSheet.show(
         context: context,
         useSafeArea: true,
-        showCloseButton: false,
+        title: const Text('同步状态'),
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.88,
         ),
         builder: content,
       );
     } else {
-      FxDialog.show(
+      FxDialog.raw<void>(
         context: context,
-        width: 480,
-        showCloseButton: false,
-        child: content(context),
+        builder: content,
       );
     }
   }
@@ -497,22 +495,52 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_scopeExpired) {
-      return Column(
+  Widget _layout(BuildContext context, {
+    required Widget body,
+    required Widget footer,
+  }) {
+    if (!SlowlightPlatformDensity.usesMobileTouchTargets) {
+      return FxDialog.surface(
+        context,
+        title: '同步状态',
+        width: 480,
+        child: body,
+        footerBuilder: (_) => footer,
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      ),
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_feedback!, style: SlowlightTypography.secondary(context)),
-          const SizedBox(height: SlowlightSpacing.xl),
+          Flexible(child: SingleChildScrollView(
+            primary: false,
+            child: body,
+          )),
+          const SizedBox(height: SlowlightSpacing.md),
+          const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+          const SizedBox(height: SlowlightSpacing.md),
+          footer,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_scopeExpired) {
+      return _layout(context,
+        body: Text(_feedback!, style: SlowlightTypography.secondary(context)),
+        footer: FxDialogActions(actions: [
           FxButton(
             label: '稍后处理',
-            expanded: true,
             variant: FxButtonVariant.outline,
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => FxDialog.requestDismiss(context),
           ),
-        ],
+        ]),
       );
     }
     return ListenableBuilder(
@@ -542,16 +570,12 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
             final hasRaw = raw != null && raw.trim().isNotEmpty;
             final failed = _requestError != null || status == SyncStatusEnum.error;
             final busy = _retrying || status == SyncStatusEnum.syncing;
-            return ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(SlowlightSpacing.xs),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            return _layout(context,
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                    if (busy || failed) ...[
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -575,29 +599,23 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                busy ? '正在同步' :
-                                    failed ? '同步未完成' : '同步状态',
+                                busy ? '正在同步' : '同步未完成',
                                 style: SlowlightTypography.sectionTitle(context),
                               ),
                               const SizedBox(height: SlowlightSpacing.xs),
                               Text(
                                 busy ? '正在处理云端与本地数据…'
-                                    : failed ? '同步过程中遇到异常，请检查后重试。'
-                                        : '查看当前云端数据同步情况。',
+                                    : '同步过程中遇到异常，请检查后重试。',
                                 style: SlowlightTypography.secondary(context)
                                     .copyWith(color: scheme.onSurfaceVariant),
                               ),
                             ],
                           ),
                         ),
-                        FxIconButton(
-                          icon: LucideIcons.x,
-                          tooltip: '关闭同步状态',
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
                       ],
                     ),
                     const SizedBox(height: SlowlightSpacing.xxxl),
+                    ],
                     Container(
                       padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
                       decoration: BoxDecoration(
@@ -793,8 +811,9 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
                             try {
                               await _requireOpeningScope();
                               if (!context.mounted) return;
-                              Navigator.of(context).pop();
-                              widget.onConflicts();
+                              if (FxDialog.finish<void>(context)) {
+                                widget.onConflicts();
+                              }
                             } catch (_) {
                               // The old dialog cannot navigate into a new account.
                             }
@@ -802,54 +821,48 @@ class _SyncStatusDetailsState extends State<_SyncStatusDetails> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: SlowlightSpacing.xxxl),
-                    FutureBuilder<List<SyncPendingFailure>>(
-                      future: _failures,
-                      builder: (context, failuresSnapshot) {
-                        final failuresKnown =
-                            failuresSnapshot.connectionState == ConnectionState.done &&
-                            !failuresSnapshot.hasError;
-                        final canSync = syncMayStartUserRetry(
-                          status: status,
-                          conflictsKnown: conflictsKnown,
-                          conflictCount: count,
-                          hasRequestError: _requestError != null ||
-                              widget.sync.lastError != null,
-                          failuresKnown: failuresKnown,
-                          pendingFailureCount: failuresSnapshot.data?.length ?? 0,
-                          standalonePendingKnown: !pendingUnknown,
-                          verifiedAfterFailure: _verifiedRetrySafe,
-                        );
-                        return Builder(
-                          builder: (context) {
-                            final dismiss = FxButton(
-                              label: '稍后处理',
-                              expanded: true,
-                              variant: FxButtonVariant.outline,
-                              onPressed: () => Navigator.of(context).pop(),
-                            );
-                            final retry = FxButton(
-                              label: busy ? '核对中…'
-                                  : canSync ? '立即同步' : '核对状态',
-                              expanded: true,
-                              icon: busy ? LucideIcons.timer
-                                  : canSync ? LucideIcons.refreshCw : LucideIcons.shieldCheck,
-                              onPressed: busy || _scopeExpired ? null
-                                  : canSync ? _retry : _verifyOnly,
-                            );
-                        return Row(
-                              children: [
-                                Expanded(child: dismiss),
-                                const SizedBox(width: SlowlightSpacing.md),
-                                Expanded(flex: 2, child: retry),
-                              ],
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                ],
+              ),
+              footer: FutureBuilder<List<SyncPendingFailure>>(
+                future: _failures,
+                builder: (context, failuresSnapshot) {
+                  final failuresKnown =
+                      failuresSnapshot.connectionState == ConnectionState.done &&
+                      !failuresSnapshot.hasError;
+                  final canSync = syncMayStartUserRetry(
+                    status: status,
+                    conflictsKnown: conflictsKnown,
+                    conflictCount: count,
+                    hasRequestError: _requestError != null ||
+                        widget.sync.lastError != null,
+                    failuresKnown: failuresKnown,
+                    pendingFailureCount: failuresSnapshot.data?.length ?? 0,
+                    standalonePendingKnown: !pendingUnknown,
+                    verifiedAfterFailure: _verifiedRetrySafe,
+                  );
+                  final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
+                  final dismiss = FxButton(
+                    label: '稍后处理',
+                    expanded: mobile,
+                    variant: FxButtonVariant.outline,
+                    onPressed: () => FxDialog.requestDismiss(context),
+                  );
+                  final retry = FxButton(
+                    label: busy ? '核对中…' : canSync ? '立即同步' : '核对状态',
+                    expanded: mobile,
+                    icon: busy ? LucideIcons.timer
+                        : canSync ? LucideIcons.refreshCw : LucideIcons.shieldCheck,
+                    onPressed: busy || _scopeExpired ? null
+                        : canSync ? _retry : _verifyOnly,
+                  );
+                  return mobile ? Row(
+                    children: [
+                      Expanded(child: dismiss),
+                      const SizedBox(width: SlowlightSpacing.md),
+                      Expanded(flex: 2, child: retry),
+                    ],
+                  ) : FxDialogActions(actions: [dismiss, retry]);
+                },
               ),
             );
           },

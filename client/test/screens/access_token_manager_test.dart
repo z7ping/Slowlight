@@ -42,6 +42,66 @@ class _TokenApi extends AccessTokenApi {
 }
 
 void main() {
+  testWidgets('Windows 访问令牌返回与整层关闭、草稿及明文保护分离', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _TokenApi();
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(builder: (context) => FxButton(
+        label: '打开令牌管理',
+        onPressed: () => AccessTokenPanel.show(context, api),
+      ))),
+    ));
+    final open = find.text('打开令牌管理');
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    final back = find.byKey(const ValueKey('access_token.back'));
+    final footer = find.byKey(const ValueKey('fx.dialog.footer'));
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    await tap(open);
+    expect(close, findsOneWidget);
+    expect(footer, findsOneWidget);
+    await tap(find.byKey(const ValueKey('access_token.detail.1')));
+    expect(back, findsOneWidget);
+    await tap(back);
+    expect(find.text('访问令牌'), findsOneWidget);
+    await tap(find.byKey(const ValueKey('access_token.detail.1')));
+    await tap(close);
+    expect(find.byType(AccessTokenPanel), findsNothing);
+
+    await tap(open);
+    await tap(find.byKey(const ValueKey('access_token.new')));
+    final name = find.byKey(const ValueKey('access_token.name'));
+    await tester.enterText(find.descendant(of: name, matching: find.byType(EditableText)), '未保存令牌');
+    await tap(close);
+    expect(find.text('放弃未保存的令牌？'), findsOneWidget);
+    await tap(find.text('继续编辑'));
+    expect(find.text('未保存令牌'), findsWidgets);
+    await tap(close);
+    await tap(find.text('放弃修改'));
+    expect(find.byType(AccessTokenPanel), findsNothing);
+
+    await tap(open);
+    await tap(find.byKey(const ValueKey('access_token.new')));
+    await tester.enterText(find.descendant(of: name, matching: find.byType(EditableText)), '新令牌');
+    await tap(find.byKey(const ValueKey('access_token.create')));
+    expect(find.byKey(const ValueKey('access_token.secret')), findsOneWidget);
+    await tap(close);
+    expect(find.text('确认已保存令牌？'), findsOneWidget);
+    await tap(find.text('继续查看'));
+    expect(find.byKey(const ValueKey('access_token.secret')), findsOneWidget);
+    await tap(close);
+    await tap(find.text('关闭'));
+    expect(find.byType(AccessTokenPanel), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('${platform.name} timestamps, history and aligned permission matrix', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
