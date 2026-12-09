@@ -120,12 +120,74 @@ void main() {
       await tester.tap(find.byKey(ValueKey(key(before))));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byKey(ValueKey(key(first))));
+    await tester.tap(find.text('昨天'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
-    expect(selected, first);
+    expect(selected, last);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('Windows 日期月历固定六周，取消不提交草稿', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    DateTime? result;
+    final initial = DateTime(2026, 2, 1);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开日期', onPressed: () async {
+          result = await showFxDatePicker(
+            context: context,
+            initialDate: initial,
+            firstDate: DateTime(2025),
+            lastDate: DateTime(2027, 12, 31),
+          );
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开日期'));
+    await tester.pumpAndSettle();
+    final feb = tester.getSize(find.byKey(const ValueKey('fx.date.month.2026-2')));
+    await tester.tap(find.byTooltip('下个月'));
+    await tester.pumpAndSettle();
+    final march = tester.getSize(find.byKey(const ValueKey('fx.date.month.2026-3')));
+    expect(march.height, feb.height);
+    await tester.tap(find.byKey(const ValueKey('fx.date.day.2026-3-12')));
+    await tester.pumpAndSettle();
+    expect(find.text('2026-03-12'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('Android 320dp 日期整格保留44dp命中', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开日期', onPressed: () async {
+          await showFxDatePicker(
+            context: context,
+            initialDate: DateTime(2026, 12, 9),
+          );
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开日期'));
+    await tester.pumpAndSettle();
+    final cell = find.byKey(const ValueKey('fx.date.day.2026-12-9'));
+    expect(tester.getSize(cell).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(cell).height, greaterThanOrEqualTo(44));
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }
