@@ -426,6 +426,7 @@ class _WebhookScreenState extends State<WebhookScreen> {
         ],
       ),
       trailing: FxMenu<int>(
+        key: ValueKey('webhook.menu.$id'),
         tooltip: '管理事件回调',
         enabled: !_creating && !_testingIds.contains(id) && !_deletingIds.contains(id),
         onSelected: (action) {
