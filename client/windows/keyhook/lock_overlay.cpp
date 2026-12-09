@@ -12,7 +12,6 @@
 #include <atomic>
 #include <mutex>
 #include <string>
-#include "../../assets/fonts/generated/native_font_families.h"
 
 static const wchar_t* OVERLAY_CLASS_NAME = L"SlowlightLockOverlay";
 
@@ -50,7 +49,9 @@ static const wchar_t* TXT_POSTPONE= L"\x5EF6\x540E 5 \x5206\x949F";
 static const wchar_t* TXT_SKIP    = L"\x8DF3\x8FC7";
 static const wchar_t* TXT_STRICT  = L"\x4E25\x683C\x6A21\x5F0F";  // 严格模式
 
-// Load the exact Flutter bundle assets into the process-private GDI collection.
+// Use installed Windows UI families; never load application font files.
+static const wchar_t* kSystemLatinFamily = L"Segoe UI";
+static const wchar_t* kSystemCjkFamily = L"Microsoft YaHei UI";
 static HFONT CreateOverlayFont(int height, const wchar_t* family) {
     return CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -76,36 +77,6 @@ static bool CanSelectOverlayFont(const wchar_t* family) {
     return selected;
 }
 
-class PrivateOverlayFonts {
-public:
-    bool Load(HINSTANCE executable) {
-        wchar_t exePath[32768] = {};
-        const DWORD length = GetModuleFileNameW(executable, exePath, 32768);
-        if (!length || length >= 32768) return false;
-        std::wstring directory(exePath, length);
-        const auto separator = directory.find_last_of(L"\\/");
-        if (separator == std::wstring::npos) return false;
-        directory.resize(separator + 1);
-        directory += L"data\\flutter_assets\\assets\\fonts\\generated\\";
-        inter_ = directory + L"Inter-400.ttf";
-        noto_ = directory + L"NotoSansSC-400.ttf";
-        interLoaded_ = AddFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL) > 0;
-        notoLoaded_ = AddFontResourceExW(noto_.c_str(), FR_PRIVATE, NULL) > 0;
-        return interLoaded_ && notoLoaded_ &&
-            CanSelectOverlayFont(kInterFamily) && CanSelectOverlayFont(kNotoSansSCFamily);
-    }
-
-    ~PrivateOverlayFonts() {
-        if (notoLoaded_) RemoveFontResourceExW(noto_.c_str(), FR_PRIVATE, NULL);
-        if (interLoaded_) RemoveFontResourceExW(inter_.c_str(), FR_PRIVATE, NULL);
-    }
-
-private:
-    std::wstring inter_;
-    std::wstring noto_;
-    bool interLoaded_ = false;
-    bool notoLoaded_ = false;
-};
 
 static void FormatTime(int32_t totalSec, wchar_t* buf, int bufSize) {
     if (totalSec < 0) totalSec = 0;
@@ -182,10 +153,10 @@ static LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             SetBkMode(hdc, TRANSPARENT);
 
             HGDIOBJ previousFont = GetCurrentObject(hdc, OBJ_FONT);
-            HFONT hTitle = CreateOverlayFont(-22, kNotoSansSCFamily);
-            HFONT hTime  = CreateOverlayFont(-50, kInterFamily);
-            HFONT hTip   = CreateOverlayFont(-14, kNotoSansSCFamily);
-            HFONT hBtn   = CreateOverlayFont(-16, kNotoSansSCFamily);
+            HFONT hTitle = CreateOverlayFont(-22, kSystemCjkFamily);
+            HFONT hTime  = CreateOverlayFont(-50, kSystemLatinFamily);
+            HFONT hTip   = CreateOverlayFont(-14, kSystemCjkFamily);
+            HFONT hBtn   = CreateOverlayFont(-16, kSystemCjkFamily);
 
             int cy = rc.bottom / 2;
             int hh = rc.bottom;
@@ -362,10 +333,9 @@ static void ThreadProc(HINSTANCE hInst) {
     // a cancellation: PostThreadMessage(WM_QUIT) must never race startup.
     MSG msg;
     PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
-    PrivateOverlayFonts fonts;
-    if (!fonts.Load(hInst)) {
-        // Keep the existing safe Flutter fallback; never hide the main window
-        // if the native surface cannot select the bundled faces.
+    if (!CanSelectOverlayFont(kSystemLatinFamily) ||
+        !CanSelectOverlayFont(kSystemCjkFamily)) {
+        // Keep the existing safe Flutter fallback if system faces are unavailable.
         g_startup_status.store(-1);
         return;
     }

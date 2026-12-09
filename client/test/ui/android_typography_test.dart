@@ -22,12 +22,12 @@ void main() {
     );
   });
 
-  test('Android 使用内嵌默认字体且不暴露桌面字体选项', () {
+  test('Android 使用系统默认字体且不暴露桌面字体选项', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
     expect(PlatformFont.systemFontFamily, isNull);
-    expect(ThemeSettings.fontFamilyOptions, {'': '默认（Inter + 思源黑体）'});
+    expect(ThemeSettings.fontFamilyOptions, {'': '默认（跟随系统）'});
     expect(ThemeSettings().resolvedFontFamily, PlatformFont.defaultFontFamily);
   });
 

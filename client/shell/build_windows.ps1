@@ -43,8 +43,6 @@ Write-Host '══════════════════════�
 
 Push-Location $projectRoot
 try {
-    & python ../scripts/fonts/prepare.py
-    if ($LASTEXITCODE -ne 0) { throw '字体资源准备失败' }
     & flutter build windows --release "--dart-define=SERVER_URL=$ServerUrl"
     if ($LASTEXITCODE -ne 0) {
         throw "Flutter Windows 构建失败，退出码：$LASTEXITCODE"

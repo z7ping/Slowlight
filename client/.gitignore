@@ -48,5 +48,5 @@ app.*.map.json
 /android/app/release
 build/
 
-# Deterministic build-time font instances (scripts/fonts/prepare.py).
+# Ignore legacy local font build artifacts from older checkouts.
 /assets/fonts/generated/
