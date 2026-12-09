@@ -17,7 +17,6 @@
 
 ```bash
 cd client
-python ../scripts/fonts/prepare.py
 flutter pub get
 flutter test
 ```

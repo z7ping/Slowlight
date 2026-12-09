@@ -19,13 +19,7 @@ agent_created: true
   不要逐步手动重做、不要重新探索仓库（2026-12-07 用户明确要求「固化成脚本」）。
 - 交付构建**必须**带 `--dart-define-from-file=.dart_defines.json`。漏掉时
   `data/app.so` 只含 `localhost:8080`，客户端连错后端，产物不可交付。
-- #596 起 `client/pubspec.yaml` 引用构建时生成的 `assets/fonts/generated/*.ttf`，
-  原生 `keyhook/lock_overlay.cpp` 引用 `native_font_families.h`；这些文件被
-  `.gitignore` 排除、不入库。`flutter build windows` 前**必须**先跑
-  `python scripts/fonts/prepare.py`（已写进 `build_windows_installer.sh` [3/7]，
-  自带 manifest 幂等检查；本机 pip 清华镜像缺 `fonttools==4.63.0` 时脚本自动回退
-  `PIP_INDEX_URL=https://pypi.org/simple`）。缺这一步会报
-  `unable to locate asset entry` + `C1083`，不要误判成合并冲突或代码错误。
+- UI 字体跟随系统，构建无需下载或生成字体文件，原生休息遮罩直接使用已安装的 Windows 字体。
 - 仓库自带便携 Inno Setup（`.build-tools/inno6/ISCC.exe`）与已校验的中文语言包
   `ChineseSimplified.isl`。不要只查 Program Files 就下结论「本机没有 Inno Setup」，
   也不要用 zip 顶替安装包。
@@ -98,10 +92,7 @@ bash .agents/skills/slowlight-windows-installer/scripts/build_windows_installer.
    `client/windows/installer/slowlight.iss`。
 2. 需要最新代码时：`git status --porcelain` 为空后
    `git fetch origin && git merge --ff-only origin/main`。
-3. 构建前先准备内置 UI 字体（不入库，缺失会让 `flutter build` 直接失败）：
-   `python scripts/fonts/prepare.py`（仓库根执行；本机 pip 镜像缺
-   `fonttools==4.63.0` 时加 `PIP_INDEX_URL=https://pypi.org/simple`）。
-   然后构建（三个 define 缺一不可，后两个供关于页展示客户端代码 Hash / 提交时间）：
+3. 构建（三个 define 缺一不可，后两个供关于页展示客户端代码 Hash / 提交时间）：
    ```bash
    cd client
    flutter build windows --release \
@@ -129,7 +120,7 @@ bash .agents/skills/slowlight-windows-installer/scripts/build_windows_installer.
 | --- | --- |
 | 版本号来源 | `client/pubspec.yaml` `version:` 去掉 `+` 后缀，当前 `0.2.0-alpha.2` |
 | 服务端注入 | `client/.dart_defines.json` → `SERVER_URL`（部署地址不入库，由本机 `.dart_defines.json` 提供） |
-| 构建前置（#596 起） | `python scripts/fonts/prepare.py` → `client/assets/fonts/generated/`（15 个静态 ttf + `native_font_families.h` + `manifest.json`，不入库）；首次需联网拉固定 SHA 源字体 + 建 venv 装 `fonttools==4.63.0` |
+| UI 字体 | 跟随系统；无字体构建前置 |
 | 编译器 | `.build-tools/inno6/ISCC.exe`（Inno Setup 6.7.4 便携版，本机保留，无需联网下载） |
 | 语言包 | `client/windows/installer/ChineseSimplified.isl`，缺失时才运行 `prepare_chinese_messages.ps1` |
 | 产物 | `dist/windows/Slowlight-v<version>-windows-x64-setup.exe` |
@@ -151,6 +142,6 @@ HEAD commit、`git status`、实际安装目录、app.so 复验、PID / 会话 /
 
 - `scripts/deliver_windows_client.sh` — **首选**：端到端一键交付（薄包装）
 - `scripts/deliver_windows_client.mjs` — 端到端主体（Node）：预检 / 构建 / 安装 / 启动 / 验证 / behind 自动重跑 / 摘要
-- `scripts/build_windows_installer.sh` — 仅构建的 7 步编排脚本（[3/7] 内含字体准备）
+- `scripts/build_windows_installer.sh` — 仅构建的 7 步编排脚本
 - `scripts/slowlight_installer_checks.mjs` — 前置/校验/归档/产物的确定性检查（Node，无 coreutils 依赖）
 - `references/pitfalls.md` — 历史踩坑、CI 流程差异、环境限制
