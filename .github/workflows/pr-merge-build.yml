@@ -1,0 +1,107 @@
+name: PR Merge Notification & Build Status
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  notify-on-pr-close:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    
+    steps:
+      # 拉取代码以获取构建元数据
+      - uses: actions/checkout@v4
+      
+      # 从 pubspec.yaml 提取版本号
+      - name: Extract version from pubspec.yaml
+        shell: bash
+        run: |
+          set -euo pipefail
+          
+          if [ -f client/pubspec.yaml ]; then
+            VERSION=$(awk '/^version:/ {print $2}' client/pubspec.yaml | cut -d+ -f1)
+            echo "PR 合并的版本号：$VERSION"
+          else
+            echo "未找到 pubspec.yaml，无法提取版本号"
+            VERSION="unknown"
+          fi
+          
+          COMMIT_HASH="${GITHUB_SHA}"
+          COMMIT_DATE=$(git show -s --format=%ci HEAD | cut -d' ' -f1)
+          
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "commit_hash=$COMMIT_HASH" >> $GITHUB_OUTPUT
+          echo "commit_date=$COMMIT_DATE" >> $GITHUB_OUTPUT
+        id: extract
+      
+      # 检查是否存在 dist/目录和产物
+      - name: Check dist/ directory and artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          
+          if [ -d dist ]; then
+            echo "dist/目录存在"
+            
+            # 列出 dist/中的文件
+            shopt -s nullglob
+            files=(dist/*)
+            echo "产物文件:"
+            for file in "${files[@]}"; do
+              echo "  - $file ($(stat -c%s "$file") bytes)"
+            done
+          else
+            echo "⚠️ dist/目录不存在，构建可能尚未完成"
+          fi
+      
+      # 在 PR 上添加状态评论
+      - name: Comment on merged PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          
+          VERSION="${{ steps.extract.outputs.version }}"
+          COMMIT_HASH="${{ steps.extract.outputs.commit_hash }}"
+          COMMIT_DATE="${{ steps.extract.outputs.commit_date }}"
+          PR_NUMBER="${{ github.event.pull_request.number }}"
+          
+          # 准备评论内容
+          if [ -d dist ]; then
+            BODY="## ✅ PR #$PR_NUMBER 已合并
+
+**版本号**: $VERSION  
+**Commit**: $COMMIT_HASH  
+**时间**: $COMMIT_DATE  
+
+---
+
+🔨 **构建状态**: 自动构建工作流已触发
+
+📖 [查看 GitHub Release](https://github.com/z7ping/Slowlight/releases/latest)
+            "
+          else
+            BODY="## ⏳ PR #$PR_NUMBER 已合并
+
+**版本号**: $VERSION  
+**Commit**: $COMMIT_HASH  
+**时间**: $COMMIT_DATE  
+
+---
+
+🔨 **构建状态**: 等待自动构建完成
+
+📖 [查看 GitHub Release](https://github.com/z7ping/Slowlight/releases/latest)
+            "
+          fi
+          
+          gh pr comment "$PR_NUMBER" --body "$BODY" --repo z7ping/Slowlight
