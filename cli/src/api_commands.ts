@@ -124,6 +124,9 @@ export function registerApiCommands(program: Command, routes: readonly ApiRoute[
       .option('--query-file <file>', '查询参数 JSON 对象；- 表示标准输入')
       .option('--timeout <seconds>', '请求超时秒数（1–600，默认 8）', '8')
       .option('--json', '输出 JSON（默认）');
+    if (route.method === 'POST' && route.path === '/api/daily-knowledge') {
+      command.addHelpText('after', '\n同一天可推送多篇。external_id 必须为每篇知识独立稳定的来源 ID（不要只用日期）；原请求重试沿用原 ID 和完整内容，409 时先核对身份，不自动改 ID 或覆盖。');
+    }
     if (inboxCreate) command.option('--request-id <uuid>', '集成收集箱写入的稳定请求 ID');
     if (route.method !== 'GET') {
       command.option('--body-file <file>', '请求体 JSON 对象；- 表示标准输入');
