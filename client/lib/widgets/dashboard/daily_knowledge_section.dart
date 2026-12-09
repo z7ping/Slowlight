@@ -745,7 +745,7 @@ class _KnowledgeLibraryState extends State<_KnowledgeLibrary> {
           Text('${row.draft.publishDay} · ${row.draft.category}${row.saved ? ' · 已收藏' : ''}${row.read ? ' · 已读' : ''}',
             style: SlowlightTypography.caption(context)),
         ]))),
-      Divider(height: 1, color: fxDivider(context)),
+      if (row != _rows.last) const FxSeparator.horizontal(height: 1),
     ],
     if (_rows.isEmpty && !_loading && _error == null)
       Padding(padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
