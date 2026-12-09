@@ -99,16 +99,22 @@ class _FxDatePickerDialog extends StatefulWidget {
   final DateTime initialDate;
   final DateTime firstDate;
   final DateTime lastDate;
-  final ValueChanged<DateTime> onChanged;
+  final ValueChanged<DateTime>? onChanged;
   final bool fixedSixWeeks;
+  final DateTimeRange? initialRange;
+  final ValueChanged<DateTimeRange>? onRangeChanged;
+  final int? maxRangeDays;
 
   const _FxDatePickerDialog({
     super.key,
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
-    required this.onChanged,
+    this.onChanged,
     this.fixedSixWeeks = true,
+    this.initialRange,
+    this.onRangeChanged,
+    this.maxRangeDays,
   });
 
   @override
@@ -118,6 +124,8 @@ class _FxDatePickerDialog extends StatefulWidget {
 class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
   late DateTime _focusedMonth;
   late DateTime _selectedDate;
+  DateTimeRange? _selectedRange;
+  bool _selectingEnd = false;
   late final TextEditingController _yearController;
 
   static const _weekdayHeaders = ['一', '二', '三', '四', '五', '六', '日'];
@@ -126,6 +134,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
   void initState() {
     super.initState();
     _selectedDate = widget.initialDate;
+    _selectedRange = widget.initialRange;
     _focusedMonth = DateTime(widget.initialDate.year, widget.initialDate.month);
     _yearController = TextEditingController(text: '${_focusedMonth.year}');
   }
@@ -184,7 +193,13 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
             children: days.skip(week * 7).take(7).map((day) {
               final current = day.year == month.year && day.month == month.month;
               final enabled = current && _inRange(day);
-              final selected = enabled && isSameDay(day, _selectedDate);
+              final range = _selectedRange;
+              final rangeStart = range != null && isSameDay(day, range.start);
+              final rangeEnd = range != null && isSameDay(day, range.end);
+              final inside = enabled && range != null &&
+                  day.isAfter(range.start) && day.isBefore(range.end);
+              final selected = enabled && (range == null
+                  ? isSameDay(day, _selectedDate) : rangeStart || rangeEnd);
               final isToday = enabled && isSameDay(day, today);
               if (!current) {
                 return Expanded(child: SizedBox(height: cellHeight));
@@ -200,6 +215,9 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
                 child: Semantics(
                   label: '${day.year}年${day.month}月${day.day}日' +
                       (isToday ? '，今天' : '') +
+                      (rangeStart ? '，开始日期' : '') +
+                      (rangeEnd ? '，结束日期' : '') +
+                      (inside ? '，范围内' : '') +
                       (enabled ? '' : '，不可选择'),
                   enabled: enabled,
                   selected: selected,
@@ -209,8 +227,9 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
                     onTap: enabled
                         ? () => _selectDate(day)
                         : null,
-                    child: SizedBox(
+                    child: Container(
                       height: cellHeight,
+                      color: inside ? colors.primary.withValues(alpha: 0.09) : null,
                       child: Center(
                         child: Container(
                           width: visualSize,
@@ -270,12 +289,92 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
 
   void _selectDate(DateTime date) {
     if (!_inRange(date)) return;
+    if (_selectedRange != null) {
+      final anchor = _selectingEnd ? _selectedRange!.start : date;
+      final range = _orderedDateRange(anchor, date);
+      setState(() {
+        _selectedRange = range;
+        _selectedDate = date;
+        _selectingEnd = !_selectingEnd;
+      });
+      widget.onRangeChanged?.call(range);
+      return;
+    }
     setState(() {
       _selectedDate = date;
       _focusedMonth = DateTime(date.year, date.month);
       _yearController.text = '${date.year}';
     });
-    widget.onChanged(date);
+    widget.onChanged?.call(date);
+  }
+
+  bool _validRange(DateTimeRange range) =>
+      _inRange(range.start) && _inRange(range.end) &&
+      (widget.maxRangeDays == null || _civilRangeDays(range) <= widget.maxRangeDays!);
+
+  void _selectRange(DateTimeRange range) {
+    if (!_validRange(range)) return;
+    setState(() {
+      _selectedRange = range;
+      _selectingEnd = false;
+      _focusedMonth = DateTime(range.start.year, range.start.month);
+      _yearController.text = '${_focusedMonth.year}';
+    });
+    widget.onRangeChanged?.call(range);
+  }
+
+  Widget _rangeHeader(DateTimeRange range, DateTime today) {
+    final presets = [
+      (label: '今天', start: today),
+      (label: '本周', start: DateTime(today.year, today.month, today.day - today.weekday + 1)),
+      (label: '最近7天', start: DateTime(today.year, today.month, today.day - 6)),
+      (label: '本月', start: DateTime(today.year, today.month, 1)),
+      (label: '最近30天', start: DateTime(today.year, today.month, today.day - 29)),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: SlowlightSpacing.xs,
+          runSpacing: SlowlightSpacing.xs,
+          children: [
+            for (final preset in presets)
+              if (_validRange(DateTimeRange(start: preset.start, end: today)))
+                FxButton(
+                  label: preset.label,
+                  size: FxButtonSize.sm,
+                  variant: isSameDay(range.start, preset.start) && isSameDay(range.end, today)
+                      ? FxButtonVariant.outline : FxButtonVariant.ghost,
+                  onPressed: () => _selectRange(DateTimeRange(start: preset.start, end: today)),
+                ),
+          ],
+        ),
+        const SizedBox(height: SlowlightSpacing.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('开始日期', style: SlowlightTypography.caption(context)),
+                Text(DateFormat('yyyy-MM-dd').format(range.start)),
+              ],
+            )),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('结束日期', style: SlowlightTypography.caption(context)),
+                Text(DateFormat('yyyy-MM-dd').format(range.end)),
+              ],
+            )),
+          ],
+        ),
+        Text(_selectingEnd ? '请选择结束日期' : '请选择开始日期',
+          style: SlowlightTypography.caption(context)),
+        const SizedBox(height: SlowlightSpacing.md),
+      ],
+    );
   }
 
   Widget _monthNavigation() {
@@ -373,17 +472,49 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_selectedRange case final range?) _rangeHeader(range, today),
         _monthNavigation(),
-        AnimatedSwitcher(
-          duration: MediaQuery.of(context).disableAnimations
-              ? Duration.zero : const Duration(milliseconds: 170),
-          child: KeyedSubtree(
-            key: ValueKey('fx.date.month.${_focusedMonth.year}-${_focusedMonth.month}'),
-            child: _buildMonthView(_focusedMonth),
+        if (_selectedRange != null)
+          LayoutBuilder(builder: (ctx, constraints) {
+            final first = DateTime(widget.firstDate.year, widget.firstDate.month);
+            final last = DateTime(widget.lastDate.year, widget.lastDate.month);
+            final dual = !SlowlightPlatformDensity.usesMobileTouchTargets &&
+                constraints.maxWidth >= SlowlightDialogWidth.quick &&
+                MediaQuery.textScalerOf(ctx).scale(1) <= 1.5 &&
+                first.isBefore(last);
+            if (!dual) return _buildMonthView(_focusedMonth);
+            // Keep two adjacent legal months, including the upper boundary.
+            final left = !_focusedMonth.isBefore(last)
+                ? DateTime(last.year, last.month - 1) : _focusedMonth;
+            final right = DateTime(left.year, left.month + 1);
+            Widget monthPanel(DateTime month) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(DateFormat('yyyy年M月').format(month),
+                  style: SlowlightTypography.caption(ctx)),
+                _buildMonthView(month),
+              ],
+            );
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: monthPanel(left)),
+                const SizedBox(width: SlowlightSpacing.xl),
+                Expanded(child: monthPanel(right)),
+              ],
+            );
+          })
+        else
+          AnimatedSwitcher(
+            duration: MediaQuery.of(context).disableAnimations
+                ? Duration.zero : const Duration(milliseconds: 170),
+            child: KeyedSubtree(
+              key: ValueKey('fx.date.month.${_focusedMonth.year}-${_focusedMonth.month}'),
+              child: _buildMonthView(_focusedMonth),
+            ),
           ),
-        ),
         const SizedBox(height: SlowlightSpacing.md),
-        if (shortcuts.isNotEmpty)
+        if (_selectedRange == null && shortcuts.isNotEmpty)
           Wrap(
             spacing: SlowlightSpacing.xs,
             children: [
@@ -397,7 +528,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
                 ),
             ],
           ),
-        Align(
+        if (_selectedRange == null) Align(
           alignment: Alignment.centerLeft,
           child: Text(
             '可选日期：${DateFormat('yyyy-MM-dd').format(widget.firstDate)} — ${DateFormat('yyyy-MM-dd').format(widget.lastDate)}',
@@ -412,6 +543,92 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
 }
 
 // ═══════════════════════════════════════════
+// FxDateRangePicker — 复用日期月历，一次回填两个自然日
+// ═══════════════════════════════════════════
+
+DateTimeRange _orderedDateRange(DateTime a, DateTime b) =>
+    a.isAfter(b) ? DateTimeRange(start: b, end: a) : DateTimeRange(start: a, end: b);
+
+// Civil-day counting is independent of daylight-saving changes.
+int _civilRangeDays(DateTimeRange range) {
+  final start = DateTime.utc(range.start.year, range.start.month, range.start.day);
+  final end = DateTime.utc(range.end.year, range.end.month, range.end.day);
+  return end.difference(start).inDays + 1;
+}
+
+/// Select a complete inclusive range. Callers keep their own day bounds.
+Future<DateTimeRange?> showFxDateRangePicker({
+  required BuildContext context,
+  required DateTime initialStart,
+  required DateTime initialEnd,
+  required DateTime firstDate,
+  required DateTime lastDate,
+  int? maxDays,
+  String title = '选择日期范围',
+}) async {
+  final first = DateUtils.dateOnly(firstDate);
+  final last = DateUtils.dateOnly(lastDate);
+  if (first.isAfter(last) || (maxDays != null && maxDays < 1)) return null;
+  DateTime bounded(DateTime day) {
+    final value = DateUtils.dateOnly(day);
+    return value.isBefore(first) ? first : value.isAfter(last) ? last : value;
+  }
+  final initial = _orderedDateRange(bounded(initialStart), bounded(initialEnd));
+  final selected = ValueNotifier<DateTimeRange>(initial);
+  try {
+    return await _showPickerSurface<DateTimeRange>(
+      context: context,
+      title: title,
+      calendar: true,
+      body: _FxDatePickerDialog(
+        initialDate: initial.start,
+        firstDate: first,
+        lastDate: last,
+        initialRange: initial,
+        maxRangeDays: maxDays,
+        onRangeChanged: (value) => selected.value = value,
+      ),
+      footer: (ctx) => ValueListenableBuilder<DateTimeRange>(
+        valueListenable: selected,
+        builder: (_, range, __) {
+          final days = _civilRangeDays(range);
+          final valid = maxDays == null || days <= maxDays;
+          return FxDialogActions(
+            leading: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('共 $days 天'),
+                if (!valid)
+                  Text('日期范围须为 1–$maxDays 天',
+                    style: SlowlightTypography.caption(ctx).copyWith(
+                      color: Theme.of(ctx).colorScheme.error,
+                    )),
+              ],
+            ),
+            actions: [
+              FxButton(
+                label: '取消',
+                variant: FxButtonVariant.outline,
+                onPressed: () => FxDialog.requestDismiss(ctx),
+              ),
+              FxButton(
+                label: '确定',
+                onPressed: valid ? () {
+                  FxDialog.finish(ctx, range);
+                } : null,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    selected.dispose();
+  }
+}
+
+// ═══════════════════════════════════════════
 // FxTimePicker — 时分草稿，复用 FxInput/FxIconButton
 // ═══════════════════════════════════════════
 
@@ -421,7 +638,7 @@ String _clockLabel(TimeOfDay time) =>
     '${_twoDigits(time.hour)}:${_twoDigits(time.minute)}';
 
 /// 统一完整时分弹层；仅在日期组合场景收紧窄屏月历外围留白。
-Future<T?> _showClockSurface<T>({
+Future<T?> _showPickerSurface<T>({
   required BuildContext context,
   required String title,
   required Widget body,
@@ -463,7 +680,7 @@ Future<TimeOfDay?> showFxTimePicker({
 }) async {
   final selected = ValueNotifier<TimeOfDay?>(initialTime);
   try {
-    return await _showClockSurface<TimeOfDay>(
+    return await _showPickerSurface<TimeOfDay>(
       context: context,
       title: title,
       body: _FxTimePickerBody(
@@ -708,7 +925,7 @@ Future<DateTime?> showFxDateTimePicker({
   final timeKey = GlobalKey<_FxTimePickerBodyState>();
 
   try {
-    return await _showClockSurface<DateTime>(
+    return await _showPickerSurface<DateTime>(
       context: context,
       title: '选择日期与时间',
       calendar: true,

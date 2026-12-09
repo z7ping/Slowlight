@@ -689,44 +689,39 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       end.difference(start).inDays<ReviewWindow.maxDays;
   }
 
-  Future<void> _editRange(bool start) async {
+  Future<void> _editRange() async {
     if(_picking)return;
     final version=_epoch;
     setState(()=>_picking=true);
     try {
-      final current=DateTime.parse((start?_draftStart:_draftEnd)!);
-      final selected=await showFxDatePicker(context:context,initialDate:current,
+      final currentStart=DateTime.parse(_draftStart!);
+      final currentEnd=DateTime.parse(_draftEnd!);
+      final selected=await showFxDateRangePicker(context:context,
+          initialStart:currentStart,initialEnd:currentEnd,
           firstDate:DateTime(1),lastDate:DateTime(9998,12,31),
-          title:start?'选择起始日':'选择结束日');
+          maxDays:ReviewWindow.maxDays);
       if(selected==null||!_current(version)||!widget.active)return;
+      final start=LocalTimeBoundary.dateKey(selected.start);
+      final end=LocalTimeBoundary.dateKey(selected.end);
+      final changed=start!=_customStart||end!=_customEnd;
       setState((){
-        if(start)_draftStart=LocalTimeBoundary.dateKey(selected);
-        else _draftEnd=LocalTimeBoundary.dateKey(selected);
+        _draftStart=start;_draftEnd=end;
+        _customStart=start;_customEnd=end;
       });
+      if(changed)await _reload(reset:true);
     }finally{
       if(mounted)setState(()=>_picking=false);
     }
   }
 
-  Future<void> _applyRange() async {
-    if(!_rangeValid||_picking||(_draftStart==_customStart&&_draftEnd==_customEnd))return;
-    _customStart=_draftStart;_customEnd=_draftEnd;
-    await _reload(reset:true);
-  }
-
   Widget _customRange()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const SizedBox(height:SlowlightSpacing.md),
-    FxResponsiveFormGrid(minColumnWidth:136,children:[
-      FxFormField(label:'开始',child:FxButton(label:_draftStart??'选择日期',
-        variant:FxButtonVariant.outline,expanded:true,onPressed:_picking?null:()=>_editRange(true))),
-      FxFormField(label:'结束',child:FxButton(label:_draftEnd??'选择日期',
-        variant:FxButtonVariant.outline,expanded:true,onPressed:_picking?null:()=>_editRange(false))),
-    ]),
+    FxFormField(label:'日期范围',child:FxButton(
+      key:const ValueKey('review.custom.range'),
+      label:'${_draftStart??'选择日期'} 至 ${_draftEnd??'选择日期'}',
+      variant:FxButtonVariant.outline,expanded:true,
+      onPressed:_picking?null:_editRange)),
     if(!_rangeValid)_quiet('日期范围须为 1–366 天。'),
-    if(_draftStart!=_customStart||_draftEnd!=_customEnd)
-      Align(alignment:Alignment.centerRight,child:FxButton(label:'应用范围',
-        size:FxButtonSize.sm,variant:FxButtonVariant.outline,
-        onPressed:_rangeValid&&!_picking?_applyRange:null)),
   ]);
 
   Future<void> _openRecord(ReviewFact row) async {
