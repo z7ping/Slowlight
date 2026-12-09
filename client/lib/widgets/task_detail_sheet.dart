@@ -212,6 +212,7 @@ class TaskDetailSheet extends StatefulWidget {
     String initialTitle = '',
     String initialPriority = 'none',
     int? systemTagId,
+    TagRepository? taskTagsRepository,
   }) async {
     List<TodoList> available;
     try {
@@ -263,6 +264,7 @@ class TaskDetailSheet extends StatefulWidget {
       lists: available,
       onChanged: onChanged,
       isCreating: true,
+      taskTagsRepository: taskTagsRepository,
     );
   }
 
@@ -404,7 +406,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
           child: SingleChildScrollView(
             controller: _formScroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            padding: widget.modalEditor
+                ? const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.xl)
+                : const EdgeInsets.fromLTRB(20, 14, 20, 18),
             child: _form(),
           ),
         ),
@@ -1952,7 +1956,9 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+        padding: widget.modalEditor
+            ? const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.md)
+            : const EdgeInsets.fromLTRB(20, 10, 20, 14),
         child: widget.sidePanel
             ? FxDialogActions(
                 leading: widget.isCreating ? null : FxButton(
