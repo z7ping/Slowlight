@@ -42,7 +42,7 @@ func TestWorkspaceChangesSuccessAndScope(t *testing.T) {
  call("GET", "/api/tasks", "", ""); quiet()
  call("POST", "/api/untracked", "", ""); quiet()
  call("POST", "/api/tasks", "yes", "")
- select { case event := <-owner: if event != workspaceChanged { t.Fatal(event) }; default: t.Fatal("missing event") }
+ select { case event := <-owner: if event != tasksChanged { t.Fatal(event) }; default: t.Fatal("missing event") }
  quiet()
  call("POST", "/api/sessions/end", "yes", "")
  select { case event := <-owner: if event != sessionChanged { t.Fatal(event) }; default: t.Fatal("missing session event") }
@@ -51,6 +51,6 @@ func TestWorkspaceChangesSuccessAndScope(t *testing.T) {
  select { case event := <-owner: if event != recordsChanged { t.Fatal(event) }; default: t.Fatal("missing record event") }
  quiet()
  call("DELETE", "/api/tasks/123", "yes", "")
- select { case event := <-owner: if event != workspaceChanged { t.Fatal(event) }; default: t.Fatal("missing 204 event") }
+ select { case event := <-owner: if event != tasksChanged { t.Fatal(event) }; default: t.Fatal("missing 204 event") }
  quiet()
 }
