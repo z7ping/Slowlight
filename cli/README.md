@@ -184,6 +184,8 @@ Flutter 页面入口仍由后续 P3 接入；API/CLI/MCP 代码已注册，实�
 
 JSON 字段：`source, external_id, publish_day (YYYY-MM-DD), title, category, summary, body (Markdown), source_url (可空), minutes (1–30)`。无内置演示内容。
 
+**同日可写入多篇**：例如同一 `source` 下，`publish_day` 都为 `2026-12-10`，两篇分别使用 `2026-12-10:worktree`、`2026-12-10:mcp`（也可使用稳定原文 ID 或首次生成并保存的 UUID）。`external_id` 不能仅使用日期；未知结果重试必须保留原 ID 和完整内容，不自动生成新 ID。收到 `knowledge_identity_conflict`（HTTP 409）时核对来源身份；只有确认是另一篇知识才使用其独立 ID，不覆盖已有记录。
+
 ## 维护者：发行 CLI
 
 CLI 版本独立于 Flutter 预览版本，以 `cli/package.json` 和对应 lockfile 为准。使用 `npm version <patch|minor|major> --no-git-tag-version` 在 cli 目录计算并同步版本；通过正常 PR 合并后，在 main 上运行 [CLI Package and npm Publish](https://github.com/z7ping/Slowlight/actions/workflows/cli-publish.yml)。默认 publish=false：测试、打包、Windows/Linux/macOS 干净安装及入口 smoke，不发布。显式 publish=true 才在上述门禁成功后，将同一个 tarball 发布；普通版本使用 latest，预发布版本使用 next。不要重用已发行版本，不随每次 main 提交发包。
