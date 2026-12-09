@@ -10,6 +10,7 @@ import '../models/habit_timezone_policy.dart';
 import '../models/observation_tag.dart';
 import '../models/tag.dart';
 import '../repositories/tag_links_repository.dart';
+import '../repositories/tag_repository.dart';
 import '../repositories/observation_tag_repository.dart';
 import '../ui/fx.dart';
 import 'tag_choice_field.dart';
@@ -72,6 +73,7 @@ class HabitEditorDialog extends StatefulWidget {
   final ValueChanged<HabitEditorValue>? onUnconfirmed;
   final VoidCallback? onReceiptReviewed;
   final Future<String?> Function()? loadEarliestLogDate;
+  final TagRepository? tagRepository;
 
   const HabitEditorDialog(
       {super.key,
@@ -80,7 +82,8 @@ class HabitEditorDialog extends StatefulWidget {
       this.initialValue,
       this.onUnconfirmed,
       this.onReceiptReviewed,
-      this.loadEarliestLogDate});
+      this.loadEarliestLogDate,
+      this.tagRepository});
 
   static Future<HabitEditorValue?> show(BuildContext context,
       {Habit? habit,
@@ -88,7 +91,8 @@ class HabitEditorDialog extends StatefulWidget {
       HabitEditorValue? initialValue,
       ValueChanged<HabitEditorValue>? onUnconfirmed,
       VoidCallback? onReceiptReviewed,
-      Future<String?> Function()? loadEarliestLogDate}) {
+      Future<String?> Function()? loadEarliestLogDate,
+      TagRepository? tagRepository}) {
     final editorKey = GlobalKey<_HabitEditorDialogState>();
     Widget editor(BuildContext _) => HabitEditorDialog(
           key: editorKey,
@@ -98,6 +102,7 @@ class HabitEditorDialog extends StatefulWidget {
           onUnconfirmed: onUnconfirmed,
           onReceiptReviewed: onReceiptReviewed,
           loadEarliestLogDate: loadEarliestLogDate,
+          tagRepository: tagRepository,
         );
     final platform = Theme.of(context).platform;
     if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
@@ -789,12 +794,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                   child: TagPicker(
                     label: '标签（可多选）',
                     compactGrid: true,
+                    repository: widget.tagRepository,
                     selectedTags: _selectedTags,
                     enabled: !_submitting,
                     onChanged: (tags) {
                       if (!mounted || _submitting) return;
                       setState(() => _selectedTags = tags);
-                      refresh(() {});
+                      if (menuContext.mounted) refresh(() {});
                     },
                   ),
                 )),
