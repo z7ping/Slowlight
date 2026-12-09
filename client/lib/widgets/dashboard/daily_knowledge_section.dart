@@ -279,14 +279,17 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
       await repo.verify();
       if (!mounted) return;
       final day = _day;
-      final body = _KnowledgeLibrary(repository: repo, day: day, initial: item, mobile: widget.mobile);
+      final key = GlobalKey<_KnowledgeLibraryState>();
+      final body = _KnowledgeLibrary(key: key, repository: repo, day: day, initial: item, mobile: widget.mobile);
       if (widget.mobile) {
         await FxSheet.show<void>(context: context, showDragHandle: true,
-          showCloseButton: false, builder: (_) => Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: body));
+          dismissible: false, draggable: false, showCloseButton: false,
+          title: const Text('每日一知'),
+          onDismissRequested: () async { await key.currentState?._requestClose(); },
+          builder: (_) => body);
       } else {
-        await FxDialog.show<void>(context: context, title: '每日一知',
-          showCloseButton: false, width: 520, child: body);
+        await FxDialog.raw<void>(context: context, barrierDismissible: false,
+          builder: (_) => body);
       }
       if (mounted) await _load(keepCurrent: true);
     } catch (_) {
@@ -587,7 +590,7 @@ class DailyKnowledgeSectionState extends State<DailyKnowledgeSection> {
 /// The same read-only library/detail route on both platforms. History uses
 /// bounded keyset pages; content is rendered with the existing safe Markdown.
 class _KnowledgeLibrary extends StatefulWidget {
-  const _KnowledgeLibrary({required this.repository, required this.day,
+  const _KnowledgeLibrary({super.key, required this.repository, required this.day,
     required this.initial, required this.mobile});
   final DailyKnowledgeRepository repository;
   final String day;
@@ -751,16 +754,29 @@ class _KnowledgeLibraryState extends State<_KnowledgeLibrary> {
       onPressed: () => _load(append: true)),
   ]);
 
+  bool _closing = false;
+
+  Future<void> _requestClose() async {
+    if (_busy || _closing || !mounted) return;
+    _closing = true;
+    try {
+      if (_pending != null) {
+        final leave = await FxDialog.confirm(context: context,
+          title: '知识状态尚未核对',
+          content: '关闭不代表操作已撤销。重新打开此条知识，先核对状态再操作。',
+          confirmText: '关闭', cancelText: '继续核对');
+        if (leave != true || !mounted) return;
+      }
+      if (!_busy) FxDialog.finish<void>(context);
+    } finally { _closing = false; }
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = _item;
     final locked = _busy || _loading || _pending != null || _invalid || (item != null && !_fresh);
-    return PopScope(canPop: !_busy, child: ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .72),
-      child: Column(mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (widget.mobile)
-            Text('每日一知', style: SlowlightTypography.sectionTitle(context)),
+    final body = Column(mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (item == null)
             FxActionBar(actions: [
               for (final entry in const [('history','历史'),('saved','收藏')])
@@ -783,21 +799,36 @@ class _KnowledgeLibraryState extends State<_KnowledgeLibrary> {
                 }),
             ]),
           if (_loading) const Center(child: FxSpinner()),
-          Flexible(child: SingleChildScrollView(child: item == null ? _historyRows() : _detail(item))),
-          const SizedBox(height: SlowlightSpacing.md),
-          FxDialogActions(
+          if (item == null) _historyRows() else _detail(item),
+        ]);
+    final actions = FxDialogActions(
             leading: item == null ? null : FxButton(label: '返回历史', variant: FxButtonVariant.ghost,
               onPressed: _busy || _pending != null ? null : _history),
             actions: [
               FxButton(label: '关闭', variant: FxButtonVariant.outline,
-                onPressed: _busy ? null : () => Navigator.of(context).pop()),
+                onPressed: _busy ? null : () => FxDialog.requestDismiss(context, onDismissRequested: _requestClose)),
               if (item != null) ...[
                 FxButton(label: item.saved ? '取消收藏' : '收藏', variant: FxButtonVariant.ghost,
                   onPressed: locked ? null : () => _change(saved: !item.saved)),
                 if (!item.read) FxButton(label: '标记已读', onPressed: locked ? null : () => _change(read: true)),
               ],
-            ]),
-        ]),
-    ));
+            ]);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) FxDialog.requestDismiss(context, fromBack: true,
+          onDismissRequested: _requestClose);
+      },
+      child: widget.mobile
+        ? ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .72),
+            child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Flexible(child: SingleChildScrollView(primary: false, child: body)),
+                const SizedBox(height: SlowlightSpacing.md), actions,
+              ]))
+        : FxDialog.surface(context, title: '每日一知',
+            closeEnabled: !_busy, child: body, footerBuilder: (_) => actions),
+    );
   }
 }

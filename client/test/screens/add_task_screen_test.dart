@@ -260,12 +260,14 @@ void main() {
     await tester.enterText(find.byType(EditableText).first, '需要保留的草稿');
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     // Backdrop is not a dismissal path for the desktop full editor.
     await tester.tapAt(const Offset(3, 3));
     await tester.pumpAndSettle();
     expect(find.byType(AddTaskScreen), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(FxButton, '取消').first);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
     await tester.pumpAndSettle();
     expect(find.text('放弃未保存的修改？'), findsOneWidget);
     await tester.tap(find.text('取消').last);

@@ -41,6 +41,24 @@ class _Repo implements DailyKnowledgeRepository {
 }
 
 void main() {
+  testWidgets('Windows 知识历史使用公共固定标题、X 与页尾', (tester) async {
+    final repo = _Repo();
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(
+      child: SizedBox(width: 340, child: DailyKnowledgeSection(
+        mobile: false, refreshTick: 0, openRepository: () async => repo))))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('历史与收藏'));
+    await tester.pumpAndSettle();
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(close, findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
   testWidgets('exhausted queue rotates through history', (tester) async {
     final repo = _Repo();
     await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Center(

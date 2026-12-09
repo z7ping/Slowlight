@@ -32,8 +32,10 @@ Widget _accountEditorLayout(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        body,
-        const SizedBox(height: SlowlightSpacing.xl),
+        Flexible(child: SingleChildScrollView(primary: false, child: body)),
+        const SizedBox(height: SlowlightSpacing.md),
+        const FxSeparator.horizontal(height: 1, margin: EdgeInsets.zero),
+        const SizedBox(height: SlowlightSpacing.md),
         FxDialogActions(actions: actions),
       ],
     );
@@ -58,20 +60,8 @@ Future<bool> authorizeCliLogin(BuildContext context, User user) async {
       showDragHandle: true,
       showCloseButton: false,
       onDismissRequested: () async => formKey.currentState?._cancel(),
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(title, style: SlowlightTypography.cardTitle(sheetContext)),
-              const SizedBox(height: 14),
-              _CliLoginForm(key: formKey, user: user),
-            ],
-          ),
-        ),
-      ),
+      title: const Text(title),
+      builder: (_) => _CliLoginForm(key: formKey, user: user),
     );
     return done == true;
   }
@@ -188,18 +178,8 @@ Future<bool> editCloudNickname(BuildContext context, User user) async {
       showDragHandle: true,
       showCloseButton: false,
       onDismissRequested: () async => formKey.currentState?._cancel(),
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('修改昵称', style: SlowlightTypography.cardTitle(sheetContext)),
-            const SizedBox(height: 14),
-            _NicknameForm(key: formKey, initialName: user.nickname),
-          ],
-        ),
-      ),
+      title: const Text('修改昵称'),
+      builder: (_) => _NicknameForm(key: formKey, initialName: user.nickname),
     );
     return done == true;
   }
@@ -224,27 +204,8 @@ Future<bool> manageAccountPassword(BuildContext context, {
       showDragHandle: true,
       showCloseButton: false,
       onDismissRequested: () async => formKey.currentState?._cancel(),
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                alreadySet ? '修改登录密码' : '设置账号密码',
-                style: SlowlightTypography.cardTitle(sheetContext),
-              ),
-              const SizedBox(height: 14),
-              _PasswordForm(
-                key: formKey,
-                alreadySet: alreadySet,
-                username: username,
-              ),
-            ],
-          ),
-        ),
-      ),
+      title: Text(alreadySet ? '修改登录密码' : '设置账号密码'),
+      builder: (_) => _PasswordForm(key: formKey, alreadySet: alreadySet, username: username),
     );
     return done == true;
   }
