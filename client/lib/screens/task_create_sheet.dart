@@ -24,6 +24,8 @@ import 'add_task_screen.dart';
 class TaskCreateSheet extends StatefulWidget {
   final bool quickMode;
   final bool desktopDialog;
+  // Only actual modal routes own a public surface; embedded test/host uses keep their content.
+  final bool modalSurface;
   final int? systemTagId;
   final String? systemTagName;
   final String initialPriority;
@@ -36,6 +38,7 @@ class TaskCreateSheet extends StatefulWidget {
     super.key,
     this.quickMode = false,
     this.desktopDialog = false,
+    this.modalSurface = false,
     this.systemTagId,
     this.systemTagName,
     this.initialPriority = 'none',
@@ -46,7 +49,6 @@ class TaskCreateSheet extends StatefulWidget {
   });
 
   static bool _useDesktopDialog(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= 600 &&
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.linux ||
@@ -65,6 +67,7 @@ class TaskCreateSheet extends StatefulWidget {
       key: editorKey,
       quickMode: true,
       desktopDialog: _useDesktopDialog(context),
+      modalSurface: _useDesktopDialog(context),
       systemTagId: systemTagId,
       systemTagName: systemTagName,
       initialPriority: initialPriority,
@@ -73,14 +76,11 @@ class TaskCreateSheet extends StatefulWidget {
     );
 
     if (_useDesktopDialog(context)) {
-      await FxDialog.show<void>(
+      await FxDialog.raw<void>(
         context: context,
-        title: '添加任务',
-        showCloseButton: false,
         // The editor decides whether a dirty draft may be discarded.
         barrierDismissible: false,
-        width: 520,
-        child: editor,
+        builder: (_) => editor,
       );
       return;
     }
@@ -142,6 +142,7 @@ class TaskCreateSheet extends StatefulWidget {
       initialDimensionKey: initialDimensionKey,
       dimensionChanged: dimensionChanged,
       embedded: desktop,
+      modalSurface: desktop,
     );
 
     if (!desktop) {
@@ -156,28 +157,7 @@ class TaskCreateSheet extends StatefulWidget {
       // Do not discard the full editor via backdrop; its PopScope owns exit.
       barrierDismissible: false,
       barrierColor: FxDialog.barrierColor,
-      builder: (dialogContext) {
-        final size = MediaQuery.sizeOf(dialogContext);
-        return FxDialogSurface(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          backgroundColor: fxSurface(dialogContext),
-          surfaceTintColor: Colors.transparent,
-          padding: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(SlowlightRadius.xl),
-            side: BorderSide(color: fxBorder(dialogContext)),
-          ),
-          child: SizedBox(
-            width: (size.width - 48).clamp(0.0, 680.0),
-            height: (size.height - 48).clamp(0.0, 520.0),
-            child: editor,
-          ),
-        );
-      },
+      builder: (_) => editor,
     );
   }
 
@@ -768,12 +748,11 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
                     variant: FxButtonVariant.outline,
                     onPressed: _backMobilePage,
                   )
-                else
-                  FxIconButton(
-                    icon: LucideIcons.x,
-                    tooltip: '取消添加任务',
-                    onPressed: _saving ? null : _requestClose,
-                  ),
+                FxIconButton(
+                  icon: LucideIcons.x,
+                  tooltip: '取消添加任务',
+                  onPressed: _saving ? null : () => _requestClose(whole: true),
+                ),
               ]),
               const FxSeparator.horizontal(height: 12),
               if (showSearch) ...[
@@ -1095,9 +1074,9 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         (_initialListId != null && _selectedListId != _initialListId);
   }
 
-  Future<void> _requestClose() async {
-    if (_saving || _closePending) return;
-    if (_mobilePage != null) {
+  Future<void> _requestClose({bool whole = false}) async {
+    if (_saving || _closePending || _allowPop) return;
+    if (!whole && _mobilePage != null) {
       _backMobilePage();
       return;
     }
@@ -1157,6 +1136,14 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
 
   Widget _buildEditor(BuildContext context) {
     if (widget.desktopDialog) {
+      if (widget.modalSurface) {
+        return FxDialog.surface(context,
+          title: '添加任务',
+          closeEnabled: !_saving && !_allowPop,
+          child: _editorContent(context),
+          footerBuilder: (_) => _editorActions(),
+        );
+      }
       return ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * .85,
