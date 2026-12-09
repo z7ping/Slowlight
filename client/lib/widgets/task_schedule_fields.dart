@@ -16,6 +16,8 @@ class TaskScheduleFields extends StatelessWidget {
     required this.onTimeChanged,
     required this.repeatType,
     required this.onRepeatChanged,
+    this.repeatInterval = 1,
+    this.onRepeatRuleChanged,
     required this.selectedWeekdays,
     required this.onWeekdayToggled,
     required this.reminderAdvanceMinutes,
@@ -33,6 +35,8 @@ class TaskScheduleFields extends StatelessWidget {
   final ValueChanged<TimeOfDay?> onTimeChanged;
   final String repeatType;
   final ValueChanged<String> onRepeatChanged;
+  final int repeatInterval;
+  final ValueChanged<TaskRepeatDraft>? onRepeatRuleChanged;
   final Set<int> selectedWeekdays;
   final ValueChanged<int> onWeekdayToggled;
   final int reminderAdvanceMinutes;
@@ -53,61 +57,14 @@ class TaskScheduleFields extends StatelessWidget {
           children: [
             _dateField(context),
             _timeField(context),
-            _repeatField(),
+            _repeatField(context),
             _reminderField(context),
           ],
         ),
-        if (onCustomReminderChanged != null) ...[
-          SizedBox(height: compact ? 8 : 12),
-          FxFormField(
-            label: '指定提醒日期和时间',
-            child: Row(
-              children: [
-                Expanded(
-                  child: _picker(
-                    key: const ValueKey('task-reminder-custom-picker'),
-                    context: context,
-                    text: customReminderAt == null
-                        ? '选择日期和时间'
-                        : _customReminderLabel(customReminderAt!),
-                    icon: LucideIcons.bell,
-                    onTap: () => _pickCustomReminder(context),
-                  ),
-                ),
-                if (customReminderAt != null) ...[
-                  const SizedBox(width: 4),
-                  FxIconButton(
-                    icon: LucideIcons.x,
-                    tooltip: '清除指定提醒',
-                    iconSize: 15,
-                    onPressed: enabled
-                        ? () => onCustomReminderChanged!(null)
-                        : null,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-        if (repeatType == 'weekly') ...[
-          const SizedBox(height: 12),
-          FxFormField(
-            label: '每周重复',
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: List.generate(7, (index) {
-                final day = index + 1;
-                const labels = ['一', '二', '三', '四', '五', '六', '日'];
-                return FxChoiceChip(
-                  label: labels[index],
-                  selected: selectedWeekdays.contains(day),
-                  onTap: enabled ? () => onWeekdayToggled(day) : null,
-                );
-              }),
-            ),
-          ),
-        ],
+        if (customReminderAt != null && onCustomReminderChanged != null)
+          Align(alignment: Alignment.centerRight, child: FxIconButton(
+            icon: LucideIcons.x, tooltip: '清除指定提醒', iconSize: 15,
+            onPressed: enabled ? () => onCustomReminderChanged!(null) : null)),
       ],
     );
   }
@@ -155,72 +112,39 @@ class TaskScheduleFields extends StatelessWidget {
     );
   }
 
-  Widget _repeatField() {
-    const labels = {
-      'none': '不重复',
-      'daily': '每天',
-      'weekly': '每周',
-      'monthly': '每月',
-      'yearly': '每年',
-    };
-    return FxFormField(
-      label: '重复',
-      child: SizedBox(
-        width: double.infinity,
-        child: FxSelect<String>(
-          value: repeatType,
-          enabled: enabled,
-          options: labels.entries
-              .map((entry) => FxSelectOption<String>(
-                value: entry.key,
-                label: entry.value,
-              ))
-              .toList(growable: false),
-          onChanged: (value) => onRepeatChanged(value ?? 'none'),
-        ),
-      ),
-    );
-  }
-
-  Widget _reminderField(BuildContext context) {
-    const values = <int, String>{
-      -1: '不提醒',
-      0: '准时',
-      5: '提前 5 分钟',
-      10: '提前 10 分钟',
-      15: '提前 15 分钟',
-      30: '提前 30 分钟',
-      60: '提前 1 小时',
-    };
-    return FxFormField(
-      label: dueDate == null ? '相对提醒（需到期日期）' : '提醒',
-      child: FxSelect<int>(
-        // Custom reminders are still valid without a task due date.
-        value: customReminderAt != null
-            ? -2
-            : dueDate == null ? -1 : reminderAdvanceMinutes,
-        enabled: enabled && dueDate != null,
-        options: [
-          if (customReminderAt != null)
-            const FxSelectOption<int>(
-              value: -2,
-              label: '指定提醒日期和时间',
-            ),
-          ...values.entries.map((entry) => FxSelectOption<int>(
-            value: entry.key,
-            label: entry.value,
-          )),
-        ],
-        onChanged: (value) {
-          if (value == -2) {
-            _pickCustomReminder(context);
-          } else {
-            onReminderChanged(value ?? -1);
+  Widget _repeatField(BuildContext context) => FxFormField(
+    label: '重复',
+    child: FxInkWell(
+      key: const ValueKey('task-repeat-picker'),
+      onTap: !enabled ? null : () async {
+        final chosen = await showTaskRepeatPicker(context, repeatType, repeatInterval, selectedWeekdays);
+        if (chosen == null || !context.mounted) return;
+        if (onRepeatRuleChanged != null) {
+          onRepeatRuleChanged!(chosen);
+        } else {
+          onRepeatChanged(chosen.type);
+          for (final day in {...selectedWeekdays, ...chosen.weekdays}) {
+            if (selectedWeekdays.contains(day) != chosen.weekdays.contains(day)) onWeekdayToggled(day);
           }
-        },
-      ),
-    );
-  }
+        }
+      },
+      child: _picker(context: context, text: taskRepeatSummary(repeatType, repeatInterval, selectedWeekdays),
+        icon: LucideIcons.repeat),
+    ),
+  );
+
+  Widget _reminderField(BuildContext context) => FxFormField(
+    label: '提醒',
+    child: taskReminderMenu(
+      context: context, dueDate: dueDate, dueTime: dueTime,
+      advance: dueDate == null ? -1 : reminderAdvanceMinutes, custom: customReminderAt, enabled: enabled,
+      onRelative: onReminderChanged,
+      onCustom: onCustomReminderChanged == null ? null : () => _pickCustomReminder(context),
+      child: _picker(context: context, key: const ValueKey('task-reminder-menu'),
+        text: customReminderAt == null ? taskReminderLabel(dueDate == null ? -1 : reminderAdvanceMinutes)
+            : _customReminderLabel(customReminderAt!), icon: LucideIcons.bell),
+    ),
+  );
 
   Future<void> _pickCustomReminder(BuildContext context) async {
     if (!enabled || onCustomReminderChanged == null) return;
@@ -334,7 +258,7 @@ Widget taskScheduleMenuLabel(BuildContext context, String label, {
   bool submenu = false,
 }) {
   final colors = Theme.of(context).colorScheme;
-  final row = Row(children: [
+  final row = Row(key: ValueKey('task.detail.option.$label'), children: [
     Expanded(child: Text(label)),
     if (detail != null) ...[
       const SizedBox(width: SlowlightSpacing.xs),
@@ -372,8 +296,8 @@ Widget taskQuickDateMenu({
   final now = DateTime.now();
   final first = DateUtils.dateOnly(firstDate), last = DateUtils.dateOnly(lastDate);
   final options = taskQuickDates(now).where((v) => !v.date.isBefore(first) && !v.date.isAfter(last)).toList();
-  final selected = value == null ? 'none' : options.any((v) => DateUtils.isSameDay(v.date, value))
-      ? _taskDateKey(value) : 'custom';
+  final matches = options.where((v) => DateUtils.isSameDay(v.date, value));
+  final selected = value == null ? 'none' : matches.isEmpty ? 'custom' : matches.first.label;
   return FxMenu<String>(
     tooltip: tooltip,
     enabled: enabled,
@@ -382,9 +306,9 @@ Widget taskQuickDateMenu({
     initialValue: selected,
     itemBuilder: (ctx) => [
       for (final option in options)
-        FxMenuItem(value: _taskDateKey(option.date),
+        FxMenuItem(value: option.label,
           child: taskScheduleMenuLabel(ctx, option.label,
-            detail: _quickDateDetail(option.date, now), selected: _taskDateKey(option.date) == selected)),
+            detail: _quickDateDetail(option.date, now), selected: option.label == selected)),
       FxMenuItem(value: 'custom', height: 48, enabled: !first.isAfter(last),
         child: taskScheduleMenuLabel(ctx, '其他日期…',
           separate: true, submenu: true, selected: selected == 'custom')),
@@ -393,7 +317,7 @@ Widget taskQuickDateMenu({
     onSelected: (choice) async {
       if (!context.mounted) return;
       if (choice == 'none') { onChanged(null); return; }
-      if (choice != 'custom') { onChanged(DateTime.parse(choice)); return; }
+      if (choice != 'custom') { onChanged(options.firstWhere((v) => v.label == choice).date); return; }
       final picked = await showFxDatePicker(context: context,
         initialDate: value ?? now, firstDate: first, lastDate: last);
       if (picked != null && context.mounted) onChanged(picked);
@@ -445,6 +369,140 @@ Widget taskQuickTimeMenu({
   );
 }
 
+
+const taskReminderOptions = <int, String>{
+  -1: '不提醒', 0: '准时', 5: '提前 5 分钟', 10: '提前 10 分钟',
+  15: '提前 15 分钟', 30: '提前 30 分钟', 60: '提前 1 小时',
+};
+String taskReminderLabel(int minutes) => taskReminderOptions[minutes] ?? '提前 $minutes 分钟';
+String taskReminderPreview(DateTime? day, TimeOfDay? time, int minutes) {
+  final instant = buildTaskReminderAt(dueDate: day, dueTime: time, advanceMinutes: minutes);
+  if (instant == null) return '先安排日期';
+  final clock = formatTaskDueTime(TimeOfDay.fromDateTime(instant))!;
+  return DateUtils.isSameDay(instant, day) ? clock : '${_taskDateKey(instant)} $clock';
+}
+Widget taskReminderMenu({
+  required BuildContext context, required Widget child,
+  required DateTime? dueDate, required TimeOfDay? dueTime,
+  required int advance, required DateTime? custom,
+  required ValueChanged<int> onRelative, required VoidCallback? onCustom,
+  bool enabled = true, bool preferAbove = false, BoxConstraints? constraints,
+}) {
+  final selected = custom != null ? 'custom' : (dueDate == null ? -1 : advance).toString();
+  final choices = {...taskReminderOptions,
+    if (advance >= 0 && !taskReminderOptions.containsKey(advance)) advance: taskReminderLabel(advance)};
+  return FxMenu<String>(
+    enabled: enabled, preferAbove: preferAbove,
+    constraints: constraints ?? const BoxConstraints(minWidth: 220, maxWidth: 300),
+    initialValue: selected,
+    itemBuilder: (ctx) => [
+      for (final option in choices.entries)
+        FxMenuItem(value: option.key.toString(), enabled: option.key < 0 || dueDate != null,
+          child: taskScheduleMenuLabel(ctx, option.value,
+            detail: option.key < 0 ? null : taskReminderPreview(dueDate, dueTime, option.key),
+            separate: option.key == 0, selected: selected == option.key.toString())),
+      if (onCustom != null)
+        FxMenuItem(value: 'custom', height: 48,
+          child: taskScheduleMenuLabel(ctx, '指定日期与时间…',
+            separate: true, submenu: true, selected: selected == 'custom')),
+    ],
+    onSelected: (value) {
+      if (!context.mounted) return;
+      if (value == 'custom') { onCustom?.call(); return; }
+      final minutes = int.parse(value);
+      if (minutes < 0 || dueDate != null) onRelative(minutes);
+    },
+    child: child,
+  );
+}
+typedef TaskRepeatDraft = ({String type, int interval, Set<int> weekdays});
+const taskRepeatOptions = <String, String>{
+  'none': '不重复', 'daily': '每天', 'weekly': '每周', 'monthly': '每月', 'yearly': '每年',
+};
+const _repeatUnits = {'daily':'天', 'weekly':'周', 'monthly':'月', 'yearly':'年'};
+const _weekLabels = ['一','二','三','四','五','六','日'];
+String taskRepeatSummary(String type, int interval, Set<int> weekdays) {
+  final label = taskRepeatOptions[type] ?? taskRepeatOptions['none']!;
+  if (type == 'none') return label;
+  final cadence = interval <= 1 ? label : '每 $interval ${_repeatUnits[type] ?? ''}';
+  if (type != 'weekly' || weekdays.isEmpty) return cadence;
+  final ordered = weekdays.where((day) => day >= 1 && day <= 7).toList()..sort();
+  return '$cadence · ${ordered.map((day) => '周${_weekLabels[day - 1]}').join('、')}';
+}
+/// Empty weekly days preserve the server's existing every-N-weeks fallback.
+Future<TaskRepeatDraft?> showTaskRepeatPicker(BuildContext context,
+    String initialType, int initialInterval, Set<int> initialWeekdays) async {
+  var type = taskRepeatOptions.containsKey(initialType) ? initialType : 'none';
+  final days = {...initialWeekdays};
+  final controller = TextEditingController(text: initialInterval.toString());
+  final draft = ValueNotifier<TaskRepeatDraft?>(null);
+  void sync() {
+    final interval = int.tryParse(controller.text);
+    draft.value = type == 'none' ? (type: type, interval: 1, weekdays: <int>{})
+      : interval == null || interval < 1 ? null
+      : (type: type, interval: interval, weekdays: type == 'weekly' ? {...days} : <int>{});
+  }
+  sync();
+  final body = StatefulBuilder(builder: (ctx, refresh) {
+    void change(VoidCallback action) { refresh(action); sync(); }
+    final interval = int.tryParse(controller.text);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final option in taskRepeatOptions.entries)
+        FxListTile(key: ValueKey('task.repeat.frequency.${option.key}'),
+          density: FxListTileDensity.compact, selected: option.key == type,
+          title: Text(option.value),
+          trailing: option.key == type ? const Icon(LucideIcons.check, size: SlowlightIconSize.sm) : null,
+          onTap: () => change(() {
+            if (type != option.key) {
+              type = option.key; controller.text = '1';
+              if (type != 'weekly') days.clear();
+            }
+          })),
+      if (type != 'none') ...[
+        const FxSeparator.horizontal(height: 12),
+        Row(children: [
+          const Text('每'),
+          const SizedBox(width: SlowlightSpacing.xs),
+          FxIconButton(icon: LucideIcons.minus, tooltip: '减少间隔',
+            onPressed: interval == null || interval <= 1 ? null : () => change(() => controller.text = (interval - 1).toString())),
+          Expanded(child: FxInput(key: const ValueKey('task.repeat.interval'),
+            controller: controller, keyboardType: TextInputType.number, onChanged: (_) => change(() {}))),
+          FxIconButton(icon: LucideIcons.plus, tooltip: '增加间隔',
+            onPressed: interval == null || interval < 1 || interval + 1 <= interval
+              ? null : () => change(() => controller.text = (interval + 1).toString())),
+          const SizedBox(width: SlowlightSpacing.xs), Text(_repeatUnits[type]!),
+        ]),
+        if (interval == null || interval < 1)
+          Text('请输入正整数间隔', style: SlowlightTypography.caption(ctx).copyWith(color: Theme.of(ctx).colorScheme.error)),
+      ],
+      if (type == 'weekly') ...[
+        const SizedBox(height: SlowlightSpacing.md), const Text('选择星期'),
+        Wrap(spacing: SlowlightSpacing.xs, runSpacing: SlowlightSpacing.xs, children: [
+          for (var day = 1; day <= 7; day++)
+            FxChoiceChip(label: _weekLabels[day - 1], selected: days.contains(day),
+              onTap: () => change(() { if (!days.add(day)) days.remove(day); })),
+        ]),
+      ],
+      const SizedBox(height: SlowlightSpacing.md),
+      ValueListenableBuilder<TaskRepeatDraft?>(valueListenable: draft,
+        builder: (_, value, __) => FxCard(child: Text(value == null ? '请修正重复间隔'
+          : taskRepeatSummary(value.type, value.interval, value.weekdays)))),
+    ]);
+  });
+  Widget footer(BuildContext ctx) => ValueListenableBuilder<TaskRepeatDraft?>(
+    valueListenable: draft, builder: (_, value, __) => FxDialogActions(actions: [
+      FxButton(label: '取消', variant: FxButtonVariant.outline, onPressed: () => FxDialog.requestDismiss(ctx)),
+      FxButton(label: '确定', onPressed: value == null ? null : () => FxDialog.finish(ctx, value)),
+    ]));
+  try {
+    if (SlowlightPlatformDensity.usesMobileTouchTargets) {
+      return await FxSheet.show<TaskRepeatDraft>(context: context, title: const Text('重复与周期'),
+        builder: (_) => body, footerBuilder: footer);
+    }
+    return await FxDialog.show<TaskRepeatDraft>(context: context, title: '重复与周期',
+      variant: FxDialogVariant.quick, child: body, footerBuilder: footer);
+  } finally { controller.dispose(); draft.dispose(); }
+}
 String? formatTaskDueTime(TimeOfDay? time) {
   if (time == null) return null;
   return time.hour.toString().padLeft(2, '0') + ':' +

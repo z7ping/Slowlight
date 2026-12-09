@@ -62,8 +62,10 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   DateTime? _dueDate;
   TimeOfDay? _dueTime;
   String _repeatType = 'none';
+  int _repeatInterval = 1;
   final Set<int> _selectedWeekdays = {};
   int _reminderAdvanceMinutes = -1;
+  DateTime? _customReminderAt;
   bool _isSaving = false;
   bool _creationResultUnknown = false;
   bool _allowPop = false;
@@ -143,8 +145,10 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       _dueTime?.hour,
       _dueTime?.minute,
       _repeatType,
+      _repeatInterval,
       days.join(','),
       _reminderAdvanceMinutes,
+      _customReminderAt?.toIso8601String(),
       tags.join(','),
     ].join('|');
   }
@@ -207,7 +211,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         changed: _dimensionChanged,
       );
       final dueTime = formatTaskDueTime(_dueTime);
-      final reminderAt = buildTaskReminderAt(
+      final reminderAt = _customReminderAt ?? buildTaskReminderAt(
         dueDate: _dueDate,
         dueTime: _dueTime,
         advanceMinutes: _reminderAdvanceMinutes,
@@ -226,7 +230,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         dueDate: _dueDate,
         dueTime: dueTime,
         repeatType: _repeatType,
-        repeatInterval: 1,
+        repeatInterval: _repeatInterval,
         repeatDays: repeatDays,
         reminderAt: reminderAt,
         reminderAdvanceMinutes:
@@ -355,6 +359,11 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           dueTime: _dueTime,
           onTimeChanged: (value) => setState(() => _dueTime = value),
           repeatType: _repeatType,
+          repeatInterval: _repeatInterval,
+          onRepeatRuleChanged: (rule) => setState(() {
+            _repeatType = rule.type; _repeatInterval = rule.interval;
+            _selectedWeekdays..clear()..addAll(rule.weekdays);
+          }),
           onRepeatChanged: (value) => setState(() {
             _repeatType = value;
             if (value != 'weekly') _selectedWeekdays.clear();
@@ -364,7 +373,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             if (!_selectedWeekdays.add(day)) _selectedWeekdays.remove(day);
           }),
           reminderAdvanceMinutes: _reminderAdvanceMinutes,
-          onReminderChanged: (value) => setState(() => _reminderAdvanceMinutes = value),
+          onReminderChanged: (value) => setState(() { _customReminderAt = null; _reminderAdvanceMinutes = value; }),
+          customReminderAt: _customReminderAt,
+          onCustomReminderChanged: (value) => setState(() { _customReminderAt = value; _reminderAdvanceMinutes = -1; }),
         ),
         const SizedBox(height: SlowlightSpacing.xxxl),
         TagChoiceField(

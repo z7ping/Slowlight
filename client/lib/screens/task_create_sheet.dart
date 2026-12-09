@@ -182,6 +182,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
   late DateTime? _dueDate;
   TimeOfDay? _dueTime;
   String _repeatType = 'none';
+  int _repeatInterval = 1;
   final Set<int> _selectedWeekdays = {};
   int _reminderAdvanceMinutes = -1;
   DateTime? _customReminderAt;
@@ -200,7 +201,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
   _MobileTaskPage? _mobilePage;
   String _mobileQuery = '';
   bool _mobileAutofocus = true;
-  late DateTime _calendarFocusedDay;
 
   @override
   void initState() {
@@ -212,7 +212,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
     _initialDueDate = _dueDate;
     _initialPriority = _selectedPriority;
     // 旧 system_tag_id 独立透传，不混入 canonical 标签集合。
-    _calendarFocusedDay = _dueDate ?? DateTime.now();
     _loadLists();
     _loadTags();
   }
@@ -351,29 +350,22 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
       _mobileAutofocus = false;
       _mobileQuery = '';
       _mobilePage = page;
-      if (page == _MobileTaskPage.calendar) {
-        _calendarFocusedDay = _dueDate ?? DateTime.now();
-      }
     });
   }
 
   void _backMobilePage() => setState(() {
     _mobileQuery = '';
-    _mobilePage = _mobilePage == _MobileTaskPage.calendar
-        ? _MobileTaskPage.date
-        : null;
+    _mobilePage = null;
   });
 
   /// Date-dependent reminders cannot survive an unassigned due date.
   /// Keep this in one place for quick chips, calendar and advanced fields.
-  void _changeDueDate(DateTime? next, {bool closePicker = false}) {
+  void _changeDueDate(DateTime? next) {
     final removedReminder = next == null &&
         _customReminderAt == null && _reminderAdvanceMinutes >= 0;
     setState(() {
       _dueDate = next;
-      if (next != null) _calendarFocusedDay = next;
       if (removedReminder) _reminderAdvanceMinutes = -1;
-      if (closePicker) _mobilePage = null;
     });
     if (removedReminder) {
       FxNotice.showContent(
@@ -470,7 +462,10 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
       onTap: _loadingLists || _saving
           ? null : () => _openMobilePage(_MobileTaskPage.list),
     ),
-    _mobileProperty(
+    taskQuickDateMenu(context: context, value: _dueDate,
+      firstDate: _today().subtract(const Duration(days: 365)), lastDate: _today().add(const Duration(days: 365 * 3)),
+      enabled: !_saving, preferAbove: true, onChanged: _changeDueDate,
+      child: _mobileProperty(
       key: const ValueKey('task-property-date'),
       icon: LucideIcons.calendarDays,
       category: '日期',
@@ -480,8 +475,8 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
           : '${_dueDate!.month}/${_dueDate!.day}',
       showLabel: _dueDate != null,
       color: AppTheme.info,
-      onTap: _saving ? null : () => _openMobilePage(_MobileTaskPage.date),
-    ),
+      onTap: null,
+    )),
     _mobileProperty(
       key: const ValueKey('task-property-priority'),
       icon: LucideIcons.flag,
@@ -539,10 +534,8 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
 
   String get _mobilePageTitle => switch (_mobilePage) {
     _MobileTaskPage.list => '选择清单',
-    _MobileTaskPage.date => '安排日期',
     _MobileTaskPage.priority => '设置优先级',
     _MobileTaskPage.tag => '选择标签',
-    _MobileTaskPage.calendar => '选择日期',
     null => '添加任务',
   };
 
@@ -553,15 +546,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
           value: list.id, label: list.name,
           icon: LucideIcons.folder, emoji: list.icon,
         ),
-    ],
-    _MobileTaskPage.date => const [
-      _QuickOption<Object>(value: 1, label: '今天', icon: LucideIcons.calendarCheck),
-      _QuickOption<Object>(value: 3, label: '明天', icon: LucideIcons.calendarPlus),
-      _QuickOption<Object>(
-        value: 2, label: '选择其他日期',
-        icon: LucideIcons.calendarRange, opensPicker: true,
-      ),
-      _QuickOption<Object>(value: 0, label: '不安排日期', icon: LucideIcons.calendarX),
     ],
     _MobileTaskPage.priority => const [
       _QuickOption<Object>(value: 'none', label: '不重要 · 不紧急', icon: LucideIcons.flag),
@@ -593,8 +577,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
 
   Object? _selectedMobileValue() => switch (_mobilePage) {
     _MobileTaskPage.list => _selectedListId,
-    _MobileTaskPage.date => _dueDate == null ? 0
-        : _dueToday ? 1 : _dueTomorrow ? 3 : 2,
     _MobileTaskPage.priority => _selectedPriority,
     _MobileTaskPage.tag => null,
     _ => null,
@@ -607,20 +589,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
           _selectedListId = value as int;
           _mobilePage = null;
         });
-      case _MobileTaskPage.date:
-        if (value == 2) {
-          _openMobilePage(_MobileTaskPage.calendar);
-          return;
-        }
-        final today = _today();
-        _changeDueDate(
-          switch (value) {
-            1 => today,
-            3 => DateTime(today.year, today.month, today.day + 1),
-            _ => null,
-          },
-          closePicker: true,
-        );
       case _MobileTaskPage.priority:
         setState(() {
           _selectedPriority = value as String;
@@ -636,7 +604,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
           }
           // 多选继续停留在选择页，由用户点「完成」返回。
         });
-      case _MobileTaskPage.calendar:
       case null:
         break;
     }
@@ -672,9 +639,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
       iconColor: option.iconColor,
       trailing: selected
           ? const Icon(LucideIcons.check, size: SlowlightIconSize.md)
-          : option.opensPicker
-              ? const Icon(LucideIcons.chevronRight, size: SlowlightIconSize.sm)
-              : null,
+          : null,
       selected: selected,
       selectedTileColor: activePalette.accent.withValues(alpha: .08),
       onTap: () => _chooseMobileOption(option.value),
@@ -684,7 +649,6 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
   Widget _mobilePickerContent(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isCalendar = _mobilePage == _MobileTaskPage.calendar;
         final isPriority = _mobilePage == _MobileTaskPage.priority;
         final options = _mobileOptions();
         final showSearch = (_mobilePage == _MobileTaskPage.list ||
@@ -701,7 +665,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
             (_loadingTags || _tagLoadFailed);
         final availableHeight = math.min(
           constraints.maxHeight,
-          MediaQuery.sizeOf(context).height * (isCalendar ? .68 : .55),
+          MediaQuery.sizeOf(context).height * .55,
         );
         final commonHeight = 66.0 +
             (showSearch ? 58.0 : 0) +
@@ -713,7 +677,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         // the two-column 48dp quick-option grid.
         // 标签始终优先双列、超出内容区域滚动；不因标签增多退回松散排列。
         // 大字号或窄屏退回单列，避免文字与勾选挤压。
-        final twoColumns = !isCalendar && !isPriority &&
+        final twoColumns = !isPriority &&
             constraints.maxWidth >= 300 && textScale < 1.4 &&
             (_mobilePage == _MobileTaskPage.tag ||
                 (visible.length <= 8 &&
@@ -721,7 +685,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         final rows = twoColumns ? gridRows : visible.length;
         final height = math.min(
           availableHeight,
-          isCalendar ? 440.0 : commonHeight + rows * 56.0,
+          commonHeight + rows * 56.0,
         );
 
         return SizedBox(
@@ -791,24 +755,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
                   ),
                 ),
               Expanded(
-                child: isCalendar
-                    ? SingleChildScrollView(
-                        child: FxCalendar<Object>(
-                          firstDay: _today().subtract(const Duration(days: 365)),
-                          lastDay: _today().add(const Duration(days: 365 * 3)),
-                          focusedDay: _calendarFocusedDay,
-                          selectedDay: _dueDate,
-                          eventLoader: (_) => const <Object>[],
-                          onDaySelected: (day, _) => _changeDueDate(
-                            DateTime(day.year, day.month, day.day),
-                            closePicker: true,
-                          ),
-                          onPageChanged: (day) => setState(
-                            () => _calendarFocusedDay = day,
-                          ),
-                        ),
-                      )
-                    : visible.isEmpty
+                child: visible.isEmpty
                         ? Center(child: Text(
                                     '没有匹配项',
                                     style: SlowlightTypography.componentSecondary(context),
@@ -995,6 +942,11 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         dueTime: _dueTime,
         onTimeChanged: (time) => setState(() => _dueTime = time),
         repeatType: _repeatType,
+        repeatInterval: _repeatInterval,
+        onRepeatRuleChanged: (rule) => setState(() {
+          _repeatType = rule.type; _repeatInterval = rule.interval;
+          _selectedWeekdays..clear()..addAll(rule.weekdays);
+        }),
         onRepeatChanged: (value) => setState(() {
           _repeatType = value;
           if (value != 'weekly') _selectedWeekdays.clear();
@@ -1067,6 +1019,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
         dueChanged ||
         _dueTime != null ||
         _repeatType != 'none' ||
+        _repeatInterval != 1 ||
         _selectedWeekdays.isNotEmpty ||
         _reminderAdvanceMinutes != -1 ||
         _customReminderAt != null ||
@@ -1266,7 +1219,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
             dueDate: _dueDate,
             dueTime: dueTime,
             repeatType: _repeatType,
-            repeatInterval: 1,
+            repeatInterval: _repeatInterval,
             repeatDays: repeatDays,
             reminderAt: reminderAt,
             reminderAdvanceMinutes: _reminderAdvanceMinutes < 0 ? 0 : _reminderAdvanceMinutes,
@@ -1290,7 +1243,7 @@ class _TaskCreateSheetState extends State<TaskCreateSheet> {
           dueDate: _dueDate,
           dueTime: dueTime,
           repeatType: _repeatType,
-          repeatInterval: 1,
+          repeatInterval: _repeatInterval,
           repeatDays: repeatDays,
           reminderAt: reminderAt,
           reminderAdvanceMinutes: _reminderAdvanceMinutes < 0 ? 0 : _reminderAdvanceMinutes,
@@ -1447,7 +1400,7 @@ class _DefaultHint extends StatelessWidget {
   }
 }
 
-enum _MobileTaskPage { list, date, priority, tag, calendar }
+enum _MobileTaskPage { list, priority, tag }
 
 class _QuickOption<T> {
   final T value;
@@ -1455,7 +1408,6 @@ class _QuickOption<T> {
   final IconData icon;
   final String? emoji;
   final Color? iconColor;
-  final bool opensPicker;
 
   const _QuickOption({
     required this.value,
@@ -1463,6 +1415,5 @@ class _QuickOption<T> {
     required this.icon,
     this.emoji,
     this.iconColor,
-    this.opensPicker = false,
   });
 }

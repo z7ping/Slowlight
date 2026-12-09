@@ -217,12 +217,12 @@ void main() {
       )),
     ));
     await tester.pump();
-    final reminder = tester.widget<FxSelect<int>>(find.byType(FxSelect<int>));
+    await tester.tap(find.byKey(const ValueKey('task-reminder-menu')));
+    await tester.pumpAndSettle();
+    final reminder = tester.widget<FxMenuItem<String>>(find.ancestor(
+      of: find.text('提前 10 分钟'), matching: find.byType(FxMenuItem<String>)).first);
     expect(reminder.enabled, isFalse);
-    expect(reminder.value, -1);
-    expect(reminder.options.map((option) => option.label),
-        contains('提前 10 分钟'));
-    expect(find.text('相对提醒（需到期日期）'), findsOneWidget);
+    expect(find.text('先安排日期'), findsWidgets);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
@@ -264,7 +264,7 @@ void main() {
     );
     expect(initial.dueDate, isNull);
     expect(initial.onCustomReminderChanged, isNotNull);
-    expect(find.byKey(const ValueKey('task-reminder-custom-picker')),
+    expect(find.byKey(const ValueKey('task-reminder-menu')),
         findsOneWidget);
     final expected = DateTime(2026, 12, 20, 15, 35);
     initial.onCustomReminderChanged!(expected);
@@ -274,11 +274,7 @@ void main() {
     );
     expect(updated.customReminderAt, expected);
     expect(updated.dueDate, isNull);
-    final relative = tester.widget<FxSelect<int>>(
-      find.byType(FxSelect<int>),
-    );
-    expect(relative.value, -2);
-    expect(relative.enabled, isFalse);
+    expect(updated.reminderAdvanceMinutes, -1);
 
     await tester.tap(find.byKey(const ValueKey('task-submit-mobile')));
     await tester.pumpAndSettle();
@@ -312,9 +308,7 @@ void main() {
       )),
     ));
     await tester.pumpAndSettle();
-    expect(tester.widget<FxSelect<int>>(
-      find.byType(FxSelect<int>),
-    ).value, -2);
+    expect(find.text('2026-12-20 15:35'), findsOneWidget);
     final clear = find.byWidgetPredicate((widget) =>
         widget is FxIconButton && widget.tooltip == '清除指定提醒');
     expect(clear, findsOneWidget);
@@ -337,25 +331,28 @@ void main() {
     await tester.tap(find.text('更多设置'));
     await tester.pump(const Duration(milliseconds: 250));
 
-    final reminder = tester.widget<FxSelect<int>>(find.byType(FxSelect<int>));
-    expect(reminder.enabled, isTrue);
-    reminder.onChanged!(10);
-    await tester.pump();
-    expect(tester.widget<FxSelect<int>>(find.byType(FxSelect<int>)).value, 10);
+    final reminderTrigger = find.byKey(const ValueKey('task-reminder-menu'));
+    await tester.ensureVisible(reminderTrigger);
+    await tester.tap(reminderTrigger);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('提前 10 分钟'));
+    await tester.tap(find.text('提前 10 分钟'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields)).reminderAdvanceMinutes, 10);
 
     await tester.ensureVisible(find.byKey(const ValueKey('task-property-date')));
     await tester.tap(find.byKey(const ValueKey('task-property-date')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('不安排日期'));
+    await tester.tap(find.text('不设置日期'));
     await tester.pumpAndSettle();
 
     if (find.byType(TaskScheduleFields).evaluate().isEmpty) {
       await tester.tap(find.text('更多设置'));
       await tester.pump(const Duration(milliseconds: 250));
     }
-    final after = tester.widget<FxSelect<int>>(find.byType(FxSelect<int>));
-    expect(after.enabled, isFalse);
-    expect(after.value, -1);
+    final after = tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields));
+    expect(after.dueDate, isNull);
+    expect(after.reminderAdvanceMinutes, -1);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
@@ -714,8 +711,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('task-property-date')));
     await tester.pumpAndSettle();
-    expect(find.text('安排日期'), findsOneWidget);
-    await tester.tap(find.text('不安排日期'));
+    expect(find.byKey(const ValueKey('fx.menu.surface')), findsOneWidget);
+    await tester.tap(find.text('不设置日期'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<FxIconButton>(find.byKey(const ValueKey('task-property-date'))).tooltip,
@@ -809,7 +806,7 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('Android 日期短选项采用双列网格，点击后即时回填', (tester) async {
+  testWidgets('Android 日期快捷菜单单列紧凑，点击后即时回填', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(360, 740);
@@ -823,18 +820,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('task-property-date')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('task-picker-grid')), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-picker-list')), findsNothing);
-    final today = tester.getTopLeft(
-      find.byKey(const ValueKey('task-picker-option-date-1')),
-    );
-    final tomorrow = tester.getTopLeft(
-      find.byKey(const ValueKey('task-picker-option-date-3')),
-    );
-    expect(today.dy, closeTo(tomorrow.dy, 1));
-    expect(today.dx, lessThan(tomorrow.dx));
-
-    await tester.tap(find.byKey(const ValueKey('task-picker-option-date-3')));
+    final today = find.byKey(const ValueKey('task.detail.option.今天'));
+    final tomorrow = find.byKey(const ValueKey('task.detail.option.明天'));
+    expect(tester.getTopLeft(tomorrow).dy, greaterThan(tester.getTopLeft(today).dy));
+    await tester.tap(tomorrow);
     await tester.pumpAndSettle();
     expect(
       tester.widget<FxChip>(
@@ -927,7 +916,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('今天'), findsOneWidget);
     expect(find.text('明天'), findsOneWidget);
-    expect(find.text('选择其他日期'), findsOneWidget);
+    expect(find.text('其他日期…'), findsOneWidget);
 
     await tester.tap(find.text('明天'));
     await tester.pumpAndSettle();
@@ -935,23 +924,17 @@ void main() {
 
     await tester.tap(find.byKey(dateKey));
     await tester.pumpAndSettle();
-    final tomorrow = tester.widget<FxListTile>(
-      find.ancestor(
-        of: find.text('明天'),
-        matching: find.byType(FxListTile),
-      ).first,
-    );
-    expect(tomorrow.selected, isTrue);
-    expect(find.byType(TaskCreateSheet), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('task-picker-back')));
+    final menu = tester.widget<FxMenu<String>>(find.ancestor(of: find.byKey(dateKey), matching: find.byType(FxMenu<String>)).first);
+    expect(menu.initialValue, '明天');
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('安排日期'), findsNothing);
+    expect(find.byKey(const ValueKey('fx.menu.surface')), findsNothing);
     expect(tester.widget<FxChip>(find.byKey(dateKey)).label, '明天');
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
 
-  testWidgets('Android 选择器与日历均在同一个弹层内切换', (tester) async {
+  testWidgets('Android 其他日期复用完整选择器，取消保留父表单', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(360, 740);
@@ -973,20 +956,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TaskCreateSheet), findsOneWidget);
     expect(fxSheetSurfaceFinder(), findsOneWidget);
-    expect(find.text('安排日期'), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-picker-back')), findsOneWidget);
-    await tester.tap(find.text('选择其他日期'));
+    expect(find.byKey(const ValueKey('fx.menu.surface')), findsOneWidget);
+    await tester.tap(find.text('其他日期…'));
     await tester.pumpAndSettle();
     expect(find.text('选择日期'), findsOneWidget);
-    expect(find.byType(FxCalendar<Object>), findsOneWidget);
     expect(find.byType(TaskCreateSheet), findsOneWidget);
-    expect(fxSheetSurfaceFinder(), findsOneWidget);
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('安排日期'), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('添加任务'), findsWidgets);
+    expect(find.text('选择日期'), findsNothing);
     expect(find.byKey(const ValueKey('task-property-date')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -1280,21 +1257,26 @@ void main() {
     await tester.tap(find.text('更多设置'));
     await tester.pump(const Duration(milliseconds: 250));
 
-    tester.widget<FxSelect<String>>(find.byType(FxSelect<String>))
-        .onChanged!('weekly');
-    await tester.pump();
-    final monday = find.byWidgetPredicate(
-      (widget) => widget is FxChoiceChip && widget.label == '一',
-    );
+    final repeat = find.byKey(const ValueKey('task-repeat-picker'));
+    await tester.ensureVisible(repeat);
+    await tester.tap(repeat);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task.repeat.frequency.weekly')));
+    await tester.pumpAndSettle();
+    final monday = find.byWidgetPredicate((widget) => widget is FxChoiceChip && widget.label == '一');
     await tester.ensureVisible(monday);
     await tester.tap(monday);
-    await tester.pump();
-    expect(tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields))
-        .selectedWeekdays, contains(1));
-
-    tester.widget<FxSelect<String>>(find.byType(FxSelect<String>))
-        .onChanged!('monthly');
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields)).repeatType, 'none');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields)).selectedWeekdays, contains(1));
+    await tester.tap(repeat);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('task.repeat.frequency.monthly')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
     final fields = tester.widget<TaskScheduleFields>(find.byType(TaskScheduleFields));
     expect(fields.repeatType, 'monthly');
     expect(fields.selectedWeekdays, isEmpty);
