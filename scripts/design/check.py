@@ -90,7 +90,18 @@ REQUIRED_CASES = (
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="可选 JSON 结果路径；建议置于 client/build 下")
+    parser.add_argument("--preflight", type=Path, help="首次 UI 写入前的临时 JSON 施工契约")
+    parser.add_argument("--skills-root", type=Path, default=ROOT.parent / "agent-swe-skills")
+    parser.add_argument("--knowledge-root", type=Path, default=ROOT.parent / "product-internal" / "slowlight")
     args = parser.parse_args()
+    if args.preflight is not None:
+        script = args.skills_root.resolve() / "skills" / "ui-design" / "scripts" / "preflight.py"
+        if not script.is_file():
+            print(f"[设计预检] 缺少共享 Skill：{script}", file=sys.stderr)
+            return 2
+        return subprocess.run([sys.executable, str(script), "--project", str(ROOT),
+                               "--knowledge", str(args.knowledge_root.resolve()),
+                               "--contract", str(args.preflight.resolve())], check=False).returncode
     errors = [f"缺少检查目标：client/{target}" for target in TARGETS
               if not (ROOT / "client" / target).exists()]
     flutter = shutil.which("flutter")

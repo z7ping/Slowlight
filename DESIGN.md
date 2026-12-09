@@ -10,6 +10,17 @@
 2. 在有内部设计库的环境读取 `product-internal/slowlight/DESIGN.md`，按其索引定位对应原型与专题；不要默认 `DESIGN.md` 已被自动载入。
 3. 写明本次设计依据、复用组件、两端范围、主次操作与关键状态。内部资料不可用时，保留公开契约检查，不能把现有实现臆断为新设计或宣称与高保真一致。
 
+## UI 写入前置检查
+
+首次写正式 UI 前，执行共享 ui-design 的 [施工预检契约](https://github.com/z7ping/agent-swe-skills/blob/main/skills/ui-design/references/preflight.md)，并从内部 DESIGN.md 的范式登记选择匹配项。施工契约仅为临时任务证据（私有内容不提交）。默认三仓位于同级目录，可指定其他位置：
+
+```bash
+python scripts/design/check.py --preflight <contract.json>
+python scripts/design/check.py --preflight <contract.json> --skills-root <skills-repo> --knowledge-root <product-internal>/slowlight
+```
+
+缺少共享脚本、权威设计、真实引用或范围已修改时失败；通过才按已确认设计施工。不支持 Hook 的 Agent 仍必须遵循规则，但命令本身不能阻止任意写入。正常 `check.py` 后置测试不依赖私有仓库，原 CI 命令不变。当前不更新 Golden 基线；首次截图须确认后再用于视觉回归。
+
 ## 代码中的唯一复用入口
 
 - [Fx 导出](client/lib/ui/fx.dart)：业务页面通过 Fx / Feature 使用产品视觉。
