@@ -1,6 +1,7 @@
 package handler
 
 import (
+ "errors"
  "net/http"
  "strconv"
  "strings"
@@ -68,6 +69,7 @@ func (h *DailyKnowledgeHandler) Create(c *gin.Context) {
   if !knowledgeSame(row,input){return errRecordConflict}
   return nil
  })
+ if errors.Is(err,errRecordConflict){c.JSON(http.StatusConflict,gin.H{"code":"knowledge_identity_conflict","error":"知识身份冲突：每篇使用独立稳定 external_id，不要只用日期；原请求重试沿用原 ID 和完整内容"});return}
  if err!=nil{respondRecordSourceError(c,err);return}
  // An ingestion token may submit content, never inspect personal read/favorite state.
  result:="unchanged";if status==http.StatusCreated{result="created";h.Events.publish(user,knowledgeChanged)}
