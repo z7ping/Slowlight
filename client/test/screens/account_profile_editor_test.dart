@@ -36,6 +36,49 @@ void main() {
   });
 
 
+  testWidgets('Windows 昵称编辑公共 X、固定页尾与草稿确认', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final user = User(
+      id: 10,
+      username: 'clouduser',
+      email: 'user@example.com',
+      nickname: '原昵称',
+      createdAt: DateTime(2026),
+    );
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: Builder(builder: (context) => FxButton(
+          onPressed: () => editCloudNickname(context, user),
+          label: '编辑昵称',
+        )),
+      ),
+    ));
+    await tester.tap(find.text('编辑昵称'));
+    await tester.pumpAndSettle();
+    final close = find.byKey(const ValueKey('fx.dialog.close'));
+    expect(close, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
+    final input = find.byKey(const ValueKey('account.nickname.input'));
+    await tester.enterText(
+      find.descendant(of: input, matching: find.byType(EditableText)),
+      '未保存昵称',
+    );
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃未保存的昵称？'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('未保存昵称'), findsWidgets);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(input, findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('S09 已修改昵称点击取消必须确认，保留未保存输入', (tester) async {
     final user = User(
       id: 8,
