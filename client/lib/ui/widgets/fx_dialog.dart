@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -23,6 +24,73 @@ enum FxDialogVariant {
 class FxDialog {
   static const Color barrierColor = SlowlightSemanticColor.dialogBarrier;
 
+  // One in-flight explicit exit request per modal route, regardless of
+  // whether it comes from a grip, Cancel, X or a blocked Back/Escape.
+  static final Set<ModalRoute<dynamic>> _pendingDismissals = {};
+
+  static Future<void> requestDismiss(
+    BuildContext context, {
+    Future<void> Function()? onDismissRequested,
+    bool fromBack = false,
+  }) async {
+    if (!context.mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    final platform = Theme.of(context).platform;
+    if (fromBack &&
+        (platform == TargetPlatform.android || platform == TargetPlatform.iOS) &&
+        View.of(context).viewInsets.bottom > 0) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      return;
+    }
+    if (onDismissRequested == null) {
+      // Native maybePop dispatches to the existing business PopScope.
+      // Do not lock before that dispatch, or its guard would be suppressed.
+      await route.navigator?.maybePop();
+      return;
+    }
+    if (!_pendingDismissals.add(route)) return;
+    try {
+      await onDismissRequested();
+    } finally {
+      _pendingDismissals.remove(route);
+    }
+  }
+
+  /// ShadDialog's underlying raw route ties native Escape to the barrier
+  /// flag. A guarded editor intentionally disables its barrier, but Escape
+  /// must still dispatch its PopScope rather than become a dead key.
+  static Widget withEscape(
+    BuildContext context, {
+    required Widget child,
+    required bool allowEscape,
+    Future<void> Function()? onDismissRequested,
+  }) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (!context.mounted) return;
+            final route = ModalRoute.of(context);
+            if (route == null || !route.isCurrent) return;
+            if (allowEscape || route.popDisposition == RoutePopDisposition.doNotPop) {
+              requestDismiss(context, onDismissRequested: onDismissRequested);
+            }
+          },
+        },
+        child: child,
+      );
+
+  /// Commit a business-authorized result only to its own, current modal.
+  /// Unlike a dismissal request, a confirmed Save/Discard may complete a
+  /// PopScope-protected route; never use this to ask whether it may close.
+  static bool finish<T>(BuildContext context, [T? result]) {
+    if (!context.mounted) return false;
+    final route = ModalRoute.of(context);
+    final navigator = route?.navigator;
+    if (route == null || !route.isCurrent || navigator == null) return false;
+    navigator.pop<T>(result);
+    return true;
+  }
+
   static double _effectiveWidth(BuildContext context, double requested) {
     final available = (MediaQuery.sizeOf(context).width -
             MediaQuery.paddingOf(context).horizontal -
@@ -38,10 +106,7 @@ class FxDialog {
         iconSize: SlowlightIconSize.sm,
         size: FxIconButtonSize.dialogClose,
         tooltip: '关闭',
-        onPressed: enabled ? () async {
-          if (ModalRoute.of(context)?.isCurrent != true) return;
-          await Navigator.of(context).maybePop();
-        } : null,
+        onPressed: enabled ? () => requestDismiss(context) : null,
       );
 
   // shadcn_ui 0.26.5 uses Animate.defaultDuration even for empty
@@ -55,12 +120,16 @@ class FxDialog {
     required bool barrierDismissible,
     bool useRootNavigator = true,
     bool useSafeArea = true,
+    bool allowEscape = false,
     RouteSettings? routeSettings,
     Offset? anchorPoint,
     ShadDialogVariant variant = ShadDialogVariant.primary,
   }) {
     Widget buildRoute(BuildContext routeContext) {
-      final content = builder(routeContext);
+      final content = withEscape(routeContext,
+        allowEscape: barrierDismissible || allowEscape,
+        child: builder(routeContext),
+      );
       return useSafeArea ? SafeArea(child: content) : content;
     }
 
@@ -119,6 +188,7 @@ class FxDialog {
       context: context,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
+      allowEscape: showCloseButton,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (ctx) => surface(
         ctx,
@@ -350,6 +420,7 @@ class FxDialog {
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      allowEscape: true,
       variant: destructive && !usePairedLayout
           ? ShadDialogVariant.alert
           : ShadDialogVariant.primary,
@@ -386,9 +457,7 @@ class FxDialog {
         ),
         footerBuilder: (footerContext) {
           void finish(bool value) {
-            if (ModalRoute.of(footerContext)?.isCurrent == true) {
-              Navigator.of(footerContext).pop(value);
-            }
+            FxDialog.finish<bool>(footerContext, value);
           }
           if (usePairedLayout) {
             return Row(
@@ -434,7 +503,7 @@ class FxDialog {
           return FxDialogActions(
             actions: [
               Focus(
-                autofocus: destructive,
+                autofocus: true,
                 child: FxButton(
                   label: cancelText,
                   variant: FxButtonVariant.outline,

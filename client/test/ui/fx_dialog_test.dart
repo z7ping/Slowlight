@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/ui/fx.dart';
 
@@ -500,5 +501,130 @@ void main() {
     await tester.pumpAndSettle();
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('UI-15 Escape requests the protected top dialog and never completes its parent',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    BuildContext? parentContext;
+    var requests = 0;
+    bool? parentResult;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(
+        builder: (context) => FxButton(
+          label: '打开受保护编辑器',
+          onPressed: () async {
+            parentResult = await FxDialog.show<bool>(
+              context: context,
+              title: '受保护编辑器',
+              barrierDismissible: false,
+              child: Builder(builder: (ctx) {
+                parentContext = ctx;
+                return PopScope<bool>(
+                  canPop: false,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (didPop) return;
+                    FxDialog.requestDismiss(ctx, onDismissRequested: () async {
+                      requests++;
+                      final discard = await FxDialog.confirm(
+                        context: ctx,
+                        title: '放弃本次编辑？',
+                        content: '保留或放弃当前草稿。',
+                        cancelText: '继续编辑',
+                        confirmText: '放弃修改',
+                        destructive: true,
+                        barrierDismissible: false,
+                      );
+                      if (discard == true) FxDialog.finish<bool>(ctx, false);
+                    });
+                  },
+                  child: Focus(
+                    autofocus: true,
+                    child: const Text('当前草稿'),
+                  ),
+                );
+              }),
+            );
+          },
+        ),
+      )),
+    ));
+    await tester.tap(find.text('打开受保护编辑器'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.text('放弃本次编辑？'), findsOneWidget);
+    expect(FxDialog.finish<bool>(parentContext!, true), isFalse);
+    expect(parentResult, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('放弃本次编辑？'), findsNothing);
+    expect(find.text('当前草稿'), findsOneWidget);
+    expect(parentResult, isNull);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(parentResult, isFalse);
+    expect(find.text('当前草稿'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('UI-15 Android Back first dismisses IME, then requests the draft guard',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var requests = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(
+        builder: (context) => FxButton(
+          label: '打开带草稿表单',
+          onPressed: () => unawaited(FxDialog.show<void>(
+            context: context,
+            title: '带草稿表单',
+            barrierDismissible: false,
+            child: Builder(builder: (ctx) => PopScope<void>(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) FxDialog.requestDismiss(ctx,
+                  fromBack: true,
+                  onDismissRequested: () async { requests++; },
+                );
+              },
+              child: const FxInput(autofocus: true),
+            )),
+          )),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('打开带草稿表单'));
+    await tester.pumpAndSettle();
+    final input = find.byType(EditableText);
+    await tester.showKeyboard(input);
+    await tester.enterText(input, '未保存内容');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(requests, 0);
+    expect(find.text('带草稿表单'), findsOneWidget);
+    expect(tester.widget<EditableText>(input).controller.text, '未保存内容');
+    expect(tester.widget<EditableText>(input).focusNode.hasFocus, isFalse);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.text('带草稿表单'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 
 }

@@ -358,7 +358,9 @@ void main() {
       final firstOption = find.byKey(
           const ValueKey('task.detail.option.不重要 · 不紧急'));
       expect(firstOption, findsOneWidget);
-      expect(find.byType(PopupMenuItem<Object?>), findsOneWidget);
+      final menuSurface = find.byKey(const ValueKey('fx.menu.surface'));
+      expect(menuSurface, findsOneWidget);
+      expect(ModalRoute.of(tester.element(menuSurface)), isA<PopupRoute>());
       final triggerTop = tester.getTopLeft(trigger).dy;
       final optionRect = tester.getRect(firstOption);
       expect(optionRect.bottom, lessThanOrEqualTo(triggerTop),
@@ -469,7 +471,7 @@ void main() {
       await tester.tap(trigger);
       await tester.pumpAndSettle();
 
-      final nativePopup = find.byType(PopupMenuItem<Object?>);
+      final nativePopup = find.byKey(const ValueKey('fx.menu.surface'));
       expect(nativePopup, findsOneWidget);
       expect(find.byType(TagPicker), findsOneWidget);
       final popupRect = tester.getRect(nativePopup);
@@ -492,7 +494,7 @@ void main() {
       expect(tester.getRect(done).bottom, lessThanOrEqualTo(510));
       await tester.tap(done);
       await tester.pumpAndSettle();
-      expect(find.byType(PopupMenuItem<Object?>), findsNothing);
+      expect(find.byKey(const ValueKey('fx.menu.surface')), findsNothing);
       expect(tester.widget<EditableText>(title).focusNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
       expect(tester.widget<EditableText>(title).controller.text, '保留输入法');

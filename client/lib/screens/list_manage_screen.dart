@@ -778,6 +778,7 @@ class _ListManageScreenState extends State<ListManageScreen> {
                                 const SizedBox(width: 4),
                                 if (compact && !list.isInbox)
                                   FxMenu<int>(
+                                    key: ValueKey('list.menu.${list.id}'),
                                     tooltip: '管理清单',
                                     onSelected: (action) {
                                       if (action == 0) {

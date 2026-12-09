@@ -649,6 +649,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   }
 
   Widget _occurrenceMenu(Habit habit) => FxMenu<String>(
+    key: ValueKey('habit.schedule.menu.${habit.id}'),
     tooltip:'排期操作',
     enabled: !_pendingHabitActions.contains(habit.id),
     child:const SizedBox(width:SlowlightControlSize.minTouchTarget,
@@ -1256,6 +1257,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                               onPressed: () => unawaited(_editHabit(habit)),
                             ),
                             FxMenu<String>(
+                              key: ValueKey('habit.more.menu.${habit.id}'),
                               tooltip: '更多操作',
                               onSelected: (value) {
                                 if (value == 'delete') _delete(habit);
