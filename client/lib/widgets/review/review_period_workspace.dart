@@ -36,7 +36,7 @@ class ReviewPeriodWorkspace extends StatefulWidget {
     this.loadResponse,this.saveResponse,
     this.loadTrend=ReviewApi.getTrend,
     this.loadTodayQuestions=ReviewApi.getTodayReview,
-    this.loadQuestionResponse,this.saveQuestionResponse,
+    this.loadQuestionResponse,this.saveQuestionResponse,this.updateResponse,
   });
 
   final ValueChanged<String> onOpenRelated;
@@ -54,6 +54,7 @@ class ReviewPeriodWorkspace extends StatefulWidget {
   final Future<Map<String,dynamic>> Function() loadTodayQuestions;
   final Future<ReflectionEntry?> Function(String,{String? expectedDay})? loadQuestionResponse;
   final Future<ReflectionEntry> Function(String,String,String,String)? saveQuestionResponse;
+  final Future<ReflectionEntry> Function(ReviewWindow,ReflectionEntry,String,{String? questionId})? updateResponse;
 
   @override
   State<ReviewPeriodWorkspace> createState()=>_ReviewPeriodWorkspaceState();
@@ -63,7 +64,7 @@ class _PeriodResponseState {
   final draft=TextEditingController();
   final focus=FocusNode();
   void dispose(){draft.dispose();focus.dispose();}
-  ReflectionEntry? saved;
+  ReflectionEntry? saved,editBase;
   bool loading=false,checked=false,saving=false,unknown=false;
   int revision=0;
 }
@@ -98,7 +99,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   final _scroll=ScrollController();
   final _filtersKey=GlobalKey();
   final _responseRepository=ReflectionRepository();
-  final _responses=<(int?,String?,String),_PeriodResponseState>{};
+  final _responses=<(int,int?,String?,String),_PeriodResponseState>{};
   final _questionStates=<(int,int?,String?,String,String),_PeriodResponseState>{};
   List<Map<String,dynamic>> _questions=const [];
   bool _questionsLoading=false,_questionsFailed=false;
@@ -107,7 +108,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   _PeriodResponseState _questionState(ReviewWindow w,String id)=>
       _questionStates.putIfAbsent(_questionKey(w,id),_PeriodResponseState.new);
 
-  (int?,String?,String) _responseKey(ReviewWindow w)=>(w.accountId,w.accountTimezone,w.responseQuestionId);
+  (int,int?,String?,String) _responseKey(ReviewWindow w)=>(DataModeManager().generation,w.accountId,w.accountTimezone,w.responseQuestionId);
   _PeriodResponseState _responseFor(ReviewWindow w)=>
       _responses.putIfAbsent(_responseKey(w),_PeriodResponseState.new);
 
@@ -251,8 +252,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
           if(saved!=null&&(saved.id==0||saved.questionId!=id||saved.entryType!='reflection')){
             throw const FormatException('回应身份未确认');
           }
-          setState((){state.saved=saved;state.checked=true;state.unknown=false;
-            if(saved!=null&&state.draft.text.trim()==saved.content)state.draft.clear();});
+          setState(()=>_acceptResponse(state,saved));
         }catch(_){if(valid()&&state.revision==revision)setState(()=>_questionsFailed=true);}
       }
     }catch(_){if(valid())setState(()=>_questionsFailed=true);}
@@ -262,7 +262,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   Future<void> _saveQuestion(ReviewWindow window,Map<String,dynamic> q,_PeriodResponseState state) async {
     final id=q['id'] as String,content=state.draft.text.trim();
     if(!widget.active||_resolving||_questionsLoading||_window==null||!_sameWindow(_window!,window)||
-      _questionsFailed||!state.checked||state.saving||state.unknown||state.saved!=null||content.isEmpty)return;
+      _questionsFailed||!state.checked||state.saving||state.unknown||state.saved!=null||state.editBase!=null||content.isEmpty)return;
     final generation=DataModeManager().generation,revision=++state.revision;
     bool valid()=>mounted&&generation==DataModeManager().generation&&state.revision==revision;
     setState((){state.saving=true;state.checked=false;});
@@ -277,6 +277,119 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       widget.onRecordsChanged?.call();
     }catch(_){if(valid())setState(()=>state.unknown=true);}
     finally{if(mounted&&state.revision==revision)setState(()=>state.saving=false);}
+  }
+
+  bool _matchesPeriodResponse(ReviewWindow window,ReflectionEntry saved)=>
+    saved.id!=0&&saved.entryType=='reflection'&&
+    (saved.questionId==window.responseQuestionId||
+      (window.period==ReviewPeriod.week&&(saved.questionId??'').isEmpty&&
+        saved.context['source']=='weekly_review'&&saved.context['week_start']==window.firstDay&&
+        saved.context['week_end']==window.naturalLastDay));
+
+  void _acceptResponse(_PeriodResponseState state,ReflectionEntry? saved){
+    state.saved=saved;state.checked=true;state.unknown=false;
+    if(saved!=null&&state.draft.text.trim()==saved.content){
+      state.draft.clear();state.editBase=null;
+    }
+  }
+
+  bool _editable(ReflectionEntry? entry)=>entry!=null&&entry.id>0&&
+    entry.revision!=null&&DateTime.tryParse(entry.revision!)!=null;
+
+  bool _sameResponseVersion(ReflectionEntry? a,ReflectionEntry? b)=>
+    _editable(a)&&_editable(b)&&a!.id==b!.id&&a.revision==b.revision&&a.content==b.content;
+
+  Future<void> _saveEdited(ReviewWindow window,_PeriodResponseState state,{String? questionId}) async {
+    final base=state.editBase,content=state.draft.text.trim();
+    if(!widget.active||_resolving||_window==null||!_sameWindow(_window!,window)||
+        window.includesFuture||base==null||!_sameResponseVersion(base,state.saved)||
+        !state.checked||state.loading||state.saving||state.unknown||content.isEmpty||
+        (questionId!=null&&(_questionsLoading||_questionsFailed)))return;
+    final generation=DataModeManager().generation,revision=++state.revision;
+    bool valid()=>mounted&&generation==DataModeManager().generation&&state.revision==revision;
+    setState((){state.saving=true;state.checked=false;});
+    try{
+      final saved=await (widget.updateResponse??_responseRepository.updateReviewResponse)(
+        window,base,content,questionId:questionId);
+      if(!valid())return;
+      if(saved.id!=base.id||saved.questionId!=base.questionId||saved.entryType!='reflection'||
+          saved.content!=content||!_editable(saved)||!saved.createdAt.isAtSameMomentAs(base.createdAt)){
+        throw const FormatException('更新回执未确认');
+      }
+      setState((){state.saved=saved;state.checked=true;state.unknown=false;
+        state.saving=false;state.editBase=null;state.draft.clear();});
+      widget.onRecordsChanged?.call();
+    }catch(_){if(valid())setState(()=>state.unknown=true);}
+    finally{if(valid())setState(()=>state.saving=false);}
+  }
+
+  Future<void> _discardEdit(_PeriodResponseState state) async {
+    final base=state.editBase;
+    if(base==null||state.saving||state.unknown||!state.checked)return;
+    if(state.draft.text.trim()!=base.content){
+      final confirmed=await FxDialog.confirm(context:context,title:'放弃未保存的修改？',
+        content:'已保存的回应不会改变。',confirmText:'放弃修改',destructive:true,draftDiscard:true);
+      if(!mounted||confirmed!=true||!identical(base,state.editBase)||state.saving||
+          state.unknown||!state.checked)return;
+    }
+    setState((){state.editBase=null;state.draft.clear();});
+  }
+
+  Widget _savedEditor(ReviewWindow window,_PeriodResponseState state,{
+    String? questionId,required bool busy,required Future<void> Function() recheck,
+  }){
+    final saved=state.saved,base=state.editBase;
+    final checked=state.checked&&!state.unknown&&!busy;
+    final editing=base!=null;
+    final canSave=checked&&editing&&_sameResponseVersion(base,saved);
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(saved!=null)...[
+        _quiet(checked?(saved.id<0?'已保存到本机 · 待同步':'已保存'):
+          '上次确认的回应 · 本次尚未核对'),
+        const SizedBox(height:SlowlightSpacing.xs),
+        Text(saved.content,style:SlowlightTypography.body(context)),
+      ]else _quiet('原回应未找到，修改草稿仍保留。'),
+      if(editing)...[
+        const SizedBox(height:SlowlightSpacing.md),
+        AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
+          key:ValueKey(('review.edit.draft',questionId??window.responseQuestionId)),
+          controller:state.draft,focusNode:state.focus,
+          label:'修改回应',minLines:state.focus.hasFocus?3:2,maxLines:5,
+          readOnly:!canSave)),
+        if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。')
+        else if(state.saving)_quiet('正在保存修改…')
+        else if(checked&&!canSave)_quiet('已保存内容或版本已变化，请核对后明确继续修改。'),
+        if(!busy&&(!checked||!_editable(saved)))Align(alignment:Alignment.centerRight,
+          child:_action('核对回应',recheck)),
+        if(checked)Wrap(alignment:WrapAlignment.end,spacing:SlowlightSpacing.md,
+          runSpacing:SlowlightSpacing.xs,children:[
+            _action('放弃修改',()=>_discardEdit(state)),
+            if(!canSave&&_editable(saved))
+              FxButton(label:'基于最新版本继续修改',size:FxButtonSize.sm,
+                variant:FxButtonVariant.outline,onPressed:()=>setState(()=>state.editBase=saved))
+            else if(canSave)
+              ValueListenableBuilder<TextEditingValue>(valueListenable:state.draft,builder:(context,value,_)=>
+                FxButton(key:ValueKey(('review.edit.save',questionId??window.responseQuestionId)),
+                  label:'保存修改',size:FxButtonSize.sm,
+                  onPressed:value.text.trim().isEmpty||value.text.trim()==base!.content?null:
+                    ()=>_saveEdited(window,state,questionId:questionId))),
+          ]),
+      ]else...[
+        if(state.draft.text.trim().isNotEmpty)...[
+          _quiet('未提交草稿已保留'),
+          FxInput(controller:state.draft,readOnly:true,maxLines:4),
+        ],
+        if(!busy&&(!checked||!_editable(saved)))...[
+          if(checked&&saved!=null&&saved.id>0)_quiet('修改版本尚未确认，请核对；旧服务端需升级。'),
+          Align(alignment:Alignment.centerRight,child:_action('核对回应',recheck)),
+        ]else if(checked&&_editable(saved))Align(alignment:Alignment.centerRight,
+          child:_action('修改',(){
+            setState((){state.editBase=saved;if(state.draft.text.trim().isEmpty)state.draft.text=saved!.content;});
+            WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&state.editBase!=null&&
+              widget.active&&_window!=null&&_sameWindow(_window!,window))state.focus.requestFocus();});
+          },key:ValueKey(('review.edit.start',questionId??window.responseQuestionId)))),
+      ],
+    ]);
   }
 
   Widget _dailyQuestionsPanel(){
@@ -306,14 +419,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(q['content'] as String,style:SlowlightTypography.body(context)),
         const SizedBox(height:SlowlightSpacing.xs),
-        if(saved!=null)...[
-          _quiet(!_questionsLoading&&state.checked?(saved.id<0?'已保存到本机 · 待同步':'已保存'):'上次确认的回应 · 本次尚未核对'),
-          Text(saved.content,style:SlowlightTypography.body(context)),
-          if(state.draft.text.trim().isNotEmpty)...[
-            _quiet('未提交草稿已保留'),
-            FxInput(controller:state.draft,readOnly:true,maxLines:3),
-          ],
-        ]else...[
+        if(saved!=null||state.editBase!=null)
+          _savedEditor(window,state,questionId:id,
+            busy:_questionsLoading||state.saving,
+            recheck:()=>_readQuestions(_epoch,window))
+        else...[
           AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
             key:ValueKey(('review.daily.draft',id)),controller:state.draft,focusNode:state.focus,
             placeholder:'写下此刻真实的想法…',minLines:state.focus.hasFocus?3:2,
@@ -342,13 +452,10 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     try{
       final saved=await (widget.loadResponse??_responseRepository.findForReview)(window);
       if(!valid())return;
-      if(saved!=null&&(saved.id==0||saved.questionId!=window.responseQuestionId)){
+      if(saved!=null&&!_matchesPeriodResponse(window,saved)){
         throw StateError('回应记录身份未确认');
       }
-      setState((){
-        state.saved=saved;state.checked=true;state.unknown=false;
-        if(saved!=null&&state.draft.text.trim()==saved.content)state.draft.clear();
-      });
+      setState(()=>_acceptResponse(state,saved));
     }catch(_){
       if(valid())setState(()=>state.checked=false);
     }finally{
@@ -360,7 +467,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     final content=state.draft.text.trim();
     if(!widget.active||_resolving||_window==null||
         !_sameWindow(_window!,window)||window.includesFuture||content.isEmpty||
-        !state.checked||state.loading||state.saving||state.unknown||state.saved!=null)return;
+        !state.checked||state.loading||state.saving||state.unknown||state.saved!=null||state.editBase!=null)return;
     final revision=++state.revision,generation=DataModeManager().generation;
     bool valid()=>mounted&&state.revision==revision&&DataModeManager().generation==generation;
     setState((){state.saving=true;state.checked=false;});
@@ -391,36 +498,25 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(window.includesFuture)_quiet('包含未来日期，暂不能保存本期回应。')
+          else if(saved!=null||state.editBase!=null)
+            _savedEditor(window,state,busy:busy,recheck:()=>_readResponse(window))
           else ...[
-            if(saved!=null)...[
-              _quiet(state.checked?(saved.id<0?'已保存到本机 · 待同步':'已保存'):
-                '上次确认的回应 · 本次尚未核对'),
-              const SizedBox(height:SlowlightSpacing.xs),
-              Text(saved.content,style:SlowlightTypography.body(context)),
-              if(state.draft.text.trim().isNotEmpty)...[
-                const SizedBox(height:SlowlightSpacing.md),
-                _quiet('尚未提交的草稿已保留：'),
-                FxInput(key:ValueKey(('review.response.draft',_responseKey(window))),
-                  controller:state.draft,readOnly:true,maxLines:4),
-              ],
-            ]else...[
-              AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
-                key:ValueKey(('review.response.draft',_responseKey(window))),
-                controller:state.draft,focusNode:state.focus,label:'本期最值得记住的一件事是什么？',
-                placeholder:'写下此刻真实的想法…',minLines:state.focus.hasFocus?3:2,
-                maxLines:5,readOnly:state.saving)),
-              const SizedBox(height:SlowlightSpacing.xs),
-            ],
+            AnimatedBuilder(animation:state.focus,builder:(context,_)=>FxInput(
+              key:ValueKey(('review.response.draft',_responseKey(window))),
+              controller:state.draft,focusNode:state.focus,label:'本期最值得记住的一件事是什么？',
+              placeholder:'写下此刻真实的想法…',minLines:state.focus.hasFocus?3:2,
+              maxLines:5,readOnly:state.saving)),
+            const SizedBox(height:SlowlightSpacing.xs),
             if(state.loading)_quiet('正在核对回应…')
             else if(state.unknown)_quiet('保存结果未确认，草稿已保留，请先核对。')
             else if(!state.checked&&!state.saving)_quiet('回应记录尚未确认，不能安全保存。'),
             if(state.saving)_quiet('正在保存回应…'),
-            if(!busy&&(!state.checked||state.unknown||(saved?.id??0)<0))
+            if(!busy&&(!state.checked||state.unknown))
               Align(alignment:Alignment.centerRight,child:FxButton(
                 key:const ValueKey('review.response.check'),label:'核对回应',
                 size:FxButtonSize.sm,variant:FxButtonVariant.secondary,
                 onPressed:()=>_readResponse(window)))
-            else if(saved==null)
+            else
               Align(alignment:Alignment.centerRight,child:ValueListenableBuilder<TextEditingValue>(
                 valueListenable:state.draft,builder:(context,value,child)=>FxButton(
                   key:const ValueKey('review.response.save'),
