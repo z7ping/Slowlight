@@ -135,6 +135,7 @@ abstract final class SlowlightTypography {
   static TextStyle control(BuildContext context) {
     final size = resolvedControlSize;
     return Theme.of(context).textTheme.bodySmall!.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
           fontSize: size,
           height: _height(
             size,

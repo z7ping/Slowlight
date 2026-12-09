@@ -70,7 +70,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
                 '$weekStart ~ $weekEnd',
                 style: SlowlightTypography.secondary(
                   context,
-                ).copyWith(color: AppTheme.warmGray500),
+                ).copyWith(color: AppTheme.textSecondary(context)),
               ),
             ),
           _buildWeekSummary(),
@@ -105,7 +105,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
           label,
           style: SlowlightTypography.caption(
             context,
-          ).copyWith(color: AppTheme.warmGray500),
+          ).copyWith(color: AppTheme.textSecondary(context)),
         ),
       ],
     );
@@ -174,7 +174,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
               delta > 0 ? '+$delta' : '$delta',
               style: SlowlightTypography.caption(
                 context,
-              ).copyWith(color: AppTheme.warmGray500),
+              ).copyWith(color: AppTheme.textSecondary(context)),
             ),
         ],
       ),
@@ -360,7 +360,7 @@ class _WeeklyReviewEmbedState extends State<WeeklyReviewEmbed> {
                       h > 0 ? '${h}h${m}m' : '${m}m',
                       style: SlowlightTypography.caption(
                         context,
-                      ).copyWith(color: AppTheme.warmGray500),
+                      ).copyWith(color: AppTheme.textSecondary(context)),
                       textAlign: TextAlign.end,
                     ),
                   ),

@@ -108,14 +108,14 @@ class TodayTaskSummary extends StatelessWidget {
                     Icon(
                       LucideIcons.plus,
                       size: 16,
-                      color: AppTheme.warmGray500,
+                      color: AppTheme.textSecondary(context),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       '快速添加...',
                       style: TextStyle(
                         fontSize: SlowlightTypography.secondarySize,
-                        color: AppTheme.warmGray500,
+                        color: AppTheme.textSecondary(context),
                       ),
                     ),
                   ],
@@ -165,9 +165,7 @@ class TodayTaskSummary extends StatelessWidget {
                 style: TextStyle(
                   fontSize: SlowlightTypography.buttonSize,
                   decoration: task.isCompleted ? TextDecoration.lineThrough : null,
-                  color: task.isCompleted
-                      ? AppTheme.warmGray500
-                      : Theme.of(context).colorScheme.onSurface,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -208,7 +206,7 @@ class TodayTaskSummary extends StatelessWidget {
               '今天没有待办任务',
               style: TextStyle(
                 fontSize: SlowlightTypography.secondarySize,
-                color: AppTheme.warmGray500,
+                color: AppTheme.textSecondary(context),
               ),
             ),
           ],

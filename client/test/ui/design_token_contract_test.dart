@@ -43,7 +43,7 @@ void main() {
     });
   });
 
-  test('UI-01 文字对比度方案 A：跨配色的亮暗文字语义', () {
+  test('UI-01 高对比三档：跨配色的亮暗文字语义', () {
     addTearDown(() => setActivePalette('zinc'));
     double contrast(Color foreground, Color background) {
       final a = foreground.computeLuminance();
@@ -61,9 +61,11 @@ void main() {
         final nav = AppTheme.navigationText(brightness);
         final group = AppTheme.navigationGroup(brightness);
         final selectedBg = AppTheme.navigationSelectedBackground(brightness);
+        final placeholder = AppTheme.placeholderColor(brightness);
         expectTokens('colors.${light ? 'light' : 'dark'}', {
           'text': rgb(scheme.onSurface),
           'secondaryText': rgb(scheme.onSurfaceVariant),
+          'placeholderText': rgb(placeholder),
           'navigationText': rgb(nav),
           'navigationGroup': rgb(group),
           'navigationSelectedBackground': rgb(selectedBg),
@@ -71,17 +73,45 @@ void main() {
         expect(shad.colorScheme.mutedForeground, scheme.onSurfaceVariant);
         expect(shad.colorScheme.foreground, scheme.onSurface);
         expect(material.textTheme.bodyLarge!.color, scheme.onSurface);
+        expect(material.inputDecorationTheme.hintStyle!.color, placeholder);
+        expect(material.inputDecorationTheme.labelStyle!.color, scheme.onSurface);
+        expect(nav, scheme.onSurface);
+        expect(group, scheme.onSurfaceVariant);
         for (final surface in [
           scheme.surface,
           scheme.surfaceContainerLowest,
+          scheme.surfaceContainer,
         ]) {
           for (final foreground in [scheme.onSurface, scheme.onSurfaceVariant, nav, group]) {
-            expect(contrast(foreground, surface), greaterThanOrEqualTo(4.5));
+            expect(foreground.a, 1);
+            expect(contrast(foreground, surface), greaterThanOrEqualTo(7));
           }
+          expect(placeholder.a, 1);
+          expect(contrast(placeholder, surface), greaterThanOrEqualTo(4.5));
         }
-        expect(contrast(scheme.onSurface, selectedBg), greaterThanOrEqualTo(4.5));
+        expect(contrast(scheme.onSurface, selectedBg), greaterThanOrEqualTo(7));
       }
     }
+  });
+
+  test('UI-01 旧弱化色不再使用透明度', () {
+    expect(AppTheme.warmGray400.a, 1);
+    expect(AppTheme.warmGray400, AppTheme.warmGray500);
+  });
+
+  testWidgets('UI-01 正常控件与占位文字颜色分离', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: Column(children: [
+      const FxInput(label: '字段标签', placeholder: '输入提示'),
+      FxSelect<String>(value: 'a', options: const [FxSelectOption(value: 'a', label: '已选值')], onChanged: (_) {}),
+      FxSelect<String>(placeholder: '选择提示', options: const [FxSelectOption(value: 'b', label: '其他值')], onChanged: (_) {}),
+    ]))));
+    final context = tester.element(find.text('字段标签'));
+    final theme = Theme.of(context);
+    expect(SlowlightTypography.control(context).color, theme.colorScheme.onSurface);
+    expect(tester.widget<Text>(find.text('字段标签')).style!.color, theme.colorScheme.onSurface);
+    expect(tester.widget<Text>(find.text('已选值')).style!.color, theme.colorScheme.onSurface);
+    expect(tester.widget<Text>(find.text('选择提示')).style!.color, AppTheme.placeholderColor(theme.brightness));
+    await disposeFxTestHost(tester);
   });
 
   test('UI-02/03/08 共享间距、圆角、断点和图标尺度', () {

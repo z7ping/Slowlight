@@ -54,7 +54,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
           '暂无专注数据',
           style: SlowlightTypography.secondary(
             context,
-          ).copyWith(color: AppTheme.warmGray400),
+          ).copyWith(color: AppTheme.textSecondary(context)),
         ),
       );
     }
@@ -137,7 +137,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                           AppTheme.success,
                           AppTheme.warning,
                           AppTheme.priorityHigh,
-                          AppTheme.warmGray400,
+                          AppTheme.textSecondary(context),
                           AppTheme.warmGray300,
                         ],
                       ),
@@ -153,7 +153,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                         AppTheme.success,
                         AppTheme.warning,
                         AppTheme.priorityHigh,
-                        AppTheme.warmGray400,
+                        AppTheme.textSecondary(context),
                         AppTheme.warmGray300,
                       ][entry.key % 6];
                   final percent = (tag['percent'] as num?)?.toDouble() ?? 0;
@@ -218,7 +218,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               _weekdayLabel(day['date'] ?? ''),
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray500),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -236,7 +236,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               '${dayMin}分钟',
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray500),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                               textAlign: TextAlign.end,
                             ),
                           ),
@@ -247,7 +247,7 @@ class _TimeDistributionEmbedState extends State<TimeDistributionEmbed> {
                               '$workCount次',
                               style: SlowlightTypography.caption(
                                 context,
-                              ).copyWith(color: AppTheme.warmGray400),
+                              ).copyWith(color: AppTheme.textSecondary(context)),
                               textAlign: TextAlign.end,
                             ),
                           ),
