@@ -667,27 +667,15 @@ class _HomeTaskDetailPanelState extends State<HomeTaskDetailPanel> {
           setState(() => _reminderAt = null);
           return;
         }
-        final picked = await showFxDatePicker(
+        final now = DateTime.now();
+        final picked = await showFxDateTimePicker(
           context: context,
-          initialDate: _reminderAt ?? DateTime.now(),
-          firstDate: DateTime.now(),
-          lastDate: DateTime.now().add(const Duration(days: 365)),
+          initialDateTime: _reminderAt ?? now,
+          firstDate: now,
+          lastDate: now.add(const Duration(days: 365)),
         );
-        if (picked == null) return;
-        final time = await showFxTimePicker(
-          context: context,
-          initialTime: TimeOfDay.fromDateTime(_reminderAt ?? DateTime.now()),
-        );
-        if (time == null) return;
-        setState(() {
-          _reminderAt = DateTime(
-            picked.year,
-            picked.month,
-            picked.day,
-            time.hour,
-            time.minute,
-          );
-        });
+        if (picked == null || !mounted) return;
+        setState(() => _reminderAt = picked);
       },
       itemBuilder:
           (_) => const [

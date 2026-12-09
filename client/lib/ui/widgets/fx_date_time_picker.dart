@@ -11,7 +11,6 @@ import 'fx_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:table_calendar/table_calendar.dart';
 import '../app_theme.dart';
 import '../typography_tokens.dart';
@@ -101,6 +100,7 @@ class _FxDatePickerDialog extends StatefulWidget {
   final DateTime firstDate;
   final DateTime lastDate;
   final ValueChanged<DateTime> onChanged;
+  final bool fixedSixWeeks;
 
   const _FxDatePickerDialog({
     super.key,
@@ -108,6 +108,7 @@ class _FxDatePickerDialog extends StatefulWidget {
     required this.firstDate,
     required this.lastDate,
     required this.onChanged,
+    this.fixedSixWeeks = true,
   });
 
   @override
@@ -142,7 +143,9 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
     final firstDay = DateTime(month.year, month.month, 1);
     final offset = firstDay.weekday - 1;
     // Construct civil dates directly: adding 24h can cross a DST boundary.
-    return List.generate(42, (i) => DateTime(month.year, month.month, i - offset + 1));
+    final lastDay = DateTime(month.year, month.month + 1, 0).day;
+    final slots = widget.fixedSixWeeks ? 42 : ((offset + lastDay + 6) ~/ 7) * 7;
+    return List.generate(slots, (i) => DateTime(month.year, month.month, i - offset + 1));
   }
 
   Widget _buildMonthView(DateTime month) {
@@ -409,105 +412,380 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
 }
 
 // ═══════════════════════════════════════════
-// FxTimePicker — ShadCN 时间选择器
+// FxTimePicker — 时分草稿，复用 FxInput/FxIconButton
 // ═══════════════════════════════════════════
 
-/// 显示时间选择弹窗，返回 TimeOfDay
+String _twoDigits(int value) => value.toString().padLeft(2, '0');
+
+String _clockLabel(TimeOfDay time) =>
+    '${_twoDigits(time.hour)}:${_twoDigits(time.minute)}';
+
+/// 统一完整时分弹层；仅在日期组合场景收紧窄屏月历外围留白。
+Future<T?> _showClockSurface<T>({
+  required BuildContext context,
+  required String title,
+  required Widget body,
+  required WidgetBuilder footer,
+  bool calendar = false,
+}) {
+  if (SlowlightPlatformDensity.usesMobileTouchTargets) {
+    final width = MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal;
+    final narrow = width < SlowlightControlSize.minTouchTarget * 7 +
+        SlowlightSpacing.xxxl * 2;
+    return FxSheet.show<T>(
+      context: context,
+      title: Text(title),
+      builder: (_) => body,
+      footerBuilder: footer,
+      managedBodyPadding: calendar && narrow
+          ? const EdgeInsets.symmetric(
+              horizontal: SlowlightSpacing.xs,
+              vertical: SlowlightSpacing.xxxl,
+            )
+          : null,
+    );
+  }
+  return FxDialog.show<T>(
+    context: context,
+    title: title,
+    variant: calendar ? FxDialogVariant.fullTask : FxDialogVariant.confirm,
+    child: body,
+    footerBuilder: footer,
+  );
+}
+
+/// 24 小时制，仅返回合法小时和分钟；取消不提交草稿。
 Future<TimeOfDay?> showFxTimePicker({
   required BuildContext context,
   required TimeOfDay initialTime,
   String title = '选择时间',
 }) async {
-  final initial = ShadTimeOfDay(
-    hour: initialTime.hour,
-    minute: initialTime.minute,
-    second: 0,
-  );
-
-  ShadTimeOfDay selected = initial;
-
-  final result = await FxDialog.show<bool>(
-    context: context,
-    title: title,
-    variant: FxDialogVariant.confirm,
-    showCloseButton: !SlowlightPlatformDensity.usesMobileTouchTargets,
-    child: Builder(builder: (ctx) => OverflowBar(
-      alignment: MainAxisAlignment.center,
-      overflowAlignment: OverflowBarAlignment.end,
-      spacing: SlowlightSpacing.xs,
-      children: [
-        ShadTimePicker(
-          initialValue: initial,
-          hourLabel: const Text('时'),
-          minuteLabel: const Text('分'),
-          secondLabel: const Text('秒'),
-          onChanged: (v) => selected = v,
+  final selected = ValueNotifier<TimeOfDay?>(initialTime);
+  try {
+    return await _showClockSurface<TimeOfDay>(
+      context: context,
+      title: title,
+      body: _FxTimePickerBody(
+        initialTime: initialTime,
+        onChanged: (value) => selected.value = value,
+        showHelp: true,
+      ),
+      footer: (ctx) => ValueListenableBuilder<TimeOfDay?>(
+        valueListenable: selected,
+        builder: (_, time, __) => FxDialogActions(
+          leading: Text(time == null ? '--:--' : _clockLabel(time)),
+          actions: [
+            FxButton(
+              label: '取消',
+              variant: FxButtonVariant.outline,
+              onPressed: () => FxDialog.requestDismiss(ctx),
+            ),
+            FxButton(
+              label: '确定',
+              onPressed: time == null ? null : () {
+                FxDialog.finish(ctx, time);
+              },
+            ),
+          ],
         ),
-        FxIconButton(
-          key: const ValueKey('fx.time.input.help'),
-          icon: LucideIcons.info,
-          tooltip: '时间输入说明',
-          onPressed: () async {
-            await FxDialog.show<void>(
-              context: ctx,
-              title: '时间输入说明',
-              child: const Text('点击数字可直接输入'),
-            );
-          },
-        ),
-      ],
-    )),
-    footerBuilder: (ctx) => FxDialogActions(
-      actions: [
-        FxButton(
-          label: '取消',
-          variant: FxButtonVariant.outline,
-          onPressed: () => Navigator.of(ctx).pop(false),
-        ),
-        FxButton(
-          label: '确定',
-          onPressed: () => Navigator.of(ctx).pop(true),
-        ),
-      ],
-    ),
-  );
-
-  if (result == true) {
-    return TimeOfDay(hour: selected.hour, minute: selected.minute);
+      ),
+    );
+  } finally {
+    selected.dispose();
   }
-  return null;
+}
+
+// shadcn_ui 0.26.5's ShadTimePicker always builds three fields and its
+// controller clamps invalid inputs. Compose the existing FxInput and
+// FxIconButton instead; keep all minute-only behavior in this shared body.
+class _FxTimePickerBody extends StatefulWidget {
+  const _FxTimePickerBody({
+    super.key,
+    required this.initialTime,
+    required this.onChanged,
+    this.compact = false,
+    this.showHelp = false,
+  });
+
+  final TimeOfDay initialTime;
+  final ValueChanged<TimeOfDay?> onChanged;
+  final bool compact;
+  final bool showHelp;
+
+  @override
+  State<_FxTimePickerBody> createState() => _FxTimePickerBodyState();
+}
+
+class _FxTimePickerBodyState extends State<_FxTimePickerBody> {
+  late final TextEditingController _hour;
+  late final TextEditingController _minute;
+
+  @override
+  void initState() {
+    super.initState();
+    _hour = TextEditingController(text: _twoDigits(widget.initialTime.hour));
+    _minute = TextEditingController(text: _twoDigits(widget.initialTime.minute));
+  }
+
+  @override
+  void dispose() {
+    _hour.dispose();
+    _minute.dispose();
+    super.dispose();
+  }
+
+  int? _read(TextEditingController controller, int max) {
+    final raw = controller.text;
+    if (!RegExp(r'^\d{1,2}$').hasMatch(raw)) return null;
+    final number = int.tryParse(raw);
+    return number != null && number >= 0 && number <= max ? number : null;
+  }
+
+  void _changed() {
+    final h = _read(_hour, 23);
+    final m = _read(_minute, 59);
+    setState(() {});
+    widget.onChanged(h == null || m == null ? null : TimeOfDay(hour: h, minute: m));
+  }
+
+  void _set(TextEditingController controller, int number) {
+    final text = _twoDigits(number);
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  void _step(TextEditingController controller, int max, int delta) {
+    final value = _read(controller, max);
+    if (value == null) return;
+    _set(controller, (value + delta + max + 1) % (max + 1));
+    _changed();
+  }
+
+  Widget _field({
+    required String label,
+    required String id,
+    required TextEditingController controller,
+    required int max,
+  }) {
+    final valid = _read(controller, max) != null;
+    final up = FxIconButton(
+      key: ValueKey('fx.time.$id.up'),
+      icon: LucideIcons.chevronUp,
+      tooltip: '$label增加',
+      onPressed: valid ? () => _step(controller, max, 1) : null,
+    );
+    final down = FxIconButton(
+      key: ValueKey('fx.time.$id.down'),
+      icon: LucideIcons.chevronDown,
+      tooltip: '$label减少',
+      onPressed: valid ? () => _step(controller, max, -1) : null,
+    );
+    final input = CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowUp):
+            () => _step(controller, max, 1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown):
+            () => _step(controller, max, -1),
+      },
+      child: Semantics(
+        label: label,
+        child: FxInput(
+          key: ValueKey('fx.time.$id.input'),
+          controller: controller,
+          keyboardType: TextInputType.number,
+          onChanged: (_) => _changed(),
+        ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: SlowlightTypography.caption(context)),
+        if (!widget.compact) up,
+        input,
+        if (widget.compact)
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [down, up])
+        else
+          down,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = _read(_hour, 23) != null && _read(_minute, 59) != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: _field(label: '小时', id: 'hour', controller: _hour, max: 23)),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: SlowlightSpacing.md),
+              child: Text(':'),
+            ),
+            Expanded(child: _field(label: '分钟', id: 'minute', controller: _minute, max: 59)),
+          ],
+        ),
+        if (!valid)
+          Text(
+            '请输入 00–23 小时、00–59 分钟',
+            style: SlowlightTypography.caption(context).copyWith(
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        const SizedBox(height: SlowlightSpacing.md),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: SlowlightSpacing.xs,
+          runSpacing: SlowlightSpacing.xs,
+          children: [
+            for (final value in [0, 15, 30, 45])
+              FxButton(
+                key: ValueKey('fx.time.minute.$value'),
+                label: '${_twoDigits(value)} 分',
+                size: FxButtonSize.sm,
+                variant: _read(_minute, 59) == value
+                    ? FxButtonVariant.outline : FxButtonVariant.ghost,
+                onPressed: () {
+                  _set(_minute, value);
+                  _changed();
+                },
+              ),
+            FxButton(
+              label: '现在',
+              variant: FxButtonVariant.ghost,
+              size: FxButtonSize.sm,
+              onPressed: () {
+                final now = TimeOfDay.now();
+                _set(_hour, now.hour);
+                _set(_minute, now.minute);
+                _changed();
+              },
+            ),
+            if (widget.showHelp)
+              FxIconButton(
+                key: const ValueKey('fx.time.input.help'),
+                icon: LucideIcons.info,
+                tooltip: '时间输入说明',
+                onPressed: () async {
+                  await FxDialog.show<void>(
+                    context: context,
+                    title: '时间输入说明',
+                    child: const Text('点击数字可直接输入'),
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 // ═══════════════════════════════════════════
-// FxDateTimePicker — 日期+时间组合选择器
+// FxDateTimePicker — 一次选择、一次回填
 // ═══════════════════════════════════════════
 
-/// 先选日期再选时间，返回合并后的 DateTime
 Future<DateTime?> showFxDateTimePicker({
   required BuildContext context,
   required DateTime initialDateTime,
   DateTime? firstDate,
   DateTime? lastDate,
 }) async {
-  final date = await showFxDatePicker(
-    context: context,
-    initialDate: initialDateTime,
-    firstDate: firstDate,
-    lastDate: lastDate,
-    title: '选择日期',
-  );
-  if (date == null || !context.mounted) return null;
+  final first = DateUtils.dateOnly(firstDate ?? DateTime(2020));
+  final last = DateUtils.dateOnly(lastDate ?? DateTime(2030));
+  if (first.isAfter(last)) return null;
+  final initial = DateUtils.dateOnly(initialDateTime);
+  final safe = initial.isBefore(first) ? first : initial.isAfter(last) ? last : initial;
+  final date = ValueNotifier<DateTime>(safe);
+  final time = ValueNotifier<TimeOfDay?>(TimeOfDay.fromDateTime(initialDateTime));
+  final dateKey = GlobalKey<_FxDatePickerDialogState>();
+  final timeKey = GlobalKey<_FxTimePickerBodyState>();
 
-  final time = await showFxTimePicker(
-    context: context,
-    initialTime: TimeOfDay(
-      hour: initialDateTime.hour,
-      minute: initialDateTime.minute,
-    ),
-  );
-  if (time == null) return null;
-
-  return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  try {
+    return await _showClockSurface<DateTime>(
+      context: context,
+      title: '选择日期与时间',
+      calendar: true,
+      body: LayoutBuilder(builder: (ctx, constraints) {
+        final sideBySide = !SlowlightPlatformDensity.usesMobileTouchTargets &&
+            constraints.maxWidth >= SlowlightDialogWidth.quick &&
+            MediaQuery.textScalerOf(ctx).scale(1) <= 1.5;
+        final calendar = _FxDatePickerDialog(
+          key: dateKey,
+          initialDate: safe,
+          firstDate: first,
+          lastDate: last,
+          fixedSixWeeks: false,
+          onChanged: (value) => date.value = value,
+        );
+        final clock = _FxTimePickerBody(
+          key: timeKey,
+          initialTime: TimeOfDay.fromDateTime(initialDateTime),
+          compact: !sideBySide,
+          onChanged: (value) => time.value = value,
+        );
+        if (sideBySide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: calendar),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xl),
+                child: SizedBox(
+                  height: SlowlightControlSize.button * 5,
+                  child: VerticalDivider(
+                    width: 1,
+                    color: Theme.of(ctx).colorScheme.outlineVariant,
+                  ),
+                ),
+              ),
+              Expanded(flex: 2, child: clock),
+            ],
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            calendar,
+            const SizedBox(height: SlowlightSpacing.md),
+            const Divider(),
+            clock,
+          ],
+        );
+      }),
+      footer: (ctx) => ValueListenableBuilder<DateTime>(
+        valueListenable: date,
+        builder: (_, day, __) => ValueListenableBuilder<TimeOfDay?>(
+          valueListenable: time,
+          builder: (_, clock, __) => FxDialogActions(
+            leading: Text('${DateFormat('yyyy-MM-dd').format(day)} ${clock == null ? '--:--' : _clockLabel(clock)}'),
+            actions: [
+              FxButton(
+                label: '取消',
+                variant: FxButtonVariant.outline,
+                onPressed: () => FxDialog.requestDismiss(ctx),
+              ),
+              FxButton(
+                label: '确定',
+                onPressed: clock == null ? null : () {
+                  FxDialog.finish(ctx, DateTime(day.year, day.month, day.day, clock.hour, clock.minute));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  } finally {
+    date.dispose();
+    time.dispose();
+  }
 }
 
 // ═══════════════════════════════════════════
