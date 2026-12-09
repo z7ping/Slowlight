@@ -1427,7 +1427,8 @@ void main() {
     expect(editor.task.priority, 'important');
     expect(fxDialogSurfaceFinder(), findsOneWidget);
     expect(fxSheetSurfaceFinder(), findsNothing);
-    final rect = tester.getRect(fxDialogSurfaceFinder());
+    final rect = tester.getRect(detail);
+    expect(fxDialogSurface(tester).constraints?.maxWidth, SlowlightDialogWidth.fullTask);
     expect(rect.width, closeTo(SlowlightDialogWidth.fullTask, 1));
     expect(rect.center.dx, closeTo(640, 1));
     expect(find.text('创建任务'), findsOneWidget);
@@ -1469,7 +1470,7 @@ void main() {
     expect(fxDialogSurfaceFinder(), findsOneWidget);
     expect(fxSheetSurfaceFinder(), findsNothing);
     expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
-    expect(tester.getRect(fxDialogSurfaceFinder()).center.dx, closeTo(600, 1));
+    expect(tester.getRect(find.byType(TaskDetailSheet)).center.dx, closeTo(600, 1));
     await tester.enterText(find.byType(EditableText).first, '修改后的标题');
     await tester.pump();
 
