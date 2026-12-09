@@ -888,10 +888,6 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     void finishSettings(bool save) {
       final active = editorContext;
       if (active == null || !active.mounted) return;
-      if (!mobileSheet) {
-        Navigator.of(active, rootNavigator: true).pop(save);
-        return;
-      }
       editorSetState?.call(() => allowSheetPop = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (active.mounted && !FxDialog.finish<bool>(active, save)) {
@@ -1025,9 +1021,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           variant: FxButtonVariant.outline,
           size: mobileSheet ? FxButtonSize.md : FxButtonSize.sm,
           expanded: mobileSheet,
-          onPressed: mobileSheet
-              ? requestSettingsClose
-              : () => Navigator.of(dialogContext, rootNavigator: true).pop(false),
+          onPressed: requestSettingsClose,
         );
         final save = FxButton(
           label: '保存设置',
@@ -1037,23 +1031,17 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         );
 
         if (!mobileSheet) {
-          return ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(dialogContext).height * .72,
-            ),
-            child: SingleChildScrollView(
-              child: SizedBox(
-                width: 360,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    controls,
-                    const SizedBox(height: SlowlightSpacing.xl),
-                    FxDialogActions(actions: [cancel, save]),
-                  ],
-                ),
-              ),
+          return PopScope<bool>(
+            canPop: allowSheetPop,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) unawaited(FxDialog.requestDismiss(dialogContext,
+                fromBack: true, onDismissRequested: requestSettingsClose));
+            },
+            child: FxDialog.surface(
+              dialogContext,
+              title: '专注设置',
+              child: controls,
+              footerBuilder: (_) => FxDialogActions(actions: [cancel, save]),
             ),
           );
         }
@@ -1124,11 +1112,10 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             backgroundColor: fxSurface(context),
             builder: (_) => editor,
           )
-        : await FxDialog.show<bool>(
+        : await FxDialog.raw<bool>(
             context: context,
-            title: '专注设置',
-            showCloseButton: false,
-            child: editor,
+            barrierDismissible: false,
+            builder: (_) => editor,
           );
 
     if (saved != true || !mounted) return;

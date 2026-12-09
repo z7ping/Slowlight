@@ -584,55 +584,42 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
   Future<void> _showAllTasks(String title, List<Task> items) async {
     // Use the existing full-list view on both platforms so desktop cards
     // never silently hide the fifth and following tasks.
-    Widget content(BuildContext dialogContext) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$title · ${items.length} 项任务',
-                style: SlowlightTypography.sectionTitle(dialogContext),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: math.min(
-                  MediaQuery.sizeOf(dialogContext).height * .6,
-                  math.max(64.0, items.length * 64.0),
-                ),
-                child: ListView.builder(
-                  itemCount: items.length,
-                  itemBuilder: (context, index) {
-                    final task = items[index];
-                    void open() => Navigator.of(dialogContext)
-                        .pop((task: task, move: false));
-                    void move() => Navigator.of(dialogContext)
-                        .pop((task: task, move: true));
-                    return _taskLine(
-                      task,
-                      AppTheme.priorityColor(task.priority),
-                      desktop: false,
-                      onTap: open,
-                      onMove: move,
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+    final heading = '$title · ${items.length} 项任务';
+    Widget content(BuildContext dialogContext) => ListView.builder(
+      primary: false,
+      shrinkWrap: true,
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final task = items[index];
+        void open() => FxDialog.finish(dialogContext, (task: task, move: false));
+        void move() => FxDialog.finish(dialogContext, (task: task, move: true));
+        return _taskLine(
+          task,
+          AppTheme.priorityColor(task.priority),
+          desktop: false,
+          onTap: open,
+          onMove: move,
         );
-    final desktop = ResponsiveLayout.isDesktopOrWider(context);
+      },
+    );
+    final desktop = !SlowlightPlatformDensity.usesMobileTouchTargets;
     final selection = desktop
         ? await FxDialog.show<({Task task, bool move})>(
             context: context,
-            width: 480,
+            title: heading,
+            bodyOwnsScroll: true,
             child: Builder(builder: content),
           )
         : await FxSheet.show<({Task task, bool move})>(
             context: context,
+            title: Text(heading),
             useSafeArea: true,
             isScrollControlled: true,
-            builder: content,
+            scrollable: false,
+            builder: (ctx) => ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .6),
+              child: content(ctx),
+            ),
           );
     if (!mounted || selection == null) return;
     if (selection.move) {
@@ -942,54 +929,39 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
   Future<void> _showMoveSheet(Task task) async {
     // All secondary actions share one four-choice selector and the same
     // unsaved TaskDetailSheet priority draft. Only explicit Save writes.
-    Widget choices(BuildContext sheetContext) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '「${task.title}」移动到…',
-                style: SlowlightTypography.secondary(sheetContext)
-                    .copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              _moveOption(sheetContext, '重要 · 紧急', 'urgent_important', task.priority),
-              _moveOption(sheetContext, '重要 · 不紧急', 'important', task.priority),
-              _moveOption(sheetContext, '不重要 · 紧急', 'urgent', task.priority),
-              _moveOption(sheetContext, '不重要 · 不紧急', 'none', task.priority),
-              const SizedBox(height: 4),
-              SizedBox(
-                width: double.infinity,
-                child: FxButton(
-                  label: '取消',
-                  variant: FxButtonVariant.ghost,
-                  onPressed: () => Navigator.pop(sheetContext),
-                ),
-              ),
-            ],
-          ),
-        );
-    final desktop = ResponsiveLayout.isDesktopOrWider(context);
+    final heading = '「${task.title}」移动到…';
+    Widget choices(BuildContext sheetContext) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _moveOption(sheetContext, '重要 · 紧急', 'urgent_important', task.priority),
+        _moveOption(sheetContext, '重要 · 不紧急', 'important', task.priority),
+        _moveOption(sheetContext, '不重要 · 紧急', 'urgent', task.priority),
+        _moveOption(sheetContext, '不重要 · 不紧急', 'none', task.priority),
+      ],
+    );
+    Widget footer(BuildContext ctx) => FxDialogActions(actions: [
+      FxButton(label: '取消', variant: FxButtonVariant.outline,
+        onPressed: () => FxDialog.requestDismiss(ctx)),
+    ]);
+    final desktop = !SlowlightPlatformDensity.usesMobileTouchTargets;
     final result = desktop
         ? await FxDialog.show<String>(
             context: context,
-            width: 360,
-            showCloseButton: false,
+            title: heading,
+            variant: FxDialogVariant.confirm,
             child: Builder(builder: choices),
+            footerBuilder: footer,
           )
         : await FxSheet.show<String>(
             context: context,
+            title: Text(heading),
             useSafeArea: true,
             isScrollControlled: true,
             showDragHandle: true,
             showCloseButton: false,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(SlowlightRadius.xl),
-              ),
-            ),
             builder: choices,
+            footerBuilder: footer,
           );
     if (result == null || result == task.priority || !mounted) return;
     await TaskDetailSheet.show(

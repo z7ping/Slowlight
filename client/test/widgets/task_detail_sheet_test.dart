@@ -1390,6 +1390,58 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('Windows 任务新建复用居中详情编辑器并完整预填日期和时间',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var changed = 0;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: Builder(
+        builder: (context) => FxButton(
+          label: '打开桌面新建',
+          onPressed: () => unawaited(TaskDetailSheet.showCreate(
+            context, lists: lists, onChanged: () => changed++,
+            selectedListId: lists.first.id,
+            initialDueDate: DateTime(2026, 12, 9),
+            initialDueTime: const TimeOfDay(hour: 14, minute: 30),
+            initialPriority: 'important',
+            defaultDueToday: false,
+            taskTagsRepository: _TaskTags(() async => []),
+          )),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('打开桌面新建'));
+    await tester.pumpAndSettle();
+    final detail = find.byType(TaskDetailSheet);
+    expect(detail, findsOneWidget);
+    final editor = tester.widget<TaskDetailSheet>(detail);
+    expect(editor.modalEditor, isTrue);
+    expect(editor.isCreating, isTrue);
+    expect(editor.task.listId, lists.first.id);
+    expect(editor.task.dueDate, DateTime(2026, 12, 9));
+    expect(editor.task.dueTime, '14:30');
+    expect(editor.task.priority, 'important');
+    expect(fxDialogSurfaceFinder(), findsOneWidget);
+    expect(fxSheetSurfaceFinder(), findsNothing);
+    final rect = tester.getRect(detail);
+    expect(fxDialogSurface(tester).constraints?.maxWidth, SlowlightDialogWidth.fullTask);
+    expect(rect.width, closeTo(SlowlightDialogWidth.fullTask, 1));
+    expect(rect.center.dx, closeTo(640, 1));
+    expect(find.text('创建任务'), findsOneWidget);
+    expect(find.widgetWithText(FxButton, '删除'), findsNothing);
+    expect(changed, 0);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    expect(changed, 0);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('X04 Windows 独立任务详情防止遮罩和系统返回丢失修改',
       (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -1415,6 +1467,10 @@ void main() {
     await tester.tap(find.text('打开独立任务详情'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
+    expect(fxDialogSurfaceFinder(), findsOneWidget);
+    expect(fxSheetSurfaceFinder(), findsNothing);
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    expect(tester.getRect(find.byType(TaskDetailSheet)).center.dx, closeTo(600, 1));
     await tester.enterText(find.byType(EditableText).first, '修改后的标题');
     await tester.pump();
 

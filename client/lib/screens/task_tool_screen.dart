@@ -12,7 +12,6 @@ import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/task_swipe_row.dart';
-import 'task_create_sheet.dart';
 
 class TaskToolScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? dataLoader;
@@ -583,21 +582,11 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     if (_createOpen || !_canEditTask()) return;
     _createOpen = true;
     try {
-      if (SlowlightPlatformDensity.usesMobileTouchTargets) {
-        await TaskDetailSheet.showCreate(
-          context,
-          lists: _lists,
-          onChanged: _load,
-        );
-        return;
-      }
-      final created = await TaskCreateSheet.showFullCreate(
+      await TaskDetailSheet.showCreate(
         context,
         lists: _lists,
-        // showFullCreate selects the inbox by default.
-        defaultDueDate: DateTime.now(),
+        onChanged: _load,
       );
-      if (created == true && mounted) await _load();
     } finally {
       _createOpen = false;
     }
