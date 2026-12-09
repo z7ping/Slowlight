@@ -69,20 +69,17 @@ class HabitCheckinDialog extends StatefulWidget {
     return FxDialog.raw<Map<String, dynamic>>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => FxDialogSurface(
+      builder: (dialogContext) => FxDialog.surface(
+        dialogContext,
+        bodyOwnsLayout: true,
         showCloseButton: false,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(SlowlightRadius.xl),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: HabitCheckinDialog(
-              habit: habit,
-              recordDate: recordDate,
-              confirmedOffScheduleDay: confirmedOffScheduleDay,
-              onSubmit: onSubmit,
-              pendingValue: pendingValue,
-              initialError: initialError),
+        child: HabitCheckinDialog(
+          habit: habit,
+          recordDate: recordDate,
+          confirmedOffScheduleDay: confirmedOffScheduleDay,
+          onSubmit: onSubmit,
+          pendingValue: pendingValue,
+          initialError: initialError,
         ),
       ),
     );
@@ -246,6 +243,36 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.xxxl,
+                  vertical: SlowlightSpacing.md,
+                ),
+                child: Row(
+                  children: [
+                    Text(widget.habit.icon,
+                      style: const TextStyle(fontSize: SlowlightTypography.pageTitleSize)),
+                    const SizedBox(width: SlowlightSpacing.md),
+                    Expanded(child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.habit.name,
+                          style: mobile ? SlowlightTypography.cardTitle(context)
+                              : SlowlightTypography.componentDialogTitle(context)),
+                        if ((widget.recordDate ?? widget.confirmedOffScheduleDay) case final day?)
+                          Text('记录日期：${day.year}年${day.month}月${day.day}日',
+                            style: SlowlightTypography.secondary(context)),
+                      ],
+                    )),
+                    if (!mobile)
+                      FxDialog.closeButton(context,
+                        enabled: !_submitting,
+                        onDismissRequested: _requestClose),
+                  ],
+                ),
+              ),
+              FxSeparator.horizontal(height: 1, color: fxDivider(context)),
               Flexible(
                 fit: FlexFit.loose,
                 child: SingleChildScrollView(
@@ -255,24 +282,6 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-              Row(
-                children: [
-                  Text(widget.habit.icon,
-                      style: const TextStyle(
-                          fontSize: SlowlightTypography.pageTitleSize)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(widget.habit.name,
-                        style: SlowlightTypography.cardTitle(context)),
-                  ),
-                ],
-              ),
-              if ((widget.recordDate ?? widget.confirmedOffScheduleDay) case final day?) ...[
-                const SizedBox(height: SlowlightSpacing.xs),
-                Text('记录日期：${day.year}年${day.month}月${day.day}日',
-                    style: SlowlightTypography.secondary(context)),
-              ],
-              const SizedBox(height: 16),
               ExcludeFocus(
                   excluding: _submitting || _pendingValue != null,
                   child: AbsorbPointer(
@@ -409,11 +418,8 @@ class _HabitCheckinDialogState extends State<HabitCheckinDialog> {
                           Expanded(flex: 6, child: mobileSubmitAction),
                         ],
                       )
-                    : Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: SlowlightSpacing.md,
-                        runSpacing: SlowlightSpacing.md,
-                        children: [
+                    : FxDialogActions(
+                        actions: [
                           FxButton(
                             label: '取消',
                             variant: FxButtonVariant.outline,
