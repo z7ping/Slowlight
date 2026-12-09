@@ -20,7 +20,10 @@ import '../widgets/system_tag_picker.dart';
 
 class PomodoroScreen extends StatefulWidget {
   const PomodoroScreen({super.key, this.sessionRepository,
-    this.initialTask, this.initialTaskGeneration});
+    this.initialTask, this.initialTaskGeneration, this.settingsWriter});
+
+  /// Test seam for the existing preference persistence boundary.
+  final Future<bool> Function(String encoded)? settingsWriter;
 
   /// A detail-page request selects a verified task, never starts a second
   /// session or changes the association of an existing active session.
@@ -884,6 +887,8 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     StateSetter? editorSetState;
     var allowSheetPop = false;
     var closePending = false;
+    var savingSettings = false;
+    String? settingsError;
 
     void finishSettings(bool save) {
       final active = editorContext;
@@ -891,14 +896,58 @@ class _PomodoroScreenState extends State<PomodoroScreen>
       editorSetState?.call(() => allowSheetPop = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (active.mounted && !FxDialog.finish<bool>(active, save)) {
-          editorSetState?.call(() => allowSheetPop = false);
+          editorSetState?.call(() {
+            allowSheetPop = false;
+            savingSettings = false;
+          });
         }
       });
     }
 
+    Future<void> saveSettings() async {
+      final active = editorContext;
+      if (savingSettings || closePending || allowSheetPop ||
+          active == null || !active.mounted || !mounted) return;
+      editorSetState?.call(() {
+        savingSettings = true;
+        settingsError = null;
+      });
+      final encoded = jsonEncode({
+        'workMinutes': work,
+        'autoStartNext': autoStart,
+        'soundEnabled': soundEnabled,
+      });
+      try {
+        final writer = widget.settingsWriter;
+        if (writer != null) {
+          if (!await writer(encoded)) throw StateError('写入设置失败');
+        } else {
+          final prefs = await SharedPreferences.getInstance();
+          try {
+            if (!await prefs.setString(_settingsPrefsKey, encoded)) {
+              throw StateError('写入设置失败');
+            }
+          } catch (_) {
+            // SharedPreferences updates its in-memory cache before the
+            // platform write completes. Refresh it after an unconfirmed write.
+            try { await prefs.reload(); } catch (_) {}
+            rethrow;
+          }
+        }
+      } catch (_) {
+        if (active.mounted) editorSetState?.call(() {
+          savingSettings = false;
+          settingsError = '专注设置未确认保存，请重试';
+        });
+        return;
+      }
+      if (active.mounted) finishSettings(true);
+    }
+
     Future<void> requestSettingsClose() async {
       final active = editorContext;
-      if (closePending || active == null || !active.mounted) return;
+      if (savingSettings || allowSheetPop || closePending ||
+          active == null || !active.mounted) return;
       closePending = true;
       try {
         final dirty = work != _workMinutes ||
@@ -930,7 +979,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         editorContext = dialogContext;
         editorSetState = setDialogState;
         final theme = Theme.of(dialogContext);
-        final controls = Column(
+        final fields = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1016,18 +1065,33 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             ),
           ],
         );
+        final controls = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExcludeFocus(
+              excluding: savingSettings,
+              child: AbsorbPointer(absorbing: savingSettings, child: fields),
+            ),
+            if (settingsError != null) ...[
+              const SizedBox(height: SlowlightSpacing.md),
+              Text(settingsError!, style: SlowlightTypography.secondary(dialogContext)
+                  .copyWith(color: theme.colorScheme.error)),
+            ],
+          ],
+        );
         final cancel = FxButton(
           label: '取消',
           variant: FxButtonVariant.outline,
           size: mobileSheet ? FxButtonSize.md : FxButtonSize.sm,
           expanded: mobileSheet,
-          onPressed: requestSettingsClose,
+          onPressed: savingSettings ? null : requestSettingsClose,
         );
         final save = FxButton(
-          label: '保存设置',
+          label: savingSettings ? '保存中…' : '保存设置',
           size: mobileSheet ? FxButtonSize.md : FxButtonSize.sm,
           expanded: mobileSheet,
-          onPressed: () => finishSettings(true),
+          onPressed: savingSettings ? null : saveSettings,
         );
 
         if (!mobileSheet) {
@@ -1040,6 +1104,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             child: FxDialog.surface(
               dialogContext,
               title: '专注设置',
+              closeEnabled: !savingSettings,
               child: controls,
               footerBuilder: (_) => FxDialogActions(actions: [cancel, save]),
             ),
@@ -1119,22 +1184,6 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           );
 
     if (saved != true || !mounted) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final persisted = await prefs.setString(
-        _settingsPrefsKey,
-        jsonEncode({
-          'workMinutes': work,
-          'autoStartNext': autoStart,
-          'soundEnabled': soundEnabled,
-        }),
-      );
-      if (!persisted) throw StateError('写入设置失败');
-    } catch (_) {
-      if (mounted) _message('专注设置未保存，请重试');
-      return;
-    }
-    if (!mounted) return;
     final oldTotal = _durationFor(_sessionType) * 60;
     final atStart = !_activeSession && _remainingSeconds == oldTotal;
     setState(() {

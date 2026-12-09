@@ -39,6 +39,8 @@ class TaskDetailSheet extends StatefulWidget {
   final TagRepository? taskTagsRepository;
   final TaskRepository? hierarchyRepository;
   final String? parentTitle;
+  // A nested editor returns via onClose, but X may close the whole modal.
+  final Future<void> Function()? onCloseWhole;
 
   const TaskDetailSheet({
     super.key,
@@ -57,6 +59,7 @@ class TaskDetailSheet extends StatefulWidget {
     this.taskTagsRepository,
     this.hierarchyRepository,
     this.parentTitle,
+    this.onCloseWhole,
   });
 
   static Future<void> show(
@@ -381,6 +384,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         taskTagsRepository: widget.taskTagsRepository,
         hierarchyRepository: widget.hierarchyRepository,
         parentTitle: widget.task.title,
+        onCloseWhole: widget.modalEditor || !widget.sidePanel
+            ? (widget.onCloseWhole ?? _requestWholeClose) : null,
         onChanged: widget.onChanged,
         onClose: () {
           setState(() => _nestedTask = null);
@@ -434,11 +439,16 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
   /// Desktop side panels share the same full-field snapshot as the mobile editor.
   /// Do not let list selection discard a draft or interrupt an in-flight save.
   Future<bool> confirmLeaveSidePanel() async {
-    if (_hierarchyBusy) return false;
+    if (_hierarchyBusy || _saving) return false;
     if (_nestedTask != null) {
-      return await _nestedKey.currentState?.confirmLeaveSidePanel() ?? false;
+      final child = _nestedKey.currentState;
+      if (child == null || !await child.confirmLeaveSidePanel() || !mounted) {
+        return false;
+      }
     }
-    if (_saving) return false;
+    // The hidden parent remains mounted and may still own a draft.
+    // Closing the entire stack must protect it as well as its visible child.
+    if (_hierarchyBusy || _saving) return false;
     if (_writeResultUnknown) {
       final leave = await FxDialog.confirm(
         context: context,
@@ -460,6 +470,17 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
       draftDiscard: true,
     );
     return mounted && discard == true;
+  }
+
+  Future<void> _requestWholeClose() async {
+    if (_desktopClosePending || _mobileClosePending || _allowMobilePop) return;
+    _desktopClosePending = true;
+    try {
+      if (!await confirmLeaveSidePanel() || !mounted) return;
+      _close();
+    } finally {
+      _desktopClosePending = false;
+    }
   }
 
   Future<void> _requestDesktopClose() async {
@@ -1639,18 +1660,21 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   },
                 ),
               ],
-              if (widget.parentTitle == null && widget.modalEditor)
+              if (widget.modalEditor)
                 FxDialog.closeButton(context,
                   enabled: !_saving && !_hierarchyBusy,
-                  onDismissRequested: _requestDesktopClose,
+                  onDismissRequested: widget.onCloseWhole ?? _requestWholeClose,
                 )
-              else if (widget.parentTitle == null)
+              else if (widget.parentTitle == null || widget.onCloseWhole != null)
               FxIconButton(
                 tooltip: '关闭',
                 onPressed: _saving || _hierarchyBusy
                     ? null
                     : () {
-                        if (widget.sidePanel) {
+                        final closeWhole = widget.onCloseWhole;
+                        if (closeWhole != null) {
+                          FxDialog.requestDismiss(context, onDismissRequested: closeWhole);
+                        } else if (widget.sidePanel) {
                           _requestDesktopClose();
                         } else {
                           _requestMobileClose();
