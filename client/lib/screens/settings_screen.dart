@@ -463,7 +463,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: SlowlightTypography.cardTitle(context)),
         subtitle: local
-            ? '无需账号 · 数据保存在本机'
+            ? '无需账号'
             : accountEmailLabel(user?.email ?? ''),
         trailing: !local && user != null ? arrow() : null,
         onTap: local || _loadingAccount
@@ -852,13 +852,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 statusChip('当前使用', accent: true),
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              local
-                  ? '记录保存在本设备，不会自动上传。切换模式前可先查看迁移方案。'
-                  : '本机会保留离线缓存。切换数据模式不会自动合并本地记录。',
-              style: captionStyle.copyWith(color: subtle),
-            ),
           ],
         ),
         trailing: FxButton(
@@ -899,7 +892,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('无需账号 · 记录只保存在这台设备',
+                    Text('无需账号',
                         style: captionStyle.copyWith(color: subtle)),
                   ],
                 ),
@@ -1603,18 +1596,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _navigationList({required bool desktop}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (!desktop)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-          child: Text(
-            DataModeManager().isCloud
-                ? '当前使用云端数据 · 本机保留离线缓存'
-                : '当前使用本地数据 · 不自动上传',
-            style: SlowlightTypography.secondary(context).copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
       _groupLabel('个性化'),
       _category(id: 'appearance', icon: LucideIcons.palette, desktop: desktop),
       _category(id: 'ai', icon: LucideIcons.sparkles, desktop: desktop),

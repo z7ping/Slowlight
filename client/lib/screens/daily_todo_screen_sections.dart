@@ -359,8 +359,6 @@ extension _DailyTodoSections on _DailyTodoScreenState {
             _applyMappingTemplate(_templates[int.parse(value)]);
           }),
         _gap(),
-        _caption('Slowlight → 飞书字段 · 直接选择即可修改映射'),
-        _gap(),
         Text('字段 $mapped/${fieldStates.length} · 状态 $mappedStatuses/${statusStates.length}'
             '${optional > 0 ? ' · $optional 个可选未映射' : ''}'
             '${issues > 0 ? ' · $issues 项待修正' : ''}',
@@ -376,8 +374,6 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       _gap(),
       const FxSectionHeader(title: '状态值映射'),
       _flat(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _caption('Slowlight → 飞书状态选项'),
-        _gap(),
         for (final entry in DailyTodoDraft.states.entries) ...[
           _statusSelector(entry.key, entry.value, statusStates[entry.key]!),
           _gap(),

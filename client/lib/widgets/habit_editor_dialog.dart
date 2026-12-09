@@ -761,12 +761,13 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
         _validationError = error.message;
       });
     } catch (error) {
+      FxNotice.recordError('习惯保存结果未确认', error);
       if (!mounted) return;
       widget.onUnconfirmed?.call(value);
       setState(() {
         _submitting = false;
         _resultUnknown = true;
-        _validationError = '保存结果未确认，输入已保留。请核对习惯列表后再决定是否重新保存：$error';
+        _validationError = '保存结果未确认，输入已保留。请核对习惯列表后再决定是否重新保存。';
       });
     }
   }
@@ -1461,7 +1462,21 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _fieldLabel('规则预览'),
+                  FxSectionHeader(
+                    title: '规则预览',
+                    trailingWidget: FxIconButton(
+                      key: const ValueKey('habit.schedule.help'),
+                      icon: LucideIcons.info,
+                      tooltip: '排期预览说明',
+                      onPressed: () async {
+                        await FxDialog.show<void>(
+                          context: context,
+                          title: '排期预览说明',
+                          child: const Text('预览不等于实际提醒；漏记不顺延周期。'),
+                        );
+                      },
+                    ),
+                  ),
                   Text(_explicitDailyGoal ? _dailyGoalSummary : rule.summary,
                       style: SlowlightTypography.cardTitle(context)),
                   const SizedBox(height: 8),
@@ -1483,9 +1498,6 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           style: SlowlightTypography.secondary(context),
                         ),
                       ),
-                  const SizedBox(height: 5),
-                  Text('预览不等于实际提醒；漏记不顺延周期。',
-                      style: SlowlightTypography.secondary(context)),
                 ],
               ),
             ),

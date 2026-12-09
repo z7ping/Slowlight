@@ -1044,7 +1044,17 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(includeQuestions)_dailyQuestionsPanel(),
       _responsePanel(),
-      const FxSectionHeader(title:'复盘与改进'),
+      FxSectionHeader(title:'复盘与改进',
+        trailingWidget:FxIconButton(
+          key:const ValueKey('review.period.reflection.help'),
+          icon:LucideIcons.info,tooltip:'复盘说明',
+          onPressed:() async {
+            await FxDialog.show<void>(
+              context:context,title:'复盘说明',
+              child:const Text('总结不计作成果。\n\n发起 AI 辅助复盘时，仅发送本期已确认统计，AI 内容不计作事实。'),
+            );
+          },
+        )),
       FxCard(expanded:true,padding:const EdgeInsets.all(SlowlightSpacing.md),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           _periodAi(),

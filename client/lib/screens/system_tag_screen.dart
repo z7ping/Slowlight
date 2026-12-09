@@ -678,11 +678,12 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
                                     Navigator.of(dialogContext).pop(true);
                                   }
                                 } catch (e) {
+                                  FxNotice.recordError('标签保存回执未确认', e);
                                   if (!dialogContext.mounted) return;
                                   setDialogState(() {
                                     saving = false;
                                     writeUnknown = true;
-                                    error = '保存回执未确认，请关闭后重新读取标签，避免重复写入：$e';
+                                    error = '保存回执未确认，请关闭后重新读取标签，避免重复写入。';
                                   });
                                 }
                               },

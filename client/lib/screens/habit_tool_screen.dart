@@ -333,10 +333,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
       await repository.replaceFor(TagLinkedEntity.habit, habitId, ids);
       return true;
     } catch (e) {
+      FxNotice.recordError('习惯标签保存失败', e);
       if (mounted) {
         FxNotice.showContent(
           context,
-          Text('习惯已$action，但标签保存失败。原习惯仍保留：$e'),
+          Text('习惯已$action，但标签保存失败。原习惯仍保留。'),
           variant: FxNoticeVariant.warning,
           action: FxNoticeAction(
             label: '重试保存标签',
