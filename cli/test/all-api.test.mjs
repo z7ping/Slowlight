@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Command } from 'commander';
 import { apiRoutes, recordRoutes, routeCommand, routePath } from '../dist/routes.js';
 import { registerApiCommands } from '../dist/api_commands.js';
-import { mcpRoutes, additionalMcpRoutes, recordMcpRoutes, mcpToolName, mcpRouteDefinition } from '../dist/mcp_routes.js';
+import { mcpRoutes, additionalMcpRoutes, recordMcpRoutes, mcpToolName, mcpRouteDefinition, mcpRequest } from '../dist/mcp_routes.js';
 
 test('every registered server HTTP route has exactly one CLI command and the correct auth mode', () => {
   const go = readFileSync(new URL('../../server/cmd/main.go', import.meta.url), 'utf8');
@@ -58,6 +58,7 @@ test('path values cannot redirect a request to a different route', () => {
 
 test('full commands preserve method, query, JSON body, auth and actual response', async t => {
   const received = [];
+  const knowledge = new Map();
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -72,6 +73,19 @@ test('full commands preserve method, query, JSON body, auth and actual response'
     }
     if (req.method === 'POST' && req.url === '/api/inbox' && req.headers.authorization === 'Bearer sl_int_test') {
       res.writeHead(201, {'content-type': 'application/json'}).end(JSON.stringify({id:42,title:JSON.parse(body).title,request_id:req.headers['idempotency-key'],status:'created'}));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/daily-knowledge') {
+      const item = JSON.parse(body);
+      const key = JSON.stringify([item.source,item.external_id]);
+      const old = knowledge.get(key);
+      if (old && JSON.stringify(old.item) !== JSON.stringify(item)) {
+        res.writeHead(409, {'content-type':'application/json'}).end(JSON.stringify({code:'knowledge_identity_conflict',error:'private detail'}));
+        return;
+      }
+      const id = old?.id ?? knowledge.size + 1;
+      knowledge.set(key,{id,item});
+      res.writeHead(old ? 200 : 201, {'content-type':'application/json'}).end(JSON.stringify({id,source:item.source,external_id:item.external_id,status:old?'unchanged':'created'}));
       return;
     }
     if (req.url === '/api/tasks/999') {
@@ -131,6 +145,26 @@ test('full commands preserve method, query, JSON body, auth and actual response'
     assert.equal(received.length, beforeReject + 1);
     assert.equal(received.at(-1).auth, 'Bearer '+token);
   }
+  const knowledgeBody = {source:'agent',external_id:'2026-12-10:worktree',publish_day:'2026-12-10',title:'Worktree',category:'Git',summary:'summary',body:'body',minutes:2};
+  const knowledgeOther = {...knowledgeBody,external_id:'2026-12-10:mcp',title:'MCP'};
+  const push = item => run(['api','daily-knowledge','create','--confirm','--body-file','-'],JSON.stringify(item),{SLOWLIGHT_TOKEN:'sl_int_test'});
+  for (const item of [knowledgeBody,knowledgeOther]) {
+    const result = await push(item);
+    assert.equal(result.code,0,result.err);
+    assert.equal(JSON.parse(result.out).body.status,'created');
+    assert.deepEqual(JSON.parse(received.at(-1).body),item);
+  }
+  const replay = await push(knowledgeBody);
+  assert.equal(replay.code,0,replay.err);
+  assert.equal(JSON.parse(replay.out).body.status,'unchanged');
+  const collision = await push({...knowledgeBody,title:'Changed'});
+  assert.notEqual(collision.code,0);
+  assert.match(collision.err,/external_id/);
+  assert.match(collision.err,/HTTP 409/);
+  assert.doesNotMatch(collision.err,/private detail/);
+  const help = await run(['api','daily-knowledge','create','--help']);
+  assert.equal(help.code,0,help.err);
+  assert.match(help.out,/同一天可推送多篇/);
   const beforeSessionOnly = received.length;
   const sessionOnly = await run(['api', 'auth', 'get-profile'], '', { SLOWLIGHT_TOKEN: 'sl_int_test', SLOWLIGHT_SESSION_TOKEN: '' });
   assert.notEqual(sessionOnly.code, 0);
@@ -247,5 +281,19 @@ test('new read-only capabilities have explicit scope and typed receipts', () => 
   assert.equal(def('tags_get_usage').outputSchema.safeParse({status:200,body:{tasks:0,habits:0,sessions:0,reflections:0}}).success,false);
   for(const path of ['/api/outputs','/api/summaries','/api/record-types','/api/record-sources','/api/reminder/rest-facts','/api/habits/:id/occurrences/import','/api/tags/undo']){
     assert.ok(apiRoutes.filter(r=>r.path===path&&r.method!=='GET').every(r=>r.auth==='session'));
+  }
+});
+
+ test('daily knowledge MCP accepts distinct stable IDs on the same day', () => {
+  const route = mcpRoutes.find(r => mcpToolName(r) === 'daily_knowledge_create');
+  const def = mcpRouteDefinition(route);
+  assert.match(def.description,/同一发布日期可推送多篇/);
+  assert.match(def.description,/不可仅用日期/);
+  for (const external_id of ['2026-12-10:worktree','2026-12-10:mcp']) {
+    const body = {source:'agent',external_id,publish_day:'2026-12-10',title:external_id,category:'AI',summary:'summary',body:'body',minutes:2};
+    const args = {confirm:true,body};
+    assert.equal(def.inputSchema.safeParse(args).success,true);
+    assert.deepEqual(mcpRequest(route,args),{path:'/api/daily-knowledge',body});
+    assert.equal(def.outputSchema.safeParse({status:201,body:{id:1,source:body.source,external_id,status:'created'}}).success,true);
   }
 });
