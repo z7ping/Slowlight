@@ -248,6 +248,19 @@ void main() {
     );
   });
 
+  test('业务层不再构造旧 FxDialogSurface 外壳', () async {
+    final offenders = <String>[];
+    for (final root in [Directory('lib/screens'), Directory('lib/widgets')]) {
+      await for (final entity in root.list(recursive: true, followLinks: false)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        if (RegExp(r'\bFxDialogSurface\s*\(').hasMatch(await entity.readAsString())) {
+          offenders.add(entity.path);
+        }
+      }
+    }
+    expect(offenders, isEmpty, reason: '业务层应复用 FxDialog.surface：${offenders.join(", ")}');
+  });
+
   test('已迁移的状态化业务弹层必须复用公共表面及页尾', () async {
     const paths = [
       'lib/widgets/record_dialogs.dart',

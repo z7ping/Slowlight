@@ -450,6 +450,8 @@ void main() {
     await tester.enterText(find.byType(EditableText).first, '尚未保存的任务');
     await tester.pump();
 
+    expect(find.byKey(const ValueKey('fx.dialog.close')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.dialog.footer')), findsOneWidget);
     // Outside taps cannot silently dispose a Windows draft.
     await tester.tapAt(const Offset(3, 3));
     await tester.pump();
@@ -467,7 +469,7 @@ void main() {
       '尚未保存的任务',
     );
 
-    await tester.tap(find.widgetWithText(FxButton, '取消').first);
+    await tester.tap(find.byKey(const ValueKey('fx.dialog.close')));
     await tester.pumpAndSettle();
     expect(find.text('放弃未保存的任务？'), findsOneWidget);
     await tester.tap(find.text('放弃修改'));

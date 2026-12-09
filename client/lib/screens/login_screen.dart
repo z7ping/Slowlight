@@ -603,31 +603,33 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _showMoreProviders(BuildContext context) async {
+    final platform = Theme.of(context).platform;
+    final mobile = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
     final selected = await FxDialog.show<_LoginProvider>(
       context: context,
       title: '更多登录方式',
-      showCloseButton: false,
+      showCloseButton: !mobile,
+      fixedBody: true,
       child: Builder(
         builder: (dialogContext) => Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final provider in _availableLoginProviders.skip(2)) ...[
               _loginProviderButton(
                 dialogContext,
                 provider,
-                onSelected: () => Navigator.of(dialogContext).pop(provider),
+                onSelected: () => FxDialog.finish<_LoginProvider>(dialogContext, provider),
               ),
               const SizedBox(height: SlowlightSpacing.md),
             ],
-            FxButton(
-              label: '返回',
-              variant: FxButtonVariant.ghost,
-              expanded: true,
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
           ],
         ),
       ),
+      footerBuilder: (ctx) => FxDialogActions(actions: [
+        FxButton(label: '返回', variant: FxButtonVariant.outline,
+          onPressed: () => FxDialog.requestDismiss(ctx)),
+      ]),
     );
     if (mounted && selected != null) await _selectLoginProvider(selected);
   }
