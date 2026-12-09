@@ -352,6 +352,7 @@ class _SystemTagScreenState extends State<SystemTagScreen> {
         ),
         subtitle: summary.isEmpty ? '暂无已载入关联' : summary,
         trailing: FxMenu<int>(
+          key: ValueKey('tag.menu.${tag.id}'),
           tooltip: '管理标签',
           onSelected: (action) {
             if (action == 0) {
