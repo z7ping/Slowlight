@@ -19,12 +19,12 @@ class ThemeSettings extends ChangeNotifier {
   Future<void> _fontScaleWriteTail = Future<void>.value();
   int _fontScaleRevision = 0;
   ThemeMode _themeMode = ThemeMode.system;
-  String _fontFamily = ''; // 加载后由 _resolveFontFamily 处理
+  String _fontFamily = '';
   String _palette = 'zinc'; // 当前配色方案
 
   double get fontScale => _fontScale;
   ThemeMode get themeMode => _themeMode;
-  String get fontFamily => PlatformFont.isAndroid ? '' : _fontFamily;
+  String get fontFamily => _normalizeFontFamily(_fontFamily);
   String get palette => _palette;
 
   /// 字号选项
@@ -51,35 +51,19 @@ class ThemeSettings extends ChangeNotifier {
     ThemeMode.dark: '深色',
   };
 
-  /// 字体选项（动态生成，按平台适配）
-  static Map<String, String> get fontFamilyOptions {
-    final options = <String, String>{
-      '': '默认（Inter + 思源黑体）',
-    };
+  /// Default follows the platform; only Windows exposes optional system faces.
+  static Map<String, String> get fontFamilyOptions => {
+    '': '默认（跟随系统）',
+    if (PlatformFont.isWindows)
+      for (final font in PlatformFont.windowsFontOptions) font: font,
+  };
 
-    if (PlatformFont.isDesktop) {
-      options['system'] = '跟随系统';
-      // 桌面端显示平台原生字体
-      for (final font in PlatformFont.windowsFontOptions) {
-        options[font] = font;
-      }
-      options['Inter'] = 'Inter';
-      options['SimSun'] = '宋体';
-      options['SimHei'] = '黑体';
-    }
+  static String _normalizeFontFamily(String family) =>
+      fontFamilyOptions.containsKey(family) ? family : '';
 
-    return options;
-  }
-
-  /// 默认字体由应用内嵌；桌面显式选择系统或其他字体仍保留。
-  String get resolvedFontFamily {
-    if (PlatformFont.isAndroid || _fontFamily.isEmpty) {
-      return PlatformFont.defaultFontFamily;
-    }
-    if (_fontFamily == 'system') {
-      return PlatformFont.systemFontFamily ?? PlatformFont.defaultFontFamily;
-    }
-    return _fontFamily;
+  String? get resolvedFontFamily {
+    final family = _normalizeFontFamily(_fontFamily);
+    return family.isEmpty ? PlatformFont.defaultFontFamily : family;
   }
 
   /// 加载设置
@@ -89,7 +73,7 @@ class ThemeSettings extends ChangeNotifier {
     _fontScale = PlatformFont.isAndroid
         ? savedFontScale.clamp(1.0, 1.25).toDouble()
         : savedFontScale.clamp(0.85, 1.25).toDouble();
-    _fontFamily = prefs.getString(_keyFontFamily) ?? '';
+    _fontFamily = _normalizeFontFamily(prefs.getString(_keyFontFamily) ?? '');
     final modeStr = prefs.getString(_keyThemeMode) ?? 'system';
     _themeMode = switch (modeStr) {
       'light' => ThemeMode.light,
@@ -158,10 +142,10 @@ class ThemeSettings extends ChangeNotifier {
 
   Future<void> setFontFamily(String family) async {
     final previous = _fontFamily;
-    _fontFamily = family;
+    _fontFamily = _normalizeFontFamily(family);
     notifyListeners();
     try {
-      await _persist((prefs) => prefs.setString(_keyFontFamily, family));
+      await _persist((prefs) => prefs.setString(_keyFontFamily, _fontFamily));
     } catch (_) {
       _fontFamily = previous;
       notifyListeners();
