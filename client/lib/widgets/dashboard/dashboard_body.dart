@@ -556,11 +556,31 @@ class _DashboardBodyState extends State<DashboardBody> {
     final items = _timelineExpanded
         ? combined
         : combined.take(previewLimit).toList(growable: false);
+    final total = _timeline.length + (_recordTotal ?? 0) + _restTimeline.length;
+    final truncated = (_recordTotal ?? 0) > _recordTimeline.length;
     final status = failed
         ? (combined.isEmpty ? '读取失败' : '上次数据')
         : loading
             ? '读取中'
-            : '${_timeline.length+(_recordTotal??0)+_restTimeline.length} 条记录';
+            : truncated
+                ? '已载入 ${combined.length}/$total 条'
+                : '$total 条记录';
+    final showScopeHelp = widget.recordsEnabled &&
+        DataModeManager().isCloud && widget.restLoader == null;
+    final scopeHelp = showScopeHelp
+        ? FxIconButton(
+            key: const ValueKey('today.timeline.help'),
+            icon: LucideIcons.info,
+            tooltip: '轨迹说明',
+            onPressed: () async {
+              await FxDialog.show<void>(
+                context: context,
+                title: '轨迹说明',
+                child: const Text('云端休息记录仅包含新协议确认的数据，旧历史不自动补齐。'),
+              );
+            },
+          )
+        : null;
     final header = FxSectionHeader(
       title: '今天的轨迹',
       titleStyle: mobile
@@ -570,9 +590,18 @@ class _DashboardBodyState extends State<DashboardBody> {
           : null,
       trailing: mobile && widget.onViewReview != null ? null : status,
       trailingWidget: mobile
-          ? (widget.onViewReview == null
+          ? (widget.onViewReview == null && scopeHelp == null
               ? null
-              : _mobileSectionActions(status, '进入回顾 →', widget.onViewReview!))
+              : Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: SlowlightSpacing.xs,
+                  children: [
+                    if (widget.onViewReview != null)
+                      _mobileSectionActions(status, '进入回顾 →', widget.onViewReview!),
+                    if (scopeHelp != null) scopeHelp,
+                  ],
+                ))
           : Wrap(
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -593,6 +622,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                     tooltip: widget.recordsEnabled?'快速记录':'记录观察',
                     onPressed: widget.onWriteObservation,
                   ),
+                if (scopeHelp != null) scopeHelp,
               ],
             ),
     );
@@ -658,10 +688,6 @@ class _DashboardBodyState extends State<DashboardBody> {
               ],
             ),
           ),
-        if(widget.recordsEnabled && DataModeManager().isCloud && widget.restLoader == null)
-          Text('云端仅包含新协议确认的休息记录，旧历史不自动补齐。',style:SlowlightTypography.caption(context)),
-        if((_recordTotal??0)>_recordTimeline.length)
-          Text('成果与总结仅展示最多 100 条，数量为当日总数。',style:SlowlightTypography.caption(context)),
         if (combined.isNotEmpty) ...[
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0 && !mobile)
