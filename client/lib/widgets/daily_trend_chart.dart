@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -115,7 +117,7 @@ class _DailyTrendChartState extends State<DailyTrendChart> {
               ),
             )
           else
-            SizedBox(height: 150, child: _buildChart(theme)),
+            _buildChart(theme),
         ],
       ),
     );
@@ -128,16 +130,47 @@ class _DailyTrendChartState extends State<DailyTrendChart> {
     final chartMax = maxVal > 0 ? maxVal : 1.0;
     final color = _metrics[_metric]!['color'] as Color;
 
-    return CustomPaint(
-      painter: _TrendLinePainter(
-        values: values,
-        maxValue: chartMax,
-        color: color,
-        labels: _days.map((d) => d['date'] as String).toList(),
-        theme: theme,
-      ),
-      size: const Size(double.infinity, 150),
-    );
+    final labels = _days.map((d) => d['date'] as String).toList();
+    final style = SlowlightTypography.caption(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double labelWidth = 0;
+    double labelHeight = 0;
+    for (final label in [
+      ...labels.map((label) => label.length >= 10 ? label.substring(5) : label),
+      ...values.map((value) => value.toInt().toString()),
+    ]) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style.copyWith(fontWeight: FontWeight.w600)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      labelWidth = math.max(labelWidth, painter.width);
+      labelHeight = math.max(labelHeight, painter.height);
+      painter.dispose();
+    }
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = math.max(constraints.maxWidth, values.length * (labelWidth + 8));
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: width,
+          height: 150 + math.max(0.0, labelHeight - 16) * 2,
+          child: CustomPaint(
+            painter: _TrendLinePainter(
+              values: values,
+              maxValue: chartMax,
+              color: color,
+              labels: labels,
+              theme: theme,
+              captionStyle: style,
+              textScaler: scaler,
+              labelWidth: labelWidth,
+              labelHeight: labelHeight,
+            ),
+          ),
+        ),
+      );
+    });
   }
 
   int _getMetricValue(Map<String, dynamic> d) {
@@ -162,6 +195,10 @@ class _TrendLinePainter extends CustomPainter {
   final Color color;
   final List<String> labels;
   final ThemeData theme;
+  final TextStyle captionStyle;
+  final TextScaler textScaler;
+  final double labelWidth;
+  final double labelHeight;
 
   _TrendLinePainter({
     required this.values,
@@ -169,17 +206,21 @@ class _TrendLinePainter extends CustomPainter {
     required this.color,
     required this.labels,
     required this.theme,
+    required this.captionStyle,
+    required this.textScaler,
+    required this.labelWidth,
+    required this.labelHeight,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
 
-    final padding = const EdgeInsets.only(
-      left: 8,
-      right: 8,
-      top: 16,
-      bottom: 28,
+    final padding = EdgeInsets.only(
+      left: labelWidth / 2 + 4,
+      right: labelWidth / 2 + 4,
+      top: labelHeight + 4,
+      bottom: labelHeight + 12,
     );
     final chartW = size.width - padding.left - padding.right;
     final chartH = size.height - padding.top - padding.bottom;
@@ -248,11 +289,7 @@ class _TrendLinePainter extends CustomPainter {
       canvas.drawCircle(point, 3, dotPaint);
     }
 
-    final textStyle = TextStyle(
-      fontSize: SlowlightTypography.captionSize,
-      height:
-          SlowlightTypography.captionLineHeight /
-          SlowlightTypography.captionSize,
+    final textStyle = captionStyle.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
     for (int i = 0; i < pointCount; i++) {
@@ -261,15 +298,13 @@ class _TrendLinePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(text: label, style: textStyle),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
       )..layout();
       tp.paint(canvas, Offset(x - tp.width / 2, padding.top + chartH + 6));
+      tp.dispose();
     }
 
-    final valueStyle = TextStyle(
-      fontSize: SlowlightTypography.captionSize,
-      height:
-          SlowlightTypography.captionLineHeight /
-          SlowlightTypography.captionSize,
+    final valueStyle = captionStyle.copyWith(
       fontWeight: FontWeight.w600,
       color: color,
     );
@@ -279,14 +314,21 @@ class _TrendLinePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(text: values[i].toInt().toString(), style: valueStyle),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
       )..layout();
-      tp.paint(canvas, Offset(point.dx - tp.width / 2, point.dy - 14));
+      tp.paint(canvas, Offset(point.dx - tp.width / 2, point.dy - tp.height - 4));
+      tp.dispose();
     }
   }
 
   @override
   bool shouldRepaint(covariant _TrendLinePainter old) {
-    if (old.color != color || old.maxValue != maxValue) return true;
+    if (old.color != color || old.maxValue != maxValue ||
+        old.theme != theme || old.captionStyle != captionStyle ||
+        old.textScaler != textScaler || old.labelWidth != labelWidth ||
+        old.labelHeight != labelHeight || old.labels.join('|') != labels.join('|')) {
+      return true;
+    }
     if (old.values.length != values.length) return true;
     for (int i = 0; i < values.length; i++) {
       if (old.values[i] != values[i]) return true;

@@ -160,7 +160,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
   Widget _buildMonthView(DateTime month) {
     final colors = Theme.of(context).colorScheme;
     final today = DateUtils.dateOnly(DateTime.now());
-    final dayFont = SlowlightTypography.buttonSize;
+    final dayFont = SlowlightTypography.resolvedControlSize;
     final cellHeight = math.max(
       SlowlightPlatformDensity.usesMobileTouchTargets
           ? SlowlightControlSize.minTouchTarget
@@ -180,7 +180,7 @@ class _FxDatePickerDialogState extends State<_FxDatePickerDialog> {
               child: Center(child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: SlowlightTypography.secondarySize,
+                  fontSize: SlowlightTypography.resolvedCaptionSize,
                   fontWeight: FontWeight.w500,
                   color: colors.onSurfaceVariant,
                 ),
@@ -1055,7 +1055,7 @@ class FxCalendar<T> extends StatelessWidget {
       locale: locale,
       // TableCalendar 默认星期行只有 16dp，系统大字号会裁切中文星期。
       daysOfWeekHeight: MediaQuery.textScalerOf(context)
-              .scale(SlowlightTypography.buttonSize * 1.5) +
+              .scale(SlowlightTypography.resolvedCaptionSize * 1.5) +
           SlowlightSpacing.xs,
       startingDayOfWeek: StartingDayOfWeek.monday,
       headerStyle: HeaderStyle(
@@ -1066,7 +1066,7 @@ class FxCalendar<T> extends StatelessWidget {
         titleTextFormatter: (date, locale) =>
             '${date.year}年${date.month}月',
         titleTextStyle: TextStyle(
-          fontSize: SlowlightTypography.bodySize,
+          fontSize: SlowlightTypography.resolvedSectionTitleSize,
           height: 1.3,
           fontWeight: FontWeight.w600,
           color: onSurface,
@@ -1078,13 +1078,13 @@ class FxCalendar<T> extends StatelessWidget {
       ),
       daysOfWeekStyle: DaysOfWeekStyle(
         weekdayStyle: TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+          fontSize: SlowlightTypography.resolvedCaptionSize,
           fontWeight: FontWeight.w500,
           color: AppTheme.warmGray500,
           height: 1.5,
         ),
         weekendStyle: TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+          fontSize: SlowlightTypography.resolvedCaptionSize,
           fontWeight: FontWeight.w500,
           color: AppTheme.priorityHigh,
           height: 1.5,
@@ -1093,13 +1093,13 @@ class FxCalendar<T> extends StatelessWidget {
       calendarStyle: CalendarStyle(
         outsideDaysVisible: false,
         defaultTextStyle: TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+          fontSize: SlowlightTypography.resolvedControlSize,
           fontWeight: FontWeight.w500,
           color: onSurface,
           height: 1.5,
         ),
         weekendTextStyle: TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+          fontSize: SlowlightTypography.resolvedControlSize,
           fontWeight: FontWeight.w500,
           color: AppTheme.priorityHigh,
           height: 1.5,
@@ -1109,7 +1109,7 @@ class FxCalendar<T> extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         todayTextStyle: TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+          fontSize: SlowlightTypography.resolvedControlSize,
           fontWeight: FontWeight.w600,
           color: AppTheme.primary,
           height: 1.5,
@@ -1118,8 +1118,8 @@ class FxCalendar<T> extends StatelessWidget {
           color: AppTheme.primary,
           shape: BoxShape.circle,
         ),
-        selectedTextStyle: const TextStyle(
-          fontSize: SlowlightTypography.buttonSize,
+        selectedTextStyle: TextStyle(
+          fontSize: SlowlightTypography.resolvedControlSize,
           fontWeight: FontWeight.w600,
           color: AppTheme.white,
           height: 1.5,

@@ -1401,8 +1401,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                       const SizedBox(height: 8),
                        Text(
                          isWork ? '专注 · $_sessionTargetMinutes 分钟' : '休息 · ${_durationFor(_sessionType)} 分钟',
-                        style: TextStyle(
-                          fontSize: SlowlightTypography.secondarySize,
+                        style: SlowlightTypography.secondary(context).copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -1582,8 +1581,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             ),
             child: Text(
               _completionMessage!,
-              style: const TextStyle(
-                fontSize: SlowlightTypography.bodySize,
+              style: SlowlightTypography.body(context).copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
