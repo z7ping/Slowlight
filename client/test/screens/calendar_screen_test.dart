@@ -337,6 +337,51 @@ void main() {
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
+  testWidgets('Windows 日历选中日期传入统一创建 Dialog', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final selectedDate = DateTime(2026, 8, 21);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(
+        body: CalendarScreen(
+          initialMonth: DateTime(2026, 8),
+          initialSelectedDate: selectedDate,
+          monthLoader: (requested) async => CalendarMonthData(
+            month: requested,
+            records: const [],
+          ),
+          createListsOverride: [
+            TodoList(
+              id: 1, name: '收集箱', isInbox: true,
+              color: '#8db5a0', createdAt: DateTime(2026),
+            ),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final create = find.byKey(const ValueKey('calendar-add-task'));
+    await tester.ensureVisible(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+
+    final detail = find.byType(TaskDetailSheet);
+    expect(detail, findsOneWidget);
+    expect(tester.widget<TaskDetailSheet>(detail).isCreating, isTrue);
+    expect(tester.widget<TaskDetailSheet>(detail).task.dueDate, selectedDate);
+    expect(tester.widget<TaskDetailSheet>(detail).modalEditor, isTrue);
+    expect(fxDialogSurfaceFinder(), findsOneWidget);
+    expect(fxSheetSurfaceFinder(), findsNothing);
+    expect(find.descendant(of: detail, matching: find.text('新建任务')),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
 
   final month = DateTime(2026, 8, 1);
   final selected = DateTime(2026, 8, 21);

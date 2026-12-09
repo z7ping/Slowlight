@@ -100,13 +100,16 @@ class FxDialog {
     return requested > available ? available : requested;
   }
 
-  static Widget _closeIcon(BuildContext context, {bool enabled = true}) => FxIconButton(
+  static Widget closeButton(BuildContext context, {
+    bool enabled = true,
+    Future<void> Function()? onDismissRequested,
+  }) => FxIconButton(
         key: const ValueKey('fx.dialog.close'),
         icon: LucideIcons.x,
         iconSize: SlowlightIconSize.sm,
         size: FxIconButtonSize.dialogClose,
         tooltip: '关闭',
-        onPressed: enabled ? () => requestDismiss(context) : null,
+        onPressed: enabled ? () => requestDismiss(context, onDismissRequested: onDismissRequested) : null,
       );
 
   // shadcn_ui 0.26.5 uses Animate.defaultDuration even for empty
@@ -216,11 +219,16 @@ class FxDialog {
     FxDialogVariant variant = FxDialogVariant.quick,
     bool fixedBody = true,
     bool bodyOwnsScroll = false,
+    // Existing composite editors already own fixed header/body/footer.
+    // Keep one bounded surface, without adding a second content inset or
+    // scroll host. Only for the remaining composite editor migrations.
+    bool bodyOwnsLayout = false,
     WidgetBuilder? footerBuilder,
     bool showCloseButton = true,
     bool closeEnabled = true,
   }) {
-    final useFixedBody = fixedBody || footerBuilder != null || bodyOwnsScroll;
+    final useFixedBody = fixedBody || footerBuilder != null || bodyOwnsScroll || bodyOwnsLayout;
+    assert(!bodyOwnsLayout || (title == null && description == null && footerBuilder == null && !showCloseButton));
     assert(!bodyOwnsScroll || description == null || description.trim().isEmpty,
         'Scrollable body must include its own description');
     final platform = Theme.of(ctx).platform;
@@ -265,7 +273,7 @@ class FxDialog {
               child: label,
             );
     }
-    final body = bodyOwnsScroll
+    final body = bodyOwnsLayout ? child : bodyOwnsScroll
         ? Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: SlowlightSpacing.xxxl,
@@ -296,7 +304,7 @@ class FxDialog {
         : child;
     final dialog = ShadDialog(
       closeIcon:
-          showCloseButton ? _closeIcon(ctx, enabled: closeEnabled) : const SizedBox.shrink(),
+          showCloseButton ? closeButton(ctx, enabled: closeEnabled) : const SizedBox.shrink(),
       closeIconPosition: ShadPosition(
         top: SlowlightSpacing.md,
         right: SlowlightSpacing.xxxl,
@@ -681,7 +689,7 @@ class FxDialogSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ShadDialog(
-      closeIcon: showCloseButton ? FxDialog._closeIcon(context) : const SizedBox.shrink(),
+      closeIcon: showCloseButton ? FxDialog.closeButton(context) : const SizedBox.shrink(),
       closeIconPosition: ShadPosition(
         top: SlowlightSpacing.md,
         right: SlowlightSpacing.xxxl,

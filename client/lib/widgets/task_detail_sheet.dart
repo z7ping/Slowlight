@@ -18,7 +18,7 @@ import '../ui/fx.dart';
 import 'tag_picker.dart';
 import 'task_schedule_fields.dart';
 
-/// 任务详情：桌面右侧面板，窄屏底部弹层。
+/// 任务编辑：桌面内嵌非模态面板或居中 Dialog，移动端 Sheet。
 class TaskDetailSheet extends StatefulWidget {
   final Task task;
   final bool isCreating;
@@ -31,6 +31,7 @@ class TaskDetailSheet extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback? onClose;
   final bool sidePanel;
+  final bool modalEditor;
   /// The source task has changed/disappeared while its local draft is open.
   /// Keep the editor readable but block stale writes.
   final bool writeBlocked;
@@ -50,6 +51,7 @@ class TaskDetailSheet extends StatefulWidget {
     required this.onChanged,
     this.onClose,
     this.sidePanel = false,
+    this.modalEditor = false,
     this.writeBlocked = false,
     this.tagsRepository,
     this.taskTagsRepository,
@@ -89,25 +91,18 @@ class TaskDetailSheet extends StatefulWidget {
       );
       return;
     }
-    final desktop = !SlowlightPlatformDensity.usesMobileTouchTargets &&
-        MediaQuery.sizeOf(context).width >= SlowlightBreakpoints.tabletMin;
+    final desktop = !SlowlightPlatformDensity.usesMobileTouchTargets;
     if (desktop) {
       final editorKey = GlobalKey<TaskDetailSheetState>();
       var allowRoutePop = false;
-      return showGeneralDialog<void>(
+      return FxDialog.raw<void>(
         context: context,
-        // The desktop editor, not a backdrop tap, owns draft dismissal.
         barrierDismissible: false,
-        barrierLabel: '关闭任务详情',
-        barrierColor: Colors.black.withValues(alpha: .28),
-        transitionDuration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero : const Duration(milliseconds: 180),
-        pageBuilder: (dialogContext, _, __) => StatefulBuilder(
+        builder: (dialogContext) => StatefulBuilder(
           builder: (routeContext, setRouteState) {
             void closeRoute() {
               if (allowRoutePop) return;
               setRouteState(() => allowRoutePop = true);
-              // Give PopScope one frame to update before popping the route.
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (routeContext.mounted && !FxDialog.finish<void>(routeContext)) {
                   setRouteState(() => allowRoutePop = false);
@@ -118,60 +113,36 @@ class TaskDetailSheet extends StatefulWidget {
             return PopScope(
               canPop: allowRoutePop,
               onPopInvokedWithResult: (didPop, _) {
-                // Reuse the editor's one close path for header, Escape
-                // and Android-style system Back emulation on Windows.
                 if (!didPop && !allowRoutePop) {
-                  FxDialog.requestDismiss(dialogContext, fromBack: true,
+                  FxDialog.requestDismiss(routeContext, fromBack: true,
                     onDismissRequested: () async {
                       await editorKey.currentState?._requestDesktopClose();
                     });
                 }
               },
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Material(
-                  color: fxSurface(dialogContext),
-                  elevation: 18,
-                  shadowColor: Colors.black.withValues(alpha: .18),
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(SlowlightRadius.xl),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: SizedBox(
-                    width: 420,
-                    height: MediaQuery.sizeOf(dialogContext).height,
-                    child: SafeArea(
-                      child: TaskDetailSheet(
-                        key: editorKey,
-                        task: task,
-                        isCreating: isCreating,
-                        initialPriority: initialPriority,
-                        initialDueDate: initialDueDate,
-                        initialDueTime: initialDueTime,
-                        lists: availableLists,
-                        onChanged: onChanged,
-                        taskTagsRepository: taskTagsRepository,
-                        onClose: closeRoute,
-                        sidePanel: true,
-                      ),
-                    ),
-                  ),
+              child: FxDialog.surface(
+                routeContext,
+                variant: FxDialogVariant.fullTask,
+                bodyOwnsLayout: true,
+                showCloseButton: false,
+                child: TaskDetailSheet(
+                  key: editorKey,
+                  task: task,
+                  isCreating: isCreating,
+                  initialPriority: initialPriority,
+                  initialDueDate: initialDueDate,
+                  initialDueTime: initialDueTime,
+                  lists: availableLists,
+                  onChanged: onChanged,
+                  taskTagsRepository: taskTagsRepository,
+                  onClose: closeRoute,
+                  sidePanel: true,
+                  modalEditor: true,
                 ),
               ),
             );
           },
         ),
-        transitionBuilder:
-            (ctx, animation, __, child) => MediaQuery.disableAnimationsOf(ctx)
-                ? child : SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(1, 0),
-                end: Offset.zero,
-              ).animate(
-                CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
-              ),
-              child: child,
-            ),
       );
     }
 
@@ -225,7 +196,7 @@ class TaskDetailSheet extends StatefulWidget {
     );
   }
 
-  /// Mobile task creation uses the exact same editor tree as editing.
+  /// Task creation uses the same draft editor as editing on each platform.
   /// The draft has no persisted identity; only _save may create it.
   static Future<void> showCreate(
     BuildContext context, {
@@ -238,6 +209,7 @@ class TaskDetailSheet extends StatefulWidget {
     String initialTitle = '',
     String initialPriority = 'none',
     int? systemTagId,
+    TagRepository? taskTagsRepository,
   }) async {
     List<TodoList> available;
     try {
@@ -289,6 +261,7 @@ class TaskDetailSheet extends StatefulWidget {
       lists: available,
       onChanged: onChanged,
       isCreating: true,
+      taskTagsRepository: taskTagsRepository,
     );
   }
 
@@ -403,7 +376,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     if (nested != null) {
       return TaskDetailSheet(
         key: _nestedKey, task: nested, lists: widget.lists,
-        sidePanel: widget.sidePanel, writeBlocked: widget.writeBlocked,
+        sidePanel: widget.sidePanel, modalEditor: widget.modalEditor,
+        writeBlocked: widget.writeBlocked,
         taskTagsRepository: widget.taskTagsRepository,
         hierarchyRepository: widget.hierarchyRepository,
         parentTitle: widget.task.title,
@@ -422,14 +396,18 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     }
     if (!widget.sidePanel) return _mobileEditor();
     return Column(
+      mainAxisSize: widget.modalEditor ? MainAxisSize.min : MainAxisSize.max,
       children: [
         _header(),
         FxSeparator.horizontal(height: 1, color: fxDivider(context)),
-        Expanded(
+        Flexible(
+          fit: widget.modalEditor ? FlexFit.loose : FlexFit.tight,
           child: SingleChildScrollView(
             controller: _formScroll,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            padding: widget.modalEditor
+                ? const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.xl)
+                : const EdgeInsets.fromLTRB(20, 14, 20, 18),
             child: _form(),
           ),
         ),
@@ -1560,11 +1538,10 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        widget.sidePanel ? 20 : 16,
-        // FxSheet already provides the mobile 44dp grip/header spacing.
-        widget.sidePanel ? 10 : 0,
-        10,
-        widget.sidePanel ? 8 : 4,
+        widget.modalEditor ? SlowlightSpacing.xxxl : (widget.sidePanel ? 20 : 16),
+        widget.modalEditor ? SlowlightSpacing.md : (widget.sidePanel ? 10 : 0),
+        widget.modalEditor ? SlowlightSpacing.xxxl : 10,
+        widget.modalEditor ? SlowlightSpacing.md : (widget.sidePanel ? 8 : 4),
       ),
       child: Column(
         children: [
@@ -1585,9 +1562,11 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                       ? (widget.sidePanel ? '新建任务' : '添加任务')
                       : '任务详情'),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: SlowlightTypography.cardTitle(context).copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: widget.modalEditor
+                      ? SlowlightTypography.componentDialogTitle(context)
+                      : SlowlightTypography.cardTitle(context).copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                 ),
               ),
               if (_hierarchyPending)
@@ -1660,7 +1639,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                   },
                 ),
               ],
-              if (widget.parentTitle == null)
+              if (widget.parentTitle == null && widget.modalEditor)
+                FxDialog.closeButton(context,
+                  enabled: !_saving && !_hierarchyBusy,
+                  onDismissRequested: _requestDesktopClose,
+                )
+              else if (widget.parentTitle == null)
               FxIconButton(
                 tooltip: '关闭',
                 onPressed: _saving || _hierarchyBusy
@@ -1689,6 +1673,8 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
         FxInput(
           controller: _title,
           enabled: !_saving,
+          autofocus: widget.modalEditor && widget.isCreating,
+          onChanged: _mobileChanged,
           style: SlowlightTypography.emphasizedInput(context),
           placeholder: '任务标题',
         ),
@@ -1970,10 +1956,12 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+        padding: widget.modalEditor
+            ? const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.md)
+            : const EdgeInsets.fromLTRB(20, 10, 20, 14),
         child: widget.sidePanel
             ? FxDialogActions(
-                leading: FxButton(
+                leading: widget.isCreating ? null : FxButton(
                   label: '删除',
                   icon: LucideIcons.trash2,
                   variant: FxButtonVariant.ghost,
@@ -1981,12 +1969,16 @@ class TaskDetailSheetState extends State<TaskDetailSheet> {
                       _hierarchyPending || _writeResultUnknown || widget.isCreating ? null : _delete,
                 ),
                 actions: [
+                  if (widget.isCreating)
+                    FxButton(label: '取消', variant: FxButtonVariant.outline,
+                      onPressed: _saving ? null : _requestDesktopClose),
                   FxButton(
                     label: _writeResultUnknown
                         ? '结果待核对'
-                        : _saving ? '保存中…' : '保存修改',
+                        : _saving ? '保存中…' : widget.isCreating ? '创建任务' : '保存修改',
                     onPressed: widget.writeBlocked || _saving || _hierarchyBusy ||
-                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty
+                        _hierarchyPending || _writeResultUnknown || _childTitle.text.trim().isNotEmpty ||
+                        (widget.isCreating && !_mobileTitleNonEmpty)
                         ? null : _save,
                   ),
                 ],

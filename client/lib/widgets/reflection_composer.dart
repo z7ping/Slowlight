@@ -603,17 +603,11 @@ class ReflectionComposer {
     }
 
     Future<bool?> showDesktopDialog() {
-      return FxDialog.show<bool>(
+      return FxDialog.raw<bool>(
         context: context,
-        title: '记录观察',
-        width: 520,
-        // The footer already owns Cancel; avoid an extra corner close action.
-        showCloseButton: false,
         barrierDismissible: false,
-        child: StatefulBuilder(
+        builder: (_) => StatefulBuilder(
           builder: (dialogContext, setDialogState) => PopScope(
-            // Desktop cancellation and Escape must share the same draft
-            // protection as the Android editor, including unknown results.
             canPop: allowEditorPop,
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) {
@@ -621,11 +615,17 @@ class ReflectionComposer {
                   onDismissRequested: () => requestEntryClose(dialogContext, setDialogState));
               }
             },
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(dialogContext).height * .72,
+            child: FxDialog.surface(
+              dialogContext,
+              title: '记录观察',
+              closeEnabled: !saving && !inlineTagSaving,
+              bodyOwnsScroll: true,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(dialogContext).height * .72,
+                ),
+                child: buildFields(dialogContext, setDialogState),
               ),
-              child: buildFields(dialogContext, setDialogState),
             ),
           ),
         ),
@@ -889,13 +889,10 @@ class ReflectionComposer {
       });
     }
 
-    final saved = await FxDialog.show<bool>(
+    final saved = await FxDialog.raw<bool>(
       context: context,
-      title: '写下想法',
-      width: 520,
       barrierDismissible: false,
-      showCloseButton: false,
-      child: StatefulBuilder(
+      builder: (_) => StatefulBuilder(
         builder: (dialogContext, setState) {
           return PopScope(
             canPop: allowPop,
@@ -905,7 +902,10 @@ class ReflectionComposer {
                   onDismissRequested: () => requestClose(dialogContext, setState));
               }
             },
-            child: SingleChildScrollView(
+            child: FxDialog.surface(
+              dialogContext,
+              title: '写下想法',
+              closeEnabled: !saving,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -945,12 +945,10 @@ class ReflectionComposer {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
+                ],
+              ),
+              footerBuilder: (_) => FxDialogActions(
+                    actions: [
                       FxButton(
                         label: '取消',
                         variant: FxButtonVariant.outline,
@@ -1002,8 +1000,6 @@ class ReflectionComposer {
                       ),
                     ],
                   ),
-                ],
-              ),
             ),
           );
         },
