@@ -5,7 +5,7 @@ import '../typography_tokens.dart';
 
 /// FxTab — 标签切换组件。
 ///
-/// Android 使用可读字号；桌面端继承 ShadTabs 既有文字视觉。
+/// 两端均使用平台解析后的 control 语义，保留 ShadTabs 选中态。
 class FxTab extends StatelessWidget {
   final List<FxTabItem> tabs;
   final int currentIndex;
@@ -20,7 +20,6 @@ class FxTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final android = SlowlightTypography.useAndroidComponentTypography;
     return ShadTabs<String>(
       value: currentIndex.toString(),
       onChanged: (value) => onChanged?.call(int.parse(value)),
@@ -38,11 +37,10 @@ class FxTab extends StatelessWidget {
               ],
               Text(
                 tab.label,
-                style: android
-                    ? SlowlightTypography.secondary(context).copyWith(
-                        fontWeight: FontWeight.w600,
-                      )
-                    : null,
+                style: TextStyle(
+                  fontSize: SlowlightTypography.resolvedControlSize,
+                  height: SlowlightTypography.control(context).height,
+                ),
               ),
             ],
           ),

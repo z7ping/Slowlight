@@ -4,7 +4,7 @@ import '../typography_tokens.dart';
 
 /// FxEmptyState — 空状态统一表达。
 ///
-/// Android 使用更易读的空状态说明；桌面端保持高保真中的紧凑标题/说明密度。
+/// 标题和说明分别复用卡片标题与辅助文字语义。
 class FxEmptyState extends StatelessWidget {
   final String? emoji;
   final IconData? icon;
@@ -28,7 +28,6 @@ class FxEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final android = SlowlightTypography.useAndroidComponentTypography;
     return Padding(
       padding: padding,
       child: Column(
@@ -46,16 +45,14 @@ class FxEmptyState extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: SlowlightTypography.componentDialogTitle(context),
+            style: SlowlightTypography.cardTitle(context),
           ),
           if (subtitle.trim().isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: (android
-                      ? SlowlightTypography.secondary(context)
-                      : SlowlightTypography.caption(context))
+              style: SlowlightTypography.secondary(context)
                   .copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
           ],
