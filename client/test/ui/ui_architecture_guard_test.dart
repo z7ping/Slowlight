@@ -136,6 +136,9 @@ void main() {
       'MenuAnchor': RegExp(r'\bMenuAnchor\s*\('),
       'MenuItemButton': RegExp(r'\bMenuItemButton\s*\('),
       'showDialog': RegExp(r'\bshowDialog(?:<[^>]+>)?\s*\('),
+      'showGeneralDialog': RegExp(r'\bshowGeneralDialog\s*(?:<[^>]+>)?\s*\('),
+      'RawDialogRoute': RegExp(r'\bRawDialogRoute\s*(?:<[^>]+>)?\s*\('),
+      'DialogRoute': RegExp(r'\bDialogRoute\s*(?:<[^>]+>)?\s*\('),
       'AlertDialog': RegExp(r'\bAlertDialog\s*\('),
       'SimpleDialog': RegExp(r'\bSimpleDialog\s*\('),
       'SimpleDialogOption': RegExp(r'\bSimpleDialogOption\s*\('),
@@ -157,7 +160,16 @@ void main() {
         final normalized = entity.path.replaceAll('\\', '/');
         final source = await entity.readAsString();
         final hits = forbidden.entries
-            .where((entry) => entry.value.hasMatch(source))
+            .where((entry) {
+              // UI-14: the full-screen rest reminder is not a modal editor.
+              // Permit its existing single route only, not an entire file exemption.
+              if (normalized == 'lib/widgets/rest_overlay.dart' &&
+                  entry.key == 'showGeneralDialog' &&
+                  entry.value.allMatches(source).length == 1) {
+                return false;
+              }
+              return entry.value.hasMatch(source);
+            })
             .map((entry) => entry.key)
             .toList(growable: false);
         if (hits.isNotEmpty) offenders.add('$normalized: ${hits.join(', ')}');
