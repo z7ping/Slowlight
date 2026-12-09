@@ -820,6 +820,23 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  for (final scale in [1.0, 1.3, 2.0]) {
+    testWidgets('UI-04 Android 日历时间轴字号与高度同步 $scale', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await pumpCalendar(tester, width: 360, textScaler: TextScaler.linear(scale));
+      await selectCalendarView(tester, '日');
+      final axis = find.text('08:00');
+      expect(axis, findsWidgets);
+      expect(tester.widget<Text>(axis.first).style?.fontSize,
+          SlowlightTypography.resolvedCaptionSize);
+      final slot = find.byKey(const ValueKey('calendar-hour-slot-2026-8-21'));
+      expect(slot, findsOneWidget);
+      expect(tester.getSize(slot).height, closeTo(14 * 54 * scale, 0.01));
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
   testWidgets('七日 360dp 七列与小时轴等宽，只有日期圆点选中', (tester) async {
     await pumpCalendar(tester, width: 360);
     await selectCalendarView(tester, '七日');

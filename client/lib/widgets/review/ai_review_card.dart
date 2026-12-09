@@ -85,10 +85,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
               Expanded(
                 child: Text(
                   widget.periodMode?'AI 辅助复盘':'AI 解读',
-                  style: const TextStyle(
-                    fontSize: SlowlightTypography.buttonSize,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: SlowlightTypography.cardTitle(context),
                 ),
               ),
               FxButton(
@@ -101,7 +98,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
           ),
           if (_result != null) ...[
             const SizedBox(height: 10),
-            Text(_result!, style: const TextStyle(fontSize: SlowlightTypography.buttonSize, height: 1.6)),
+            Text(_result!, style: SlowlightTypography.body(context).copyWith(height: 1.6)),
             if(widget.periodMode&&widget.onSave!=null)
               Align(alignment:Alignment.centerRight,child:FxButton(
                 label:'保存为总结',size:FxButtonSize.sm,variant:FxButtonVariant.outline,
@@ -112,7 +109,7 @@ class _AiReviewCardState extends State<AiReviewCard> {
             Text(
               _error!,
               style: TextStyle(
-                fontSize: SlowlightTypography.captionSize,
+                fontSize: SlowlightTypography.resolvedSecondarySize,
                 color: Theme.of(context).colorScheme.error,
               ),
             ),

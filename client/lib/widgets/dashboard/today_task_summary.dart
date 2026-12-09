@@ -61,7 +61,7 @@ class TodayTaskSummary extends StatelessWidget {
                 child: Text(
                   '$completedCount/${tasks.length}',
                   style: TextStyle(
-                    fontSize: SlowlightTypography.secondarySize,
+                    fontSize: SlowlightTypography.resolvedSecondarySize,
                     fontWeight: FontWeight.w600,
                     color: Theme.of(context).colorScheme.primary,
                   ),
@@ -76,7 +76,7 @@ class TodayTaskSummary extends StatelessWidget {
                       Text(
                         '全部',
                         style: TextStyle(
-                          fontSize: SlowlightTypography.secondarySize,
+                          fontSize: SlowlightTypography.resolvedSecondarySize,
                           color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
@@ -114,7 +114,7 @@ class TodayTaskSummary extends StatelessWidget {
                     Text(
                       '快速添加...',
                       style: TextStyle(
-                        fontSize: SlowlightTypography.secondarySize,
+                        fontSize: SlowlightTypography.resolvedSecondarySize,
                         color: AppTheme.textSecondary(context),
                       ),
                     ),
@@ -163,7 +163,7 @@ class TodayTaskSummary extends StatelessWidget {
               child: Text(
                 task.title,
                 style: TextStyle(
-                  fontSize: SlowlightTypography.buttonSize,
+                  fontSize: SlowlightTypography.resolvedBodySize,
                   decoration: task.isCompleted ? TextDecoration.lineThrough : null,
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
@@ -205,7 +205,7 @@ class TodayTaskSummary extends StatelessWidget {
             Text(
               '今天没有待办任务',
               style: TextStyle(
-                fontSize: SlowlightTypography.secondarySize,
+                fontSize: SlowlightTypography.resolvedSecondarySize,
                 color: AppTheme.textSecondary(context),
               ),
             ),

@@ -211,7 +211,7 @@ class HomeDrawer extends StatelessWidget {
                 Text(
                   kBrandDisplayName,
                   style: TextStyle(
-                    fontSize: SlowlightTypography.bodySize,
+                    fontSize: SlowlightTypography.resolvedBodySize,
                     height: 1.3,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.textColor(context),
@@ -221,7 +221,7 @@ class HomeDrawer extends StatelessWidget {
                 Text(
                   '${lists.length} 个清单',
                   style: TextStyle(
-                    fontSize: SlowlightTypography.buttonSize,
+                    fontSize: SlowlightTypography.resolvedSecondarySize,
                     height: 1.5,
                     color: AppTheme.textSecondary(context),
                   ),
@@ -309,7 +309,7 @@ class HomeDrawer extends StatelessWidget {
         title: Text(
           title,
           style: TextStyle(
-            fontSize: SlowlightTypography.buttonSize,
+            fontSize: SlowlightTypography.resolvedControlSize,
             height: 1.5,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
             color:
@@ -359,7 +359,7 @@ class HomeDesktopSidebar extends StatelessWidget {
                 Text(
                   kBrandDisplayName,
                   style: TextStyle(
-                    fontSize: SlowlightTypography.bodySize,
+                    fontSize: SlowlightTypography.resolvedBodySize,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.textColor(context),
                   ),
@@ -574,7 +574,7 @@ class HomeDesktopSidebar extends StatelessWidget {
         title: Text(
           title,
           style: TextStyle(
-            fontSize: SlowlightTypography.buttonSize,
+            fontSize: SlowlightTypography.resolvedControlSize,
             height: 1.5,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
             color:

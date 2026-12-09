@@ -337,6 +337,13 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
         (_data['unclassified_work_seconds'] as num?)?.toInt() ??
         math.max(0, totalSeconds - taggedSeconds);
     final visible = tags.take(_shownTagCount).toList(growable: false);
+    final centerLabel = TextSpan(
+      style: SlowlightTypography.statValue(context),
+      text: '${(_data['total_min'] as num?)?.toInt() ?? totalSeconds ~/ 60}',
+      children: [
+        TextSpan(text: '\n分钟', style: SlowlightTypography.secondary(context)),
+      ],
+    );
 
     return FxCard(
       padding: const EdgeInsets.all(16),
@@ -371,12 +378,25 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
               ),
             )
           else ...[
-            Center(
-              child: SizedBox(
-                width: 150,
-                height: 150,
-                child: CustomPaint(
-                  painter: _PieChartPainter(
+            LayoutBuilder(builder: (context, constraints) {
+              final size = math.min(150.0, constraints.maxWidth);
+              final metrics = TextPainter(
+                text: centerLabel,
+                textDirection: Directionality.of(context),
+                textAlign: TextAlign.center,
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout();
+              final inside = math.sqrt(metrics.width * metrics.width +
+                  metrics.height * metrics.height) <= (size - 8) * .58 - 4;
+              metrics.dispose();
+              final label = Text.rich(centerLabel, textAlign: TextAlign.center);
+              return Center(child: Column(children: [
+                SizedBox(
+                  width: size,
+                  height: size,
+                  child: Stack(alignment: Alignment.center, children: [
+                    Positioned.fill(child: CustomPaint(
+                      painter: _PieChartPainter(
                     values: [
                       ...tags.map<double>((item) => seconds(item).toDouble()),
                       if (unclassifiedSeconds > 0) unclassifiedSeconds.toDouble(),
@@ -386,13 +406,14 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
                           (index) => _chartColors[index % _chartColors.length]),
                       if (unclassifiedSeconds > 0) theme.colorScheme.outlineVariant,
                     ],
-                    textColor: theme.colorScheme.onSurface,
-                    secondaryTextColor: theme.colorScheme.onSurfaceVariant,
-                    displayMinutes: (_data['total_min'] as num).toInt(),
-                  ),
+                      ),
+                    )),
+                    if (inside) label,
+                  ]),
                 ),
-              ),
-            ),
+                if (!inside) label,
+              ]));
+            }),
             const SizedBox(height: 14),
             ...visible.asMap().entries.map((entry) {
               final tag = entry.value;
@@ -569,16 +590,10 @@ class _TimeDistributionScreenState extends State<TimeDistributionScreen> {
 class _PieChartPainter extends CustomPainter {
   final List<double> values;
   final List<Color> colors;
-  final Color textColor;
-  final Color secondaryTextColor;
-  final int displayMinutes;
 
   _PieChartPainter({
     required this.values,
     required this.colors,
-    required this.textColor,
-    required this.secondaryTextColor,
-    required this.displayMinutes,
   });
 
   @override
@@ -622,43 +637,10 @@ class _PieChartPainter extends CustomPainter {
       startAngle += sweepAngle;
     }
 
-    final valuePainter = TextPainter(
-      text: TextSpan(
-        text: '$displayMinutes',
-        style: TextStyle(
-          fontSize: SlowlightTypography.sectionTitleSize,
-          fontWeight: FontWeight.w700,
-          color: textColor,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    valuePainter.paint(
-      canvas,
-      Offset(
-        center.dx - valuePainter.width / 2,
-        center.dy - valuePainter.height / 2 - 6,
-      ),
-    );
-
-    final unitPainter = TextPainter(
-      text: TextSpan(
-        text: '分钟',
-        style: TextStyle(fontSize: SlowlightTypography.captionSize, color: secondaryTextColor),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    unitPainter.paint(
-      canvas,
-      Offset(center.dx - unitPainter.width / 2, center.dy + 8),
-    );
   }
 
   @override
   bool shouldRepaint(covariant _PieChartPainter oldDelegate) =>
       oldDelegate.values.toString() != values.toString() ||
-      oldDelegate.displayMinutes != displayMinutes ||
-      oldDelegate.colors.toString() != colors.toString() ||
-      oldDelegate.textColor != textColor ||
-      oldDelegate.secondaryTextColor != secondaryTextColor;
+      oldDelegate.colors.toString() != colors.toString();
 }

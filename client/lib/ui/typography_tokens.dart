@@ -11,8 +11,6 @@ abstract final class SlowlightTypography {
   // Android / 通用阅读语义基线。
   static const double captionSize = 12;
 
-  /// Compact time labels on the calendar grid axis.
-  static const double calendarTimeAxisSize = 9;
   static const double captionLineHeight = 16;
   static const double secondarySize = 14;
   static const double secondaryLineHeight = 20;
@@ -55,9 +53,8 @@ abstract final class SlowlightTypography {
   // 统计主数值是数据强调语义，不等同于页面标题。Fx 化前正式统计组件
   // 使用约 20px；保留这一层级，避免组件迁移后被 pageTitle 的 16px 压小。
   static const double desktopStatValueSize = 20;
-  // 高保真 .pagehead b 为约 14.5px / 700。二级页头与页面大标题分离，
-  // 避免 FxPageHeader 误复用 16px Page Title 后把桌面导航页头整体放大。
-  static const double desktopSecondaryPageTitleSize = 14.5;
+  // 二级页头与页面标题统一使用 UI-04 pageTitle 语义。
+  static const double desktopSecondaryPageTitleSize = desktopPageTitleSize;
   static const double desktopEmphasizedInputSize = 14.5;
 
   /// 全屏休息等大号倒计时，独立于普通标题/统计展示。
@@ -287,19 +284,14 @@ abstract final class SlowlightTypography {
 
   static TextStyle componentDialogTitle(BuildContext context) =>
       useAndroidComponentTypography
-          ? cardTitle(context).copyWith(fontWeight: FontWeight.w700)
+          ? sectionTitle(context).copyWith(fontWeight: FontWeight.w700)
           : Theme.of(context).textTheme.titleSmall!.copyWith(
                 fontSize: desktopDialogTitleSize,
                 fontWeight: FontWeight.w600,
               );
 
   static TextStyle componentPageTitle(BuildContext context) =>
-      useAndroidComponentTypography
-          ? pageTitle(context).copyWith(fontWeight: FontWeight.w700)
-          : Theme.of(context).textTheme.titleSmall!.copyWith(
-                fontSize: desktopSecondaryPageTitleSize,
-                fontWeight: FontWeight.w700,
-              );
+      pageTitle(context).copyWith(fontWeight: FontWeight.w700);
 
   static TextStyle emphasizedInput(BuildContext context) =>
       useAndroidComponentTypography

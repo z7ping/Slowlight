@@ -319,7 +319,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
     final colors = Theme.of(context).colorScheme;
     final selected = _selectedPriority == priority;
     final preview = items.length > 3 ? 2 : 3;
-    final titleStyle = SlowlightTypography.caption(context).copyWith(
+    final titleStyle = SlowlightTypography.cardTitle(context).copyWith(
       fontWeight: FontWeight.w700,
       color: colors.onSurface,
     );
@@ -366,15 +366,15 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                           setState(() => _selectedPriority = priority);
                         }
                       },
-                      child: SizedBox(
-                        height: 38,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: SlowlightControlSize.minTouchTarget,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
                               child: Text(
                                 title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: titleStyle,
                               ),
                             ),
@@ -384,8 +384,6 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                               style: SlowlightTypography.caption(context)
                                   .copyWith(
                                 color: colors.onSurfaceVariant,
-                                fontSize:
-                                    SlowlightTypography.resolvedCaptionSize * .92,
                               ),
                             ),
                           ],
@@ -404,35 +402,43 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                             child: Text(
                               '暂无任务\n选中后点 ＋',
                               textAlign: TextAlign.center,
-                              style: SlowlightTypography.caption(context)
+                              style: SlowlightTypography.secondary(context)
                                   .copyWith(color: colors.onSurfaceVariant),
                             ),
                           )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              for (final task in items.take(preview))
-                                _taskLine(
-                                  task,
-                                  color,
-                                  desktop: false,
-                                  compact: compact,
-                                  quadrantPreview: true,
+                              Expanded(
+                                child: ListView(
+                                  padding: EdgeInsets.zero,
+                                  primary: false,
+                                  children: [
+                                    for (final task in items.take(preview))
+                                      _taskLine(
+                                        task,
+                                        color,
+                                        desktop: false,
+                                        compact: compact,
+                                        quadrantPreview: true,
+                                      ),
+                                  ],
                                 ),
+                              ),
                               if (items.length > preview)
                                 FxInkWell(
                                   key: ValueKey('quadrant-more-$priority'),
                                   onTap: () => _showAllTasks(title, items),
-                                  child: SizedBox(
-                                    height: 36,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: SlowlightControlSize.minTouchTarget,
+                                    ),
                                     child: Align(
                                       alignment: Alignment.centerLeft,
                                       child: Text(
                                         '还有 ${items.length - preview} 项 · 查看全部',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                         style:
-                                            SlowlightTypography.caption(context)
+                                            SlowlightTypography.componentButton(context)
                                                 .copyWith(
                                           color: colors.primary,
                                         ),
@@ -515,7 +521,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                 child: Text(
                   '这里暂时没有任务\n点右上角 ＋ 添加本象限任务',
                   textAlign: TextAlign.center,
-                  style: SlowlightTypography.caption(context)
+                  style: SlowlightTypography.secondary(context)
                       .copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ),
@@ -768,11 +774,7 @@ class _QuadrantScreenState extends State<QuadrantScreen> {
                       ? 2
                       : 1,
                   overflow: TextOverflow.ellipsis,
-                  style: quadrantPreview && compact
-                      ? SlowlightTypography.caption(context).copyWith(
-                          fontSize: SlowlightTypography.resolvedCaptionSize * .95,
-                        )
-                      : SlowlightTypography.secondary(context),
+                  style: SlowlightTypography.body(context),
                 ),
               ),
               if (!desktop && !compact && !quadrantPreview)
