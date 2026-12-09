@@ -303,4 +303,83 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+
+  testWidgets('Windows 范围双月历支持反向跨月并限制包含首尾天数', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    DateTimeRange? result;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开范围', onPressed: () async {
+          result = await showFxDateRangePicker(
+            context: context,
+            initialStart: DateTime(2026, 12, 9),
+            initialEnd: DateTime(2026, 12, 9),
+            firstDate: DateTime(2026), lastDate: DateTime(2027, 12, 31),
+            maxDays: 4,
+          );
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开范围'));
+    await tester.pumpAndSettle();
+    Future<void> pick(String date) async {
+      final day = find.byKey(ValueKey('fx.date.day.$date'));
+      await tester.ensureVisible(day);
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+    }
+    final confirm = find.widgetWithText(FxButton, '确定');
+    await pick('2027-1-10');
+    await pick('2026-12-30');
+    expect(tester.widget<FxButton>(confirm).onPressed, isNull);
+    await pick('2027-1-2');
+    await pick('2026-12-30');
+    expect(find.text('共 4 天'), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(result?.start, DateTime(2026, 12, 30));
+    expect(result?.end, DateTime(2027, 1, 2));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('Android 范围选择器单月历，取消不回填', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(320, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    DateTimeRange? result;
+    await tester.pumpWidget(buildFxTestHost(
+      home: Builder(builder: (context) => Scaffold(
+        body: FxButton(label: '打开范围', onPressed: () async {
+          result = await showFxDateRangePicker(
+            context: context,
+            initialStart: DateTime(2026, 12, 9),
+            initialEnd: DateTime(2026, 12, 11),
+            firstDate: DateTime(2026), lastDate: DateTime(2027, 12, 31),
+          );
+        }),
+      )),
+    ));
+    await tester.tap(find.text('打开范围'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fx.sheet.footer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx.date.day.2027-1-2')), findsNothing);
+    final day = find.byKey(const ValueKey('fx.date.day.2026-12-12'));
+    await tester.ensureVisible(day);
+    await tester.tap(day);
+    await tester.pumpAndSettle();
+    expect(find.text('共 1 天'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }

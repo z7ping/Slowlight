@@ -123,8 +123,16 @@ void main(){
     await tester.ensureVisible(custom);
     await tester.tap(custom);
     await tester.pumpAndSettle();
-    expect(find.text('开始'),findsOneWidget);
-    expect(find.text('结束'),findsOneWidget);
+    expect(find.text('日期范围'),findsOneWidget);
+    final range=find.byKey(const ValueKey('review.custom.range'));
+    expect(range,findsOneWidget);
+    await tester.ensureVisible(range);
+    await tester.tap(range);
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'),findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择日期范围'),findsNothing);
     expect(tester.takeException(),isNull);
     await disposeFxTestHost(tester);
   });
