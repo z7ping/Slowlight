@@ -851,11 +851,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             if(_overview==null&&_overviewLoading)
               FxSkeletonGroup(child:FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
                 children:[for(var i=0;i<6;i++)const FxSkeleton(height:42)]))
-            else FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
-              horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
-              children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
-            if(_overviewFailed)_quiet('概况读取失败'),
-            else if(_overviewLoading&&_overview!=null)_quiet('正在刷新…'),
+            else if(_overviewFailed)
+              _quiet('概况读取失败')
+            else if(_overviewLoading&&_overview!=null)
+              _quiet('正在刷新…')
+            else
+              FxResponsiveFormGrid(minColumnWidth:92,maxColumns:columns,
+                horizontalGap:SlowlightSpacing.xs,verticalGap:SlowlightSpacing.xs,
+                children:[for(final metric in _metrics)_metric(metric.$1,metric.$2)]),
           ])),
       ]);
     });
