@@ -6,25 +6,25 @@ import 'package:slowlight/utils/platform_font.dart';
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-  test('Windows uses system Segoe UI and Chinese fallback in both themes', () {
+  test('Windows uses system Microsoft YaHei UI and fallback in both themes', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    const fallback = ['Microsoft YaHei UI', 'Microsoft YaHei'];
+    const fallback = ['Segoe UI', 'Microsoft YaHei'];
     for (final theme in [AppTheme.lightTheme(), AppTheme.darkTheme()]) {
       for (final style in [theme.textTheme.bodyLarge, theme.textTheme.titleLarge,
           theme.textTheme.displayLarge, theme.textTheme.labelSmall,
           theme.appBarTheme.titleTextStyle]) {
-        expect(style?.fontFamily, 'Segoe UI');
+        expect(style?.fontFamily, 'Microsoft YaHei UI');
         expect(style?.fontFamilyFallback, fallback);
       }
     }
     for (final theme in [shadLightTheme(), shadDarkTheme()]) {
-      expect(theme.textTheme.p.fontFamily, 'Segoe UI');
+      expect(theme.textTheme.p.fontFamily, 'Microsoft YaHei UI');
       expect(theme.textTheme.p.fontFamilyFallback, fallback);
     }
-    final custom = AppTheme.lightTheme(fontFamily: 'Microsoft YaHei UI');
-    expect(custom.textTheme.bodyLarge?.fontFamily, 'Microsoft YaHei UI');
+    final custom = AppTheme.lightTheme(fontFamily: 'Microsoft YaHei');
+    expect(custom.textTheme.bodyLarge?.fontFamily, 'Microsoft YaHei');
     expect(custom.textTheme.bodyLarge?.fontFamilyFallback,
-        ['Segoe UI', 'Microsoft YaHei']);
+        ['Segoe UI', 'Microsoft YaHei UI']);
   });
 
   test('Android leaves font selection to the platform', () {

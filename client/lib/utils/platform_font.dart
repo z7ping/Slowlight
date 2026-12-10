@@ -21,7 +21,7 @@ class PlatformFont {
     if (kIsWeb) return null;
     switch (defaultTargetPlatform) {
       case TargetPlatform.windows:
-        return windowsLatinFamily;
+        return windowsCjkFamily;
       case TargetPlatform.macOS:
       case TargetPlatform.iOS:
         return '.AppleSystemUIFont';
