@@ -1052,6 +1052,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     final expanded = _expandedHabitId == habit.id;
     final color = _parseColor(habit.color);
     final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
+    final planTime = HabitScheduleRule.planTimeLabel(habit.scheduleRule,
+        legacyTime: habit.specificTime);
+    final meta = _habitMeta(habit, planTime);
     return Padding(
       key: habit.id == widget.focusHabitId ? _focusedHabitKey : null,
       padding: const EdgeInsets.only(bottom: SlowlightSpacing.md),
@@ -1082,7 +1085,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _habitHeading(habit, color),
+                      _habitHeading(habit, color, planTime),
                       const SizedBox(height: SlowlightSpacing.md),
                       Align(
                         alignment: Alignment.centerRight,
@@ -1096,7 +1099,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                 }
                 return Row(
                   children: [
-                    Expanded(child: _habitHeading(habit, color)),
+                    Expanded(child: _habitHeading(habit, color, planTime)),
                     const SizedBox(width: SlowlightSpacing.md),
                     SizedBox(
                       width: actionWidth,
@@ -1120,7 +1123,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                 variant: FxButtonVariant.link,
                 onPressed: () => _toggleExpanded(habit),
               );
-              final label = Text('最近 7 天',
+              final label = Text(
+                  meta.isEmpty ? '最近 7 天' : meta,
+                  key: ValueKey('habits.meta.${habit.id}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: SlowlightTypography.caption(context).copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ));
@@ -1134,17 +1141,17 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   );
                 }
                 return Row(children: [
-                  label,
+                  Expanded(child: label),
                   const SizedBox(width: SlowlightSpacing.md),
-                  Expanded(child: _weekDots(habit, color)),
+                  SizedBox(width: 73, child: _weekDots(habit, color)),
                   details,
                 ]);
               }
               if (constraints.maxWidth >= 460 * scale) {
                 return Row(children: [
-                  label,
+                  Expanded(child: label),
                   const SizedBox(width: SlowlightSpacing.md),
-                  Expanded(child: _weekDots(habit, color)),
+                  SizedBox(width: 7 * 36.0, child: _weekDots(habit, color)),
                   details,
                 ]);
               }
@@ -1319,10 +1326,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     );
   }
 
-  Widget _habitHeading(Habit habit, Color color) {
+  Widget _habitHeading(Habit habit, Color color, String planTime) {
     final theme = Theme.of(context);
     final mobile = SlowlightPlatformDensity.usesMobileTouchTargets;
-    final meta = _habitMeta(habit);
     return FxInkWell(
       key: ValueKey('habits.expand.${habit.id}'),
       borderRadius: BorderRadius.circular(SlowlightRadius.md),
@@ -1346,8 +1352,10 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
             ),
             const SizedBox(width: SlowlightSpacing.xl),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: SlowlightSpacing.xs,
+                runSpacing: SlowlightSpacing.xs,
                 children: [
                   Text(
                     habit.name,
@@ -1355,17 +1363,15 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                     overflow: TextOverflow.ellipsis,
                     style: SlowlightTypography.cardTitle(context),
                   ),
-                  if (meta.isNotEmpty) ...[
-                    const SizedBox(height: SlowlightSpacing.xs),
+                  if (planTime.isNotEmpty)
                     Text(
-                      meta,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      planTime,
+                      key: ValueKey('habits.plan_time.${habit.id}'),
+                      semanticsLabel: '计划时间 $planTime',
                       style: SlowlightTypography.caption(context).copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -2027,9 +2033,16 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     return '保存的目标版本 ${habit.goalHistory.length} 条 · $summaries';
   }
 
-  String _habitMeta(Habit habit) {
+  String _habitMeta(Habit habit, String planTime) {
     // 无规则的旧 custom 不占用频率位置；仍保留有意义的目标和偏好信息。
-    final frequency = habit.frequencyText;
+    var frequency = habit.frequencyText;
+    final raw = habit.scheduleRule;
+    // The window is already visible beside the name. Keep its cadence here.
+    if (planTime.isNotEmpty && raw['kind'] == 'interval' &&
+        raw['unit'] == 'hour' && raw['hour_mode'] == 'window') {
+      frequency = frequency.replaceFirst(
+          '（${raw['window_start']}–${raw['window_end']}）', '');
+    }
     final parts = <String>[
       if (frequency.isNotEmpty) frequency,
     ];
@@ -2052,9 +2065,6 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     }
     if (habit.durationMin > 0) {
       parts.add('${habit.durationMin} 分钟');
-    }
-    if (habit.specificTime.isNotEmpty) {
-      parts.add('目标 ${habit.specificTime}');
     }
     return parts.join(' · ');
   }
