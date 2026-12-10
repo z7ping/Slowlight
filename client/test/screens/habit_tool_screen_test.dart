@@ -20,6 +20,17 @@ import 'package:slowlight/ui/fx.dart';
 
 import '../support/fx_test_host.dart';
 
+class _PlanTimeLabelRepo extends HabitRepository {
+  _PlanTimeLabelRepo(this.habit);
+  final Habit habit;
+
+  @override
+  Future<List<Habit>> getAll() async => [habit];
+
+  @override
+  Future<List<HabitLog>> logs(int habitId, {String? month}) async => [];
+}
+
 class _PlanOrderHabitRepo extends HabitRepository {
   bool changed = false;
 
@@ -283,6 +294,54 @@ class _UnverifiedDeleteRepo extends _P05SingleLogRepo {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('习惯计划时间与七日概览 $platform × $scale', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = platform == TargetPlatform.android
+            ? const Size(360, 800) : const Size(1280, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final habit = Habit(
+          id: 91, userId: 1, name: '阅读计划', frequency: 'custom',
+          scheduleRule: const {'kind': 'interval', 'unit': 'day',
+            'every': 1, 'anchor_date': '2026-01-01', 'anchor_time': '21:30'},
+          specificTime: '06:00', createdAt: DateTime(2026),
+        );
+        await tester.pumpWidget(buildFxTestHost(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(body: HabitToolScreen(
+            repository: _PlanTimeLabelRepo(habit),
+            todayLogCountLoader: () async => 0,
+          )),
+        ));
+        await tester.pumpAndSettle();
+        final card = find.byKey(const ValueKey('habits.card.91'));
+        final name = find.text('阅读计划');
+        final plan = find.byKey(const ValueKey('habits.plan_time.91'));
+        final meta = find.byKey(const ValueKey('habits.meta.91'));
+        expect(card, findsOneWidget);
+        expect(plan, findsOneWidget);
+        expect(tester.widget<Text>(plan).data, '21:30');
+        expect(find.text('06:00'), findsNothing);
+        expect(tester.widget<Text>(meta).data, '每天');
+        expect(tester.getTopLeft(meta).dy,
+            greaterThan(tester.getTopLeft(name).dy));
+        expect(tester.getRect(card).contains(tester.getCenter(plan)), isTrue);
+        expect(find.byKey(const ValueKey('habits.week.91.0')), findsOneWidget);
+        expect(find.byKey(const ValueKey('habits.week.91.6')), findsOneWidget);
+        expect(find.byKey(const ValueKey('habits.today.91')), findsOneWidget);
+        expect(find.byKey(const ValueKey('habits.details.91')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   test('过期编辑作用域阻止云端创建、更新、离线分支和标签写入', () async {
     final scope = (generation: DataModeManager().generation - 1, account: 1);
     final api = CloudApiService(habitEditorScope: scope);
