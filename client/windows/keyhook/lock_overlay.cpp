@@ -50,8 +50,7 @@ static const wchar_t* TXT_SKIP    = L"\x8DF3\x8FC7";
 static const wchar_t* TXT_STRICT  = L"\x4E25\x683C\x6A21\x5F0F";  // 严格模式
 
 // Use installed Windows UI families; never load application font files.
-static const wchar_t* kSystemLatinFamily = L"Segoe UI";
-static const wchar_t* kSystemCjkFamily = L"Microsoft YaHei UI";
+static const wchar_t* kOverlayFontFamily = L"Microsoft YaHei UI";
 static HFONT CreateOverlayFont(int height, const wchar_t* family) {
     return CreateFontW(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -153,10 +152,10 @@ static LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             SetBkMode(hdc, TRANSPARENT);
 
             HGDIOBJ previousFont = GetCurrentObject(hdc, OBJ_FONT);
-            HFONT hTitle = CreateOverlayFont(-22, kSystemCjkFamily);
-            HFONT hTime  = CreateOverlayFont(-50, kSystemLatinFamily);
-            HFONT hTip   = CreateOverlayFont(-14, kSystemCjkFamily);
-            HFONT hBtn   = CreateOverlayFont(-16, kSystemCjkFamily);
+            HFONT hTitle = CreateOverlayFont(-22, kOverlayFontFamily);
+            HFONT hTime  = CreateOverlayFont(-50, kOverlayFontFamily);
+            HFONT hTip   = CreateOverlayFont(-14, kOverlayFontFamily);
+            HFONT hBtn   = CreateOverlayFont(-16, kOverlayFontFamily);
 
             int cy = rc.bottom / 2;
             int hh = rc.bottom;
@@ -333,8 +332,7 @@ static void ThreadProc(HINSTANCE hInst) {
     // a cancellation: PostThreadMessage(WM_QUIT) must never race startup.
     MSG msg;
     PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
-    if (!CanSelectOverlayFont(kSystemLatinFamily) ||
-        !CanSelectOverlayFont(kSystemCjkFamily)) {
+    if (!CanSelectOverlayFont(kOverlayFontFamily)) {
         // Keep the existing safe Flutter fallback if system faces are unavailable.
         g_startup_status.store(-1);
         return;
