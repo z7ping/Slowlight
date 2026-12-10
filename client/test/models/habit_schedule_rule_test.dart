@@ -4,6 +4,42 @@ import 'package:slowlight/models/habit_schedule_rule.dart';
 
 void main() {
   const anchor = '2026-01-31';
+
+  test('习惯计划时间仅取有效的显式规则或空规则旧时间', () {
+    const day = <String, dynamic>{
+      'kind': 'interval', 'unit': 'day', 'every': 1,
+      'anchor_date': anchor, 'anchor_time': '08:30',
+    };
+    String label(Map<String, dynamic> raw, {String legacy = ''}) =>
+        HabitScheduleRule.planTimeLabel(raw, legacyTime: legacy);
+    expect(label(day, legacy: '06:00'), '08:30');
+    expect(label({...day, 'unit': 'week', 'every': 2}), '08:30');
+    expect(label({...day, 'kind': 'specific', 'unit': 'week',
+      'weekdays': [1, 3]}), '08:30');
+    expect(label({...day, 'kind': 'goal', 'target_count': 3},
+      legacy: '06:00'), isEmpty);
+    expect(label({}, legacy: '06:00'), '06:00');
+    expect(label({}, legacy: '25:00'), isEmpty);
+    expect(label({}, legacy: '6:00'), isEmpty);
+    expect(label({...day, 'anchor_time': '25:00'}), isEmpty);
+    expect(label({...day, 'anchor_time': 8}), isEmpty);
+    expect(label({...day, 'anchor_date': '2026-02-30'}), isEmpty);
+    expect(label({...day, 'every': 0}), isEmpty);
+    expect(label({...day, 'kind': 'specific', 'unit': 'week',
+      'weekdays': []}), isEmpty);
+    expect(label((Map<String, dynamic>.of(day)..remove('anchor_time')),
+      legacy: '06:00'), isEmpty);
+    expect(label({'reminder_time': '08:00'}, legacy: '06:00'), isEmpty);
+    final window = {...day, 'unit': 'hour', 'every': 2,
+      'hour_mode': 'window', 'window_start': '22:00', 'window_end': '06:00'};
+    expect(label(window), '22:00–06:00 · 每2小时');
+    expect(label({...window, 'window_end': '22:00'}), isEmpty);
+    expect(label((Map<String, dynamic>.of(window)..remove('window_end'))),
+      isEmpty);
+    expect(label({...window, 'hour_mode': 'rolling'}), '08:30 · 每2小时');
+    expect(label((Map<String, dynamic>.of(window)..remove('hour_mode'))),
+      isEmpty);
+  });
   test('旧习惯与 V3 规则可同时读取', () {
     final old = HabitScheduleRule.fromJson({}, legacyFrequency: 'weekly');
     expect(old.unit, 'week');
