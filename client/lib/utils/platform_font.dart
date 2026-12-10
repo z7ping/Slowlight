@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 
 /// Platform UI fonts. Never depend on an application-bundled font.
 class PlatformFont {
-  static const windowsLatinFamily = 'Segoe UI';
   static const windowsCjkFamily = 'Microsoft YaHei UI';
 
   static bool get isWindows =>
@@ -11,7 +10,6 @@ class PlatformFont {
   static String? get defaultFontFamily => systemFontFamily;
 
   static List<String> fallbackFor(String? family) => [
-    if (isWindows && family != windowsLatinFamily) windowsLatinFamily,
     if (isWindows && family != windowsCjkFamily) windowsCjkFamily,
     if (isWindows && family != 'Microsoft YaHei') 'Microsoft YaHei',
   ];
@@ -32,7 +30,6 @@ class PlatformFont {
 
   /// Optional Windows system-installed families; never redistributed.
   static const List<String> windowsFontOptions = [
-    windowsLatinFamily,
     windowsCjkFamily,
     'Microsoft YaHei',
     'SimHei',

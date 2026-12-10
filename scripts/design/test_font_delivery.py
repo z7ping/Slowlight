@@ -16,14 +16,14 @@ class FontDeliveryTest(unittest.TestCase):
 
     def test_native_overlay_uses_installed_fonts_and_keeps_fallback(self):
         native = (ROOT / "client/windows/keyhook/lock_overlay.cpp").read_text(encoding="utf-8")
-        self.assertIn('L"Segoe UI"', native)
-        self.assertIn('L"Microsoft YaHei UI"', native)
-        for forbidden in ("native_font_families.h", "AddFontResourceExW",
+        self.assertIn('kOverlayFontFamily = L"Microsoft YaHei UI"', native)
+        self.assertIn('CreateOverlayFont(-50, kOverlayFontFamily)', native)
+        for forbidden in ('L"Segoe UI"', "native_font_families.h", "AddFontResourceExW",
                           "RemoveFontResourceExW", "assets/fonts"):
             self.assertNotIn(forbidden, native)
-        self.assertIn("if (!CanSelectOverlayFont(kSystemLatinFamily)", native)
+        self.assertIn("if (!CanSelectOverlayFont(kOverlayFontFamily)", native)
         self.assertIn("g_startup_status.store(-1)", native)
-        self.assertLess(native.index("if (!CanSelectOverlayFont(kSystemLatinFamily)"),
+        self.assertLess(native.index("if (!CanSelectOverlayFont(kOverlayFontFamily)"),
                         native.index("EnumDisplayMonitors("))
 
     def test_build_entrypoints_do_not_prepare_ui_fonts(self):
