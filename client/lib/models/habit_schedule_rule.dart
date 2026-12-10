@@ -92,6 +92,45 @@ class HabitScheduleRule {
     return null;
   }
 
+  /// List label describes the saved plan, never reminders or actual logs.
+  /// Parser defaults are not evidence of a configured time.
+  static String planTimeLabel(Map<String, dynamic> raw,
+      {String legacyTime = ''}) {
+    bool savedClock(Object? value) =>
+        value is String && value.length == 5 && clock(value);
+    if (raw.isEmpty) return savedClock(legacyTime) ? legacyTime : '';
+    final kind = raw['kind'];
+    final unit = raw['unit'];
+    if ((kind != 'interval' && kind != 'specific') ||
+        unit is! String || raw['every'] is! int ||
+        raw['anchor_date'] is! String) return '';
+    final hourly = kind == 'interval' && unit == 'hour';
+    final window = hourly && raw['hour_mode'] == 'window';
+    if (hourly && raw['hour_mode'] != 'window' &&
+        raw['hour_mode'] != 'rolling') return '';
+    if (window) {
+      if (!savedClock(raw['window_start']) ||
+          !savedClock(raw['window_end']) ||
+          (raw.containsKey('anchor_time') &&
+              !savedClock(raw['anchor_time']))) return '';
+    } else if (!savedClock(raw['anchor_time'])) {
+      return '';
+    }
+    try {
+      final rule = HabitScheduleRule.fromJson(raw);
+      if (rule.validationError != null) return '';
+      if (window) {
+        return '${rule.windowStart}–${rule.windowEnd} · 每${rule.every}小时';
+      }
+      if (hourly) return '${rule.anchorTime} · 每${rule.every}小时';
+      return rule.anchorTime;
+    } on TypeError {
+      return '';
+    } on FormatException {
+      return '';
+    }
+  }
+
   /// 用于习惯列表与编辑预览的简短、可阅读规则，不泄露 custom 枚举。
   /// 无效导入规则不猜测缺失字段，交由编辑页提示修正。
   String get summary {
