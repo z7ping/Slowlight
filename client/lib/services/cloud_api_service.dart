@@ -881,9 +881,14 @@ class CloudApiService implements ApiDataSource {
     String? clientKey,
     String? occurrenceKey,
     String? confirmedOffScheduleDate,
-  }) {
-    Future<Map<String, dynamic>> cached() => _cache.checkInHabit(
+  }) async {
+    await _requireHabitEditorScope();
+    Future<Map<String, dynamic>> cached() async {
+      await _requireHabitEditorScope();
+      return _cache.checkInHabit(
           habitId,
+          expectedAccountId: habitEditorScope?.account,
+          expectedGeneration: habitEditorScope?.generation,
           note: note,
           date: date,
           durationMin: durationMin,
@@ -894,10 +899,15 @@ class CloudApiService implements ApiDataSource {
           occurrenceKey: occurrenceKey,
           confirmedOffScheduleDate: confirmedOffScheduleDate,
         );
+    }
     if (habitId < 0) return cached();
     return _writeThrough(
-      () => ApiService.checkInHabit(
+      () async {
+        await _requireHabitEditorScope();
+        return ApiService.checkInHabit(
         habitId,
+        expectedAccountId: habitEditorScope?.account,
+        beforeSend: habitEditorScope == null ? null : _requireHabitEditorScope,
         note: note,
         date: date,
         durationMin: durationMin,
@@ -907,21 +917,34 @@ class CloudApiService implements ApiDataSource {
         clientKey: clientKey,
         occurrenceKey: occurrenceKey,
         confirmedOffScheduleDate: confirmedOffScheduleDate,
-      ),
+        );
+      },
       cached,
     );
   }
 
   @override
   Future<void> deleteHabitLog(int habitId, int logId) async {
+    await _requireHabitEditorScope();
+    Future<void> cached() async {
+      await _requireHabitEditorScope();
+      await _cache.deleteHabitLog(habitId, logId,
+          expectedAccountId: habitEditorScope?.account,
+          expectedGeneration: habitEditorScope?.generation);
+    }
     if (habitId < 0 || logId < 0) {
-      await _cache.deleteHabitLog(habitId, logId);
+      await cached();
       return;
     }
     // 幂等 DELETE 可安全离线补交；仅已确定未到达服务器的连接失败降级。
     await _writeThroughVoid(
-      () => ApiService.deleteHabitLog(habitId, logId),
-      () => _cache.deleteHabitLog(habitId, logId),
+      () async {
+        await _requireHabitEditorScope();
+        await ApiService.deleteHabitLog(habitId, logId,
+            expectedAccountId: habitEditorScope?.account,
+            beforeSend: habitEditorScope == null ? null : _requireHabitEditorScope);
+      },
+      cached,
     );
   }
 

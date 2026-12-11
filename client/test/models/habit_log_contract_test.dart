@@ -2,6 +2,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slowlight/models/habit_log.dart';
 
 void main() {
+  test('undo only targets the log acknowledged for this exact check-in', () {
+    const row = {'id': 42, 'habit_id': 7, 'client_key': 'request-a'};
+    int? target(Map<String, dynamic> receipt) =>
+        HabitLog.undoLogId(receipt, habitId: 7, clientKey: 'request-a');
+
+    expect(target({'log': row}), 42);
+    expect(target({'log': row, 'already_checked': true}), 42);
+    expect(target({'log': {...row, 'id': -42}}), -42);
+    expect(target({'log': {...row, 'client_key': 'request-b'},
+      'already_checked': true}), isNull);
+    expect(target({'log': {...row, 'habit_id': 8}}), isNull);
+    expect(target({'log': {...row, 'id': 0}}), isNull);
+    expect(target({'log': {...row, 'id': '42'}}), isNull);
+    expect(target({'log': {'id': 42, 'habit_id': 7}}), isNull);
+    expect(target({'log': null}), isNull);
+    expect(target({}), isNull);
+    expect(HabitLog.undoLogId({'log': {...row, 'client_key': ''}},
+        habitId: 7, clientKey: ''), isNull);
+  });
+
   test('P05 history must distinguish confirmed empty from missing payload', () {
     expect(HabitLog.parseHistory(const []), isEmpty);
     expect(() => HabitLog.parseHistory(null), throwsFormatException);

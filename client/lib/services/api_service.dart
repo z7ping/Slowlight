@@ -879,7 +879,7 @@ class ApiService {
     throw StateError('打卡失败（HTTP ${response.statusCode}）');
   }
 
-  static Future<void> deleteHabitLog(int habitId, int logId, {int? expectedAccountId}) async {
+  static Future<void> deleteHabitLog(int habitId, int logId, {int? expectedAccountId, Future<void> Function()? beforeSend}) async {
     if (expectedAccountId != null && !DataModeManager().isCloud) {
       throw StateError('云端同步已取消');
     }
@@ -892,7 +892,7 @@ class ApiService {
     }
     final response = await HttpUtil.delete(
       Uri.parse('$baseUrl/habits/$habitId/logs/$logId'),
-      headers: headers, expectedAccountId: expectedAccountId,
+      headers: headers, expectedAccountId: expectedAccountId, beforeSend: beforeSend,
     ).timeout(_postTimeout);
     if (response.statusCode != 200 && response.statusCode != 404) {
       throw Exception('撤销记录失败（${response.statusCode}）');

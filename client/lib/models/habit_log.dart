@@ -27,6 +27,20 @@ class HabitLog {
     this.hasCreatedAt = true,
   });
 
+  /// An undo must identify the record created by this exact request, not a
+  /// pre-existing record returned by an occurrence/day uniqueness check.
+  /// The same client key also covers a successful idempotent replay.
+  static int? undoLogId(Map<String, dynamic> receipt, {
+    required int habitId, required String clientKey,
+  }) {
+    if (habitId == 0 || clientKey.trim().isEmpty) return null;
+    final log = receipt['log'];
+    if (log is! Map || log['habit_id'] != habitId ||
+        log['client_key'] != clientKey) return null;
+    final id = log['id'];
+    return id is int && id != 0 ? id : null;
+  }
+
   /// Missing or damaged items must never become a confirmed empty history.
   static List<HabitLog> parseHistory(Object? raw) {
     if (raw is! List) {
