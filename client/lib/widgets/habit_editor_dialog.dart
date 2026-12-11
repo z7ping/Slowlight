@@ -815,7 +815,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
           ),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
+          constraints: BoxConstraints(
             minHeight: SlowlightPlatformDensity.usesMobileTouchTargets
                 ? SlowlightControlSize.minTouchTarget : SlowlightDialogCloseButton.size,
             maxWidth: 276,

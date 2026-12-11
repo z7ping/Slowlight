@@ -47,7 +47,7 @@ Future<ListPage<T>> _readPage<T>(
   DatabaseExecutor db, String table, List<String> clauses, List<Object?> args,
   int limit, String scope, ListPageSource source, ListPageCursor? cursor,
   bool habit, Future<T> Function(Map<String, Object?>) decode,
-  {bool includeRecordedDays = false},
+  {bool includeRecordedDays = false}
 ) async {
   Map<String, dynamic>? key;
   if (cursor != null) {
