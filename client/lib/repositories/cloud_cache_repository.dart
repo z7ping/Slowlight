@@ -796,6 +796,8 @@ class CloudCacheRepository {
     int? countValue,
     String? occurredAt,
     String? clientKey,
+    int? expectedAccountId,
+    int? expectedGeneration,
   }) =>
       SyncService().writeCache<Map<String, dynamic>>((db, deviceId) async {
     HabitLog.validateDate(date);
@@ -849,11 +851,14 @@ class CloudCacheRepository {
       entityLocalId:id,operation:'create');
     final row=(await db.query('habit_logs',where:'id = ?',whereArgs:[id])).single;
     return {'log':await _habitLogMap(db,row),'checked':true};
-  });
+  }, expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
 
-  Future<void> deleteHabitLog(int publicHabitId, int publicLogId) =>
+  Future<void> deleteHabitLog(int publicHabitId, int publicLogId, {
+    int? expectedAccountId, int? expectedGeneration,
+  }) =>
       SyncService().writeCache<void>((db, deviceId) =>
-          _deleteHabitLog(db, deviceId, publicHabitId, publicLogId));
+          _deleteHabitLog(db, deviceId, publicHabitId, publicLogId),
+          expectedAccountId: expectedAccountId, expectedGeneration: expectedGeneration);
 
   Future<void> _deleteHabitLog(Transaction db, String deviceId,
       int publicHabitId, int publicLogId) async {
