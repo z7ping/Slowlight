@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/habit.dart';
 import '../../models/habit_schedule_rule.dart';
+import '../../utils/habit_plan_order.dart';
 import '../../models/actual_rest.dart';
 import '../../services/reminder_local.dart';
 import '../../services/cloud_rest_history.dart';
@@ -1297,15 +1298,16 @@ class _DashboardBodyState extends State<DashboardBody> {
   Widget _habitCard({required int maxItems, required bool mobile}) {
     final checked = widget.habits.where((habit) => habit.checkedToday).length;
     // Retain every existing habit and its record/append/cancel action.
-    // Sort unrecorded rows by the authoritative availability signal, without
-    // deriving schedules or changing the repository order within a group.
-    final unrecorded = widget.habits.where((habit) => !habit.checkedToday);
+    // Sort once using the shared plan-time policy, then retain the
+    // authoritative availability groups. Never infer availability from time.
+    final ordered = sortHabitsByPlanTime(widget.habits, DateTime.now());
+    final unrecorded = ordered.where((habit) => !habit.checkedToday);
     final pending = [
       ...unrecorded.where((h) => !h.currentSlotCancelled && h.canCheckIn == true),
       ...unrecorded.where((h) => !h.currentSlotCancelled && h.canCheckIn == null),
       ...unrecorded.where((h) => h.currentSlotCancelled || h.canCheckIn == false),
     ];
-    final recorded = widget.habits.where((habit) => habit.checkedToday).toList(growable: false);
+    final recorded = ordered.where((habit) => habit.checkedToday).toList(growable: false);
     final visible = (_habitsExpanded ? pending : pending.take(maxItems)).toList(growable: false);
     final more = pending.length > maxItems;
     final status = widget.habitsLoading
