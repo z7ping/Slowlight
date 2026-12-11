@@ -150,6 +150,66 @@ void main() {
 
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('Today habits show explicit plan time and neutral marks on $platform / $scale',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final mobile = platform == TargetPlatform.android;
+        final width = mobile ? 360.0 : 1280.0;
+        tester.view.physicalSize = Size(width, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final tapped = <int>[];
+        await tester.pumpWidget(host(
+          width: width,
+          textScale: scale,
+          onHabitToggle: (habit) => tapped.add(habit.id),
+          habits: [
+            Habit(id: 91, userId: 1, name: '通勤听播客',
+                frequency: 'daily', specificTime: '08:10',
+                checkedDays: [now.subtract(const Duration(days: 1))
+                    .toIso8601String().substring(0, 10)], createdAt: now),
+            Habit(id: 92, userId: 1, name: '汇总资料',
+                frequency: 'daily', specificTime: '12:30', createdAt: now),
+            Habit(id: 93, userId: 1, name: '没有计划时间',
+                frequency: 'daily', createdAt: now),
+          ],
+        ));
+        await tester.pumpAndSettle();
+        final first = find.byKey(const ValueKey('today.habit.plan_time.91'));
+        final second = find.byKey(const ValueKey('today.habit.plan_time.92'));
+        final missing = find.byKey(const ValueKey('today.habit.plan_time.93'));
+        final row = find.byKey(ValueKey(mobile ? 'today.habit.91' : 'today.desktop.habit.91'));
+        final action = find.byKey(ValueKey(mobile ? 'today.habit.record.91' : 'today.desktop.habit.record.91'));
+        await tester.ensureVisible(row);
+        expect(tester.widget<Text>(first).data, '08:10');
+        expect(tester.widget<Text>(second).data, '12:30');
+        if (mobile) {
+          expect(missing, findsNothing);
+          expect(tester.getSize(action).height, greaterThanOrEqualTo(44));
+        } else {
+          expect(tester.widget<Text>(missing).data, '—');
+          if (scale == 1.0) {
+            expect(tester.getTopLeft(first).dx, closeTo(tester.getTopLeft(second).dx, 1));
+            expect(tester.getTopLeft(first).dx, lessThan(tester.getTopLeft(find.text('通勤听播客')).dx));
+          }
+        }
+        expect(tester.widget<Container>(row).decoration, isNull);
+        final dot = find.byKey(const ValueKey('today.desktop.habit.day.91.5'));
+        final scheme = Theme.of(tester.element(dot)).colorScheme;
+        expect((tester.widget<Container>(dot).decoration as BoxDecoration).color, scheme.onSurface);
+        expect(tester.widget<FxProgress>(find.byKey(const ValueKey('today.habit.progress'))).color, scheme.onSurface);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(tapped, [91]);
+        expect(tester.takeException(), isNull);
+        await disposeFxTestHost(tester);
+      });
+    }
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('Today expands pending tasks and habits in place on $platform',
         (tester) async {
       debugDefaultTargetPlatformOverride = platform;
