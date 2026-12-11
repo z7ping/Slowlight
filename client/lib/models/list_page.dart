@@ -23,11 +23,15 @@ class ListPage<T> {
   final List<T> items;
   final int total;
   final int? distinctDays;
+  /// Distinct civil dates for an explicitly bounded calendar month.
+  final List<String>? recordedDays;
   final ListPageCursor? nextCursor;
   final ListPageSource source;
 
   ListPage({required List<T> items, required this.total, this.distinctDays,
-    required this.nextCursor, required this.source}) : items = List.unmodifiable(items);
+    List<String>? recordedDays, required this.nextCursor, required this.source})
+      : items = List.unmodifiable(items),
+        recordedDays = recordedDays == null ? null : List.unmodifiable(recordedDays);
 
   bool get isCached => source == ListPageSource.cache;
 
@@ -53,7 +57,20 @@ class ListPage<T> {
       }
       items.add(decodeItem(Map<String, dynamic>.from(item)));
     }
+    List<String>? dates;
+    if (json.containsKey('recorded_days')) {
+      final values = json['recorded_days'];
+      if (values is! List || values.length > 31 || values.any((v) => v is! String)) {
+        throw const FormatException('月度记录日期响应无效');
+      }
+      dates = values.cast<String>().toList();
+      for (final date in dates) { HabitLog.validateDate(date); }
+      if (dates.toSet().length != dates.length) {
+        throw const FormatException('月度记录日期重复');
+      }
+    }
     return ListPage<R>(items: items, total: total,
+      recordedDays: dates,
       distinctDays: requireDistinctDays ? days as int : null,
       nextCursor: next == null ? null : ListPageCursor(ListPageSource.cloud, scope, next as String),
       source: ListPageSource.cloud);
