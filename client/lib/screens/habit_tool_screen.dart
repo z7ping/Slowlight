@@ -1137,13 +1137,13 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   return Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: SlowlightSpacing.md,
-                    children: [label, SizedBox(width: 110, child: _weekDots(habit, color)), details],
+                    children: [label, SizedBox(width: 110, child: _weekDots(habit)), details],
                   );
                 }
                 return Row(children: [
                   Expanded(child: label),
                   const SizedBox(width: SlowlightSpacing.md),
-                  SizedBox(width: 73, child: _weekDots(habit, color)),
+                  SizedBox(width: 73, child: _weekDots(habit)),
                   details,
                 ]);
               }
@@ -1151,7 +1151,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                 return Row(children: [
                   Expanded(child: label),
                   const SizedBox(width: SlowlightSpacing.md),
-                  SizedBox(width: 7 * 36.0, child: _weekDots(habit, color)),
+                  SizedBox(width: 7 * 36.0, child: _weekDots(habit)),
                   details,
                 ]);
               }
@@ -1160,7 +1160,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   children: [
                     FxActionBar(
                         leading: label, actions: [details], stackBelow: 0),
-                    _weekDots(habit, color),
+                    _weekDots(habit),
                   ]);
             }),
             _animateDetails(
@@ -1224,7 +1224,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                                   Text('本月记录',
                                       style: SlowlightTypography.fieldLabel(context)),
                                   const SizedBox(height: SlowlightSpacing.md),
-                                  _heatmap(habit, color),
+                                  _heatmap(habit),
                                 ]),
                             Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1552,7 +1552,6 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                     .map((log) => DateTime.tryParse(log.date))
                     .whereType<DateTime>()
                     .toList(growable: false),
-                color: Theme.of(context).colorScheme.primary,
                 month: now,
               )
             else ...[
@@ -1604,7 +1603,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     });
   }
 
-  Widget _heatmap(Habit habit, Color color) {
+  Widget _heatmap(Habit habit) {
+    final scheme = Theme.of(context).colorScheme;
     if (!_controller.hasLoadedLogs(habit.id)) {
       return Text('本月记录待读取',
           style: SlowlightTypography.caption(context));
@@ -1664,14 +1664,15 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                   height: dot,
                   decoration: BoxDecoration(
                     color: active
-                        ? color.withValues(alpha: .85)
-                        : Theme.of(context)
-                            .colorScheme
-                            .surfaceContainer
+                        ? scheme.onSurface
+                        : scheme.surfaceContainer
                             .withValues(alpha: inMonth ? 1 : .35),
                     borderRadius: BorderRadius.circular(SlowlightRadius.sm),
                     border: _sameDay(day, today)
-                        ? Border.all(color: color, width: 2)
+                        ? Border.all(
+                            color: active ? scheme.onSurfaceVariant : scheme.onSurface,
+                            width: 2,
+                          )
                         : null,
                   ),
                 );
@@ -1683,7 +1684,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     );
   }
 
-  Widget _weekDots(Habit habit, Color color) {
+  Widget _weekDots(Habit habit) {
     final checked = habit.checkedDays.toSet();
     if (SlowlightPlatformDensity.usesMobileTouchTargets) {
       final now = DateTime.now();
@@ -1706,7 +1707,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                 height: habit.cancelledDays.contains(key) && !active ? 2 : 7,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: active ? scheme.primary : fxSubtleSurface(context),
+                  color: active ? scheme.onSurface : fxSubtleSurface(context),
                 ),
               ),
           );
@@ -1753,10 +1754,12 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                     height: habit.cancelledDays.contains(key) && !active ? 2 : 13,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: active ? color : Colors.transparent,
+                      color: active
+                          ? Theme.of(context).colorScheme.onSurface
+                          : Colors.transparent,
                       border: Border.all(
                         color: active
-                            ? color
+                            ? Theme.of(context).colorScheme.onSurface
                             : Theme.of(context).colorScheme.outline,
                         width: _sameDay(day, today) ? 2 : 1.5,
                       ),
