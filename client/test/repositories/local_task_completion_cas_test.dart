@@ -25,6 +25,34 @@ void main() {
     await databaseFactory.deleteDatabase(dbPath);
   });
 
+  test('无日期任务昨天完成后只留在历史，撤销后回到今天', () async {
+    await LocalProductCoreSchema.ensureReady();
+    final db = await LocalDb().database;
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12).toUtc();
+    final stamp = yesterday.toIso8601String();
+    final listId = await db.insert('lists', {
+      'name': '任务',
+      'created_at': stamp,
+      'updated_at': stamp,
+    });
+    final repo = LocalTaskRepository();
+    final task = await repo.create(listId: listId, title: '无日期任务');
+    await db.update('tasks', {
+      'is_completed': 1,
+      'completed_at': stamp,
+    }, where: 'id = ?', whereArgs: [task.id]);
+    expect(await repo.getTodayTasks(), isEmpty);
+    expect((await repo.getCompleted()).single.id, task.id);
+    await repo.setTaskCompletion(
+      task.id,
+      completed: false,
+      expectedCompleted: true,
+      expectedCompletedAt: yesterday,
+    );
+    expect((await repo.getTodayTasks()).single.id, task.id);
+  });
+
   test('X03 Local 完成/撤销遵守原状态及 completed_at 条件', () async {
     await LocalProductCoreSchema.ensureReady();
     final db = await LocalDb().database;
@@ -46,6 +74,7 @@ void main() {
     );
     expect(first.isCompleted, isTrue);
     expect(first.completedAt, isNotNull);
+    expect((await repo.getTodayTasks()).single.isCompleted, isTrue);
     await expectLater(
       repo.setTaskCompletion(
         created.id,

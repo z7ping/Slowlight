@@ -7,6 +7,7 @@ import '../models/tag.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../utils/local_time_boundary.dart';
+import 'today_task_query.dart';
 
 /// Local Task 的 SQLite 实现。
 ///
@@ -38,17 +39,7 @@ class LocalTaskRepository {
 
   Future<List<Task>> getTodayTasks() async {
     final db = await _db.database;
-    final date = LocalTimeBoundary.dateKey(DateTime.now());
-    final rows = await db.query(
-      'tasks',
-      where:
-          'deleted_at IS NULL AND is_cancelled = 0 AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = 0))',
-      whereArgs: [date, date],
-      orderBy: "CASE WHEN due_date IS NULL THEN 1 "
-          "WHEN due_date = '$date' AND is_completed = 1 THEN 0 "
-          "WHEN due_date = '$date' AND is_completed = 0 THEN 1 "
-          'ELSE 2 END, created_at DESC',
-    );
+    final rows = await queryTodayTasks(db, DateTime.now());
     return Future.wait(rows.map((row) => _fromMapWithRelations(db, row)));
   }
 
