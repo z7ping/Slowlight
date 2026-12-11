@@ -751,7 +751,6 @@ void main() {
                 DateTime(2026, 11, 9),
                 DateTime(2026, 11, 9),
               ],
-              color: Colors.blue,
               month: DateTime(2026, 11),
             ),
           ),
@@ -767,9 +766,9 @@ void main() {
     expect(grid.childrenDelegate.estimatedChildCount, 42);
     final date = find.byKey(const ValueKey('habit-heatmap-day-2026-11-30'));
     expect(date, findsOneWidget);
-    final marked = tester.widget<Semantics>(
-      find.byKey(const ValueKey('habit-heatmap-day-2026-11-09')),
-    );
+    final markedFinder =
+        find.byKey(const ValueKey('habit-heatmap-day-2026-11-09'));
+    final marked = tester.widget<Semantics>(markedFinder);
     expect(marked.properties.label, '11月9日2 条记录');
     final emptyDay = find.byKey(
         const ValueKey('habit-heatmap-day-2026-11-08'));
@@ -786,7 +785,8 @@ void main() {
       ),
     );
     expect((recordedTile.decoration as BoxDecoration).color,
-        Colors.blue.withValues(alpha: .95));
+        Theme.of(tester.element(markedFinder)).colorScheme.onSurface
+            .withValues(alpha: .95));
     expect(find.text('30'), findsNothing);
     expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
@@ -1135,6 +1135,15 @@ void main() {
     expect(find.byKey(const ValueKey('habits.week.1.0')), findsOneWidget);
     expect(find.byKey(const ValueKey('habits.week.1.6')), findsOneWidget);
     expect(find.text('当前连续'), findsNothing);
+    final recordedDot = find.descendant(
+      of: find.byKey(const ValueKey('habits.week.1.5')),
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Container && widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).shape == BoxShape.circle),
+    );
+    expect(recordedDot, findsOneWidget);
+    expect((tester.widget<Container>(recordedDot).decoration as BoxDecoration).color,
+        Theme.of(tester.element(recordedDot)).colorScheme.onSurface);
 
     await tester.tap(find.byKey(const ValueKey('habits.details.1')));
     await tester.pumpAndSettle();
