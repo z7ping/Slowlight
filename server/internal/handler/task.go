@@ -613,19 +613,21 @@ func (h *TaskHandler) GetTodayTasks(c *gin.Context) {
 	var user model.User
 	h.DB.Select("timezone").First(&user, userID)
 	loc := model.UserLocation(user.Timezone)
-	today := time.Now().In(loc).Format("2006-01-02")
+	now := time.Now().In(loc)
+	today := now.Format("2006-01-02")
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, loc)
 
-	// 返回今日任务 + 无日期任务 + 延期未完成任务
-	// 排序：今日已完成 → 今日未完成 → 无日期/延期未完成
+	// 无日期任务完成后仅在用户当地完成当天保留，排在待办之后。
 	h.DB.Preload("List").Preload("Tags").
-		Where("user_id = ? AND is_cancelled = false AND (due_date = ? OR due_date IS NULL OR (due_date < ? AND is_completed = false))",
-			userID, today, today).
-		Order(gorm.Expr(
-			"CASE WHEN due_date IS NULL THEN 1 "+
-				"WHEN due_date = ? AND is_completed THEN 0 "+
-				"WHEN due_date = ? AND NOT is_completed THEN 1 "+
-				"ELSE 2 END, priority DESC, created_at DESC",
-			today, today)).
+		Where(`user_id = ? AND is_cancelled = false AND (
+			due_date = ? OR (due_date < ? AND is_completed = false)
+			OR (due_date IS NULL AND (
+				is_completed = false OR (completed_at >= ? AND completed_at < ?)
+			))
+		)`, userID, today, today, start, end).
+		Order("CASE WHEN due_date IS NULL AND is_completed THEN 2 " +
+			"WHEN is_completed THEN 0 ELSE 1 END, priority DESC, created_at DESC").
 		Find(&tasks)
 	if err := h.fillSubtaskProgress(tasks); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})

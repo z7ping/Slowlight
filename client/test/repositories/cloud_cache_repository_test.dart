@@ -178,6 +178,7 @@ void main() {
       required String title,
       String? dueDate,
       bool completed = false,
+      DateTime? completedAt,
     }) async {
       await db.insert('tasks', {
         'server_id': serverId,
@@ -185,6 +186,7 @@ void main() {
         'title': title,
         'due_date': dueDate,
         'is_completed': completed ? 1 : 0,
+        'completed_at': completedAt?.toUtc().toIso8601String(),
         'created_at': nowUtc,
         'updated_at': nowUtc,
       });
@@ -200,10 +202,26 @@ void main() {
       completed: true,
     );
 
-    final titles =
-        (await CloudCacheRepository().getTodayTasks()).map((task) => task.title).toSet();
-    expect(titles, containsAll({'Due today', 'No due date', 'Overdue open'}));
-    expect(titles, isNot(contains('Overdue completed')));
+    final start = DateTime(now.year, now.month, now.day);
+    final end = DateTime(now.year, now.month, now.day + 1);
+    const tick = Duration(microseconds: 1);
+    for (final (id, at) in [
+      (905, start.subtract(tick)),
+      (906, start),
+      (907, end.subtract(tick)),
+      (908, end),
+      (909, null),
+    ]) {
+      await insertTask(
+        serverId: id,
+        title: '无日期 $id',
+        completed: true,
+        completedAt: at,
+      );
+    }
+    final tasks = await CloudCacheRepository().getTodayTasks();
+    expect(tasks.map((task) => task.id), unorderedEquals([901, 902, 903, 906, 907]));
+    expect(tasks.skip(3).every((task) => task.isCompleted), isTrue);
   });
 
   test('P05 云缓存读取服务端目标历史，断网拒绝改写目标', () async {

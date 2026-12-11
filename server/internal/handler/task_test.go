@@ -801,6 +801,43 @@ func TestGetTodayTasks(t *testing.T) {
 	}
 }
 
+func TestGetTodayTasksUndatedCompletion(t *testing.T) {
+	db, handler, user, list := setupTaskTest(t)
+	if err := db.Model(&user).Update("timezone", "Asia/Shanghai").Error; err != nil {
+		t.Fatal(err)
+	}
+	loc := model.UserLocation("Asia/Shanghai")
+	now := time.Now().In(loc)
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 1)
+	open := createTestTask(t, db, user.ID, list.ID, "无日期待办")
+	for _, item := range []struct {
+		title string
+		at    any
+	}{
+		{"昨天", start.Add(-time.Microsecond)},
+		{"今天零点", start},
+		{"明天零点", end},
+		{"时间缺失", nil},
+	} {
+		task := createTestTask(t, db, user.ID, list.ID, item.title)
+		if err := db.Model(&task).Updates(map[string]any{
+			"is_completed": true, "completed_at": item.at,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := httptest.NewRecorder()
+	newTaskRouter(handler, user.ID).ServeHTTP(w, httptest.NewRequest("GET", "/tasks/today", nil))
+	var tasks []model.Task
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &tasks) != nil {
+		t.Fatalf("今日任务响应异常: %d", w.Code)
+	}
+	if len(tasks) != 2 || tasks[0].ID != open.ID || tasks[1].Title != "今天零点" {
+		t.Fatalf("期望只返回无日期待办和今天零点完成的任务，实际为 %s", w.Body.String())
+	}
+}
+
 func TestGetCompletedTasks(t *testing.T) {
 	db, handler, user, list := setupTaskTest(t)
 	r := newTaskRouter(handler, user.ID)
