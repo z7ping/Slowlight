@@ -269,7 +269,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     final every = find.byWidgetPredicate(
-      (widget) => widget is FxInput && widget.label == '每 N 小时/天/周/月',
+      (widget) => widget is FxInput && widget.key == const ValueKey('habit-editor-interval'),
     );
     await tester.ensureVisible(every);
     await tester.enterText(every, '2');
@@ -414,6 +414,10 @@ void main() {
       FxSegmented segment(String label) => tester.widgetList<FxSegmented>(
         find.byType(FxSegmented),
       ).firstWhere((item) => item.labels.contains(label));
+      final recordGroup = find.byKey(const ValueKey('habit-editor-settings-record'));
+      await tester.ensureVisible(recordGroup);
+      await tester.tap(find.text('记录与目标'));
+      await tester.pumpAndSettle();
       expect(segment('原有方式').selectedIndex, 0);
       segment('原有方式').onChanged(1);
       await tester.pump();
@@ -453,7 +457,13 @@ void main() {
       body: HabitEditorDialog(onSubmit: (v) async { saved = v; }),
     )));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('从模板创建'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('💧 喝水'));
     await tester.tap(find.text('💧 喝水'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('从模板创建'));
+    await tester.tap(find.text('从模板创建'));
     await tester.pump();
     expect(find.text('每天累计8杯'), findsOneWidget);
     await tester.ensureVisible(find.text('创建习惯'));
@@ -469,6 +479,39 @@ void main() {
     expect(saved?.goalMetric, 'count');
     expect(saved?.goalValue, 8);
     expect(saved?.allowMultiplePerDay, isTrue);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('X05 V4 工作日快捷设置与五次排期不修改习惯名称', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HabitEditorValue? saved;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(onSubmit: (value) async { saved = value; }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(FxInput).first, '工作日阅读');
+    await tester.ensureVisible(find.text('工作日'));
+    await tester.tap(find.text('工作日'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('每周一至周五'), findsOneWidget);
+    expect(find.text('记录类型'), findsNothing);
+    final preview = find.byKey(const ValueKey('habit-editor-preview-toggle'));
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.text('收起排期'), findsOneWidget);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('创建习惯'));
+    await tester.pumpAndSettle();
+    expect(saved?.name, '工作日阅读');
+    expect(saved?.scheduleRule['kind'], 'specific');
+    expect(saved?.scheduleRule['weekdays'], [1, 2, 3, 4, 5]);
+    expect(tester.takeException(), isNull);
     await disposeFxTestHost(tester);
   });
 
