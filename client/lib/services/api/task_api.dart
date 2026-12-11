@@ -1,3 +1,4 @@
+import '../../models/list_page.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../http_util.dart';
@@ -698,6 +699,22 @@ class TaskApi {
       return data.map((json) => Task.fromJson(json)).toList();
     }
     throw Exception('获取已完成任务失败');
+  }
+
+  /// Explicit bounded endpoint; do not enumerate lists or fall back to getAllTasks.
+  static Future<ListPage<Task>> getTaskPage(TaskPageQuery query, String scope,
+      int account, {ListPageCursor? cursor}) async {
+    if (!DataModeManager().isCloud || (query.listId != null && query.listId! < 0)) {
+      throw StateError('云端分页查询无效');
+    }
+    cursor?.requireScope(scope, ListPageSource.cloud);
+    final uri = Uri.parse('${ApiService.baseUrl}/tasks').replace(
+      queryParameters: {...query.parameters, if (cursor != null) 'cursor': cursor.token});
+    final response = await HttpUtil.get(uri, headers: await ApiService.authHeaders(),
+      expectedAccountId: account).timeout(ApiService.getTimeout);
+    if (response.statusCode != 200) throw StateError('读取任务分页失败（HTTP ${response.statusCode}）');
+    return ListPage.decode<Task>(Map<String, dynamic>.from(jsonDecode(response.body)),
+      'items', query.limit, scope, Task.fromJson);
   }
 
   /// 获取所有任务
