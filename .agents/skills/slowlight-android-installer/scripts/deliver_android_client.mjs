@@ -261,11 +261,14 @@ function launch(inst) {
     `当前 PID：${pids.join(',') || '(无)'}`);
 
   const w = adb(inst.device, ['shell', 'dumpsys', 'window']);
-  const focusLine = (w.stdout || '').split(/\r?\n/).find((l) => /mCurrentFocus|mFocusedApp/.test(l)) || '';
-  if (!focusLine.includes(PACKAGE_ID)) {
-    fail('应用未处于前台（mCurrentFocus 不含本包名）', focusLine.trim() || '(dumpsys window 未找到焦点行)');
+  // 多屏设备每个 display 各有一组焦点行；副屏可能为 null，任一屏命中即在前台。
+  const focusLines = (w.stdout || '').split(/\r?\n/).filter((l) => /mCurrentFocus|mFocusedApp/.test(l));
+  const hit = focusLines.find((l) => l.includes(PACKAGE_ID));
+  if (!hit) {
+    fail('应用未处于前台（mCurrentFocus 不含本包名）',
+      focusLines.map((l) => l.trim()).filter(Boolean).join(' | ') || '(dumpsys window 未找到焦点行)');
   }
-  return { pid: pids[0], focus: focusLine.trim().replace(/\s+/g, ' ').slice(0, 160) };
+  return { pid: pids[0], focus: hit.trim().replace(/\s+/g, ' ').slice(0, 160) };
 }
 
 function recheck() {
