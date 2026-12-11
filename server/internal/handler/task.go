@@ -216,9 +216,14 @@ func (h *TaskHandler) GetTasks(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var tasks []model.Task
 	page, err := parseListPage(c.Request.URL.Query(), "tasks:"+strconv.FormatUint(uint64(userID), 10), 30)
-	cancelled := c.Query("is_cancelled")
-	if err != nil || (cancelled != "" && (page.Limit == 0 || (cancelled != "true" && cancelled != "false"))) ||
-		(cancelled == "true" && c.Query("is_completed") == "true") {
+	cancelled := ""
+	if page.Limit > 0 {
+		cancelled = c.Query("is_cancelled")
+	}
+	completed := c.Query("is_completed")
+	if err != nil || (cancelled != "" && cancelled != "true" && cancelled != "false") ||
+		(page.Limit > 0 && completed != "" && completed != "true" && completed != "false") ||
+		(cancelled == "true" && completed == "true") {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "分页参数、游标或任务状态无效"})
 		return
 	}
