@@ -1,9 +1,11 @@
+import 'sqlite_list_page.dart';
+import '../models/habit_log.dart';
+import '../models/list_page.dart';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
 import '../db/cloud_cache_db.dart';
-import '../models/habit_log.dart';
 import '../models/habit_timezone_policy.dart';
 import '../models/habit_occurrence.dart';
 import '../models/habit_checkin_error.dart';
@@ -169,6 +171,16 @@ class CloudCacheRepository {
       operation: 'delete',
     );
   });
+
+  Future<ListPage<Task>> getTaskPage(TaskPageQuery query, String scope,
+      {ListPageCursor? cursor}) async {
+    final db = await _db;
+    return db.transaction((tx) async {
+      final listId = query.listId == null ? null : await _localId(tx, 'lists', query.listId!);
+      return readTaskPage<Task>(tx, query, listId, scope, ListPageSource.cache,
+        cursor, (row) => _taskFromRow(tx, row));
+    });
+  }
 
   Future<List<Task>> getAllTasks() async {
     final db = await _db;
@@ -871,6 +883,17 @@ class CloudCacheRepository {
         where: 'id = ?', whereArgs: [logId]);
     await SyncService().enqueueInTransaction(db, deviceId: deviceId, entityType:'habit_logs',entityLocalId:logId,
         entityServerId:serverId,operation:'delete');
+  }
+
+  Future<ListPage<HabitLog>> getHabitLogPage(int publicId, HabitPageQuery query,
+      String scope, {ListPageCursor? cursor}) async {
+    final db = await _db;
+    return db.transaction((tx) async {
+      final habit = await _rowByPublicId(tx, 'habits', publicId);
+      if (habit['deleted_at'] != null) throw StateError('习惯不存在');
+      return readHabitPage<HabitLog>(tx, habit['id'] as int, query, scope, ListPageSource.cache,
+        cursor, (row) async => HabitLog.parseHistory([await _habitLogMap(tx, row)]).single);
+    });
   }
 
   Future<Map<String, dynamic>> getHabitLogs(int publicId, {String? month}) async {

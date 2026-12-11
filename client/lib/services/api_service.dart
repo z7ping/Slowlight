@@ -1,3 +1,5 @@
+import '../models/habit_log.dart';
+import '../models/list_page.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -955,6 +957,26 @@ class ApiService {
       return json.decode(response.body);
     }
     throw Exception('获取打卡记录失败');
+  }
+
+  /// Explicit bounded read; legacy getHabitLogs remains a complete read.
+  static Future<ListPage<HabitLog>> getHabitLogPage(int habitId,
+      HabitPageQuery query, String scope, int account,
+      {ListPageCursor? cursor}) async {
+    if (!DataModeManager().isCloud || habitId <= 0) throw StateError('云端分页查询无效');
+    cursor?.requireScope(scope, ListPageSource.cloud);
+    final uri = Uri.parse('$baseUrl/habits/$habitId/logs').replace(
+      queryParameters: {...query.parameters, if (cursor != null) 'cursor': cursor.token});
+    final response = await HttpUtil.get(uri, headers: await _authHeaders(),
+      expectedAccountId: account).timeout(_getTimeout);
+    if (response.statusCode != 200) throw StateError('读取习惯分页失败（HTTP ${response.statusCode}）');
+    final page = ListPage.decode<HabitLog>(Map<String, dynamic>.from(jsonDecode(response.body)),
+      'logs', query.limit, scope, (row) => HabitLog.parseHistory([row]).single,
+      requireDistinctDays: true);
+    if (page.items.any((log) => log.habitId != habitId)) {
+      throw const FormatException('习惯分页返回其他习惯的记录');
+    }
+    return page;
   }
 
   // 更新已有打卡记录
