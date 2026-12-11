@@ -986,7 +986,16 @@ func (h *HabitHandler) GetHabitLogs(c *gin.Context) {
 			token := page.next(listPageCursor{ID: last.ID, Date: last.Date, CreatedAt: last.CreatedAt})
 			next = &token
 		}
-		c.JSON(http.StatusOK, gin.H{"habit": habit, "logs": logs, "total": total, "distinct_days": distinctDays, "next_cursor": next})
+		response := gin.H{"habit": habit, "logs": logs, "total": total, "distinct_days": distinctDays, "next_cursor": next}
+		if month != "" {
+			days := make([]string, 0)
+			if err := query.Session(&gorm.Session{}).Distinct("date").Order("date ASC").Limit(32).Pluck("date", &days).Error; err != nil || len(days) > 31 {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "读取本月记录日期失败"})
+				return
+			}
+			response["recorded_days"] = days
+		}
+		c.JSON(http.StatusOK, response)
 		return
 	}
     if err := query.Order("date DESC, created_at DESC, id DESC").Find(&logs).Error; err != nil {

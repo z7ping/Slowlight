@@ -20,7 +20,7 @@ Future<ListPage<T>> readHabitPage<T>(
   if (query.startDate != null) { clauses.add('date >= ?'); args.add(query.startDate); }
   if (query.endDate != null) { clauses.add('date <= ?'); args.add(query.endDate); }
   return _readPage(db, 'habit_logs', clauses, args, query.limit, scope, source,
-    cursor, true, decode);
+    cursor, true, decode, includeRecordedDays: query.month != null);
 }
 
 Future<ListPage<T>> readTaskPage<T>(
@@ -47,6 +47,7 @@ Future<ListPage<T>> _readPage<T>(
   DatabaseExecutor db, String table, List<String> clauses, List<Object?> args,
   int limit, String scope, ListPageSource source, ListPageCursor? cursor,
   bool habit, Future<T> Function(Map<String, Object?>) decode,
+  {bool includeRecordedDays = false},
 ) async {
   Map<String, dynamic>? key;
   if (cursor != null) {
@@ -63,6 +64,13 @@ Future<ListPage<T>> _readPage<T>(
   final count = (await db.rawQuery(
     'SELECT COUNT(*) AS total${habit ? ", COUNT(DISTINCT date) AS distinct_days" : ""} FROM $table WHERE $base',
     args)).single;
+  List<String>? recordedDays;
+  if (includeRecordedDays) {
+    final dates = await db.rawQuery(
+      'SELECT DISTINCT date FROM $table WHERE $base ORDER BY date ASC LIMIT 32', args);
+    if (dates.length > 31) throw const FormatException('月度记录日期超出范围');
+    recordedDays = dates.map((row) => row['date'] as String).toList();
+  }
   final pageWhere = [...clauses];
   final pageArgs = [...args];
   if (key != null) {
@@ -91,5 +99,6 @@ Future<ListPage<T>> _readPage<T>(
   }
   return ListPage<T>(items: items, total: count['total'] as int,
     distinctDays: habit ? count['distinct_days'] as int : null,
+    recordedDays: recordedDays,
     nextCursor: next, source: source);
 }
