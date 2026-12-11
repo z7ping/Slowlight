@@ -1,3 +1,5 @@
+import 'sqlite_list_page.dart';
+import '../models/list_page.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../db/local_db.dart';
@@ -61,6 +63,13 @@ class LocalTaskRepository {
       orderBy: 'completed_at DESC',
     );
     return Future.wait(rows.map((row) => _fromMapWithRelations(db, row)));
+  }
+
+  Future<ListPage<Task>> getTaskPage(TaskPageQuery query, String scope,
+      {ListPageCursor? cursor}) async {
+    final db = await _db.database;
+    return db.transaction((tx) => readTaskPage<Task>(tx, query, query.listId,
+      scope, ListPageSource.local, cursor, (row) => _fromMapWithRelations(tx, row)));
   }
 
   Future<List<Task>> getAll() async {
@@ -647,7 +656,7 @@ class LocalTaskRepository {
       );
 
   Future<Task> _fromMapWithRelations(
-    Database db,
+    DatabaseExecutor db,
     Map<String, dynamic> map,
   ) async {
     final taskId = map['id'] as int;

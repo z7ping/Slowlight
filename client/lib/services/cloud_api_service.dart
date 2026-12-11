@@ -1,3 +1,5 @@
+import '../models/habit_log.dart';
+import '../models/list_page.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -50,6 +52,66 @@ class CloudApiService implements ApiDataSource {
   final CloudReferenceCacheRepository _references =
       CloudReferenceCacheRepository();
   final CloudTaskCompletionCache _completionCache = CloudTaskCompletionCache();
+
+  /// Never silently combine remote and cached pages. A transient first-page
+  /// failure may return a marked cache snapshot; a remote continuation must
+  /// be retried or explicitly restarted. Cache continuations stay in cache.
+  Future<ListPage<T>> _boundedRead<T>(
+    ListPageQuery query, String resource, ListPageCursor? cursor,
+    Future<ListPage<T>> Function(String scope, int account) remote,
+    Future<ListPage<T>> Function(String scope) cached, {bool cacheOnly = false},
+  ) async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    if (!mode.isCloud) throw StateError('数据模式已变化，请重新加载');
+    final account = await AuthService.captureCloudAccountId();
+    Future<void> requireScope() async {
+      if (account == null || !mode.isCloud || mode.generation != generation ||
+          await AuthService.captureCloudAccountId() != account ||
+          !mode.isCloud || mode.generation != generation) {
+        throw StateError('账号或数据模式已变化，请重新加载');
+      }
+    }
+    await requireScope();
+    final scope = query.scope(resource, generation, account);
+    if (cursor != null) {
+      if (cursor.source == ListPageSource.local) {
+        throw StateError('数据源已变化，请重新加载第一页');
+      }
+      cursor.requireScope(scope, cursor.source);
+    }
+    ListPage<T> page;
+    if (cacheOnly || cursor?.source == ListPageSource.cache) {
+      if (cursor?.source == ListPageSource.cloud) {
+        throw StateError('数据源已变化，请重新加载第一页');
+      }
+      page = await cached(scope);
+    } else {
+      try {
+        page = await remote(scope, account!);
+      } catch (error) {
+        if (cursor != null || !_isTransientNetworkError(error)) rethrow;
+        await requireScope();
+        page = await cached(scope);
+      }
+    }
+    await requireScope();
+    return page;
+  }
+
+  @override
+  Future<ListPage<Task>> getTaskPage(TaskPageQuery query, {ListPageCursor? cursor}) =>
+      _boundedRead(query, 'tasks', cursor,
+        (scope, account) => TaskApi.getTaskPage(query, scope, account, cursor: cursor),
+        (scope) => _cache.getTaskPage(query, scope, cursor: cursor),
+        cacheOnly: query.listId != null && query.listId! < 0);
+
+  @override
+  Future<ListPage<HabitLog>> getHabitLogPage(int habitId, HabitPageQuery query, {ListPageCursor? cursor}) =>
+      _boundedRead(query, 'habit:$habitId', cursor,
+        (scope, account) => ApiService.getHabitLogPage(habitId, query, scope, account, cursor: cursor),
+        (scope) => _cache.getHabitLogPage(habitId, query, scope, cursor: cursor),
+        cacheOnly: habitId < 0);
 
   Future<T> _readThrough<T>(
     Future<T> Function() remote,

@@ -1,3 +1,5 @@
+import '../models/habit_log.dart';
+import '../models/list_page.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../models/tag.dart';
@@ -7,6 +9,7 @@ import '../repositories/local_task_repository.dart';
 import '../repositories/local_tag_repository.dart';
 import '../repositories/local_habit_repository.dart';
 import 'data_source.dart';
+import 'data_mode_manager.dart';
 import 'data_change_events.dart';
 
 /// 本地 API 服务 - 使用 SQLite 仓储实现数据源接口。
@@ -17,6 +20,27 @@ class LocalApiService implements ApiDataSource {
   final _taskRepo = LocalTaskRepository();
   final _tagRepo = LocalTagRepository();
   final _habitRepo = LocalHabitRepository();
+
+  Future<T> _localPage<T>(Future<T> Function(int generation) read) async {
+    final mode = DataModeManager();
+    final generation = mode.generation;
+    if (!mode.isLocal) throw StateError('数据模式已变化，请重新加载');
+    final result = await read(generation);
+    if (!mode.isLocal || mode.generation != generation) {
+      throw StateError('数据模式已变化，请重新加载');
+    }
+    return result;
+  }
+
+  @override
+  Future<ListPage<Task>> getTaskPage(TaskPageQuery query, {ListPageCursor? cursor}) =>
+      _localPage((generation) => _taskRepo.getTaskPage(query,
+        query.scope('tasks', generation, null), cursor: cursor));
+
+  @override
+  Future<ListPage<HabitLog>> getHabitLogPage(int habitId, HabitPageQuery query, {ListPageCursor? cursor}) =>
+      _localPage((generation) => _habitRepo.getLogPage(habitId, query,
+        query.scope('habit:$habitId', generation, null), cursor: cursor));
 
   // ===== 清单 =====
 
