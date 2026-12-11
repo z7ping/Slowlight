@@ -31,9 +31,9 @@ class ListPage<T> {
 
   bool get isCached => source == ListPageSource.cache;
 
-  static ListPage<T> decode<T>(
+  static ListPage<R> decode<R>(
     Map<String, dynamic> json, String itemsKey, int limit, String scope,
-    T Function(Map<String, dynamic>) decodeItem, {
+    R Function(Map<String, dynamic>) decodeItem, {
     bool requireDistinctDays = false,
   }) {
     final raw = json[itemsKey], total = json['total'],
@@ -44,7 +44,7 @@ class ListPage<T> {
         (next != null && (next is! String || next.isEmpty || raw.length != limit))) {
       throw const FormatException('分页响应无效或服务端尚未支持分页');
     }
-    final items = <T>[];
+    final items = <R>[];
     final ids = <int>{};
     for (final item in raw) {
       if (item is! Map || item['id'] is! int || (item['id'] as int) <= 0 ||
@@ -53,7 +53,7 @@ class ListPage<T> {
       }
       items.add(decodeItem(Map<String, dynamic>.from(item)));
     }
-    return ListPage<T>(items: items, total: total,
+    return ListPage<R>(items: items, total: total,
       distinctDays: requireDistinctDays ? days as int : null,
       nextCursor: next == null ? null : ListPageCursor(ListPageSource.cloud, scope, next as String),
       source: ListPageSource.cloud);
