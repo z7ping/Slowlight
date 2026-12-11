@@ -54,6 +54,9 @@ class _PlanOrderHabitRepo extends HabitRepository {
 class _OccurrenceHabitRepo extends HabitRepository {
   bool cancelled = false;
   int revision = 0;
+
+  @override
+  Future<List<HabitLog>> logs(int habitId, {String? month}) async => [];
   static const date = '2026-12-06';
   static const key = 'day:$date';
 
@@ -1361,7 +1364,64 @@ void main() {
   });
 
 
+  testWidgets('Windows 习惯详情紧凑统计、月格和记录同行', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildFxTestHost(
+      home: Scaffold(body: HabitToolScreen(repository: _P05SingleLogRepo())),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('habits.details.79')));
+    await tester.pumpAndSettle();
+    final stat = find.byKey(const ValueKey('habits.detail.stat.当前连续'));
+    expect(tester.widget<Container>(stat).decoration, isNull);
+    final calendar = find.byKey(const ValueKey('habits.detail.calendar.79'));
+    final row = find.byKey(const ValueKey('habits.logs.row.501'));
+    expect(tester.getSize(calendar).width, closeTo(216, 1));
+    expect(tester.getTopLeft(row).dx, greaterThan(tester.getTopRight(calendar).dx));
+    expect(tester.getSize(row).height, lessThan(64));
+    expect(find.byKey(const ValueKey('habit.more.menu.79')), findsOneWidget);
+    expect(find.byKey(const ValueKey('habit.schedule.menu.79')), findsNothing);
+    expect(find.text('补卡'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('Windows 取消历史默认折叠并保留恢复入口', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repo = _OccurrenceHabitRepo()..cancelled = true;
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(body: HabitToolScreen(
+      repository: repo, todayLogCountLoader: () async => 0,
+    ))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('habits.details.77')));
+    await tester.pumpAndSettle();
+    final history = find.byKey(const ValueKey('habits.history.77'));
+    expect(history, findsOneWidget);
+    expect(find.text(_OccurrenceHabitRepo.date), findsNothing);
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.text(_OccurrenceHabitRepo.date), findsOneWidget);
+    expect(find.text('恢复'), findsOneWidget);
+    await tester.tap(history);
+    await tester.pumpAndSettle();
+    expect(find.text(_OccurrenceHabitRepo.date), findsNothing);
+    expect(repo.cancelled, isTrue);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
   testWidgets('排期菜单取消后展示已取消并允许恢复', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final repo = _OccurrenceHabitRepo();
     await tester.pumpWidget(buildFxTestHost(
       home: Scaffold(body: HabitToolScreen(repository: repo, todayLogCountLoader: () async => 0)),
