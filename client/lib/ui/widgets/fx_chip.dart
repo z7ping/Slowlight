@@ -175,6 +175,8 @@ class FxChoiceChip extends StatelessWidget {
   final VoidCallback? onTap;
   final IconData? icon;
   final Color? selectionColor;
+  /// Strong selected state for dense date/weekday selectors; default is unchanged.
+  final bool filledSelection;
 
   const FxChoiceChip({
     super.key,
@@ -183,13 +185,15 @@ class FxChoiceChip extends StatelessWidget {
     this.onTap,
     this.icon,
     this.selectionColor,
+    this.filledSelection = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final selectedColor = selectionColor ?? activePalette.accent;
+    final selectedColor = filledSelection
+        ? scheme.primary : selectionColor ?? activePalette.accent;
     final selectedAlpha = theme.brightness == Brightness.dark ? .22 : .13;
     return Semantics(
       selected: selected,
@@ -199,9 +203,11 @@ class FxChoiceChip extends StatelessWidget {
       icon: icon,
       variant: FxChipVariant.outline,
       backgroundColor: selected
-          ? selectedColor.withValues(alpha: selectedAlpha)
+          ? (filledSelection ? selectedColor : selectedColor.withValues(alpha: selectedAlpha))
           : scheme.surfaceContainerLowest,
-      foregroundColor: selected ? selectedColor : scheme.onSurface,
+      foregroundColor: selected
+          ? (filledSelection ? scheme.onPrimary : selectedColor)
+          : scheme.onSurface,
       borderColor: selected ? selectedColor : scheme.outline,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       onTap: onTap,
