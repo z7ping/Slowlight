@@ -499,19 +499,92 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('每周一至周五'), findsOneWidget);
     expect(find.text('记录类型'), findsNothing);
+    final monday = find.byKey(const ValueKey('habit-editor-date-week-1'));
+    final saturday = find.byKey(const ValueKey('habit-editor-date-week-6'));
+    final selected = tester.widget<FxChip>(
+      find.descendant(of: monday, matching: find.byType(FxChip)));
+    final unselected = tester.widget<FxChoiceChip>(saturday);
+    final scheme = Theme.of(tester.element(monday)).colorScheme;
+    expect(selected.backgroundColor, scheme.primary);
+    expect(selected.foregroundColor, scheme.onPrimary);
+    expect(unselected.selected, isFalse);
     final preview = find.byKey(const ValueKey('habit-editor-preview-toggle'));
     await tester.ensureVisible(preview);
     await tester.tap(preview);
     await tester.pumpAndSettle();
     expect(find.text('收起排期'), findsOneWidget);
+    final rows = find.byWidgetPredicate((widget) => widget is Padding &&
+      widget.key is ValueKey<String> &&
+      (widget.key as ValueKey<String>).value.startsWith('habit-editor-preview-row-'));
+    expect(rows, findsNWidgets(5));
+    for (var i = 0; i < 5; i++) {
+      final row = find.byKey(ValueKey('habit-editor-preview-row-$i'));
+      final text = tester.widget<Text>(find.descendant(of: row, matching: find.byType(Text)));
+      expect(text.data, matches(RegExp(r'周[一二三四五]')));
+    }
+    await tester.ensureVisible(preview);
     await tester.tap(preview);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('创建习惯'));
+    expect(rows, findsNothing);
+    final footer = find.byKey(const ValueKey('habit-editor-desktop-footer'));
+    final save = find.descendant(of: footer, matching: find.widgetWithText(FxButton, '创建习惯'));
+    expect(tester.getRect(save).right, closeTo(tester.getRect(footer).right, 1));
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(saved?.name, '工作日阅读');
     expect(saved?.scheduleRule['kind'], 'specific');
     expect(saved?.scheduleRule['weekdays'], [1, 2, 3, 4, 5]);
     expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('X05 V4 Windows 工作日普通编辑首屏无需滚动', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final habit = Habit(id: 511, userId: 1, name: '起床洗漱', recordType: 'check',
+      scheduleRule: const {'kind': 'specific', 'unit': 'week', 'every': 1,
+        'weekdays': [1, 2, 3, 4, 5], 'anchor_date': '2026-01-01',
+        'anchor_time': '06:30'}, createdAt: DateTime(2026, 1, 1));
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(habit: habit),
+    )));
+    await tester.pumpAndSettle();
+    final body = find.byKey(const ValueKey('habit-editor-body'));
+    final scrollable = find.descendant(of: body, matching: find.byType(Scrollable)).first;
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.maxScrollExtent, lessThanOrEqualTo(1));
+    final more = find.byKey(const ValueKey('habit-editor-settings-more'));
+    expect(tester.getRect(more).bottom, lessThanOrEqualTo(tester.getRect(body).bottom + 1));
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
+  testWidgets('X05 V4 小时窗口隐藏无效起算时间且恢复原值', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final habit = Habit(id: 512, userId: 1, name: '喝水', recordType: 'check',
+      scheduleRule: const {'kind': 'interval', 'unit': 'hour', 'every': 2,
+        'anchor_date': '2026-01-01', 'anchor_time': '07:15',
+        'hour_mode': 'window', 'window_start': '08:00', 'window_end': '22:00'},
+      createdAt: DateTime(2026, 1, 1));
+    await tester.pumpWidget(buildFxTestHost(home: Scaffold(
+      body: HabitEditorDialog(habit: habit),
+    )));
+    await tester.pumpAndSettle();
+    final anchor = find.byKey(const ValueKey('habit-editor-anchor-time'));
+    expect(anchor, findsNothing);
+    final hourMode = tester.widgetList<FxSegmented>(find.byType(FxSegmented))
+      .firstWhere((item) => item.labels.contains('连续跨日'));
+    hourMode.onChanged(0);
+    await tester.pumpAndSettle();
+    expect(anchor, findsOneWidget);
+    expect(find.descendant(of: anchor, matching: find.text('07:15')), findsOneWidget);
     await disposeFxTestHost(tester);
   });
 
