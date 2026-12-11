@@ -11,12 +11,10 @@ class HabitHeatmap extends StatelessWidget {
   const HabitHeatmap({
     super.key,
     required this.checkInDates,
-    required this.color,
     this.month,
   });
 
   final List<DateTime> checkInDates;
-  final Color color;
   final DateTime? month;
 
   @override
@@ -94,7 +92,7 @@ class HabitHeatmap extends StatelessWidget {
               final isToday = key == today;
               final intensity = count == 0
                   ? theme.colorScheme.surfaceContainerLow
-                  : color.withValues(
+                  : theme.colorScheme.onSurface.withValues(
                       alpha: .25 + .7 * count / maxCount,
                     );
               return Semantics(
