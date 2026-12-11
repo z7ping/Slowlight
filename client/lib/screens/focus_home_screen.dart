@@ -12,6 +12,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../main.dart' show authStateNotifier;
 import '../models/habit.dart';
+import '../models/habit_log.dart';
 import '../models/record_draft.dart';
 import '../repositories/record_repository.dart';
 import '../widgets/record_dialogs.dart';
@@ -22,6 +23,8 @@ import '../navigation/home_navigation_state.dart';
 import '../repositories/habit_repository.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
+import '../services/cloud_api_service.dart';
+import '../services/local_api_service.dart';
 import '../services/app_error_logger.dart';
 import '../services/data_mode_manager.dart';
 import '../services/data_change_events.dart';
@@ -614,6 +617,17 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   Future<void> _openDetailedHabitCheckin(Habit habit) =>
       _runHabitAction(habit, detailed: true);
 
+  Future<bool> _habitActionScopeMatches({
+    required int epoch, required int generation, required int? account,
+  }) async {
+    bool current() => mounted && epoch == _dashboardAccountEpoch &&
+        generation == DataModeManager().generation &&
+        (account == null ? DataModeManager().isLocal : DataModeManager().isCloud);
+    if (!current()) return false;
+    return (account == null || await AuthService.captureCloudAccountId() == account)
+        && current();
+  }
+
   Future<void> _runHabitAction(Habit habit, {required bool detailed}) async {
     if (habit.currentSlotCancelled) {
       _message('本次排期已取消，可在习惯详情恢复');
@@ -621,7 +635,26 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     }
     if (!_pendingHabitActions.add(habit.id)) return;
     setState(() {});
+    final epoch = _dashboardAccountEpoch;
+    final generation = DataModeManager().generation;
+    final cloud = DataModeManager().isCloud;
+    int? account;
+    int? undoId;
+    HabitRepository? repository;
+    String? feedback;
     try {
+      account = cloud ? await AuthService.captureCloudAccountId() : null;
+      if (cloud && account == null) {
+        _message('账号未确认，请重新加载后打卡');
+        return;
+      }
+      Future<bool> scopeMatches() => _habitActionScopeMatches(
+          epoch: epoch, generation: generation, account: account);
+      if (!await scopeMatches()) return;
+      final repo = HabitRepository(dataSource: cloud
+          ? CloudApiService(habitEditorScope: (generation: generation, account: account))
+          : LocalApiService());
+      repository = repo;
       if (habit.checkedToday && !habit.allowsMultipleRecordsToday &&
           habit.canCheckIn != true) {
         if (detailed) {
@@ -633,15 +666,17 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             title: '取消打卡',
             content: '确定取消今天「${habit.name}」的打卡？连续天数将重新计算。',
             confirmText: '取消打卡');
-        if (confirmed != true) return;
-        await HabitRepository().uncheckIn(habit.id);
-        _message('已取消「${habit.name}」今天的记录');
+        if (confirmed != true || !await scopeMatches()) return;
+        await repo.uncheckIn(habit.id);
+        feedback = '已取消「${habit.name}」今天的记录';
       } else {
+        var alreadyChecked = false;
         final saved = await recordHabit(context,
             habit: habit, detailed: detailed, submit: (value) async {
+          if (!await scopeMatches()) throw StateError('账号或数据模式已变化');
           final clientKey = value['client_key'] as String;
           final confirmedDate = value['confirmed_off_schedule_date'] as String?;
-          await HabitRepository().checkIn(
+          final receipt = await repo.checkIn(
             habit.id,
             date: confirmedDate,
             confirmedOffScheduleDate: confirmedDate,
@@ -655,15 +690,82 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             note: value['note'] as String? ?? '',
             clientKey: clientKey,
           );
+          undoId = HabitLog.undoLogId(receipt, habitId: habit.id, clientKey: clientKey);
+          alreadyChecked = receipt['already_checked'] == true && undoId == null;
         });
         if (!saved) return;
-        _message('已记录「${habit.name}」');
+        feedback = alreadyChecked ? '已有记录，请在习惯详情查看'
+            : undoId == null ? '记录已提交，请在习惯详情核对'
+            : '已记录「${habit.name}」';
       }
+      if (!await scopeMatches()) return;
       await _reload();
-    } catch (error) {
-      _message('操作结果未确认，请重新加载核对：$error');
+      if (!await scopeMatches()) return;
+    } catch (_) {
+      if (mounted && epoch == _dashboardAccountEpoch &&
+          generation == DataModeManager().generation) {
+        _message('操作结果未确认，请重新加载核对');
+      }
+      return;
     } finally {
       _pendingHabitActions.remove(habit.id);
+      if (mounted) setState(() {});
+    }
+
+    final logId = undoId;
+    final repo = repository;
+    if (!mounted || feedback == null || repo == null ||
+        !await _habitActionScopeMatches(
+            epoch: epoch, generation: generation, account: account)) return;
+    if (logId == null) {
+      _message(feedback);
+      return;
+    }
+    final notice = FxNotice.capture(context);
+    Object? noticeId;
+    var consumed = false;
+    noticeId = notice.showContent(
+      Text(feedback),
+      variant: FxNoticeVariant.success,
+      placement: FxNoticePlacement.undo,
+      action: FxNoticeAction(label: '撤销', onPressed: () {
+        if (consumed || !mounted) return;
+        if (_pendingHabitActions.contains(habit.id)) {
+          _message('正在处理记录，请稍后重试撤销');
+          return;
+        }
+        consumed = true;
+        unawaited(notice.dismiss(noticeId));
+        unawaited(_undoHabitRecord(repo, habit.id, logId,
+            epoch: epoch, generation: generation, account: account));
+      }),
+    );
+  }
+
+  Future<void> _undoHabitRecord(HabitRepository repository, int habitId, int logId, {
+    required int epoch, required int generation, required int? account,
+  }) async {
+    if (!mounted || !_pendingHabitActions.add(habitId)) return;
+    setState(() {});
+    Future<bool> scopeMatches() => _habitActionScopeMatches(
+        epoch: epoch, generation: generation, account: account);
+    try {
+      if (!await scopeMatches()) {
+        _message('账号或数据模式已变化，无法撤销旧记录');
+        return;
+      }
+      // Never use uncheckIn: it targets a day rather than this specific log.
+      await repository.deleteLog(habitId, logId);
+      if (!await scopeMatches()) return;
+      await _reload();
+      if (await scopeMatches()) _message('已撤销本次记录');
+    } catch (_) {
+      if (await scopeMatches()) {
+        await _reload();
+        if (await scopeMatches()) _message('撤销结果未确认，请在习惯详情核对');
+      }
+    } finally {
+      _pendingHabitActions.remove(habitId);
       if (mounted) setState(() {});
     }
   }
