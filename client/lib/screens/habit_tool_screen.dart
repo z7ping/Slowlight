@@ -86,6 +86,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   bool _hasLoadedHabits = false;
   Timer? _nextSlotRefresh;
   int? _expandedHabitId;
+  int? _expandedHistoryHabitId;
   int? _pendingFocusHabitId;
   final GlobalKey _focusedHabitKey = GlobalKey(debugLabel: '搜索习惯定位');
   int _filter = 0; // 全部 / 待记录 / 已记录
@@ -259,6 +260,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     _pendingFocusHabitId = null;
     _filter = 0;
     _expandedHabitId = id;
+    _expandedHistoryHabitId = null;
     // Reuse the same logs and details as an ordinary card expansion.
     unawaited(_controller.loadLogs(id).catchError((Object _) {
       _message('近期记录暂时无法获取，可以稍后重试');
@@ -649,31 +651,44 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     if (mounted && date != null) await _pickOccurrence(habit,date:date);
   }
 
-  Widget _occurrenceMenu(Habit habit) => FxMenu<String>(
-    key: ValueKey('habit.schedule.menu.${habit.id}'),
-    tooltip:'排期操作',
+  Widget _occurrenceMenu(Habit habit, {bool includeDelete = false}) => FxMenu<String>(
+    key: ValueKey(includeDelete ? 'habit.more.menu.${habit.id}' : 'habit.schedule.menu.${habit.id}'),
+    tooltip: includeDelete ? '更多操作' : '排期操作',
     enabled: !_pendingHabitActions.contains(habit.id),
-    child:const SizedBox(width:SlowlightControlSize.minTouchTarget,
-      height:SlowlightControlSize.minTouchTarget,child:Icon(LucideIcons.ellipsis,size:20)),
+    child: SizedBox(
+      width: includeDelete ? SlowlightPlatformDensity.iconButtonVisualSize : SlowlightControlSize.minTouchTarget,
+      height: includeDelete ? SlowlightPlatformDensity.iconButtonVisualSize : SlowlightControlSize.minTouchTarget,
+      child: const Icon(LucideIcons.ellipsis, size: 20),
+    ),
     itemBuilder: (_) => [
-      if (!habit.checkedToday || habit.canCheckIn == true || habit.currentSlotCancelled)
-        FxMenuItem<String>(value:'today',child:Text(habit.currentSlotCancelled ? '恢复本次排期' : '取消本次排期')),
-      const FxMenuItem<String>(value:'history',child:Text('补记历史取消')),
+      if (_hasConcreteSchedule(habit)) ...[
+        if (!habit.checkedToday || habit.canCheckIn == true || habit.currentSlotCancelled)
+          FxMenuItem<String>(value: 'today', child: Text(habit.currentSlotCancelled ? '恢复本次排期' : '取消本次排期')),
+        const FxMenuItem<String>(value: 'history', child: Text('补记历史取消')),
+      ],
+      if (includeDelete)
+        const FxMenuItem<String>(value: 'delete', child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(LucideIcons.trash2, size: SlowlightIconSize.sm),
+          SizedBox(width: SlowlightSpacing.md),
+          Text('删除习惯'),
+        ])),
     ],
     onSelected: (value) {
-      if (value == 'today') {
-        unawaited(_pickOccurrence(habit,restore:habit.currentSlotCancelled));
-      } else {
+      if (value == 'delete') {
+        unawaited(_delete(habit));
+      } else if (value == 'today') {
+        unawaited(_pickOccurrence(habit, restore: habit.currentSlotCancelled));
+      } else if (value == 'history') {
         unawaited(_choosePastCancellation(habit));
       }
     },
   );
 
-  Widget _occurrenceHistory(Habit habit) {
+  Widget _occurrenceHistory(Habit habit, {bool showRows = true}) {
     final rows = _cancelledHistory[habit.id] ?? const <Map<String,dynamic>>[];
     if (rows.isEmpty && !_occurrenceReadFailed.contains(habit.id)) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start,children:[
-      if (rows.isNotEmpty) ...[
+      if (showRows && rows.isNotEmpty) ...[
         const SizedBox(height:SlowlightSpacing.md),
         for (final row in rows.take(2))
           FxListTile(title:Text(_occurrenceLabel(row)),
@@ -838,10 +853,16 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
 
   Future<void> _toggleExpanded(Habit habit) async {
     if (_expandedHabitId == habit.id) {
-      setState(() => _expandedHabitId = null);
+      setState(() {
+        _expandedHabitId = null;
+        _expandedHistoryHabitId = null;
+      });
       return;
     }
-    setState(() => _expandedHabitId = habit.id);
+    setState(() {
+      _expandedHabitId = habit.id;
+      _expandedHistoryHabitId = null;
+    });
     try {
       await Future.wait([_controller.loadLogs(habit.id),_loadOccurrenceHistory(habit)]);
     } catch (_) {
@@ -1091,7 +1112,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                         alignment: Alignment.centerRight,
                         child: Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
                           _todayButton(habit),
-                          if (_hasConcreteSchedule(habit)) _occurrenceMenu(habit),
+                          if (!mobile || _hasConcreteSchedule(habit))
+                            _occurrenceMenu(habit, includeDelete: !mobile),
                         ]),
                       ),
                     ],
@@ -1105,7 +1127,8 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                       width: actionWidth,
                       child: _todayButton(habit, expanded: true),
                     ),
-                    if (_hasConcreteSchedule(habit)) _occurrenceMenu(habit),
+                    if (!mobile || _hasConcreteSchedule(habit))
+                            _occurrenceMenu(habit, includeDelete: !mobile),
                   ],
                 );
               },
@@ -1176,7 +1199,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                         FxSeparator.horizontal(
                             margin: EdgeInsets.zero,
                             color: theme.colorScheme.outlineVariant),
-                        const SizedBox(height: SlowlightSpacing.xl),
+                        SizedBox(height: mobile ? SlowlightSpacing.xl : SlowlightSpacing.md),
                         if (mobile) ...[
                           _mobileMonthSummary(habit),
                           if (habit.goalHistory.isNotEmpty) ...[
@@ -1208,42 +1231,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                           _occurrenceHistory(habit),
                           const SizedBox(height: SlowlightSpacing.xs),
                         ] else ...[
-                        _stats(habit),
-                        if (habit.goalHistory.isNotEmpty) ...[
-                          const SizedBox(height: SlowlightSpacing.xs),
-                          Text(_goalRevisionSummary(habit),
-                              style: SlowlightTypography.caption(context)),
+                          _stats(habit),
+                          const SizedBox(height: SlowlightSpacing.md),
+                          _desktopDetailColumns(habit, color),
+                          _desktopHistory(habit),
                         ],
-                        const SizedBox(height: SlowlightSpacing.xl),
-                        FxResponsiveFormGrid(
-                          minColumnWidth: 240,
-                          children: [
-                            Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('本月记录',
-                                      style: SlowlightTypography.fieldLabel(context)),
-                                  const SizedBox(height: SlowlightSpacing.md),
-                                  _heatmap(habit),
-                                ]),
-                            Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(habit.supportsOccurrenceCancellation ? '排期与打卡' : '最近记录',
-                                      style: SlowlightTypography.fieldLabel(context)),
-                                  const SizedBox(height: SlowlightSpacing.md),
-                                  _logs(habit, color),
-                          _occurrenceHistory(habit),
-                                ]),
-                          ],
-                        ),
-                        const SizedBox(height: SlowlightSpacing.xl),
-                        ],
-                        if (!mobile)
-                          FxSeparator.horizontal(
-                            margin: EdgeInsets.zero,
-                            color: theme.colorScheme.outlineVariant,
-                          ),
                         const SizedBox(height: SlowlightSpacing.md),
                         FxActionBar(
                           stackBelow: 280,
@@ -1264,7 +1256,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                               size: FxButtonSize.sm,
                               onPressed: () => unawaited(_editHabit(habit)),
                             ),
-                            FxMenu<String>(
+                            if (mobile) FxMenu<String>(
                               key: ValueKey('habit.more.menu.${habit.id}'),
                               tooltip: '更多操作',
                               onSelected: (value) {
@@ -1280,28 +1272,11 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
                                   ]),
                                 ),
                               ],
-                              child: mobile
-                                  ? const SizedBox(
-                                      width: SlowlightControlSize.minTouchTarget,
-                                      height: SlowlightControlSize.minTouchTarget,
-                                      child: Icon(LucideIcons.ellipsis,
-                                          size: SlowlightIconSize.md),
-                                    )
-                                  : const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: SlowlightSpacing.xl,
-                                        vertical: SlowlightSpacing.md,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(LucideIcons.ellipsis,
-                                              size: SlowlightIconSize.sm),
-                                          SizedBox(width: SlowlightSpacing.xs),
-                                          Text('更多'),
-                                        ],
-                                      ),
-                                    ),
+                              child: const SizedBox(
+                                width: SlowlightControlSize.minTouchTarget,
+                                height: SlowlightControlSize.minTouchTarget,
+                                child: Icon(LucideIcons.ellipsis, size: SlowlightIconSize.md),
+                              ),
                             ),
                           ],
                         ),
@@ -1449,6 +1424,71 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     );
   }
 
+  Widget _desktopDetailColumns(Habit habit, Color color) {
+    final calendar = Column(
+      key: ValueKey('habits.detail.calendar.${habit.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('本月记录', style: SlowlightTypography.fieldLabel(context)),
+        const SizedBox(height: SlowlightSpacing.md),
+        _heatmap(habit),
+      ],
+    );
+    final records = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(habit.supportsOccurrenceCancellation ? '排期与打卡' : '最近记录',
+            style: SlowlightTypography.fieldLabel(context)),
+        const SizedBox(height: SlowlightSpacing.md),
+        _logs(habit, color),
+      ],
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      if (constraints.maxWidth < 480 * scale) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [calendar, const SizedBox(height: SlowlightSpacing.xxxl), records],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 216, child: calendar),
+          const SizedBox(width: SlowlightSpacing.xxxl),
+          Expanded(child: records),
+        ],
+      );
+    });
+  }
+
+  Widget _desktopHistory(Habit habit) {
+    final rows = _cancelledHistory[habit.id] ?? const <Map<String, dynamic>>[];
+    if (rows.isEmpty && habit.goalHistory.isEmpty) return _occurrenceHistory(habit);
+    final expanded = _expandedHistoryHabitId == habit.id;
+    final label = [
+      '历史记录',
+      if (rows.isNotEmpty) '已取消 ${rows.length} 条',
+      if (habit.goalHistory.isNotEmpty) '目标版本 ${habit.goalHistory.length} 条',
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FxButton(
+          key: ValueKey('habits.history.${habit.id}'),
+          label: expanded ? '收起$label' : label,
+          icon: expanded ? LucideIcons.chevronUp : LucideIcons.chevronRight,
+          size: FxButtonSize.sm,
+          variant: FxButtonVariant.link,
+          onPressed: () => setState(() => _expandedHistoryHabitId = expanded ? null : habit.id),
+        ),
+        if (expanded && habit.goalHistory.isNotEmpty)
+          Text(_goalRevisionSummary(habit), style: SlowlightTypography.caption(context)),
+        _occurrenceHistory(habit, showRows: expanded),
+      ],
+    );
+  }
+
   Widget _stats(Habit habit) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -1485,20 +1525,13 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
   Widget _miniStat(String value, String label, {bool mobileMonth = false}) {
     final theme = Theme.of(context);
     return Container(
-      key: mobileMonth ? ValueKey('habits.month.stat.$label') : null,
+      key: ValueKey(mobileMonth ? 'habits.month.stat.$label' : 'habits.detail.stat.$label'),
       width: double.infinity,
       constraints: mobileMonth ? const BoxConstraints(minHeight: 48) : null,
       padding: EdgeInsets.symmetric(
         horizontal: mobileMonth ? SlowlightSpacing.xs : SlowlightSpacing.md,
-        vertical: mobileMonth ? SlowlightSpacing.xs : SlowlightSpacing.md,
+        vertical: SlowlightSpacing.xs,
       ),
-      decoration: mobileMonth
-          ? null
-          : BoxDecoration(
-              color: fxSurface(context),
-              border: Border.all(color: theme.colorScheme.outline),
-              borderRadius: BorderRadius.circular(SlowlightRadius.md),
-            ),
       child: Column(
         crossAxisAlignment:
             mobileMonth ? CrossAxisAlignment.start : CrossAxisAlignment.center,
@@ -1623,13 +1656,9 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     final start = DateTime(now.year, now.month, 1 - leadingDays);
     final days = List.generate(gridLength,
         (index) => DateTime(start.year, start.month, start.day + index));
-    final largeText = MediaQuery.textScalerOf(
-          context,
-        ).scale(SlowlightTypography.captionSize) >=
-        SlowlightTypography.captionSize * 1.3;
-    final cell = largeText ? 28.0 : 19.0;
-    final dot = largeText ? 22.0 : 16.0;
-    final width = cell * 7;
+    const cell = 27.0;
+    const dot = 24.0;
+    const width = cell * 7;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SizedBox(
@@ -1843,11 +1872,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
               onPressed: () => _controller.loadLogs(habit.id)),
           const SizedBox(height: SlowlightSpacing.md),
         ],
-        ...List.generate(
-          visible.length,
-          (index) => _logRow(
-              habit, visible[index], color, index == visible.length - 1),
-        ),
+        for (final log in visible) _logRow(habit, log, color),
         if (logs.length > 3)
           FxButton(
             key: ValueKey('habits.logs.all.${habit.id}'),
@@ -1865,7 +1890,7 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
     );
   }
 
-  Widget _logRow(Habit habit, HabitLog log, Color color, bool last) {
+  Widget _logRow(Habit habit, HabitLog log, Color color) {
     final theme = Theme.of(context);
     final occurred = log.occurredAt;
     final savedAt = log.createdAt;
@@ -1957,70 +1982,36 @@ class HabitToolScreenState extends State<HabitToolScreen> with WidgetsBindingObs
         ),
       );
     }
-    return Row(
+    return Padding(
       key: ValueKey('habits.logs.row.${log.id}'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 18,
-          child: Column(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-              ),
-              if (!last)
-                Container(
-                  width: 1,
-                  height: 42,
-                  color: color.withValues(alpha: .25),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(bottom: last ? 0 : 10),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        parts.join(' · '),
-                        style: SlowlightTypography.caption(
-                          context,
-                        ).copyWith(color: theme.colorScheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(width: SlowlightSpacing.md),
-                    // Keep the action at the far right, even at 360dp or
-                    // larger text scales. Never let Wrap move it below the log.
-                    // Each undo still targets the exact individual log ID.
-                    FxButton(
-                      key: ValueKey('habits.logs.cancel.${log.id}'),
-                      label: '撤销',
-                      size: FxButtonSize.sm,
-                      variant: FxButtonVariant.ghost,
-                      onPressed: _pendingHabitActions.contains(habit.id)
-                  ? null
-                  : () => unawaited(_removeLog(habit, log)),
-                    ),
-                  ],
-                ),
-                if (log.note.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(log.note, style: SlowlightTypography.secondary(context)),
-                ],
+                Text(parts.join(' · '), style: SlowlightTypography.secondary(context)),
+                if (log.note.isNotEmpty)
+                  Text(log.note, style: SlowlightTypography.caption(context).copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  )),
               ],
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: SlowlightSpacing.md),
+          FxButton(
+            key: ValueKey('habits.logs.cancel.${log.id}'),
+            label: '撤销',
+            size: FxButtonSize.sm,
+            variant: FxButtonVariant.ghost,
+            onPressed: _pendingHabitActions.contains(habit.id)
+                ? null : () => unawaited(_removeLog(habit, log)),
+          ),
+        ],
+      ),
     );
   }
 
