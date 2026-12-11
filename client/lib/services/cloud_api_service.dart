@@ -59,7 +59,7 @@ class CloudApiService implements ApiDataSource {
   Future<ListPage<T>> _boundedRead<T>(
     ListPageQuery query, String resource, ListPageCursor? cursor,
     Future<ListPage<T>> Function(String scope, int account) remote,
-    Future<ListPage<T>> Function(String scope) cached, {bool cacheOnly = false},
+    Future<ListPage<T>> Function(String scope) cached, {bool cacheOnly = false}
   ) async {
     final mode = DataModeManager();
     final generation = mode.generation;
