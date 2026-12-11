@@ -1,3 +1,5 @@
+import '../models/habit_log.dart';
+import '../models/list_page.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
 import '../models/tag.dart';
@@ -90,6 +92,7 @@ abstract class ApiDataSource {
   Future<List<Task>> getTasksForMonth(int year, int month);
   Future<List<Task>> getCompletedTasks();
   Future<List<Task>> getAllTasks();
+  Future<ListPage<Task>> getTaskPage(TaskPageQuery query, {ListPageCursor? cursor});
 
   // ===== 子任务 =====
   Future<List<Subtask>> getSubtasks(int taskId);
@@ -145,6 +148,7 @@ abstract class ApiDataSource {
   Future<void> deleteHabitLog(int habitId, int logId);
   Future<Map<String, dynamic>> uncheckInHabit(int habitId);
   Future<Map<String, dynamic>> getHabitLogs(int habitId, {String? month});
+  Future<ListPage<HabitLog>> getHabitLogPage(int habitId, HabitPageQuery query, {ListPageCursor? cursor});
   Future<void> deleteHabit(int habitId);
 
   // ===== 观察标签（历史命名仍为 SystemTag） =====

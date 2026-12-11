@@ -1,3 +1,4 @@
+import '../models/list_page.dart';
 import '../models/habit.dart';
 import '../models/habit_log.dart';
 import 'local_habit_repository.dart';
@@ -214,6 +215,9 @@ class HabitRepository {
 
   Future<Map<String, dynamic>> uncheckIn(int habitId) =>
       _dataSource.uncheckInHabit(habitId);
+
+  Future<ListPage<HabitLog>> logPage(int habitId, HabitPageQuery query,
+      {ListPageCursor? cursor}) => _dataSource.getHabitLogPage(habitId, query, cursor: cursor);
 
   Future<List<HabitLog>> logs(int habitId, {String? month}) async {
     HabitLog.validateMonth(month);

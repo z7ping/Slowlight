@@ -1,3 +1,4 @@
+import '../models/list_page.dart';
 import 'dart:async';
 
 import '../models/task.dart';
@@ -83,6 +84,9 @@ class TaskRepository {
     }
     return task;
   }
+
+  Future<ListPage<Task>> page(TaskPageQuery query, {ListPageCursor? cursor}) =>
+      _dataSource.getTaskPage(query, cursor: cursor);
 
   Future<List<Task>> getAll() => _dataSource.getAllTasks();
   Future<List<Task>> getTasksByListId(int listId) => _dataSource.getTasks(listId);

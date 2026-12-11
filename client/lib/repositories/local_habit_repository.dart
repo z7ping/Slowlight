@@ -1,3 +1,5 @@
+import 'sqlite_list_page.dart';
+import '../models/list_page.dart';
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
@@ -754,6 +756,18 @@ class LocalHabitRepository {
       final streak = await _calculateCurrentStreak(tx, habitId, DateTime.now());
       await tx.update('habits', {'streak_count': streak}, where: 'id = ?', whereArgs: [habitId]);
       return value;
+    });
+  }
+
+  Future<ListPage<HabitLog>> getLogPage(int habitId, HabitPageQuery query,
+      String scope, {ListPageCursor? cursor}) async {
+    final db = await _db.database;
+    return db.transaction((tx) async {
+      final habit = await tx.query('habits', columns: ['id'],
+        where: 'id = ? AND deleted_at IS NULL', whereArgs: [habitId], limit: 1);
+      if (habit.isEmpty) throw StateError('习惯不存在');
+      return readHabitPage<HabitLog>(tx, habitId, query, scope, ListPageSource.local,
+        cursor, (row) async => HabitLog.parseHistory([row]).single);
     });
   }
 
