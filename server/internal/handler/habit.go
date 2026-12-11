@@ -936,10 +936,58 @@ func (h *HabitHandler) GetHabitLogs(c *gin.Context) {
 		return
 	}
 
+	page, err := parseListPage(c.Request.URL.Query(), fmt.Sprintf("habit:%d:%d", userID, habit.ID), 20)
+	start, end := "", ""
+	if page.Limit > 0 {
+		start, end = c.Query("start_date"), c.Query("end_date")
+	}
+	if err != nil || !listPageDay(start) || !listPageDay(end) ||
+		(start != "" && end != "" && start > end) ||
+		((start != "" || end != "") && month != "") ||
+		(page.Before != nil && (page.Before.Date == "" || !listPageDay(page.Before.Date))) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "分页参数、游标或日期区间无效"})
+		return
+	}
 	var logs []model.HabitLog
-	query := h.DB.Where("habit_id = ?", id)
+	query := h.DB.Model(&model.HabitLog{}).Where("habit_id = ?", habit.ID)
 	if month != "" {
 		query = query.Where("date LIKE ?", month+"%")
+	}
+	if start != "" {
+		query = query.Where("date >= ?", start)
+	}
+	if end != "" {
+		query = query.Where("date <= ?", end)
+	}
+	if page.Limit > 0 {
+		logs = make([]model.HabitLog, 0)
+		var total, distinctDays int64
+		// Count uses the full filtered set, never the cursor or page length.
+		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取习惯记录总数失败"})
+			return
+		}
+		if err := query.Session(&gorm.Session{}).Distinct("date").Count(&distinctDays).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取习惯记录天数失败"})
+			return
+		}
+		rows := query.Session(&gorm.Session{})
+		if key := page.Before; key != nil {
+			rows = rows.Where("(date < ? OR (date = ? AND (created_at < ? OR (created_at = ? AND id < ?))))", key.Date, key.Date, key.CreatedAt, key.CreatedAt, key.ID)
+		}
+		if err := rows.Order("date DESC, created_at DESC, id DESC").Limit(page.Limit + 1).Find(&logs).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取习惯记录失败"})
+			return
+		}
+		var next *string
+		if len(logs) > page.Limit {
+			logs = logs[:page.Limit]
+			last := logs[len(logs)-1]
+			token := page.next(listPageCursor{ID: last.ID, Date: last.Date, CreatedAt: last.CreatedAt})
+			next = &token
+		}
+		c.JSON(http.StatusOK, gin.H{"habit": habit, "logs": logs, "total": total, "distinct_days": distinctDays, "next_cursor": next})
+		return
 	}
     if err := query.Order("date DESC, created_at DESC, id DESC").Find(&logs).Error; err != nil {
         // Query failure is unknown data, never a confirmed empty history.
