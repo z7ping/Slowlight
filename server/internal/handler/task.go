@@ -215,9 +215,18 @@ func (h *TaskHandler) CreateTask(c *gin.Context) {
 func (h *TaskHandler) GetTasks(c *gin.Context) {
 	userID := c.GetUint("userID")
 	var tasks []model.Task
-	query := h.DB.Preload("List").Preload("Tags").Where("user_id = ?", userID)
+	page, err := parseListPage(c.Request.URL.Query(), "tasks:"+strconv.FormatUint(uint64(userID), 10), 30)
+	cancelled := c.Query("is_cancelled")
+	if err != nil || (cancelled != "" && (page.Limit == 0 || (cancelled != "true" && cancelled != "false"))) ||
+		(cancelled == "true" && c.Query("is_completed") == "true") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "分页参数、游标或任务状态无效"})
+		return
+	}
+	query := h.DB.Model(&model.Task{}).Where("user_id = ?", userID)
 
-	if c.Query("include_cancelled") != "true" || c.Query("is_completed") == "false" {
+	if cancelled != "" {
+		query = query.Where("is_cancelled = ?", cancelled == "true")
+	} else if c.Query("include_cancelled") != "true" || c.Query("is_completed") == "false" {
 		query = query.Where("is_cancelled = false")
 	}
 
@@ -231,7 +240,39 @@ func (h *TaskHandler) GetTasks(c *gin.Context) {
 		query = query.Where("is_completed = ?", isCompleted == "true")
 	}
 
-	query.Order("sort_order ASC, created_at DESC").Find(&tasks)
+	if page.Limit > 0 {
+		var total int64
+		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取任务总数失败"})
+			return
+		}
+		rows := query.Session(&gorm.Session{}).Preload("List").Preload("Tags")
+		if key := page.Before; key != nil {
+			rows = rows.Where("(sort_order > ? OR (sort_order = ? AND (created_at < ? OR (created_at = ? AND id < ?))))", key.SortOrder, key.SortOrder, key.CreatedAt, key.CreatedAt, key.ID)
+		}
+		tasks = make([]model.Task, 0)
+		if err := rows.Order("sort_order ASC, created_at DESC, id DESC").Limit(page.Limit+1).Find(&tasks).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取任务列表失败"})
+			return
+		}
+		var next *string
+		if len(tasks) > page.Limit {
+			tasks = tasks[:page.Limit]
+			last := tasks[len(tasks)-1]
+			token := page.next(listPageCursor{ID: last.ID, SortOrder: last.SortOrder, CreatedAt: last.CreatedAt})
+			next = &token
+		}
+		if err := h.fillSubtaskProgress(tasks); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"items": h.taskListResponse(tasks), "total": total, "next_cursor": next})
+		return
+	}
+	if err := query.Preload("List").Preload("Tags").Order("sort_order ASC, created_at DESC").Find(&tasks).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取任务列表失败"})
+		return
+	}
 	if err := h.fillSubtaskProgress(tasks); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "子任务进度读取失败"})
 		return
