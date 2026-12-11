@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/habit.dart';
+import '../../models/habit_schedule_rule.dart';
 import '../../models/actual_rest.dart';
 import '../../services/reminder_local.dart';
 import '../../services/cloud_rest_history.dart';
@@ -1344,8 +1346,10 @@ class _DashboardBodyState extends State<DashboardBody> {
             widget.habits.isNotEmpty) ...[
           const SizedBox(height: SlowlightSpacing.xs),
           FxProgress(
+            key: const ValueKey('today.habit.progress'),
             value: checked / widget.habits.length,
             height: 4,
+            color: Theme.of(context).colorScheme.onSurface,
             semanticsLabel: '今日有记录的习惯',
             semanticsValue: status,
           ),
@@ -1385,8 +1389,8 @@ class _DashboardBodyState extends State<DashboardBody> {
           if (visible.isEmpty && recorded.isNotEmpty &&
               !widget.habitsLoading && !widget.habitsError)
             _empty('今天的习惯都留下记录了', compact: true),
-          for (var i = 0; i < visible.length; i++)
-            _habitRow(visible[i], mobile, last: i == visible.length - 1),
+          for (final habit in visible)
+            _habitRow(habit, mobile),
           if (more || recorded.isNotEmpty)
             _todayFoldActions([
               if (more)
@@ -1403,8 +1407,8 @@ class _DashboardBodyState extends State<DashboardBody> {
                 ),
             ]),
           if (_recordedHabitsExpanded)
-            for (var i = 0; i < recorded.length; i++)
-              _habitRow(recorded[i], mobile, last: i == recorded.length - 1),
+            for (final habit in recorded)
+              _habitRow(habit, mobile),
         ],
       ],
     );
@@ -1457,9 +1461,17 @@ class _DashboardBodyState extends State<DashboardBody> {
     );
   }
 
-  Widget _habitRow(Habit habit, bool mobile, {bool last = false}) {
+  Widget _habitRow(Habit habit, bool mobile) {
     final theme = Theme.of(context);
-    final color = _parseColor(habit.color);
+    final planTime = HabitScheduleRule.planTimeLabel(habit.scheduleRule,
+        legacyTime: habit.specificTime);
+    var frequency = habit.frequencyText;
+    final raw = habit.scheduleRule;
+    if (planTime.isNotEmpty && raw['kind'] == 'interval' &&
+        raw['unit'] == 'hour' && raw['hour_mode'] == 'window') {
+      frequency = frequency.replaceFirst(
+          '（${raw['window_start']}–${raw['window_end']}）', '');
+    }
     final pending = widget.pendingHabitIds.contains(habit.id);
     final cancelled = habit.currentSlotCancelled;
     final canAppend = !cancelled && (habit.allowsMultipleRecordsToday ||
@@ -1468,13 +1480,6 @@ class _DashboardBodyState extends State<DashboardBody> {
       return Container(
         key: ValueKey('today.habit.${habit.id}'),
         constraints: const BoxConstraints(minHeight: 52),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: last
-                ? BorderSide.none
-                : BorderSide(color: fxDivider(context)),
-          ),
-        ),
         child: Row(
           children: [
             Container(
@@ -1505,19 +1510,15 @@ class _DashboardBodyState extends State<DashboardBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        habit.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: SlowlightTypography.secondary(context)
-                            .copyWith(fontWeight: FontWeight.w600),
-                      ),
+                      _habitTitle(habit, planTime, mobile: true,
+                          showPlanTime: planTime.isNotEmpty, canAppend: canAppend),
                       Wrap(
                         spacing: SlowlightSpacing.xs,
                         runSpacing: SlowlightSpacing.xs,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(cancelled ? '本次排期已取消' : habit.frequencyText,
+                          if (cancelled || frequency.isNotEmpty)
+                            Text(cancelled ? '本次排期已取消' : frequency,
                             style: SlowlightTypography.caption(context).copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             )),
@@ -1542,7 +1543,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                       height: 30,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: theme.colorScheme.primary.withValues(alpha: .10),
+                        color: theme.colorScheme.onSurface.withValues(alpha: .10),
                       ),
                     ),
                   ),
@@ -1557,7 +1558,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                   foregroundColor: pending
                       ? Colors.transparent
                       : habit.checkedToday && !canAppend
-                          ? theme.colorScheme.primary
+                          ? theme.colorScheme.onSurface
                           : theme.colorScheme.onSurfaceVariant,
                   tooltip: cancelled
                       ? '本次排期已取消'
@@ -1591,26 +1592,28 @@ class _DashboardBodyState extends State<DashboardBody> {
     return Container(
       key: ValueKey('today.desktop.habit.${habit.id}'),
       constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: last ? BorderSide.none : BorderSide(color: fxDivider(context)),
-        ),
-      ),
-      child: Row(
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final showTimeColumn = constraints.maxWidth >= 300 &&
+            MediaQuery.textScalerOf(context).scale(1) < 1.3;
+        return Row(
         children: [
+          if (showTimeColumn) ...[
+            SizedBox(width: 56, child: _habitPlanTime(habit, planTime)),
+            const SizedBox(width: SlowlightSpacing.md),
+          ],
           Container(
             width: 34,
             height: 34,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: .12),
+              color: fxSubtleSurface(context),
               borderRadius: BorderRadius.circular(SlowlightRadius.md),
             ),
             child: Text(habit.icon,
                 style: const TextStyle(fontSize: SlowlightTypography.bodySize)),
           ),
-          const SizedBox(width: SlowlightSpacing.xl),
+          const SizedBox(width: SlowlightSpacing.md),
           Expanded(
             child: FxInkWell(
               onTap: recordAction,
@@ -1620,23 +1623,16 @@ class _DashboardBodyState extends State<DashboardBody> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    habit.name,
-                    style: SlowlightTypography.body(context).copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: habit.checkedToday && !canAppend
-                          ? theme.colorScheme.onSurfaceVariant
-                          : theme.colorScheme.onSurface,
-                    ),
-                  ),
+                  _habitTitle(habit, planTime, mobile: false,
+                      showPlanTime: !showTimeColumn, canAppend: canAppend),
                   const SizedBox(height: SlowlightSpacing.xs),
                   Wrap(
                     spacing: SlowlightSpacing.md,
                     runSpacing: SlowlightSpacing.xs,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (cancelled || habit.frequencyText.isNotEmpty)
-                        Text(cancelled ? '本次排期已取消' : habit.frequencyText,
+                      if (cancelled || frequency.isNotEmpty)
+                        Text(cancelled ? '本次排期已取消' : frequency,
                             style: SlowlightTypography.caption(context).copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             )),
@@ -1662,7 +1658,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                     : LucideIcons.circle,
             iconSize: SlowlightIconSize.lg,
             foregroundColor: habit.checkedToday && !canAppend
-                ? theme.colorScheme.primary
+                ? theme.colorScheme.onSurface
                 : theme.colorScheme.onSurfaceVariant,
             tooltip: cancelled
                 ? '本次排期已取消'
@@ -1677,7 +1673,41 @@ class _DashboardBodyState extends State<DashboardBody> {
             onPressed: recordAction,
           ),
         ],
-      ),
+        );
+      }),
+    );
+  }
+
+  Widget _habitPlanTime(Habit habit, String planTime) => Text(
+    planTime.isEmpty ? '—' : planTime,
+    key: ValueKey('today.habit.plan_time.${habit.id}'),
+    semanticsLabel: planTime.isEmpty ? '无明确计划时间' : '计划时间 $planTime',
+    style: SlowlightTypography.caption(context).copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
+
+  Widget _habitTitle(Habit habit, String planTime, {
+    required bool mobile, required bool showPlanTime, required bool canAppend,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = Text(
+      habit.name,
+      maxLines: mobile ? 1 : null,
+      overflow: mobile ? TextOverflow.ellipsis : null,
+      style: mobile
+          ? SlowlightTypography.secondary(context).copyWith(fontWeight: FontWeight.w600)
+          : SlowlightTypography.body(context).copyWith(
+              fontWeight: FontWeight.w500,
+              color: habit.checkedToday && !canAppend ? scheme.onSurfaceVariant : scheme.onSurface,
+            ),
+    );
+    if (!showPlanTime) return name;
+    return Wrap(
+      spacing: SlowlightSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [name, _habitPlanTime(habit, planTime)],
     );
   }
 
@@ -1700,7 +1730,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                 shape: BoxShape.circle,
                 color: checked.contains(_dateKey(days[i])) ||
                         (i == days.length - 1 && habit.checkedToday)
-                    ? Theme.of(context).colorScheme.primary
+                    ? Theme.of(context).colorScheme.onSurface
                     : fxSubtleSurface(context),
               ),
             ),
