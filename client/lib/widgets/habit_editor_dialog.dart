@@ -816,7 +816,8 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            minHeight: SlowlightControlSize.minTouchTarget,
+            minHeight: SlowlightPlatformDensity.usesMobileTouchTargets
+                ? SlowlightControlSize.minTouchTarget : SlowlightDialogCloseButton.size,
             maxWidth: 276,
           ),
           child: Row(
@@ -864,6 +865,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       ),
       child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: mobile
@@ -917,9 +919,10 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                 child: AbsorbPointer(
                   absorbing: _submitting,
                   child: SingleChildScrollView(
+                    key: const ValueKey('habit-editor-body'),
                     padding: mobile
                         ? const EdgeInsets.fromLTRB(20, 16, 20, 18)
-                        : const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.xl),
+                        : const EdgeInsets.symmetric(horizontal: SlowlightSpacing.xxxl, vertical: SlowlightSpacing.md),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -961,9 +964,9 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                         ),
                         const SizedBox(height: SlowlightSpacing.xs),
                         _canonicalTagMenu(),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: SlowlightSpacing.md),
                         _buildScheduleFields(),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: SlowlightSpacing.md),
                         _settingsGroup(
                             'record', '记录与目标', _recordSettingsSummary, [
                         FxFormField(
@@ -1090,7 +1093,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                                 setState(() => _showCheckinDialog = value),
                           ),
                         ]),
-                        const SizedBox(height: SlowlightSpacing.xl),
+                        const SizedBox(height: SlowlightSpacing.xs),
                         _settingsGroup('more', '更多设置', _moreSettingsSummary, [
                           FxFormField(
                             label: '偏好时段',
@@ -1189,11 +1192,9 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                           ),
                         ],
                       )
-                    : Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: SlowlightSpacing.md,
-                        runSpacing: SlowlightSpacing.md,
-                        children: [
+                    : FxDialogActions(
+                        key: const ValueKey('habit-editor-desktop-footer'),
+                        actions: [
                           FxButton(
                             label: '取消',
                             variant: FxButtonVariant.outline,
@@ -1335,8 +1336,17 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
           String id, String title, String summary, List<Widget> children) =>
       FxExpansionTile(
         key: ValueKey('habit-editor-settings-$id'),
-        title: Text(title),
-        subtitle: Text(summary),
+        title: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.start,
+          spacing: SlowlightSpacing.md,
+          overflowSpacing: SlowlightSpacing.xs,
+          children: [
+            Text(title),
+            Text(summary, style: SlowlightTypography.caption(context),
+              textAlign: TextAlign.end),
+          ],
+        ),
         enabled: !_submitting,
         dense: true,
         tilePadding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
@@ -1366,13 +1376,17 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
     return '$summary ${rule.anchorTime}';
   }
 
-  String _scheduleDate(DateTime date) =>
-      '${HabitScheduleRule.dayKey(date)} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  String _scheduleDate(DateTime date) {
+    const names = ['一', '二', '三', '四', '五', '六', '日'];
+    return '${HabitScheduleRule.dayKey(date)} 周${names[date.weekday - 1]} '
+        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
 
   Widget _buildScheduleFields() {
     final rule = _currentRule();
     final theme = Theme.of(context);
     final preview = rule.nextAfter(DateTime.now(), count: 5);
+    final hourWindow = _mode == 'interval' && _unit == 'hour' && _hourMode == 'window';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1410,7 +1424,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             borderRadius: SlowlightRadius.md,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: SlowlightSpacing.xs),
         Wrap(spacing: SlowlightSpacing.md, runSpacing: SlowlightSpacing.xs, children: [
           for (final entry in const [('每天', 'daily'), ('工作日', 'workdays'), ('每周', 'weekly')])
             FxButton(label: entry.$1, size: FxButtonSize.sm, variant: FxButtonVariant.ghost,
@@ -1475,12 +1489,14 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                   ],
                 ],
                 if (_mode == 'specific') ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: SlowlightSpacing.md),
                   _fieldLabel(_unit == 'week' ? '星期（可多选）' : '每月日期（可多选）'),
                   Wrap(spacing: 6, runSpacing: 6, children: [
                     for (var d = 1; d <= (_unit == 'week' ? 7 : 31); d++)
                       FxChoiceChip(
                         label: _unit == 'week' ? const ['一','二','三','四','五','六','日'][d-1] : '$d',
+                        key: ValueKey('habit-editor-date-$_unit-$d'),
+                        filledSelection: true,
                         selected: (_unit == 'week' ? _weekdays : _monthDays).contains(d),
                         onTap: () => setState(() {
                           final values = _unit == 'week' ? _weekdays : _monthDays;
@@ -1501,7 +1517,7 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
           Text('每日累计目标在「记录与目标」中设置。',
               style: SlowlightTypography.secondary(context)),
         ],
-        const SizedBox(height: SlowlightSpacing.xl),
+        const SizedBox(height: SlowlightSpacing.md),
         FxResponsiveFormGrid(minColumnWidth: 190, children: [
         FxFormField(
           label: '开始日期',
@@ -1525,8 +1541,9 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
             ),
           ]),
         ),
-        _timeField(
-          title: _mode == 'goal' || (_mode == 'interval' && _unit == 'hour' && _hourMode == 'window') ? '起算时间' : '执行时间',
+        if (!hourWindow) _timeField(
+          key: const ValueKey('habit-editor-anchor-time'),
+          title: _mode == 'goal' ? '起算时间' : '执行时间',
           // Reflect effective V3 schedule time without overwriting an empty
           // legacy specific_time field during an unrelated edit.
           value: _parseTime(_anchorTimeFallback),
@@ -1578,17 +1595,19 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
                         onPressed: () => setState(() => _previewExpanded = !_previewExpanded)),
                     ]),
                   if (_previewExpanded)
-                    for (final date in preview)
-                      Padding(padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Text(_scheduleDate(date),
+                    for (var i = 0; i < preview.length; i++)
+                      Padding(key: ValueKey('habit-editor-preview-row-$i'),
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Text(_scheduleDate(preview[i]),
                           style: SlowlightTypography.secondary(context))),
                 ] else
                   Text('暂无预计执行时间', style: SlowlightTypography.secondary(context)),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: SlowlightSpacing.md),
         FxFormField(
+          key: const ValueKey('habit-editor-reminder'),
           label: '提醒',
           child: FxSegmented(
             labels: _mode == 'goal'
@@ -1668,15 +1687,17 @@ class _HabitEditorDialogState extends State<HabitEditorDialog> {
       );
 
   Widget _timeField({
+    Key? key,
     required String title,
     required TimeOfDay? value,
     required ValueChanged<TimeOfDay?> onChanged,
   }) {
     final theme = Theme.of(context);
     return FxFormField(
+      key: key,
       label: title,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: BoxConstraints(minHeight: SlowlightPlatformDensity.inputMinHeight),
         decoration: BoxDecoration(
           color: fxSurface(context),
           borderRadius: BorderRadius.circular(SlowlightRadius.md),
