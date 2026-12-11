@@ -937,15 +937,18 @@ func (h *HabitHandler) GetHabitLogs(c *gin.Context) {
 	}
 
 	page, err := parseListPage(c.Request.URL.Query(), fmt.Sprintf("habit:%d:%d", userID, habit.ID), 20)
-	start, end := c.Query("start_date"), c.Query("end_date")
+	start, end := "", ""
+	if page.Limit > 0 {
+		start, end = c.Query("start_date"), c.Query("end_date")
+	}
 	if err != nil || !listPageDay(start) || !listPageDay(end) ||
 		(start != "" && end != "" && start > end) ||
-		((start != "" || end != "") && (page.Limit == 0 || month != "")) ||
+		((start != "" || end != "") && month != "") ||
 		(page.Before != nil && (page.Before.Date == "" || !listPageDay(page.Before.Date))) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "分页参数、游标或日期区间无效"})
 		return
 	}
-	logs := make([]model.HabitLog, 0)
+	var logs []model.HabitLog
 	query := h.DB.Model(&model.HabitLog{}).Where("habit_id = ?", habit.ID)
 	if month != "" {
 		query = query.Where("date LIKE ?", month+"%")
@@ -957,6 +960,7 @@ func (h *HabitHandler) GetHabitLogs(c *gin.Context) {
 		query = query.Where("date <= ?", end)
 	}
 	if page.Limit > 0 {
+		logs = make([]model.HabitLog, 0)
 		var total, distinctDays int64
 		// Count uses the full filtered set, never the cursor or page length.
 		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
