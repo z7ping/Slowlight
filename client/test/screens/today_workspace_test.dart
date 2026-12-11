@@ -210,6 +210,66 @@ void main() {
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('Today groups habits by availability and sorts each group by plan time on $platform',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final mobile = platform == TargetPlatform.android;
+      final width = mobile ? 360.0 : 1280.0;
+      tester.view.physicalSize = Size(width, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Habit habit(int id, String time, bool? available, {
+        bool recorded = false, bool cancelled = false, int age = 0,
+      }) => Habit(id: id, userId: 1, name: '排序习惯 $id',
+          frequency: 'daily', specificTime: time,
+          canCheckIn: available, checkedToday: recorded,
+          currentSlotCancelled: cancelled,
+          createdAt: now.subtract(Duration(days: age)));
+      await tester.pumpWidget(host(width: width, habits: [
+        habit(10, '01:00', false),
+        habit(4, '', true),
+        habit(3, '08:00', true),
+        habit(7, '06:00', null),
+        habit(12, '22:00', true, recorded: true),
+        habit(2, '08:00', true, age: 1),
+        habit(11, '07:00', true, recorded: true),
+        habit(1, '07:00', true),
+        habit(8, '00:30', true, cancelled: true),
+        habit(6, '05:00', null),
+      ]));
+      await tester.pumpAndSettle();
+      Finder row(int id) => find.byKey(ValueKey(
+          mobile ? 'today.habit.$id' : 'today.desktop.habit.$id'));
+      final initial = [1, 2, 3, 4, 6];
+      for (final id in initial) {
+        expect(row(id), findsOneWidget);
+      }
+      for (var i = 1; i < initial.length; i++) {
+        expect(tester.getTopLeft(row(initial[i - 1])).dy,
+            lessThan(tester.getTopLeft(row(initial[i])).dy));
+      }
+      expect(row(7), findsNothing);
+      expect(row(11), findsNothing);
+      final more = find.text('展开剩余 3 项');
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final recorded = find.byKey(const ValueKey('today.habits.recorded'));
+      await tester.ensureVisible(recorded);
+      await tester.tap(recorded);
+      await tester.pumpAndSettle();
+      final expected = [1, 2, 3, 4, 6, 7, 8, 10, 11, 12];
+      for (var i = 1; i < expected.length; i++) {
+        expect(tester.getTopLeft(row(expected[i - 1])).dy,
+            lessThan(tester.getTopLeft(row(expected[i])).dy));
+      }
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('Today expands pending tasks and habits in place on $platform',
         (tester) async {
       debugDefaultTargetPlatformOverride = platform;
