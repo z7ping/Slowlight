@@ -1,6 +1,41 @@
 import '../models/habit.dart';
 import '../models/habit_schedule_rule.dart';
 
+/// Scope the Today workspace without changing the standalone habit list.
+/// Existing logs and compatible legacy/unknown rules remain visible.
+/// A valid fixed schedule with no occurrence in the civil day is excluded.
+List<Habit> habitsForToday(Iterable<Habit> habits, DateTime day) {
+  final start = DateTime(day.year, day.month, day.day);
+  final end = DateTime(day.year, day.month, day.day + 1);
+  return habits.where((habit) {
+    if (habit.checkedToday) return true;
+    final raw = habit.scheduleRule;
+    // Legacy habits have no authoritative occurrence schedule.
+    if (raw.isEmpty) return true;
+    if (raw['kind'] is! String || raw['unit'] is! String ||
+        raw['every'] is! int || raw['anchor_date'] is! String) {
+      return true;
+    }
+    try {
+      final rule = HabitScheduleRule.fromJson(raw,
+          legacyFrequency: habit.frequency);
+      if (rule.validationError != null) return true;
+      if (start.isBefore(rule.anchor!)) return false;
+      // Period targets permit recording throughout the current period.
+      if (rule.kind == 'goal') return true;
+      // Use recurrence, not canCheckIn: a later slot may still be due today.
+      final slots = rule.nextAfter(
+        start.subtract(const Duration(microseconds: 1)), count: 1,
+      );
+      return slots.isNotEmpty && slots.first.isBefore(end);
+    } on TypeError {
+      return true;
+    } on FormatException {
+      return true;
+    }
+  }).toList(growable: false);
+}
+
 /// List presentation only: use the earliest planned occurrence on the current
 /// civil day, never the reminder or actual check-in time. Untimed habits and
 /// habits without a plan today share a stable tail.

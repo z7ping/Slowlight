@@ -1296,11 +1296,11 @@ class _DashboardBodyState extends State<DashboardBody> {
   }
 
   Widget _habitCard({required int maxItems, required bool mobile}) {
-    final checked = widget.habits.where((habit) => habit.checkedToday).length;
-    // Retain every existing habit and its record/append/cancel action.
-    // Sort once using the shared plan-time policy, then retain the
-    // authoritative availability groups. Never infer availability from time.
-    final ordered = sortHabitsByPlanTime(widget.habits, DateTime.now());
+    final now = DateTime.now();
+    final todayHabits = habitsForToday(widget.habits, now);
+    final checked = todayHabits.where((habit) => habit.checkedToday).length;
+    // Scope first, then retain existing availability groups and plan ordering.
+    final ordered = sortHabitsByPlanTime(todayHabits, now);
     final unrecorded = ordered.where((habit) => !habit.checkedToday);
     final pending = [
       ...unrecorded.where((h) => !h.currentSlotCancelled && h.canCheckIn == true),
@@ -1314,7 +1314,7 @@ class _DashboardBodyState extends State<DashboardBody> {
         ? '读取中'
         : widget.habitsError
             ? (widget.habits.isEmpty ? '数量未知' : '上次数据')
-            : '${checked}/${widget.habits.length} 已打卡';
+            : '${checked}/${todayHabits.length} 已打卡';
     final header = FxSectionHeader(
       title: '习惯',
       titleStyle: mobile
@@ -1345,11 +1345,11 @@ class _DashboardBodyState extends State<DashboardBody> {
           _coreStatus('习惯', widget.habitsLoading, widget.habitsError,
               widget.habits.isNotEmpty),
         if (!widget.habitsLoading && !widget.habitsError &&
-            widget.habits.isNotEmpty) ...[
+            todayHabits.isNotEmpty) ...[
           const SizedBox(height: SlowlightSpacing.xs),
           FxProgress(
             key: const ValueKey('today.habit.progress'),
-            value: checked / widget.habits.length,
+            value: checked / todayHabits.length,
             height: 4,
             color: Theme.of(context).colorScheme.onSurface,
             semanticsLabel: '今日有记录的习惯',
@@ -1387,6 +1387,9 @@ class _DashboardBodyState extends State<DashboardBody> {
                   '添加习惯',
                   widget.onCreateHabit ?? widget.onViewAllHabits,
                 )
+        else if (todayHabits.isEmpty &&
+            !widget.habitsLoading && !widget.habitsError)
+          _empty('今天没有习惯排期', compact: true)
         else ...[
           if (visible.isEmpty && recorded.isNotEmpty &&
               !widget.habitsLoading && !widget.habitsError)

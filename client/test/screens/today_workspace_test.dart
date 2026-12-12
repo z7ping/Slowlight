@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:slowlight/models/today_timeline_item.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/models/habit.dart';
+import 'package:slowlight/models/habit_schedule_rule.dart';
 import 'package:slowlight/ui/fx.dart';
 import 'package:slowlight/widgets/dashboard/dashboard_body.dart';
 import 'package:slowlight/widgets/timeline_type_label.dart';
@@ -207,6 +208,61 @@ void main() {
         await disposeFxTestHost(tester);
       });
     }
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('Today excludes missed prior-day habits and counts only current scope on $platform',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final mobile = platform == TargetPlatform.android;
+      final width = mobile ? 360.0 : 1280.0;
+      tester.view.physicalSize = Size(width, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final day = DateTime(now.year, now.month, now.day);
+      final yesterday = DateTime(day.year, day.month, day.day - 1);
+      Habit habit(int id, DateTime anchor, {bool recorded = false,
+          bool cancelled = false}) => Habit(
+        id: id, userId: 1, name: '排期习惯 $id',
+        frequency: 'custom', createdAt: yesterday,
+        scheduleRule: HabitScheduleRule(
+          anchorDate: HabitScheduleRule.dayKey(anchor), every: 2,
+          anchorTime: '21:00',
+        ).toJson(),
+        checkedToday: recorded, canCheckIn: false,
+        currentSlotCancelled: cancelled,
+      );
+      Finder row(int id) => find.byKey(ValueKey(
+          mobile ? 'today.habit.$id' : 'today.desktop.habit.$id'));
+      final missed = habit(100, yesterday);
+      await tester.pumpWidget(host(width: width, onViewAllHabits: () {}, habits: [
+        missed, habit(101, day), habit(102, yesterday, recorded: true),
+        habit(103, day, cancelled: true),
+      ]));
+      await tester.pumpAndSettle();
+      expect(row(100), findsNothing);
+      expect(row(101), findsOneWidget);
+      expect(row(103), findsOneWidget);
+      final progress = tester.widget<FxProgress>(
+          find.byKey(const ValueKey('today.habit.progress')));
+      expect(progress.value, closeTo(1 / 3, 0.0001));
+      final recorded = find.byKey(const ValueKey('today.habits.recorded'));
+      await tester.ensureVisible(recorded);
+      await tester.tap(recorded);
+      await tester.pumpAndSettle();
+      expect(row(102), findsOneWidget);
+      expect(row(100), findsNothing);
+      await tester.pumpWidget(host(width: width, onViewAllHabits: () {},
+          onCreateHabit: () {}, habits: [missed]));
+      await tester.pumpAndSettle();
+      expect(find.text('今天没有习惯排期'), findsOneWidget);
+      expect(find.text('还没有创建习惯'), findsNothing);
+      expect(find.text('添加习惯'), findsNothing);
+      expect(find.byKey(const ValueKey('today.habit.progress')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await disposeFxTestHost(tester);
+    });
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
