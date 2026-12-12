@@ -30,6 +30,40 @@ void main() {
     expect(ids([h(1, time: '06:00'), ...source.skip(1)]), [1, 3, 2, 4, 5, 6]);
   });
 
+  test('今日范围不结转昨日漏卡，保留当日记录、排期和兼容目标', () {
+    final yesterday = HabitScheduleRule.dayKey(
+        DateTime(day.year, day.month, day.day - 1));
+    Map<String, dynamic> rule({
+      String kind = 'interval', String unit = 'day', int every = 2,
+      String? anchor, String hourMode = 'window', String time = '21:00',
+      List<int> weekdays = const [3],
+    }) => HabitScheduleRule(
+      anchorDate: anchor ?? yesterday, kind: kind, unit: unit,
+      every: every, anchorTime: time, hourMode: hourMode,
+      weekdays: weekdays, windowStart: '22:00', windowEnd: '06:00',
+    ).toJson();
+    final source = [
+      h(1, rule: rule()), // Yesterday's two-day interval; no slot today.
+      h(2, rule: rule(anchor: '2026-12-01')), // Later today.
+      h(3, rule: rule(), checked: true), // Explicit off-schedule record.
+      h(4, rule: rule(kind: 'goal', unit: 'week')),
+      h(5), // Legacy daily logging.
+      h(6, rule: rule(kind: 'specific', unit: 'week', every: 1)),
+      h(7, rule: rule(kind: 'specific', unit: 'week', every: 1, weekdays: [4])),
+      h(8, rule: rule(unit: 'hour', every: 48, hourMode: 'rolling')),
+      h(9, rule: rule(unit: 'hour', every: 2)),
+      h(10, rule: rule(anchor: '2026-12-04')),
+      h(11, rule: {'kind': 'interval'}),
+      h(12, rule: rule(unit: 'hour', every: 48, hourMode: 'rolling',
+          anchor: '2026-12-01')),
+    ];
+    expect(habitsForToday(source, day).map((habit) => habit.id),
+        [2, 3, 4, 5, 7, 9, 11, 12]);
+    expect(source.length, 12);
+    final tomorrow = DateTime(day.year, day.month, day.day + 1);
+    expect(habitsForToday([source.first], tomorrow).single.id, 1);
+  });
+
   test('V3 使用当天最早时点，非计划日及周期目标放末尾', () {
     Map<String, dynamic> rule({String kind = 'interval',
         String unit = 'day', String time = '08:00', int every = 1,
