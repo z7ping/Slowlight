@@ -120,6 +120,11 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _recordedHabitsExpanded = false;
   bool _desktopAsideCollapsed = false;
   bool _dayWrappedUp = false;
+  bool _pastEventsFolded = false;
+  bool _asideHabitsOpen = true;
+  bool _asideStatsOpen = true;
+  bool _asideFocusOpen = false;
+  bool _asideDimOpen = false;
   DateTime _expansionDay = DateUtils.dateOnly(DateTime.now());
   List<TodayTimelineItem> _timeline = const [];
   List<TodayTimelineItem> _recordTimeline=const [];
@@ -349,41 +354,890 @@ class _DashboardBodyState extends State<DashboardBody> {
     // 首次进入时核心任务与习惯立即可用，辅助数据缓慢/失败不挡主页面。
     final desktop = ResponsiveLayout.isDesktopOrWider(context) ||
         (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows);
+    final refresh = () async {
+      if (widget.onRefresh != null) {
+        await widget.onRefresh!();
+      } else {
+        await _load();
+      }
+    };
+    if (desktop) {
+      return _desktopWorkspace(refresh);
+    }
     return FxRefresh(
-      onRefresh: () async {
-        // The owning HomeScreen reloads core facts and advances refreshTick,
-        // which already refreshes auxiliary Today data in didUpdateWidget.
-        // Running _load here too would fetch all three sources twice.
-        if (widget.onRefresh != null) {
-          await widget.onRefresh!();
-        } else {
-          await _load();
-        }
-      },
+      onRefresh: refresh,
       child: SingleChildScrollView(
         key: const PageStorageKey('today.workspace.scroll'),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: SlowlightPageInsets.scroll(
-          context,
-          bottom: desktop ? 40 : 112,
-        ),
+        padding: SlowlightPageInsets.scroll(context, bottom: 112),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!desktop) _mobileHeader(),
+            _mobileHeader(),
             if (widget.listsError) ...[
               const SizedBox(height: SlowlightSpacing.md),
               const Text('清单读取失败；已加载的任务、习惯和工具仍可使用。'),
               FxButton(
-                  label: '重试加载',
-                  variant: FxButtonVariant.outline,
-                  onPressed: widget.onRefresh),
+                label: '重试加载',
+                variant: FxButtonVariant.outline,
+                onPressed: widget.onRefresh,
+              ),
             ],
-            if (!desktop || widget.listsError)
-              const SizedBox(height: SlowlightSpacing.xl),
-            desktop ? _desktop() : _mobile(),
+            const SizedBox(height: SlowlightSpacing.xl),
+            _mobile(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _desktopWorkspace(Future<void> Function() onRefresh) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final showAside = !_desktopAsideCollapsed && constraints.maxWidth >= 820;
+        final mainAxis = FxRefresh(
+          onRefresh: onRefresh,
+          child: SingleChildScrollView(
+            key: const PageStorageKey('today.workspace.scroll'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(36, 28, 36, 56),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.listsError) ...[
+                      FxCard(
+                        expanded: true,
+                        padding: const EdgeInsets.all(SlowlightSpacing.xl),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text('清单读取失败；已加载的任务、习惯和工具仍可使用。'),
+                            ),
+                            FxButton(
+                              label: '重试加载',
+                              size: FxButtonSize.sm,
+                              variant: FxButtonVariant.outline,
+                              onPressed: widget.onRefresh,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: SlowlightSpacing.xl),
+                    ],
+                    _desktopEditorialMain(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        if (!showAside) return mainAxis;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: mainAxis),
+            Container(
+              width: 268,
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: fxBorder(context))),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 22, 18, 40),
+                child: _desktopAsideNotes(),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _desktopEditorialMain() {
+    final theme = Theme.of(context);
+    final amber = SlowlightSemanticColor.amber(theme.brightness);
+    final now = DateTime.now();
+    const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+    final dateText = '${now.day} 日 · 星期${weekdays[now.weekday - 1]}';
+
+    final pendingTasks = widget.tasks
+        .where((t) => !t.isCompleted && !t.isCancelled)
+        .toList(growable: false);
+    final completedTasks = widget.tasks
+        .where((t) => t.isCompleted)
+        .toList(growable: false);
+    final mainline = _mainlineTasks;
+    final mainlineIds = mainline.map((t) => t.id).toSet();
+
+    // 主标题（1:1 对齐原型大衬线事实句）
+    final headline = _editorialFactSentence() ??
+        (completedTasks.isEmpty && pendingTasks.isEmpty
+            ? '今天从第一件小事开始。'
+            : completedTasks.isEmpty
+                ? '今天想做 ${pendingTasks.length} 件事。'
+                : pendingTasks.isEmpty
+                    ? '今天想做的 ${completedTasks.length} 件事，都发生了。'
+                    : '已完成 ${completedTasks.length} 件，还有 ${pendingTasks.length} 件在后面。');
+
+    // 区分有定点的打算 vs 没定时间的打算（自动与今日主线去重）
+    final scheduledPending = pendingTasks
+        .where((t) => t.dueTime != null && t.dueTime!.trim().isNotEmpty)
+        .toList(growable: false)
+      ..sort((a, b) => (a.dueTime ?? '').compareTo(b.dueTime ?? ''));
+    final loosePending = pendingTasks
+        .where(
+          (t) =>
+              (t.dueTime == null || t.dueTime!.trim().isEmpty) &&
+              !mainlineIds.contains(t.id),
+        )
+        .toList(growable: false);
+
+    // 已发生时间线（优先真实 _timeline，再补齐已完成任务）
+    final happened = <({String time, String title, String meta, VoidCallback? onTap})>[];
+    for (final item in _timeline) {
+      final dt = item.occurredAt.toLocal();
+      happened.add((
+        time: '${_two(dt.hour)}:${_two(dt.minute)}',
+        title: item.title,
+        meta: TimelineTypeLabel.labelFor(item.kind),
+        onTap: null,
+      ));
+    }
+    if (happened.isEmpty) {
+      for (final task in completedTasks) {
+        final dt = (task.completedAt ?? task.createdAt).toLocal();
+        happened.add((
+          time: '${_two(dt.hour)}:${_two(dt.minute)}',
+          title: task.title,
+          meta: '任务 · 已完成',
+          onTap: widget.onTaskTap == null ? null : () => widget.onTaskTap!(task),
+        ));
+      }
+      for (final habit in widget.habits.where((h) => h.checkedToday)) {
+        happened.add((
+          time: '${_two(now.hour)}:${_two(now.minute)}',
+          title: habit.name,
+          meta: '习惯 · 已记下',
+          onTap: widget.onHabitToggle == null ? null : () => widget.onHabitToggle!(habit),
+        ));
+      }
+    }
+    happened.sort((a, b) => a.time.compareTo(b.time));
+    final canFoldPast = happened.length >= 3;
+
+    final capacity = _capacityBanner();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. 顶部日期行 + 旁注折叠按钮
+        Row(
+          children: [
+            Text(
+              dateText,
+              style: SlowlightTypography.caption(context).copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Spacer(),
+            FxButton(
+              key: const ValueKey('today.desktop.aside_toggle'),
+              label: _desktopAsideCollapsed ? '展开旁注' : '收起旁注',
+              size: FxButtonSize.sm,
+              variant: FxButtonVariant.ghost,
+              onPressed: () => setState(
+                () => _desktopAsideCollapsed = !_desktopAsideCollapsed,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: SlowlightSpacing.xs),
+        // 2. 22px 衬线主陈述标题
+        Text(
+          headline,
+          key: const ValueKey('today.editorial.headline'),
+          style: SlowlightTypography.editorial(context),
+        ),
+        const SizedBox(height: SlowlightSpacing.xl),
+        // 3. 折叠每日一知
+        if (widget.knowledgeEnabled) ...[
+          _knowledge(mobile: false),
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
+        // 4. 今日主线（暖琥珀渐变轻卡）
+        if (mainline.isNotEmpty) ...[
+          _editorialMainlineCard(mainline),
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
+        // 5. 今日余量轻条
+        if (capacity != null) ...[
+          capacity,
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
+        // 6. 核心暖纸无框时间线
+        if (canFoldPast)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 42, bottom: SlowlightSpacing.md),
+              child: FxChoiceChip(
+                key: const ValueKey('today.timeline.fold_past'),
+                label: _pastEventsFolded
+                    ? '已显影 ${happened.length} 件事 · 展开'
+                    : '收起已显影的 ${happened.length} 件事',
+                selected: false,
+                onTap: () => setState(() => _pastEventsFolded = !_pastEventsFolded),
+              ),
+            ),
+          ),
+        if (!_pastEventsFolded)
+          for (final item in happened)
+            _editorialTimelineRow(
+              time: item.time,
+              title: item.title,
+              meta: item.meta,
+              isReal: true,
+              onTap: item.onTap,
+            ),
+        // 现在线（显影琥珀 + 右侧渐隐线）
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
+          child: Row(
+            children: [
+              Text(
+                '现在 ${_two(now.hour)}:${_two(now.minute)}',
+                style: SlowlightTypography.tabular(
+                  SlowlightTypography.caption(context).copyWith(
+                    color: amber,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: SlowlightSpacing.xl),
+              Expanded(
+                child: Container(
+                  height: 2,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(2),
+                    gradient: LinearGradient(
+                      colors: [amber, amber.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        // 现在线下方：定时打算
+        for (final task in scheduledPending)
+          _editorialTimelineRow(
+            time: task.dueTime!.trim(),
+            title: task.title,
+            meta: '任务 · 打算',
+            isReal: false,
+            onToggle: widget.onTaskToggle == null
+                ? null
+                : () => widget.onTaskToggle!(task),
+            onTap: widget.onTaskTap == null
+                ? null
+                : () => widget.onTaskTap!(task),
+          ),
+        if (widget.tasksLoading)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+            child: Text(
+              '正在读取今日事项…',
+              style: SlowlightTypography.secondary(context).copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else if (widget.tasksError)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+            child: Row(
+              children: [
+                Text(
+                  '任务读取失败',
+                  style: SlowlightTypography.secondary(context).copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: SlowlightSpacing.md),
+                FxButton(
+                  label: '重试',
+                  size: FxButtonSize.sm,
+                  variant: FxButtonVariant.outline,
+                  onPressed: widget.onRefresh,
+                ),
+              ],
+            ),
+          ),
+        // 7. 没定时间区（无外框白卡，直接印在暖纸上）
+        if (loosePending.isNotEmpty) ...[
+          const SizedBox(height: SlowlightSpacing.page),
+          Text(
+            '没定时间',
+            style: SlowlightTypography.caption(context).copyWith(
+              fontWeight: FontWeight.w600,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          for (final task in loosePending) _editorialLooseTaskRow(task),
+        ],
+        // 8. 底部提前收尾入口
+        const SizedBox(height: SlowlightSpacing.page),
+        Row(
+          children: [
+            FxButton(
+              key: const ValueKey('today.wrapup.button'),
+              label: _dayWrappedUp ? '已收尾今天' : '提前收尾今天',
+              size: FxButtonSize.sm,
+              variant: FxButtonVariant.ghost,
+              onPressed: _openDayWrapUp,
+            ),
+            if (widget.onViewAllTasks != null) ...[
+              const SizedBox(width: SlowlightSpacing.md),
+              FxButton(
+                label: '全部任务',
+                size: FxButtonSize.sm,
+                variant: FxButtonVariant.ghost,
+                onPressed: widget.onViewAllTasks,
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _editorialMainlineCard(List<Task> mainline) {
+    final theme = Theme.of(context);
+    final amber = SlowlightSemanticColor.amber(theme.brightness);
+    return Container(
+      key: const ValueKey('today.mainline.card'),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(SlowlightRadius.lg),
+        border: Border.all(color: amber.withValues(alpha: 0.28)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            amber.withValues(alpha: 0.08),
+            fxSurface(context),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.sparkles, size: 14, color: amber),
+              const SizedBox(width: SlowlightSpacing.xs),
+              Text(
+                '今日主线',
+                style: SlowlightTypography.caption(context).copyWith(
+                  color: amber,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          for (var i = 0; i < mainline.length; i++) ...[
+            if (i > 0) const FxSeparator.horizontal(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+              child: Row(
+                children: [
+                  FxInkWell(
+                    borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+                    onTap: widget.onTaskToggle == null
+                        ? null
+                        : () => widget.onTaskToggle!(mainline[i]),
+                    child: Padding(
+                      padding: const EdgeInsets.all(SlowlightSpacing.xs),
+                      child: Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: mainline[i].isCompleted
+                              ? theme.colorScheme.onSurface
+                              : Colors.transparent,
+                          border: mainline[i].isCompleted
+                              ? null
+                              : Border.all(color: amber, width: 1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: SlowlightSpacing.md),
+                  Expanded(
+                    child: FxInkWell(
+                      borderRadius: BorderRadius.circular(SlowlightRadius.sm),
+                      onTap: widget.onTaskTap == null
+                          ? null
+                          : () => widget.onTaskTap!(mainline[i]),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: SlowlightSpacing.xs,
+                        ),
+                        child: Text(
+                          mainline[i].title,
+                          style: SlowlightTypography.body(context).copyWith(
+                            fontWeight: FontWeight.w500,
+                            decoration: mainline[i].isCompleted
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: mainline[i].isCompleted
+                                ? theme.colorScheme.onSurfaceVariant
+                                : theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!mainline[i].isCompleted && widget.onStartFocus != null)
+                    FxButton(
+                      label: '专注',
+                      icon: LucideIcons.play,
+                      size: FxButtonSize.sm,
+                      variant: FxButtonVariant.ghost,
+                      onPressed: widget.onStartFocus,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _editorialTimelineRow({
+    required String time,
+    required String title,
+    required String meta,
+    required bool isReal,
+    VoidCallback? onToggle,
+    VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 44,
+            child: Padding(
+              padding: const EdgeInsets.only(top: SlowlightSpacing.xl),
+              child: Text(
+                time,
+                style: SlowlightTypography.tabular(
+                  SlowlightTypography.caption(context).copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 28,
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Positioned.fill(
+                  child: Center(
+                    child: Container(
+                      width: 1,
+                      color: fxBorder(context),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: FxInkWell(
+                    borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+                    onTap: onToggle ?? onTap,
+                    child: Container(
+                      width: 11,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isReal
+                            ? theme.colorScheme.onSurface
+                            : theme.scaffoldBackgroundColor,
+                        border: isReal
+                            ? null
+                            : Border.all(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                width: 1.5,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: FxInkWell(
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+              onTap: onTap ?? onToggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.md,
+                  vertical: SlowlightSpacing.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: SlowlightTypography.body(context).copyWith(
+                        fontWeight: isReal ? FontWeight.w600 : FontWeight.w400,
+                        color: isReal
+                            ? theme.colorScheme.onSurface
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta,
+                      style: SlowlightTypography.caption(context).copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editorialLooseTaskRow(Task task) {
+    final theme = Theme.of(context);
+    final meta = _taskMeta(task);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: fxBorder(context).withValues(alpha: 0.65))),
+      ),
+      child: Row(
+        children: [
+          FxInkWell(
+            borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+            onTap: widget.onTaskToggle == null
+                ? null
+                : () => widget.onTaskToggle!(task),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SlowlightSpacing.xs,
+                vertical: SlowlightSpacing.xl,
+              ),
+              child: Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: SlowlightSpacing.md),
+          Expanded(
+            child: FxInkWell(
+              borderRadius: BorderRadius.circular(SlowlightRadius.sm),
+              onTap: widget.onTaskTap == null
+                  ? null
+                  : () => widget.onTaskTap!(task),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        task.title,
+                        style: SlowlightTypography.body(context).copyWith(
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(width: SlowlightSpacing.md),
+                      Text(
+                        '· $meta',
+                        style: SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _desktopAsideNotes() {
+    final theme = Theme.of(context);
+    final habits = widget.habits;
+    final checkedCount = habits.where((h) => h.checkedToday).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _asideSection(
+          title: '习惯',
+          summary: '今天 $checkedCount / ${habits.length}',
+          open: _asideHabitsOpen,
+          onToggle: () => setState(() => _asideHabitsOpen = !_asideHabitsOpen),
+          child: habits.isEmpty
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '还没有习惯。',
+                      style: SlowlightTypography.caption(context).copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (widget.onCreateHabit != null) ...[
+                      const SizedBox(height: SlowlightSpacing.xs),
+                      FxButton(
+                        label: '添加一个',
+                        size: FxButtonSize.sm,
+                        variant: FxButtonVariant.link,
+                        onPressed: widget.onCreateHabit,
+                      ),
+                    ],
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final habit in habits.take(6))
+                      FxInkWell(
+                        borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                        onTap: widget.onHabitToggle == null
+                            ? null
+                            : () => widget.onHabitToggle!(habit),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: SlowlightSpacing.md,
+                            horizontal: SlowlightSpacing.xs,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 11,
+                                height: 11,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: habit.checkedToday
+                                      ? theme.colorScheme.onSurface
+                                      : Colors.transparent,
+                                  border: habit.checkedToday
+                                      ? null
+                                      : Border.all(
+                                          color: theme.colorScheme.onSurfaceVariant,
+                                          width: 1.4,
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: SlowlightSpacing.md),
+                              Expanded(
+                                child: Text(
+                                  habit.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: SlowlightTypography.secondary(context)
+                                      .copyWith(
+                                    color: habit.checkedToday
+                                        ? theme.colorScheme.onSurface
+                                        : theme.colorScheme.onSurfaceVariant,
+                                    fontWeight: habit.checkedToday
+                                        ? FontWeight.w500
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (widget.onViewAllHabits != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FxButton(
+                          label: '查看全部习惯',
+                          size: FxButtonSize.sm,
+                          variant: FxButtonVariant.ghost,
+                          onPressed: widget.onViewAllHabits,
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        _asideSection(
+          title: '今天数一数',
+          summary: '${_factNumber('task_completed')} 件',
+          open: _asideStatsOpen,
+          onToggle: () => setState(() => _asideStatsOpen = !_asideStatsOpen),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _asideKv('做完任务', '${_factNumber('task_completed')} 件'),
+              _asideKv('记下习惯', '$checkedCount 个'),
+              _asideKv('专注时长', '${_factNumber('focus_minutes')} 分'),
+              if (widget.recordsEnabled)
+                _asideKv(
+                  '成果',
+                  _recordFailed ? '—' : '${_outputCount ?? 0} 个',
+                ),
+              if (widget.onViewReview != null) ...[
+                const SizedBox(height: SlowlightSpacing.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FxButton(
+                    label: '到回顾里看看',
+                    size: FxButtonSize.sm,
+                    variant: FxButtonVariant.ghost,
+                    onPressed: widget.onViewReview,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        _asideSection(
+          title: '专注节奏',
+          summary: '${_factNumber('focus_minutes')} 分',
+          open: _asideFocusOpen,
+          onToggle: () => setState(() => _asideFocusOpen = !_asideFocusOpen),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '准备好了就进入静心舞台。',
+                style: SlowlightTypography.caption(context).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (widget.onStartFocus != null) ...[
+                const SizedBox(height: SlowlightSpacing.md),
+                FxButton(
+                  label: '开始专注',
+                  icon: LucideIcons.play,
+                  size: FxButtonSize.sm,
+                  variant: FxButtonVariant.outline,
+                  onPressed: widget.onStartFocus,
+                ),
+              ],
+            ],
+          ),
+        ),
+        _asideSection(
+          title: '四个维度',
+          summary: _dimensions.isEmpty ? '暂无' : '${_dimensions.length} 项',
+          open: _asideDimOpen,
+          onToggle: () => setState(() => _asideDimOpen = !_asideDimOpen),
+          child: _dimensionCard(mobile: false),
+        ),
+      ],
+    );
+  }
+
+  Widget _asideSection({
+    required String title,
+    required String summary,
+    required bool open,
+    required VoidCallback onToggle,
+    required Widget child,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: fxBorder(context).withValues(alpha: 0.7)),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FxInkWell(
+            borderRadius: BorderRadius.circular(SlowlightRadius.sm),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: SlowlightTypography.secondary(context).copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$summary  ${open ? '−' : '＋'}',
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (open) ...[
+            const SizedBox(height: SlowlightSpacing.md),
+            child,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _asideKv(String label, String value) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: SlowlightTypography.caption(context).copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: SlowlightTypography.tabular(
+              SlowlightTypography.secondary(context),
+            ),
+          ),
+        ],
       ),
     );
   }

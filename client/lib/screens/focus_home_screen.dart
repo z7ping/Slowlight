@@ -1119,14 +1119,25 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     final content = _buildWorkspace();
 
     if (desktop) {
+      final theme = Theme.of(context);
+      final isDark = theme.brightness == Brightness.dark;
+      final sidebarBg = Color.lerp(
+        theme.scaffoldBackgroundColor,
+        theme.colorScheme.surface,
+        isDark ? 0.45 : 0.55,
+      );
       return _shortcutRegion(
         Scaffold(
           body: Row(
             children: [
-              SizedBox(width: 232, child: _desktopSidebar()),
+              Container(
+                width: 196,
+                color: sidebarBg,
+                child: _desktopSidebar(),
+              ),
               FxSeparator.vertical(
                 width: 1,
-                color: Theme.of(context).colorScheme.outlineVariant,
+                color: theme.colorScheme.outlineVariant,
               ),
               Expanded(child: content),
             ],
@@ -1851,11 +1862,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+            padding: const EdgeInsets.fromLTRB(14, 16, 12, 12),
             child: Row(
               children: [
-                const SlowlightLogo(size: 28),
-                const SizedBox(width: 10),
+                const SlowlightLogo(size: 24),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1864,8 +1875,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                         kBrandDisplayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: SlowlightTypography.cardTitle(context).copyWith(
-                          fontWeight: FontWeight.w700,
+                        style: SlowlightTypography.body(context).copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
@@ -1883,7 +1894,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: FxButton(
               key: const ValueKey('home.sidebar.quick_add'),
               label: '记下',
@@ -2042,9 +2053,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   Widget _eyeCareCapsule() {
     final theme = Theme.of(context);
     final service = ReminderService();
+    final active = !(service.paused || service.state == 'idle');
+    final amber = SlowlightSemanticColor.amber(theme.brightness);
     return FxInkWell(
       key: const ValueKey('home.sidebar.eye_care'),
-      borderRadius: BorderRadius.circular(SlowlightRadius.md),
+      borderRadius: BorderRadius.circular(SlowlightRadius.lg),
       onTap: () => unawaited(_showEyeCareDialog()),
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -2052,9 +2065,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
           vertical: SlowlightSpacing.md,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.cardSubtle(theme.brightness),
-          border: Border.all(color: theme.colorScheme.outlineVariant),
-          borderRadius: BorderRadius.circular(SlowlightRadius.md),
+          color: fxSurface(context),
+          border: Border.all(color: fxBorder(context)),
+          borderRadius: BorderRadius.circular(SlowlightRadius.lg),
         ),
         child: Row(
           children: [
@@ -2062,10 +2075,16 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: service.paused || service.state == 'idle'
-                    ? theme.colorScheme.onSurfaceVariant
-                    : AppTheme.amberAccent(theme.brightness),
+                color: active ? amber : theme.colorScheme.onSurfaceVariant,
                 shape: BoxShape.circle,
+                boxShadow: active
+                    ? [
+                        BoxShadow(
+                          color: amber.withValues(alpha: 0.28),
+                          spreadRadius: 3,
+                        ),
+                      ]
+                    : null,
               ),
             ),
             const SizedBox(width: SlowlightSpacing.md),
