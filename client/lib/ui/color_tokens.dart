@@ -10,10 +10,11 @@ abstract final class SlowlightSemanticColor {
   static const Color focus = Color(0xFF8B5CF6);
   static const Color successEmphasis = Color(0xFF4ADE80);
 
-  static const Color restGradientStart = Color(0xFF0F2027);
-  static const Color restGradientMiddle = Color(0xFF203A43);
-  static const Color restGradientEnd = Color(0xFF2C5364);
-  static const Color restTimerSurface = Color(0xFF16272E);
+  /// 暖暗房护眼休息遮罩背景渐变与表盘底色（与 V2 暗房/琥珀语言一致）。
+  static const Color restGradientStart = Color(0xFF101013);
+  static const Color restGradientMiddle = Color(0xFF171513);
+  static const Color restGradientEnd = Color(0xFF1F1A14);
+  static const Color restTimerSurface = Color(0xFF1A1714);
 
   /// 显影琥珀语义强调色（现在线、专注进度环、激活指示与证据标注）。
   static const Color amberLight = Color(0xFFB4761C);

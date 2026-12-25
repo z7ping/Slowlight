@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/task.dart';
 import '../models/pomodoro_cycle_progress.dart';
+import '../repositories/reflection_repository.dart';
 import '../repositories/session_repository.dart';
 import '../repositories/tag_links_repository.dart';
 import '../services/data_service.dart';
@@ -86,6 +87,10 @@ class _PomodoroScreenState extends State<PomodoroScreen>
   int _todayWorkCount = 0;
   bool _todayStatsKnown = false;
   String? _completionMessage;
+  bool _immersionMode = false;
+  final TextEditingController _distractionController = TextEditingController();
+  bool _savingDistraction = false;
+  String? _distractionFeedback;
   late final AnimationController _ripple;
 
   @override
@@ -115,6 +120,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     _sessionChangeTimer?.cancel();
     unawaited(_sessionChanges?.cancel());
     _timer?.cancel();
+    _distractionController.dispose();
     _ripple.dispose();
     super.dispose();
   }
@@ -397,7 +403,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           final work = decoded['workMinutes'];
-          if (work is int && const [25, 45, 60].contains(work)) {
+          if (work is int && const [15, 25, 45, 60].contains(work)) {
             _workMinutes = work;
           }
           final auto = decoded['autoStartNext'];
@@ -1259,6 +1265,79 @@ class _PomodoroScreenState extends State<PomodoroScreen>
     );
   }
 
+  Future<void> _selectQuickDuration(int minutes) async {
+    if (_activeSession ||
+        _restoringSession ||
+        _sessionStatusUnknown ||
+        _sessionTransitioning ||
+        _finalizingSession ||
+        _workMinutes == minutes) {
+      return;
+    }
+    final previous = _workMinutes;
+    setState(() {
+      _workMinutes = minutes;
+      if (_sessionType == 'work') {
+        _sessionTargetMinutes = minutes;
+        _remainingSeconds = minutes * 60;
+      }
+    });
+    final encoded = jsonEncode({
+      'workMinutes': minutes,
+      'autoStartNext': _autoStartNext,
+      'soundEnabled': _soundEnabled,
+    });
+    try {
+      final writer = widget.settingsWriter;
+      if (writer != null) {
+        if (!await writer(encoded)) throw StateError('写入设置失败');
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString(_settingsPrefsKey, encoded)) {
+          throw StateError('写入设置失败');
+        }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _workMinutes = previous;
+        if (_sessionType == 'work') {
+          _sessionTargetMinutes = previous;
+          _remainingSeconds = previous * 60;
+        }
+      });
+      _message('专注时长未确认保存，请重试');
+    }
+  }
+
+  Future<void> _saveDistraction() async {
+    final text = _distractionController.text.trim();
+    if (text.isEmpty || _savingDistraction) return;
+    setState(() {
+      _savingDistraction = true;
+      _distractionFeedback = null;
+    });
+    try {
+      await ReflectionRepository().create(
+        content: text,
+        entryType: 'observation',
+        context: const {'source': 'focus_distraction'},
+      );
+      if (!mounted) return;
+      _distractionController.clear();
+      setState(() {
+        _savingDistraction = false;
+        _distractionFeedback = '已暂存到想法流，继续当前专注';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _savingDistraction = false;
+        _distractionFeedback = '暂存失败，已保留你的文字';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1267,22 +1346,36 @@ class _PomodoroScreenState extends State<PomodoroScreen>
           children: [
             FxPageHeader(
               title: '专注',
-              trailing: FxIconButton(
-                icon: LucideIcons.settings,
-                tooltip: _restoringSession
-                    ? '正在核对本轮专注'
-                    : _sessionStatusUnknown
-                        ? '请先核对当前专注会话'
-                        : _activeSession
-                        ? '本轮结束后可修改设置'
-                        : '专注设置',
-                onPressed: _restoringSession ||
-                        _sessionStatusUnknown ||
-                        _activeSession ||
-                        _sessionTransitioning ||
-                        _finalizingSession
-                    ? null
-                    : _openSettings,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FxIconButton(
+                    key: const ValueKey('pomodoro.immersion.toggle'),
+                    icon: _immersionMode
+                        ? LucideIcons.minimize2
+                        : LucideIcons.maximize2,
+                    tooltip: _immersionMode ? '退出沉浸' : '专注沉浸',
+                    onPressed: () =>
+                        setState(() => _immersionMode = !_immersionMode),
+                  ),
+                  FxIconButton(
+                    icon: LucideIcons.settings,
+                    tooltip: _restoringSession
+                        ? '正在核对本轮专注'
+                        : _sessionStatusUnknown
+                            ? '请先核对当前专注会话'
+                            : _activeSession
+                            ? '本轮结束后可修改设置'
+                            : '专注设置',
+                    onPressed: _restoringSession ||
+                            _sessionStatusUnknown ||
+                            _activeSession ||
+                            _sessionTransitioning ||
+                            _finalizingSession
+                        ? null
+                        : _openSettings,
+                  ),
+                ],
               ),
             ),
             Expanded(
@@ -1309,7 +1402,9 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             ? 0.0
             : (1 - _remainingSeconds / totalSeconds).clamp(0.0, 1.0);
     final isWork = _sessionType == 'work';
-    final color = isWork ? activePalette.accent : AppTheme.success;
+    final color = isWork
+        ? AppTheme.amberAccent(theme.brightness)
+        : AppTheme.success;
     final stateLabel = _restoringSession
         ? '正在核对专注状态'
         : _sessionStatusUnknown
@@ -1325,193 +1420,311 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             : (_sessionType == 'long_break' ? '长休息' : '休息中');
     final quietOpacity = 1.0;
     final isMobile = !ResponsiveLayout.isDesktopOrWider(context);
-    // 专注刻度盘根据真实宽度与文字缩放适度伸展，不再固定 220dp。
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final availableWidth = MediaQuery.sizeOf(context).width - 48;
-    final desired = (isMobile ? 260.0 : 220.0) + (scale - 1).clamp(0.0, 1.0).toDouble() * 36.0;
+    final desired = (isMobile ? 252.0 : 232.0) +
+        (scale - 1).clamp(0.0, 1.0).toDouble() * 32.0;
     final dialSize = desired > availableWidth ? availableWidth : desired;
 
     return Align(
       alignment: isMobile ? Alignment.topCenter : Alignment.center,
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '一段时间，只做一件事',
-                    style: SlowlightTypography.caption(context).copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '一段时间，只做一件事',
+                      style: SlowlightTypography.caption(context).copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+                    ),
+                    child: Text(
+                      stateLabel,
+                      style: SlowlightTypography.caption(context).copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: SlowlightSpacing.page),
+              SizedBox(
+                key: const ValueKey('pomodoro-dial'),
+                width: dialSize,
+                height: dialSize,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: FxCircularProgress(
+                        value: progress,
+                        strokeWidth: 4.5,
+                        backgroundColor: theme.colorScheme.outlineVariant,
+                        color: color,
+                        strokeCap: StrokeCap.round,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _format(_remainingSeconds),
+                              maxLines: 1,
+                              style: SlowlightTypography.tabular(
+                                (theme.textTheme.displaySmall ??
+                                        const TextStyle())
+                                    .copyWith(
+                                  fontSize: SlowlightTypography.timerDisplaySize,
+                                  fontWeight: FontWeight.w300,
+                                  letterSpacing: -1,
+                                  height: 1.1,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: SlowlightSpacing.md),
+                          Text(
+                            isWork
+                                ? '专注 · $_sessionTargetMinutes 分钟'
+                                : '休息 · ${_durationFor(_sessionType)} 分钟',
+                            style: SlowlightTypography.caption(context).copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(SlowlightRadius.pill),
-                  ),
-                  child: Text(
-                    stateLabel,
-                    style: SlowlightTypography.caption(context).copyWith(
-                      color: color, fontWeight: FontWeight.w600,
-                    ),
+              ),
+              if (!_activeSession && isWork && !_immersionMode) ...[
+                const SizedBox(height: SlowlightSpacing.xl),
+                Wrap(
+                  key: const ValueKey('pomodoro.quick_durations'),
+                  spacing: SlowlightSpacing.md,
+                  runSpacing: SlowlightSpacing.md,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final mins in const [15, 25, 45, 60])
+                      FxChoiceChip(
+                        key: ValueKey('pomodoro.quick_duration.$mins'),
+                        label: '$mins 分',
+                        selected: _workMinutes == mins,
+                        onTap: _restoringSession ||
+                                _sessionStatusUnknown ||
+                                _sessionTransitioning ||
+                                _finalizingSession
+                            ? null
+                            : () => unawaited(_selectQuickDuration(mins)),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: SlowlightSpacing.page),
+              AnimatedOpacity(
+                opacity: quietOpacity,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (_sessionStatusUnknown)
+                      FxButton(
+                        label: '重新核对当前会话',
+                        onPressed:
+                            _restoringSession ? null : _retrySessionRestore,
+                      )
+                    else if (!_running)
+                      FxButton(
+                        label: _remainingSeconds == 0 && _activeSession
+                            ? '完成并保存本轮'
+                            : _activeSession
+                                ? '继续'
+                                : isWork
+                                    ? '开始专注'
+                                    : '开始休息',
+                        icon: LucideIcons.play,
+                        onPressed: _restoringSession ||
+                                _finalizingSession ||
+                                _sessionTransitioning
+                            ? null
+                            : _start,
+                      )
+                    else
+                      FxButton(
+                        label: '暂停',
+                        icon: LucideIcons.pause,
+                        onPressed: _finalizingSession || _sessionTransitioning
+                            ? null
+                            : _pause,
+                      ),
+                    if (_activeSession &&
+                        _remainingSeconds > 0 &&
+                        !_sessionStatusUnknown)
+                      FxButton(
+                        label: _finalizingSession ? '保存中…' : '结束',
+                        variant: FxButtonVariant.outline,
+                        onPressed: _restoringSession ||
+                                _finalizingSession ||
+                                _sessionTransitioning
+                            ? null
+                            : _stop,
+                      ),
+                  ],
+                ),
+              ),
+              if (_finishError != null) ...[
+                const SizedBox(height: SlowlightSpacing.xl),
+                Text(
+                  _finishError!,
+                  key: const ValueKey('pomodoro-finish-error'),
+                  textAlign: TextAlign.center,
+                  style: SlowlightTypography.secondary(context).copyWith(
+                    color: theme.colorScheme.error,
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              key: const ValueKey('pomodoro-dial'),
-              width: dialSize,
-              height: dialSize,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox.expand(
-                    child: FxCircularProgress(
-                      value: progress,
-                      strokeWidth: 8,
-                      backgroundColor: theme.colorScheme.surfaceContainer,
-                      color: color,
-                      strokeCap: StrokeCap.round,
-                    ),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
+              if (_activeSession && isWork && !_sessionStatusUnknown) ...[
+                const SizedBox(height: SlowlightSpacing.page),
+                FxCard(
+                  key: const ValueKey('pomodoro.distraction.card'),
+                  padding: const EdgeInsets.all(SlowlightSpacing.xl),
+                  color: fxSubtleSurface(context),
+                  border: Border.all(color: fxBorder(context)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            _format(_remainingSeconds),
-                            maxLines: 1,
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              fontSize: isMobile ? 55 : SlowlightTypography.displaySize,
-                              fontWeight: FontWeight.w600,
-                               letterSpacing: -1,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FxInput(
+                              key: const ValueKey('pomodoro.distraction.input'),
+                              controller: _distractionController,
+                              placeholder: '闪过一个念头？先记下，不打断当前专注…',
+                              onSubmitted: (_) => unawaited(_saveDistraction()),
                             ),
                           ),
-                        ),
+                          const SizedBox(width: SlowlightSpacing.md),
+                          FxButton(
+                            key: const ValueKey('pomodoro.distraction.save'),
+                            label: _savingDistraction ? '保存中…' : '暂存',
+                            size: FxButtonSize.sm,
+                            variant: FxButtonVariant.outline,
+                            onPressed: _savingDistraction
+                                ? null
+                                : () => unawaited(_saveDistraction()),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                       Text(
-                         isWork ? '专注 · $_sessionTargetMinutes 分钟' : '休息 · ${_durationFor(_sessionType)} 分钟',
-                        style: SlowlightTypography.secondary(context).copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                      if (_distractionFeedback != null) ...[
+                        const SizedBox(height: SlowlightSpacing.xs),
+                        Text(
+                          _distractionFeedback!,
+                          style: SlowlightTypography.caption(context).copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            AnimatedOpacity(
-              opacity: quietOpacity,
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero : const Duration(milliseconds: 180),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (_sessionStatusUnknown)
-                    FxButton(
-                      label: '重新核对当前会话',
-                      onPressed: _restoringSession ? null : _retrySessionRestore,
-                    )
-                  else if (!_running)
-                    FxButton(
-                      label: _remainingSeconds == 0 && _activeSession
-                          ? '完成并保存本轮'
-                          : _activeSession
-                              ? '继续'
-                              : isWork ? '开始专注' : '开始休息',
-                      icon: LucideIcons.play,
-                      onPressed: _restoringSession || _finalizingSession || _sessionTransitioning ? null : _start,
-                    )
-                  else
-                    FxButton(
-                      label: '暂停',
-                      icon: LucideIcons.pause,
-                      onPressed: _finalizingSession || _sessionTransitioning ? null : _pause,
-                    ),
-                  if (_activeSession && _remainingSeconds > 0 &&
-                      !_sessionStatusUnknown)
-                    FxButton(
-                      label: _finalizingSession ? '保存中…' : '结束',
-                       variant: FxButtonVariant.outline,
-                      onPressed: _restoringSession || _finalizingSession || _sessionTransitioning ? null : _stop,
-                    ),
-                ],
-              ),
-            ),
-            if (_finishError != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _finishError!,
-                key: const ValueKey('pomodoro-finish-error'),
-                textAlign: TextAlign.center,
-                style: SlowlightTypography.secondary(context).copyWith(
-                  color: theme.colorScheme.error,
                 ),
-              ),
-            ],
-
-            const SizedBox(height: 24),
-            DecoratedBox(
-              decoration: BoxDecoration(border: Border(
-                top: BorderSide(color: theme.colorScheme.outlineVariant),
-                bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-              )),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Row(children: [
-                  _focusStat(_todayStatsKnown ? '$_todayWorkCount' : '—', '今日记录轮次'),
-                  _focusStat(_todayStatsKnown ? '${_todayWorkSeconds ~/ 60}' : '—', '今日专注分钟'),
-                  _focusStat(
-                    _confirmedNaturalWorkRounds == null
-                        ? '—'
-                        : '${_confirmedNaturalWorkRounds! % _sessionsBeforeLong}/$_sessionsBeforeLong',
-                    '本周期完成',
-                    last: true,
+              ],
+              if (!_immersionMode) ...[
+                const SizedBox(height: SlowlightSpacing.page),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: theme.colorScheme.outlineVariant),
+                      bottom:
+                          BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
                   ),
-                ]),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(children: [
-              Text('关联任务', style: SlowlightTypography.secondary(context)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FxSelect<int>(
-                  value: _linkedTaskId ?? 0,
-                  enabled: !_activeSession && !_restoringSession &&
-                      !_sessionStatusUnknown && !_sessionTransitioning &&
-                      !_finalizingSession,
-                  options: [
-                    const FxSelectOption(value: 0, label: '不关联任务'),
-                    if (_linkedTaskId != null &&
-                        !_todayTasks.any((task) => task.id == _linkedTaskId))
-                      FxSelectOption(
-                        value: _linkedTaskId!,
-                        label: '原关联任务（未在今日列表）',
-                      ),
-                    ..._todayTasks.map((task) =>
-                        FxSelectOption(value: task.id, label: task.title)),
-                  ],
-                  onChanged: (value) => setState(() {
-                    _linkedTaskId = value == null || value == 0 ? null : value;
-                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Row(
+                      children: [
+                        _focusStat(
+                          _todayStatsKnown ? '$_todayWorkCount' : '—',
+                          '今日记录轮次',
+                        ),
+                        _focusStat(
+                          _todayStatsKnown ? '${_todayWorkSeconds ~/ 60}' : '—',
+                          '今日专注分钟',
+                        ),
+                        _focusStat(
+                          _confirmedNaturalWorkRounds == null
+                              ? '—'
+                              : '${_confirmedNaturalWorkRounds! % _sessionsBeforeLong}/$_sessionsBeforeLong',
+                          '本周期完成',
+                          last: true,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ]),
-          ],
+                const SizedBox(height: SlowlightSpacing.xxxl),
+                Row(
+                  children: [
+                    Text('关联任务', style: SlowlightTypography.secondary(context)),
+                    const SizedBox(width: SlowlightSpacing.xl),
+                    Expanded(
+                      child: FxSelect<int>(
+                        value: _linkedTaskId ?? 0,
+                        enabled: !_activeSession &&
+                            !_restoringSession &&
+                            !_sessionStatusUnknown &&
+                            !_sessionTransitioning &&
+                            !_finalizingSession,
+                        options: [
+                          const FxSelectOption(value: 0, label: '不关联任务'),
+                          if (_linkedTaskId != null &&
+                              !_todayTasks
+                                  .any((task) => task.id == _linkedTaskId))
+                            FxSelectOption(
+                              value: _linkedTaskId!,
+                              label: '原关联任务（未在今日列表）',
+                            ),
+                          ..._todayTasks.map(
+                            (task) => FxSelectOption(
+                              value: task.id,
+                              label: task.title,
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) => setState(() {
+                          _linkedTaskId =
+                              value == null || value == 0 ? null : value;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

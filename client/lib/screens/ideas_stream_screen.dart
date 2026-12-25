@@ -2,15 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../models/daily_knowledge.dart';
+import '../models/record_draft.dart';
 import '../models/reflection_entry.dart';
 import '../models/todo_list.dart';
+import '../repositories/daily_knowledge_repository.dart';
 import '../repositories/reflection_repository.dart';
 import '../ui/fx.dart';
 import '../widgets/reflection_composer.dart';
 import '../widgets/task_detail_sheet.dart';
 
-/// 想法流页面：基于现有 ReflectionRepository (entryType = observation) 承载碎片想法与转任务。
+/// 想法流页面：基于现有 ReflectionRepository (entryType = observation) 承载碎片想法、
+/// 链接预览、转任务预填，以及底部收藏/看过的每日一知历史。
 class IdeasStreamScreen extends StatefulWidget {
   final int refreshTick;
   final List<TodoList> lists;
@@ -28,11 +33,16 @@ class IdeasStreamScreen extends StatefulWidget {
 }
 
 class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
+  static final RegExp _urlPattern = RegExp(r'https?://[^\s<>()]+');
+
   final ReflectionRepository _repository = ReflectionRepository();
   List<ReflectionEntry> _entries = const [];
+  List<DailyKnowledgeItem> _knowledgeHistory = const [];
   bool _loading = true;
   bool _hasLoaded = false;
   bool _failed = false;
+  bool _knowledgeExpanded = false;
+  bool _knowledgeFailed = false;
   int _filter = 0; // 0: 全部, 1: 未整理, 2: 已关联
   int _loadVersion = 0;
 
@@ -76,6 +86,22 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
         _failed = true;
       });
     }
+    unawaited(_loadKnowledgeHistory(version));
+  }
+
+  Future<void> _loadKnowledgeHistory(int version) async {
+    try {
+      final repo = await DailyKnowledgeRepository.open();
+      final items = await repo.list(recordDay(DateTime.now()), view: 'history');
+      if (!mounted || version != _loadVersion) return;
+      setState(() {
+        _knowledgeHistory = items.take(20).toList(growable: false);
+        _knowledgeFailed = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _loadVersion) return;
+      setState(() => _knowledgeFailed = true);
+    }
   }
 
   List<ReflectionEntry> get _visible {
@@ -104,13 +130,36 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
   }
 
   Future<void> _turnIntoTask(ReflectionEntry entry) async {
+    final firstLine = entry.content.trim().split('\n').first.trim();
+    final initialTitle = firstLine.length > 80
+        ? firstLine.substring(0, 80)
+        : firstLine;
     await TaskDetailSheet.showCreate(
       context,
       lists: widget.lists.isEmpty ? null : widget.lists,
+      initialTitle: initialTitle,
       onChanged: () {
         widget.onChanged();
       },
     );
+  }
+
+  String? _extractUrl(String text) => _urlPattern.firstMatch(text)?.group(0);
+
+  String _urlHost(String url) {
+    final parsed = Uri.tryParse(url);
+    if (parsed == null || parsed.host.isEmpty) return url;
+    return parsed.host;
+  }
+
+  Future<void> _openUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) FxNotice.showContent(context, const Text('无法打开该链接'));
+    }
   }
 
   String _formatDate(DateTime dt) {
@@ -224,6 +273,8 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
                       if (i > 0) const SizedBox(height: SlowlightSpacing.xl),
                       _ideaCard(context, visible[i]),
                     ],
+                  const SizedBox(height: SlowlightSpacing.page),
+                  _knowledgeHistorySection(context),
                 ],
               ),
             ),
@@ -235,6 +286,7 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
 
   Widget _ideaCard(BuildContext context, ReflectionEntry entry) {
     final theme = Theme.of(context);
+    final url = _extractUrl(entry.content);
     return FxCard(
       padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
       color: fxSurface(context),
@@ -246,6 +298,53 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
             entry.content,
             style: SlowlightTypography.body(context),
           ),
+          if (url != null) ...[
+            const SizedBox(height: SlowlightSpacing.md),
+            FxInkWell(
+              key: ValueKey('ideas.link.${entry.id}'),
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+              onTap: () => unawaited(_openUrl(url)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.xl,
+                  vertical: SlowlightSpacing.md,
+                ),
+                decoration: BoxDecoration(
+                  color: fxSubtleSurface(context),
+                  border: Border.all(color: fxBorder(context)),
+                  borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      LucideIcons.link,
+                      size: SlowlightIconSize.xs,
+                      color: AppTheme.amberAccent(theme.brightness),
+                    ),
+                    const SizedBox(width: SlowlightSpacing.md),
+                    Flexible(
+                      child: Text(
+                        _urlHost(url),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: SlowlightSpacing.xs),
+                    Icon(
+                      LucideIcons.externalLink,
+                      size: SlowlightIconSize.xs,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: SlowlightSpacing.xl),
           Row(
             children: [
@@ -270,6 +369,12 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
                         variant: FxChipVariant.secondary,
                         borderRadius: SlowlightRadius.pill,
                       ),
+                    if (entry.context['source'] == 'focus_distraction')
+                      const FxChip(
+                        label: '专注暂存',
+                        variant: FxChipVariant.secondary,
+                        borderRadius: SlowlightRadius.pill,
+                      ),
                   ],
                 ),
               ),
@@ -281,6 +386,122 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _knowledgeHistorySection(BuildContext context) {
+    final theme = Theme.of(context);
+    return FxCard(
+      key: const ValueKey('ideas.knowledge.section'),
+      padding: const EdgeInsets.all(SlowlightSpacing.xl),
+      color: fxSurface(context),
+      border: Border.all(color: fxBorder(context)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FxInkWell(
+            borderRadius: BorderRadius.circular(SlowlightRadius.md),
+            onTap: () =>
+                setState(() => _knowledgeExpanded = !_knowledgeExpanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xs),
+              child: Row(
+                children: [
+                  Icon(
+                    LucideIcons.bookmark,
+                    size: SlowlightIconSize.md,
+                    color: AppTheme.amberAccent(theme.brightness),
+                  ),
+                  const SizedBox(width: SlowlightSpacing.md),
+                  Expanded(
+                    child: Text(
+                      '收藏与看过的每日一知',
+                      style: SlowlightTypography.cardTitle(context),
+                    ),
+                  ),
+                  Text(
+                    _knowledgeFailed
+                        ? '暂不可用'
+                        : '${_knowledgeHistory.length} 条',
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: SlowlightSpacing.xs),
+                  Icon(
+                    _knowledgeExpanded
+                        ? LucideIcons.chevronUp
+                        : LucideIcons.chevronDown,
+                    size: SlowlightIconSize.sm,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_knowledgeExpanded) ...[
+            const SizedBox(height: SlowlightSpacing.md),
+            const FxSeparator.horizontal(),
+            const SizedBox(height: SlowlightSpacing.md),
+            if (_knowledgeFailed)
+              Text(
+                '每日一知历史读取失败，稍后下拉刷新重试。',
+                style: SlowlightTypography.secondary(context).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else if (_knowledgeHistory.isEmpty)
+              Text(
+                '在「今天」看过或收藏的每日一知会沉淀在这里。',
+                style: SlowlightTypography.secondary(context).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              for (var i = 0; i < _knowledgeHistory.length; i++) ...[
+                if (i > 0) const FxSeparator.horizontal(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: SlowlightSpacing.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _knowledgeHistory[i].draft.title,
+                              style: SlowlightTypography.secondary(context)
+                                  .copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (_knowledgeHistory[i].saved)
+                            const FxChip(
+                              label: '已收藏',
+                              variant: FxChipVariant.secondary,
+                              borderRadius: SlowlightRadius.pill,
+                            ),
+                        ],
+                      ),
+                      if (_knowledgeHistory[i].draft.summary.isNotEmpty) ...[
+                        const SizedBox(height: SlowlightSpacing.xs),
+                        Text(
+                          _knowledgeHistory[i].draft.summary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: SlowlightTypography.caption(context).copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+          ],
         ],
       ),
     );

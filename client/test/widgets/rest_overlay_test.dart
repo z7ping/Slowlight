@@ -161,4 +161,25 @@ void main() {
     }
   });
 
+  testWidgets('暖暗房休息遮罩展示呼吸引导并遵守降低动态效果', (tester) async {
+    await tester.pumpWidget(buildFxTestHost(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        child: child!,
+      ),
+      home: const RestOverlay(
+        isMicroRest: true,
+        restSeconds: 20,
+        strict: false,
+        allowPostpone: true,
+      ),
+    ));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rest.breathing.halo')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rest.breathing.guide')), findsOneWidget);
+    expect(find.text('吸气 4 秒 · 呼气 4 秒'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }

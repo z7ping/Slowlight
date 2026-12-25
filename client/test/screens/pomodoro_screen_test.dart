@@ -727,4 +727,32 @@ void main() {
     await disposeFxTestHost(tester);
   });
 
+  testWidgets('专注页快捷时长切换与全屏沉浸模式切换正常', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(buildFxTestHost(
+      home: PomodoroScreen(
+        sessionRepository: _InactiveSessionRepository(),
+        settingsWriter: (_) async => true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('pomodoro.quick_durations')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pomodoro.quick_duration.15')));
+    await tester.pumpAndSettle();
+    expect(find.text('15:00'), findsOneWidget);
+
+    // 切换全屏沉浸模式隐藏次级统计与任务选择器，再次点击恢复
+    expect(find.text('关联任务'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pomodoro.immersion.toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('关联任务'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('pomodoro.immersion.toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('关联任务'), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
+
 }

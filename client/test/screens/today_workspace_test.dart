@@ -1256,4 +1256,63 @@ void main() {
     expect(find.text('专注 25 分钟'), findsOneWidget);
     await disposeFxTestHost(tester);
   });
+
+  testWidgets('今天页主线自动去重、余量轻提醒与桌面旁注收起可用', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final tasks = [
+      Task(
+        id: 101,
+        listId: 1,
+        title: '完成季度评审稿',
+        priority: 'urgent_important',
+        isCompleted: false,
+        createdAt: now,
+      ),
+      Task(
+        id: 102,
+        listId: 1,
+        title: '下午三点同步设计',
+        priority: 'none',
+        dueTime: '15:00',
+        isCompleted: false,
+        createdAt: now,
+      ),
+      for (var id = 103; id <= 107; id++)
+        Task(
+          id: id,
+          listId: 1,
+          title: '普通待办 $id',
+          priority: 'none',
+          isCompleted: false,
+          createdAt: now,
+        ),
+    ];
+
+    await tester.pumpWidget(host(width: 1280, tasks: tasks));
+    await tester.pumpAndSettle();
+
+    // 衬线事实句、今日主线（最多 2 项且与下方待办去重）、今日余量提醒
+    expect(find.byKey(const ValueKey('today.editorial.sentence')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today.mainline.card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-task-101')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-task-102')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today.capacity.banner')), findsOneWidget);
+
+    // 桌面右侧旁注栏可一键收起与重新展开
+    expect(find.byKey(const ValueKey('today.desktop.review')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('today.desktop.aside_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('today.desktop.review')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('today.desktop.aside_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('today.desktop.review')), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+    await disposeFxTestHost(tester);
+  });
 }

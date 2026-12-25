@@ -118,6 +118,8 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _completedTasksExpanded = false;
   bool _habitsExpanded = false;
   bool _recordedHabitsExpanded = false;
+  bool _desktopAsideCollapsed = false;
+  bool _dayWrappedUp = false;
   DateTime _expansionDay = DateUtils.dateOnly(DateTime.now());
   List<TodayTimelineItem> _timeline = const [];
   List<TodayTimelineItem> _recordTimeline=const [];
@@ -358,27 +360,30 @@ class _DashboardBodyState extends State<DashboardBody> {
           await _load();
         }
       },
-      child: ListView(
+      child: SingleChildScrollView(
         key: const PageStorageKey('today.workspace.scroll'),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: SlowlightPageInsets.scroll(
           context,
           bottom: desktop ? 40 : 112,
         ),
-        children: [
-          if (!desktop) _mobileHeader(),
-          if (widget.listsError) ...[
-            const SizedBox(height: SlowlightSpacing.md),
-            const Text('清单读取失败；已加载的任务、习惯和工具仍可使用。'),
-            FxButton(
-                label: '重试加载',
-                variant: FxButtonVariant.outline,
-                onPressed: widget.onRefresh),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!desktop) _mobileHeader(),
+            if (widget.listsError) ...[
+              const SizedBox(height: SlowlightSpacing.md),
+              const Text('清单读取失败；已加载的任务、习惯和工具仍可使用。'),
+              FxButton(
+                  label: '重试加载',
+                  variant: FxButtonVariant.outline,
+                  onPressed: widget.onRefresh),
+            ],
+            if (!desktop || widget.listsError)
+              const SizedBox(height: SlowlightSpacing.xl),
+            desktop ? _desktop() : _mobile(),
           ],
-          if (!desktop || widget.listsError)
-            const SizedBox(height: SlowlightSpacing.xl),
-          desktop ? _desktop() : _mobile(),
-        ],
+        ),
       ),
     );
   }
@@ -403,13 +408,29 @@ class _DashboardBodyState extends State<DashboardBody> {
             size: FxButtonSize.sm,
             onPressed: widget.onStartFocus,
           );
-    if (focus == null) return date;
+    final wrapUp = FxButton(
+      key: const ValueKey('today.wrapup.button'),
+      label: _dayWrappedUp ? '已收尾' : '收尾今天',
+      variant: FxButtonVariant.ghost,
+      size: FxButtonSize.sm,
+      onPressed: _openDayWrapUp,
+    );
     return OverflowBar(
       alignment: MainAxisAlignment.spaceBetween,
       overflowAlignment: OverflowBarAlignment.end,
       spacing: SlowlightSpacing.md,
       overflowSpacing: SlowlightSpacing.xs,
-      children: [date, focus],
+      children: [
+        date,
+        Wrap(
+          spacing: SlowlightSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            wrapUp,
+            if (focus != null) focus,
+          ],
+        ),
+      ],
     );
   }
 
@@ -430,13 +451,236 @@ class _DashboardBodyState extends State<DashboardBody> {
     ],
   );
 
+  List<Task> get _mainlineTasks {
+    final pending = widget.tasks.where((t) => !t.isCompleted && !t.isCancelled);
+    final prioritized = pending.where(
+      (t) =>
+          t.priority == 'urgent_important' ||
+          t.priority == 'important' ||
+          (t.dueTime != null && t.dueTime!.trim().isNotEmpty),
+    );
+    return prioritized.take(2).toList(growable: false);
+  }
+
+  Widget? _mainlineCard({required bool mobile}) {
+    final mainline = _mainlineTasks;
+    if (mainline.isEmpty || widget.tasksLoading || widget.tasksError) {
+      return null;
+    }
+    final theme = Theme.of(context);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: AppTheme.amberAccent(theme.brightness),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: SlowlightSpacing.md),
+            Text(
+              '今日主线',
+              style: SlowlightTypography.cardTitle(context),
+            ),
+            const SizedBox(width: SlowlightSpacing.md),
+            Text(
+              '${mainline.length} 项重点',
+              style: SlowlightTypography.caption(context).copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: SlowlightSpacing.md),
+        for (var i = 0; i < mainline.length; i++)
+          _taskRow(mainline[i], mobile, last: i == mainline.length - 1),
+      ],
+    );
+    return KeyedSubtree(
+      key: const ValueKey('today.mainline.card'),
+      child: _card(
+        body,
+        padding: EdgeInsets.all(mobile ? SlowlightSpacing.xl : SlowlightSpacing.xxxl),
+      ),
+    );
+  }
+
+  Widget? _capacityBanner() {
+    if (widget.tasksLoading || widget.tasksError) return null;
+    final pending = widget.tasks
+        .where((t) => !t.isCompleted && !t.isCancelled)
+        .toList(growable: false);
+    if (pending.length < 6) return null;
+    final theme = Theme.of(context);
+    final candidate = pending.lastWhere(
+      (t) => t.priority != 'urgent_important',
+      orElse: () => pending.last,
+    );
+    return FxCard(
+      key: const ValueKey('today.capacity.banner'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: SlowlightSpacing.xxxl,
+        vertical: SlowlightSpacing.md,
+      ),
+      color: SlowlightSemanticColor.amberSoft(theme.brightness),
+      border: Border.all(
+        color: AppTheme.amberAccent(theme.brightness).withValues(alpha: 0.28),
+      ),
+      expanded: true,
+      child: Row(
+        children: [
+          Icon(
+            LucideIcons.feather,
+            size: SlowlightIconSize.md,
+            color: AppTheme.amberAccent(theme.brightness),
+          ),
+          const SizedBox(width: SlowlightSpacing.xl),
+          Expanded(
+            child: Text(
+              '今天安排了 ${pending.length} 项待办，如果觉得偏满，可以先把「${candidate.title}」挪到明天。',
+              style: SlowlightTypography.secondary(context),
+            ),
+          ),
+          const SizedBox(width: SlowlightSpacing.md),
+          FxButton(
+            key: const ValueKey('today.capacity.postpone'),
+            label: '挪到明天',
+            size: FxButtonSize.sm,
+            variant: FxButtonVariant.outline,
+            onPressed: () => unawaited(_postponeTask(candidate)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _editorialFactSentence() {
+    if (_reviewLoading || _reviewLoadFailed || _facts.isEmpty) return null;
+    final doneTasks = (_facts['task_completed'] as num?)?.toInt() ?? 0;
+    final doneHabits = (_facts['habit_checked'] as num?)?.toInt() ?? 0;
+    final focusMin = (_facts['focus_minutes'] as num?)?.toInt() ?? 0;
+    if (doneTasks == 0 && doneHabits == 0 && focusMin == 0) {
+      return '今天从第一件小事开始';
+    }
+    final parts = <String>[
+      if (doneTasks > 0) '完成了 $doneTasks 项任务',
+      if (doneHabits > 0) '记下了 $doneHabits 次习惯',
+      if (focusMin > 0) '专注了 $focusMin 分钟',
+    ];
+    return '今天已经${parts.join('，')}。';
+  }
+
+  Future<void> _openDayWrapUp() async {
+    final controller = TextEditingController();
+    final doneCount = widget.tasks.where((t) => t.isCompleted).length;
+    final pendingCount =
+        widget.tasks.where((t) => !t.isCompleted && !t.isCancelled).length;
+    var saving = false;
+    String? errorText;
+
+    final saved = await FxDialog.show<bool>(
+      context: context,
+      title: '收尾今天',
+      variant: FxDialogVariant.quick,
+      child: StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final theme = Theme.of(ctx);
+          Future<void> submit() async {
+            if (saving) return;
+            final note = controller.text.trim();
+            if (note.isEmpty) {
+              FxDialog.finish(ctx, true);
+              return;
+            }
+            setModalState(() {
+              saving = true;
+              errorText = null;
+            });
+            try {
+              await _responses.create(
+                content: note,
+                entryType: 'observation',
+                context: const {'source': 'day_wrapup'},
+              );
+              if (ctx.mounted) FxDialog.finish(ctx, true);
+            } catch (_) {
+              if (ctx.mounted) {
+                setModalState(() {
+                  saving = false;
+                  errorText = '保存未确认，请稍后重试';
+                });
+              }
+            }
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '今天已完成 $doneCount 项任务，其余 $pendingCount 项未完待办可以留到明天再看。',
+                style: SlowlightTypography.secondary(ctx).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: SlowlightSpacing.xl),
+              FxInput(
+                key: const ValueKey('today.wrapup.input'),
+                controller: controller,
+                minLines: 2,
+                maxLines: 4,
+                placeholder: '留下一句今天的小结（可选）…',
+              ),
+              if (errorText != null) ...[
+                const SizedBox(height: SlowlightSpacing.md),
+                Text(
+                  errorText!,
+                  style: SlowlightTypography.caption(ctx).copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: SlowlightSpacing.xl),
+              FxActionBar(
+                actions: [
+                  FxButton(
+                    key: const ValueKey('today.wrapup.confirm'),
+                    label: saving ? '保存中…' : '完成收尾',
+                    onPressed: saving ? null : () => unawaited(submit()),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    if (!mounted || saved != true) return;
+    setState(() {
+      _dayWrappedUp = true;
+      _tasksExpanded = false;
+    });
+    widget.onResponseSaved?.call();
+    await _load();
+  }
+
   Widget _desktop() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _overviewCard(),
+      if (_capacityBanner() case final banner?) ...[
+        const SizedBox(height: SlowlightSpacing.xl),
+        banner,
+      ],
       const SizedBox(height: SlowlightSpacing.xxxl),
       LayoutBuilder(builder: (context, constraints) {
         final columns = TodayWorkspaceLayout.columns(constraints.maxWidth);
+        final mainline = _mainlineCard(mobile: false);
         final tasks = _taskCard(maxItems: 4, mobile: false);
         final habits = _habitCard(maxItems: 5, mobile: false);
         final timeline = _timelineCard();
@@ -444,7 +688,10 @@ class _DashboardBodyState extends State<DashboardBody> {
         final question = _shouldShowQuestion ? _questionCard() : null;
         final footprint = _dimensionCard(mobile: false);
         final action = _todayColumn('today.desktop.action', [
-          tasks, habits, if (columns == 2 && question != null) question,
+          if (mainline != null) mainline,
+          tasks,
+          habits,
+          if (columns == 2 && question != null) question,
         ]);
         final review = _todayColumn('today.desktop.review', [
           if (knowledge != null) knowledge,
@@ -452,6 +699,16 @@ class _DashboardBodyState extends State<DashboardBody> {
           if (columns != 2 && question != null) question,
           footprint,
         ]);
+        if (_desktopAsideCollapsed && columns > 1) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              action,
+              const SizedBox(height: SlowlightSpacing.xxxl),
+              timeline,
+            ],
+          );
+        }
         if (columns == 1) {
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             action, const SizedBox(height: SlowlightSpacing.xxxl), review,
@@ -470,27 +727,38 @@ class _DashboardBodyState extends State<DashboardBody> {
     ],
   );
 
-  // Android keeps its confirmed layout; only add the knowledge section.
-  Widget _mobile() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _taskCard(maxItems: 4, mobile: true),
-      const SizedBox(height: SlowlightSpacing.xl),
-      _habitCard(maxItems: 5, mobile: true),
-      if (widget.knowledgeEnabled) ...[
+  Widget _mobile() {
+    final mainline = _mainlineCard(mobile: true);
+    final capacity = _capacityBanner();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (capacity != null) ...[
+          capacity,
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
+        if (mainline != null) ...[
+          mainline,
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
+        _taskCard(maxItems: 4, mobile: true),
         const SizedBox(height: SlowlightSpacing.xl),
-        _knowledge(mobile: true),
-      ],
-      const SizedBox(height: SlowlightSpacing.xl),
-      _timelineCard(mobile: true),
-      if (_shouldShowQuestion) ...[
+        _habitCard(maxItems: 5, mobile: true),
+        if (widget.knowledgeEnabled) ...[
+          const SizedBox(height: SlowlightSpacing.xl),
+          _knowledge(mobile: true),
+        ],
         const SizedBox(height: SlowlightSpacing.xl),
-        _questionCard(mobile: true),
+        _timelineCard(mobile: true),
+        if (_shouldShowQuestion) ...[
+          const SizedBox(height: SlowlightSpacing.xl),
+          _questionCard(mobile: true),
+        ],
+        const SizedBox(height: SlowlightSpacing.xl),
+        _dimensionCard(mobile: true),
       ],
-      const SizedBox(height: SlowlightSpacing.xl),
-      _dimensionCard(mobile: true),
-    ],
-  );
+    );
+  }
 
   Widget _overviewCard() {
     final now = DateTime.now();
@@ -501,6 +769,7 @@ class _DashboardBodyState extends State<DashboardBody> {
       ('习惯记录', _factNumber('habit_checked')),
       if(widget.recordsEnabled)('成果',_recordFailed?'—':_outputCount?.toString()??'—'),
     ];
+    final sentence = _editorialFactSentence();
     return _card(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -508,16 +777,47 @@ class _DashboardBodyState extends State<DashboardBody> {
           FxSectionHeader(
             title: '今日事实',
             trailing: '${now.month}月${now.day}日 · ${weekdays[now.weekday - 1]}',
-            trailingWidget: widget.onStartFocus == null
-                ? null
-                : FxButton(
+            trailingWidget: Wrap(
+              spacing: SlowlightSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FxButton(
+                  key: const ValueKey('today.wrapup.button'),
+                  label: _dayWrappedUp ? '已收尾' : '收尾今天',
+                  variant: FxButtonVariant.ghost,
+                  size: FxButtonSize.sm,
+                  onPressed: _openDayWrapUp,
+                ),
+                if (widget.onStartFocus != null)
+                  FxButton(
                     label: '开始专注',
                     icon: LucideIcons.timer,
                     variant: FxButtonVariant.ghost,
                     size: FxButtonSize.sm,
                     onPressed: widget.onStartFocus,
                   ),
+                FxIconButton(
+                  key: const ValueKey('today.desktop.aside_toggle'),
+                  icon: _desktopAsideCollapsed
+                      ? LucideIcons.panelRightOpen
+                      : LucideIcons.panelRightClose,
+                  iconSize: SlowlightIconSize.sm,
+                  tooltip: _desktopAsideCollapsed ? '展开旁注' : '收起旁注',
+                  onPressed: () => setState(
+                    () => _desktopAsideCollapsed = !_desktopAsideCollapsed,
+                  ),
+                ),
+              ],
+            ),
           ),
+          if (sentence != null) ...[
+            const SizedBox(height: SlowlightSpacing.xs),
+            Text(
+              sentence,
+              key: const ValueKey('today.editorial.sentence'),
+              style: SlowlightTypography.editorial(context),
+            ),
+          ],
           const SizedBox(height: SlowlightSpacing.xs),
           FxResponsiveFormGrid(
             minColumnWidth: 92,
@@ -771,12 +1071,26 @@ class _DashboardBodyState extends State<DashboardBody> {
               width: 42,
               child: Text(
                 item.timeLabel,
-                style: SlowlightTypography.caption(context).copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                style: SlowlightTypography.tabular(
+                  SlowlightTypography.caption(context).copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 6),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: AppTheme.amberAccent(theme.brightness),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -805,15 +1119,17 @@ class _DashboardBodyState extends State<DashboardBody> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+          Icon(icon, size: 16, color: AppTheme.amberAccent(theme.brightness)),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('${item.category} · ${item.timeLabel}',
-                    style: SlowlightTypography.caption(context)
-                        .copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    style: SlowlightTypography.tabular(
+                      SlowlightTypography.caption(context)
+                          .copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    )),
                 const SizedBox(height: 3),
                 Text(item.description,
                     maxLines: 3,
@@ -992,19 +1308,27 @@ class _DashboardBodyState extends State<DashboardBody> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       FxSeparator.horizontal(color: fxDivider(context)),
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: SlowlightSpacing.xs,
-        runSpacing: SlowlightSpacing.xs,
-        children: actions,
-      ),
+      if (actions.length == 2)
+        FxActionBar(
+          leading: actions.first,
+          actions: [actions.last],
+        )
+      else
+        Wrap(
+          spacing: SlowlightSpacing.md,
+          runSpacing: SlowlightSpacing.xs,
+          children: actions,
+        ),
     ],
   );
 
   Widget _taskCard({required int maxItems, required bool mobile}) {
     final completed = widget.tasks.where((task) => task.isCompleted).length;
-    // Fold only the presentation. The parent owns confirmed writes and undo.
-    final pending = widget.tasks.where((task) => !task.isCompleted).toList(growable: false);
+    final mainlineIds = _mainlineTasks.map((task) => task.id).toSet();
+    // Fold only the presentation; deduplicate tasks already highlighted in 「今日主线」.
+    final pending = widget.tasks
+        .where((task) => !task.isCompleted && !mainlineIds.contains(task.id))
+        .toList(growable: false);
     final completedTasks = widget.tasks.where((task) => task.isCompleted).toList(growable: false);
     final visible = (_tasksExpanded ? pending : pending.take(maxItems)).toList(growable: false);
     final more = pending.length > maxItems;
@@ -1067,7 +1391,7 @@ class _DashboardBodyState extends State<DashboardBody> {
                           style: SlowlightTypography.secondary(context)
                               .copyWith(fontWeight: FontWeight.w600)),
                       if (widget.onQuickAdd != null)
-                        Text('可使用右下角 ＋ 添加任务。',
+                        Text('可使用底部 ＋ 记下任务。',
                           style: SlowlightTypography.caption(context)),
                     ],
                   ),
@@ -1089,9 +1413,12 @@ class _DashboardBodyState extends State<DashboardBody> {
                   ),
                 )
         else ...[
-          if (visible.isEmpty && completedTasks.isNotEmpty &&
+          if (visible.isEmpty && completedTasks.isNotEmpty && mainlineIds.isEmpty &&
               !widget.tasksLoading && !widget.tasksError)
             _empty('今日任务已全部完成', compact: true),
+          if (visible.isEmpty && mainlineIds.isNotEmpty &&
+              !widget.tasksLoading && !widget.tasksError)
+            _empty('其余待办已置顶在「今日主线」中', compact: true),
           for (var i = 0; i < visible.length; i++)
             _taskRow(visible[i], mobile, last: mobile && i == visible.length - 1),
           if (more || completedTasks.isNotEmpty)

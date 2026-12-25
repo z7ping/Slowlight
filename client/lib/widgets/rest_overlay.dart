@@ -44,14 +44,17 @@ class RestOverlay extends StatefulWidget {
   State<RestOverlay> createState() => _RestOverlayState();
 }
 
-class _RestOverlayState extends State<RestOverlay> {
+class _RestOverlayState extends State<RestOverlay>
+    with SingleTickerProviderStateMixin {
   bool _dismissed = false;
   bool _actionPending = false;
+  late final AnimationController _breathController;
 
   // 休息遮罩是独立高保真场景，这些字号只属于该组件，不扩散为全局 Token。
   static const double _modeLabelFontSize = 11;
   static const double _timerFontSize = 38;
   static const double _tipFontSize = 14.5;
+  static const double _breathLabelFontSize = 12;
   static const double _strictStatusFontSize = 11;
 
   static const List<String> _tips = [
@@ -69,6 +72,10 @@ class _RestOverlayState extends State<RestOverlay> {
   void initState() {
     super.initState();
     _tip = (List.of(_tips)..shuffle()).first;
+    _breathController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    );
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     // ReminderService owns the only countdown and completion decision.
     // A second widget timer could drift or end a rest while Windows sleeps.
@@ -76,7 +83,21 @@ class _RestOverlayState extends State<RestOverlay> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (_breathController.isAnimating) {
+        _breathController.stop();
+      }
+      _breathController.value = 0.5;
+    } else if (!_breathController.isAnimating) {
+      _breathController.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
+    _breathController.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     ReminderService().removeListener(_onReminderChanged);
     super.dispose();
@@ -103,7 +124,6 @@ class _RestOverlayState extends State<RestOverlay> {
     }
     setState(() => _actionPending = true);
     service.skipRest();
-    // The service will dismiss us only after its state actually changes.
   }
 
   void _postponeRest() {
@@ -127,7 +147,8 @@ class _RestOverlayState extends State<RestOverlay> {
     final isMicro = active ? service.state == 'micro_rest' : widget.isMicroRest;
     final strict = active ? service.isCurrentRestStrict : widget.strict;
     final allowPostpone = active
-        ? service.isCurrentRestPostponeAllowed : widget.allowPostpone;
+        ? service.isCurrentRestPostponeAllowed
+        : widget.allowPostpone;
     final m = remaining ~/ 60;
     final s = remaining % 60;
     final progress = total <= 0
@@ -149,7 +170,7 @@ class _RestOverlayState extends State<RestOverlay> {
                 SlowlightSemanticColor.restGradientMiddle,
                 SlowlightSemanticColor.restGradientEnd,
               ],
-              stops: [0, .6, 1],
+              stops: [0, .55, 1],
             ),
           ),
           child: SafeArea(
@@ -174,37 +195,74 @@ class _RestOverlayState extends State<RestOverlay> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        FxProgressRing(
-                          value: progress,
-                          size: 190,
-                          strokeWidth: 8,
-                          color: SlowlightSemanticColor.successEmphasis,
-                          backgroundColor: Colors.white.withValues(alpha: .14),
-                          semanticsLabel: isMicro
-                              ? '小憩剩余时间'
-                              : '长休息剩余时间',
-                          semanticsValue: '$remaining 秒',
-                          child: Container(
-                            width: 154,
-                            height: 154,
-                            decoration: const BoxDecoration(
-                              color: SlowlightSemanticColor.restTimerSurface,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: _timerFontSize,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                        AnimatedBuilder(
+                          animation: _breathController,
+                          builder: (context, child) {
+                            final t = Curves.easeInOut
+                                .transform(_breathController.value);
+                            final haloSize = 204 + t * 24;
+                            return Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Container(
+                                  key: const ValueKey('rest.breathing.halo'),
+                                  width: haloSize,
+                                  height: haloSize,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: SlowlightSemanticColor.amberDark
+                                        .withValues(alpha: 0.06 + t * 0.07),
+                                  ),
+                                ),
+                                child!,
+                              ],
+                            );
+                          },
+                          child: FxProgressRing(
+                            value: progress,
+                            size: 196,
+                            strokeWidth: 5,
+                            color: SlowlightSemanticColor.amberDark,
+                            backgroundColor:
+                                Colors.white.withValues(alpha: .12),
+                            semanticsLabel:
+                                isMicro ? '小憩剩余时间' : '长休息剩余时间',
+                            semanticsValue: '$remaining 秒',
+                            child: Container(
+                              width: 162,
+                              height: 162,
+                              decoration: const BoxDecoration(
+                                color: SlowlightSemanticColor.restTimerSurface,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: _timerFontSize,
+                                    fontWeight: FontWeight.w300,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
+                        Text(
+                          '吸气 4 秒 · 呼气 4 秒',
+                          key: const ValueKey('rest.breathing.guide'),
+                          style: TextStyle(
+                            color: SlowlightSemanticColor.amberDark
+                                .withValues(alpha: 0.85),
+                            fontSize: _breathLabelFontSize,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         Text(
                           _tip,
                           textAlign: TextAlign.center,
