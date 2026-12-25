@@ -1340,44 +1340,46 @@ class _PomodoroScreenState extends State<PomodoroScreen>
 
   @override
   Widget build(BuildContext context) {
+    final desktop = ResponsiveLayout.isDesktopOrWider(context);
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            FxPageHeader(
-              title: '专注',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FxIconButton(
-                    key: const ValueKey('pomodoro.immersion.toggle'),
-                    icon: _immersionMode
-                        ? LucideIcons.minimize2
-                        : LucideIcons.maximize2,
-                    tooltip: _immersionMode ? '退出沉浸' : '专注沉浸',
-                    onPressed: () =>
-                        setState(() => _immersionMode = !_immersionMode),
-                  ),
-                  FxIconButton(
-                    icon: LucideIcons.settings,
-                    tooltip: _restoringSession
-                        ? '正在核对本轮专注'
-                        : _sessionStatusUnknown
-                            ? '请先核对当前专注会话'
-                            : _activeSession
-                            ? '本轮结束后可修改设置'
-                            : '专注设置',
-                    onPressed: _restoringSession ||
-                            _sessionStatusUnknown ||
-                            _activeSession ||
-                            _sessionTransitioning ||
-                            _finalizingSession
-                        ? null
-                        : _openSettings,
-                  ),
-                ],
+            if (!desktop)
+              FxPageHeader(
+                title: '专注',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FxIconButton(
+                      key: const ValueKey('pomodoro.immersion.toggle'),
+                      icon: _immersionMode
+                          ? LucideIcons.minimize2
+                          : LucideIcons.maximize2,
+                      tooltip: _immersionMode ? '退出沉浸' : '专注沉浸',
+                      onPressed: () =>
+                          setState(() => _immersionMode = !_immersionMode),
+                    ),
+                    FxIconButton(
+                      icon: LucideIcons.settings,
+                      tooltip: _restoringSession
+                          ? '正在核对本轮专注'
+                          : _sessionStatusUnknown
+                              ? '请先核对当前专注会话'
+                              : _activeSession
+                              ? '本轮结束后可修改设置'
+                              : '专注设置',
+                      onPressed: _restoringSession ||
+                              _sessionStatusUnknown ||
+                              _activeSession ||
+                              _sessionTransitioning ||
+                              _finalizingSession
+                          ? null
+                          : _openSettings,
+                    ),
+                  ],
+                ),
               ),
-            ),
             Expanded(
               child: Stack(
                 children: [
@@ -1437,29 +1439,51 @@ class _PomodoroScreenState extends State<PomodoroScreen>
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      '一段时间，只做一件事',
-                      style: SlowlightTypography.caption(context).copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  Text(
+                    () {
+                      final now = DateTime.now();
+                      const wds = ['一', '二', '三', '四', '五', '六', '日'];
+                      return '${now.day} 日 · 星期${wds[now.weekday - 1]}';
+                    }(),
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(SlowlightRadius.pill),
-                    ),
-                    child: Text(
-                      stateLabel,
-                      style: SlowlightTypography.caption(context).copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  const Spacer(),
+                  Text(
+                    stateLabel == '准备专注'
+                        ? '第 ${_cycle.roundsSinceLongBreak + 1} / $_sessionsBeforeLong 轮'
+                        : stateLabel,
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: _running ? color : theme.colorScheme.onSurfaceVariant,
+                      fontWeight: _running ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
+                  if (!isMobile) ...[
+                    const SizedBox(width: SlowlightSpacing.md),
+                    FxIconButton(
+                      key: const ValueKey('pomodoro.immersion.toggle'),
+                      icon: _immersionMode
+                          ? LucideIcons.minimize2
+                          : LucideIcons.maximize2,
+                      iconSize: SlowlightIconSize.sm,
+                      tooltip: _immersionMode ? '退出沉浸' : '专注沉浸',
+                      onPressed: () =>
+                          setState(() => _immersionMode = !_immersionMode),
+                    ),
+                    FxIconButton(
+                      icon: LucideIcons.settings,
+                      iconSize: SlowlightIconSize.sm,
+                      tooltip: _activeSession ? '本轮结束后可修改设置' : '节奏设置',
+                      onPressed: _restoringSession ||
+                              _sessionStatusUnknown ||
+                              _activeSession ||
+                              _sessionTransitioning ||
+                              _finalizingSession
+                          ? null
+                          : _openSettings,
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: SlowlightSpacing.page),
@@ -1473,7 +1497,7 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                     SizedBox.expand(
                       child: FxCircularProgress(
                         value: progress,
-                        strokeWidth: 4.5,
+                        strokeWidth: 3.0,
                         backgroundColor: theme.colorScheme.outlineVariant,
                         color: color,
                         strokeCap: StrokeCap.round,
@@ -1485,6 +1509,13 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                         mainAxisSize: MainAxisSize.min,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          Text(
+                            isWork ? '倒计时' : '休息',
+                            style: SlowlightTypography.caption(context).copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: SlowlightSpacing.xs),
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
@@ -1497,12 +1528,12 @@ class _PomodoroScreenState extends State<PomodoroScreen>
                                   fontSize: SlowlightTypography.timerDisplaySize,
                                   fontWeight: FontWeight.w300,
                                   letterSpacing: -1,
-                                  height: 1.1,
+                                  height: 1.05,
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(height: SlowlightSpacing.md),
+                          const SizedBox(height: SlowlightSpacing.xs),
                           Text(
                             isWork
                                 ? '专注 · $_sessionTargetMinutes 分钟'

@@ -96,6 +96,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool _overviewFailed=false,_timelineFailed=false,_tagsFailed=false,_partial=false;
   bool _pageLoading=false,_pageFailed=false,_dirty=false,_picking=false,_detailBusy=false;
   bool _resolvedPage=false;
+  bool _desktopFactsMode=false;
   String? _tagMessage;
   final _scroll=ScrollController();
   final _filtersKey=GlobalKey();
@@ -1170,11 +1171,6 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   }
 
   List<Widget> _timelineSlivers()=>[
-    if(_period==ReviewPeriod.today||_period==ReviewPeriod.week||_period==ReviewPeriod.month)
-      SliverToBoxAdapter(child:ReviewLetterPanel(
-        overview:_overview,
-        onMutated:widget.onRecordsChanged,
-      )),
     SliverToBoxAdapter(child:_trendPanel()),
     SliverToBoxAdapter(child:_timelineHeading()),
     // FxCard is box-based. Compose the shared surface tokens around the
@@ -1203,8 +1199,55 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             box.maxWidth>_twoColumnWidth+(scale-1).clamp(0.0,1.0)*180&&
             box.maxHeight>=480+scale*100+(_period==ReviewPeriod.custom?112:0);
           if(wide){
+            if(!_desktopFactsMode){
+              return FxRefresh(
+                onRefresh:()=>_reload(),
+                child:SingleChildScrollView(
+                  physics:const AlwaysScrollableScrollPhysics(),
+                  padding:const EdgeInsets.fromLTRB(24,28,24,56),
+                  child:Center(
+                    child:ConstrainedBox(
+                      constraints:const BoxConstraints(maxWidth:920),
+                      child:Column(
+                        crossAxisAlignment:CrossAxisAlignment.stretch,
+                        children:[
+                          ReviewLetterPanel(
+                            overview:_overview,
+                            onMutated:widget.onRecordsChanged,
+                          ),
+                          const SizedBox(height:SlowlightSpacing.xl),
+                          Align(
+                            alignment:Alignment.centerLeft,
+                            child:FxButton(
+                              key:const ValueKey('review.toggle.facts'),
+                              label:'查看六周期事实明细',
+                              icon:LucideIcons.calendarRange,
+                              size:FxButtonSize.sm,
+                              variant:FxButtonVariant.ghost,
+                              onPressed:()=>setState(()=>_desktopFactsMode=true),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
             return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              const SizedBox(height:SlowlightSpacing.xl),_header(),
+              const SizedBox(height:SlowlightSpacing.xl),
+              Row(children:[
+                Expanded(child:_header()),
+                const SizedBox(width:SlowlightSpacing.md),
+                FxButton(
+                  key:const ValueKey('review.toggle.letter'),
+                  label:'回到每周的信',
+                  icon:LucideIcons.mail,
+                  size:FxButtonSize.sm,
+                  variant:FxButtonVariant.outline,
+                  onPressed:()=>setState(()=>_desktopFactsMode=false),
+                ),
+              ]),
               const SizedBox(height:SlowlightSpacing.xl),_overviewPanel(),
               const SizedBox(height:SlowlightSpacing.xl),
               Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1220,7 +1263,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             controller:_scroll,physics:const AlwaysScrollableScrollPhysics(),
             slivers:[
               SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.only(
-                top:SlowlightSpacing.xl,bottom:SlowlightSpacing.xl),child:_header())),
+                top:SlowlightSpacing.xl,bottom:SlowlightSpacing.md),child:_header())),
+              SliverToBoxAdapter(child:ReviewLetterPanel(
+                overview:_overview,
+                onMutated:widget.onRecordsChanged,
+              )),
               SliverToBoxAdapter(child:_overviewPanel()),
               const SliverToBoxAdapter(child:SizedBox(height:SlowlightSpacing.xl)),
               if(_period==ReviewPeriod.today)SliverToBoxAdapter(child:_dailyQuestionsPanel()),

@@ -707,24 +707,18 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
     );
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: SlowlightSpacing.xl),
-      child: FxCard(
-        key: const ValueKey('review.letter.panel'),
-        expanded: true,
-        color: fxSurface(context),
-        border: Border.all(color: fxBorder(context)),
-        padding: const EdgeInsets.all(SlowlightSpacing.xl),
-        child: wide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 7, child: letterBody),
-                  const SizedBox(width: SlowlightSpacing.xl),
-                  Expanded(flex: 4, child: _evidenceCard(selectedEv)),
-                ],
-              )
-            : letterBody,
-      ),
+      key: const ValueKey('review.letter.panel'),
+      padding: const EdgeInsets.only(bottom: SlowlightSpacing.page),
+      child: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: letterBody),
+                const SizedBox(width: 34),
+                SizedBox(width: 264, child: _evidenceCard(selectedEv)),
+              ],
+            )
+          : letterBody,
     );
   }
 }
