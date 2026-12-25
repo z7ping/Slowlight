@@ -863,31 +863,65 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     )
                   else ...[
                     if (_viewMode == CalendarViewMode.month) ...[
-                      GestureDetector(
-                        onHorizontalDragEnd: (details) {
-                          final velocity = details.primaryVelocity ?? 0;
-                          if (velocity.abs() > 250) {
-                            _moveMonth(velocity < 0 ? 1 : -1);
-                          }
-                        },
-                        child: CalendarMonthGrid(
-                          focusedMonth: _focused,
-                          selectedDate: _selected,
-                          records: _records,
-                          displayMode: _displayMode,
-                          loading: _loading && !_hasCurrentMonth,
-                          onSelectDate: _selectDate,
-                          onAddTask: _addTask,
-                          onOpenRecord: _openRecord,
-                          onShowMore: _showMore,
+                      if (ResponsiveLayout.isDesktopOrWider(context) &&
+                          !widget.headerInAppBar)
+                        Row(
+                          key: const ValueKey('calendar.desktop.month_split'),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 7,
+                              child: GestureDetector(
+                                onHorizontalDragEnd: (details) {
+                                  final velocity = details.primaryVelocity ?? 0;
+                                  if (velocity.abs() > 250) {
+                                    _moveMonth(velocity < 0 ? 1 : -1);
+                                  }
+                                },
+                                child: CalendarMonthGrid(
+                                  focusedMonth: _focused,
+                                  selectedDate: _selected,
+                                  records: _records,
+                                  displayMode: _displayMode,
+                                  loading: _loading && !_hasCurrentMonth,
+                                  onSelectDate: _selectDate,
+                                  onAddTask: _addTask,
+                                  onOpenRecord: _openRecord,
+                                  onShowMore: _showMore,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: SlowlightSpacing.xxxl),
+                            SizedBox(width: 320, child: _dayPanel()),
+                          ],
+                        )
+                      else ...[
+                        GestureDetector(
+                          onHorizontalDragEnd: (details) {
+                            final velocity = details.primaryVelocity ?? 0;
+                            if (velocity.abs() > 250) {
+                              _moveMonth(velocity < 0 ? 1 : -1);
+                            }
+                          },
+                          child: CalendarMonthGrid(
+                            focusedMonth: _focused,
+                            selectedDate: _selected,
+                            records: _records,
+                            displayMode: _displayMode,
+                            loading: _loading && !_hasCurrentMonth,
+                            onSelectDate: _selectDate,
+                            onAddTask: _addTask,
+                            onOpenRecord: _openRecord,
+                            onShowMore: _showMore,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (widget.headerInAppBar &&
-                          SlowlightPlatformDensity.usesMobileTouchTargets)
-                        _compactMonthPanel()
-                      else
-                        _dayPanel(),
+                        const SizedBox(height: 12),
+                        if (widget.headerInAppBar &&
+                            SlowlightPlatformDensity.usesMobileTouchTargets)
+                          _compactMonthPanel()
+                        else
+                          _dayPanel(),
+                      ],
                     ] else ...[
                       // The shared date header is part of the time grid.
                       if (_rangeLoading && !_hasVisibleRange)

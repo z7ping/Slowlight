@@ -8,7 +8,7 @@
 
 | Model | 来源 | 字段 |
 |---|---|---|
-| ActionExternalKey | `server/internal/model/action_external_key.go` | `UserID:uint`<br>`SourceID:uint`<br>`ExternalID:string`<br>`Kind:string`<br>`TargetID:uint`<br>`RequestHash:string`<br>`SourceRevision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
+| ActionExternalKey | `server/internal/model/action_external_key.go` | `UserID:uint`<br>`SourceID:uint`<br>`ExternalID:string`<br>`Kind:string`<br>`TargetID:uint`<br>`RequestHash:string`<br>`SourceRevision:int`<br>`TargetUpdatedAt:*time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | AuthRefreshSession | `server/internal/model/auth_refresh_session.go` | `TokenHash:string`<br>`UserID:uint`<br>`Method:string`<br>`ExpiresAt:time.Time`<br>`ProofAt:time.Time` |
 | SystemTag | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`DimensionKey:DimensionKey`<br>`SortOrder:int`<br>`IsDefault:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | BehaviorEvent | `server/internal/model/behavior_event.go` | `ID:uint`<br>`UserID:uint`<br>`EventType:string`<br>`EntityType:string`<br>`EntityID:uint`<br>`SystemTagID:*uint`<br>`DurationMin:int`<br>`OccurredAt:time.Time`<br>`Metadata:string`<br>`IsDeleted:bool`<br>`CreatedAt:time.Time` |
@@ -34,6 +34,8 @@
 | CLILoginSession | `server/internal/model/oauth.go` | `CodeHash:string`<br>`PollHash:string`<br>`UserID:uint`<br>`ExpiresAt:time.Time` |
 | OAuthIdentity | `server/internal/model/oauth.go` | `ID:uint`<br>`UserID:uint`<br>`Provider:string`<br>`ProviderUserID:string` |
 | OAuthLoginSession | `server/internal/model/oauth.go` | `ID:string`<br>`StateHash:string`<br>`PollHash:string`<br>`CodeVerifier:string`<br>`Status:string`<br>`ErrorCode:string`<br>`ErrorStage:string`<br>`RecoveryToken:string`<br>`DeviceCodeCiphertext:string`<br>`DevicePollInterval:int`<br>`RecoveryAttempts:int`<br>`TargetUserID:uint`<br>`ResultUserID:uint`<br>`ExpiresAt:time.Time` |
+| SeasonFocus | `server/internal/model/plan.go` | `ID:uint`<br>`UserID:uint`<br>`SeasonKey:string`<br>`Title:string`<br>`Why:string`<br>`Status:string`<br>`DropReason:string`<br>`SortOrder:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| Trial | `server/internal/model/plan.go` | `ID:uint`<br>`UserID:uint`<br>`FocusID:*uint`<br>`Title:string`<br>`Hypothesis:string`<br>`Reality:string`<br>`Status:string`<br>`DropReason:string`<br>`StartedAt:time.Time`<br>`EndedAt:*time.Time`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | RecordType | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`Kind:string`<br>`Name:string`<br>`Icon:string`<br>`Color:string`<br>`SortOrder:int`<br>`DisabledAt:*time.Time`<br>`Revision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | RecordSource | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`Name:string`<br>`DisabledAt:*time.Time`<br>`Revision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | OutputRecord | `server/internal/model/record.go` | `ID:uint`<br>`UserID:uint`<br>`TypeID:uint`<br>`Title:string`<br>`Description:string`<br>`OccurredAt:*time.Time`<br>`OccurredDate:string`<br>`SourceID:*uint`<br>`ExternalID:*string`<br>`SourceURL:string`<br>`LocalNote:string`<br>`ClientRequestID:*string`<br>`RequestFingerprint:*string`<br>`SourceRevision:int`<br>`LocalRevision:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
@@ -98,6 +100,7 @@
 | OutputRecord | `server/internal/config/database.go` |
 | SummaryRecord | `server/internal/config/database.go` |
 | RecordExternalKey | `server/internal/config/database.go` |
+| ActionExternalKey | `server/internal/config/database.go` |
 | OutputRecordTag | `server/internal/config/database.go` |
 | SummaryRecordTag | `server/internal/config/database.go` |
 | RecordLink | `server/internal/config/database.go` |
@@ -105,6 +108,8 @@
 | ReminderRestFact | `server/internal/config/database.go` |
 | CalDAVSyncState | `server/internal/config/database.go` |
 | MigrationReport | `server/internal/config/database.go` |
+| SeasonFocus | `server/internal/config/database.go` |
+| Trial | `server/internal/config/database.go` |
 | User | `server/internal/config/integration_token_migration_test.go` |
 | IntegrationToken | `server/internal/config/integration_token_migration_test.go` |
 | User | `server/internal/config/tag_migration_test.go` |
@@ -123,6 +128,8 @@
 | ReflectionTag | `server/internal/config/tag_migration_test.go` |
 | ActionExternalKey | `server/internal/handler/action_ingest_core_test.go` |
 | CLILoginSession | `server/internal/handler/auth_cli_test.go` |
+| SeasonFocus | `server/internal/handler/plan_test.go` |
+| Trial | `server/internal/handler/plan_test.go` |
 | ReminderConfig | `server/internal/handler/reminder.go` |
 | ReminderSession | `server/internal/handler/reminder.go` |
 | WorkSession | `server/internal/handler/session.go` |
@@ -160,6 +167,7 @@
 | OutputRecord | `server/internal/handler/test_helper.go` |
 | SummaryRecord | `server/internal/handler/test_helper.go` |
 | RecordExternalKey | `server/internal/handler/test_helper.go` |
+| ActionExternalKey | `server/internal/handler/test_helper.go` |
 | OutputRecordTag | `server/internal/handler/test_helper.go` |
 | SummaryRecordTag | `server/internal/handler/test_helper.go` |
 | RecordLink | `server/internal/handler/test_helper.go` |
@@ -172,4 +180,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 110 个 Model/位置组合。
+共扫描到 116 个 Model/位置组合。

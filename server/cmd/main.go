@@ -258,6 +258,16 @@ func main() {
 		api.DELETE("/webhooks/:id", webhookHandler.Delete)
 		api.POST("/webhooks/:id/test", webhookHandler.Test)
 
+		planHandler := handler.NewPlanHandler(db)
+		api.GET("/season-focuses", planHandler.ListFocuses)
+		api.POST("/season-focuses", planHandler.CreateFocus)
+		api.PUT("/season-focuses/:id", planHandler.UpdateFocus)
+		api.DELETE("/season-focuses/:id", planHandler.DeleteFocus)
+		api.GET("/trials", planHandler.ListTrials)
+		api.POST("/trials", planHandler.CreateTrial)
+		api.PUT("/trials/:id", planHandler.UpdateTrial)
+		api.DELETE("/trials/:id", planHandler.DeleteTrial)
+
 		r.GET("/api/inbox", integrationTokens.Authorize("mcp:inbox:read"), inboxHandler.GetInbox)
 		r.POST("/api/inbox/:id/move", integrationTokens.Authorize("mcp:inbox:write"), inboxHandler.MoveTo)
 		r.GET("/api/inbox/count", integrationTokens.Authorize("mcp:inbox:read"), inboxHandler.GetCount)

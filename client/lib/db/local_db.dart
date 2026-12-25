@@ -38,7 +38,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 30,
+        version: 31,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -48,7 +48,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 30,
+      version: 31,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -56,6 +56,7 @@ class LocalDb {
 
   Future<void> _onCreate(Database db, int version) async {
     await _ensureHabitOccurrenceCancellations(db);
+    await _createPlanTables(db);
     await db.execute('''
       CREATE TABLE lists (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -583,6 +584,48 @@ class LocalDb {
     if (oldVersion < 28) {
       await db.execute("ALTER TABLE tasks ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0");
     }
+    if (oldVersion < 31) {
+      await _createPlanTables(db);
+    }
+  }
+
+  Future<void> _createPlanTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS season_focuses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        season_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        why TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        drop_reason TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_season_focuses_season_status ON season_focuses(season_key, status)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS trials (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        focus_id INTEGER,
+        title TEXT NOT NULL,
+        hypothesis TEXT NOT NULL DEFAULT '',
+        reality TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        drop_reason TEXT NOT NULL DEFAULT '',
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_trials_status ON trials(status)',
+    );
   }
 
   Future<void> _ensureReminderRestIdentity(Database db) async {
@@ -738,6 +781,8 @@ class LocalDb {
     await db.delete('tags');
     await db.delete('system_tags');
     await db.delete('habits');
+    await db.delete('trials');
+    await db.delete('season_focuses');
     await db.delete('lists');
   }
 }

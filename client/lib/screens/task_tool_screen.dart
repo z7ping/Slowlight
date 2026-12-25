@@ -12,6 +12,7 @@ import '../models/read_state.dart';
 import '../ui/fx.dart';
 import '../widgets/task_detail_sheet.dart';
 import '../widgets/task_swipe_row.dart';
+import 'quadrant_screen.dart';
 
 class TaskToolScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? dataLoader;
@@ -38,6 +39,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   bool _loading = true;
   int _segment = 0;
   int? _selectedListId;
+  bool _quadrantView = false;
   List<Task> _today = const [];
   // The Android Today filter displays pending actions before completed facts.
   // Keep repository ordering for Windows / other layouts.
@@ -351,9 +353,58 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     borderRadius: SlowlightRadius.md,
   );
 
+  Widget _listCapsuleBar() {
+    if (_lists.length <= 1) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+      child: SingleChildScrollView(
+        key: const ValueKey('tasks.list_capsules'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            FxChoiceChip(
+              key: const ValueKey('tasks.list_capsule.all'),
+              label: '全部清单',
+              selected: _selectedListId == null,
+              onTap: () => selectList(null),
+            ),
+            for (final list in _lists) ...[
+              const SizedBox(width: SlowlightSpacing.md),
+              FxChoiceChip(
+                key: ValueKey('tasks.list_capsule.${list.id}'),
+                label: list.name,
+                selected: _selectedListId == list.id,
+                onTap: () => selectList(list.id),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleQuadrantView() async {
+    if (_switchingDesktopTask) return;
+    _switchingDesktopTask = true;
+    try {
+      if (!_quadrantView && (!await confirmLeaveTool() || !mounted)) return;
+      setState(() => _quadrantView = !_quadrantView);
+    } finally {
+      _switchingDesktopTask = false;
+    }
+  }
+
   Widget _taskActionBar() => FxActionBar(
     leading: _segments(),
     actions: [
+      FxButton(
+        key: const ValueKey('tasks.view_toggle'),
+        label: _quadrantView ? '列表' : '四象限',
+        icon: _quadrantView ? LucideIcons.listTodo : LucideIcons.layoutGrid,
+        size: FxButtonSize.sm,
+        variant: FxButtonVariant.outline,
+        onPressed: () => unawaited(_toggleQuadrantView()),
+      ),
       FxButton(
         label: '新建任务',
         icon: LucideIcons.plus,
@@ -667,6 +718,38 @@ class TaskToolScreenState extends State<TaskToolScreen> {
         action: FxButton(label: '重试', onPressed: _load),
       ));
     }
+    if (_quadrantView) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              SlowlightSpacing.xxxl,
+              SlowlightSpacing.md,
+              SlowlightSpacing.xxxl,
+              0,
+            ),
+            child: FxActionBar(
+              leading: Text(
+                '四象限视图',
+                style: SlowlightTypography.sectionTitle(context),
+              ),
+              actions: [
+                FxButton(
+                  key: const ValueKey('tasks.view_toggle'),
+                  label: '返回列表',
+                  icon: LucideIcons.listTodo,
+                  size: FxButtonSize.sm,
+                  variant: FxButtonVariant.outline,
+                  onPressed: () => unawaited(_toggleQuadrantView()),
+                ),
+              ],
+            ),
+          ),
+          const Expanded(child: QuadrantScreen()),
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final mobile = constraints.maxWidth < 600;
@@ -699,6 +782,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 return Column(
                   children: [
                     _taskActionBar(),
+                    _listCapsuleBar(),
                     _activeListFilterBanner(),
                     if (_loadFailed) _refreshErrorNotice(),
                     if (_listLoadFailed) _listErrorNotice(),
@@ -798,6 +882,15 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                           ),
                         ),
                         FxButton(
+                          key: const ValueKey('tasks.view_toggle'),
+                          label: '四象限',
+                          icon: LucideIcons.layoutGrid,
+                          size: FxButtonSize.sm,
+                          variant: FxButtonVariant.ghost,
+                          onPressed: () => unawaited(_toggleQuadrantView()),
+                        ),
+                        const SizedBox(width: SlowlightSpacing.xs),
+                        FxButton(
                           label: '新建',
                           icon: LucideIcons.plus,
                           size: FxButtonSize.sm,
@@ -808,6 +901,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                     ),
                     const SizedBox(height: SlowlightSpacing.xl),
                     _mobileFilters(),
+                    _listCapsuleBar(),
                     _activeListFilterBanner(),
                     if (_loadFailed) _refreshErrorNotice(),
                     if (_listLoadFailed) _listErrorNotice(),
@@ -1013,6 +1107,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       child: Column(
         children: [
           _taskActionBar(),
+          _listCapsuleBar(),
           _activeListFilterBanner(),
           if (_loadFailed) _refreshErrorNotice(),
           if (_listLoadFailed) _listErrorNotice(),

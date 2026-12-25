@@ -155,6 +155,14 @@
 | PUT | `/api/webhooks/:id` |
 | DELETE | `/api/webhooks/:id` |
 | POST | `/api/webhooks/:id/test` |
+| GET | `/api/season-focuses` |
+| POST | `/api/season-focuses` |
+| PUT | `/api/season-focuses/:id` |
+| DELETE | `/api/season-focuses/:id` |
+| GET | `/api/trials` |
+| POST | `/api/trials` |
+| PUT | `/api/trials/:id` |
+| DELETE | `/api/trials/:id` |
 | GET | `/api/inbox` |
 | POST | `/api/inbox/:id/move` |
 | GET | `/api/inbox/count` |
@@ -192,4 +200,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 185 条路由。
+共 193 条路由。

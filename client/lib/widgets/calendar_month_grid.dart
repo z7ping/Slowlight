@@ -301,16 +301,37 @@ class CalendarMonthGrid extends StatelessWidget {
             constraints: BoxConstraints(minHeight: largeText ? 36 : compact ? 16 : 24),
             alignment: Alignment.centerLeft,
             padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 6),
-            child: Text(
-              compact ? record.title : '${record.title}$suffix',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SlowlightTypography.caption(context).copyWith(
-                color:
-                    record.completed
-                        ? theme.colorScheme.onSurfaceVariant
-                        : theme.colorScheme.onSurface,
-              ),
+            child: Row(
+              children: [
+                if (!compact) ...[
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: record.kind == CalendarRecordKind.actual
+                          ? AppTheme.amberAccent(theme.brightness)
+                          : Colors.transparent,
+                      border: record.kind == CalendarRecordKind.actual
+                          ? null
+                          : Border.all(color: color, width: 1.2),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Expanded(
+                  child: Text(
+                    compact ? record.title : '${record.title}$suffix',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: record.completed
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
