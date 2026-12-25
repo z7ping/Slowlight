@@ -20,6 +20,7 @@ import '../../utils/local_time_boundary.dart';
 import '../record_dialogs.dart';
 import '../timeline_type_label.dart';
 import 'review_timeline_item.dart';
+import 'review_letter_panel.dart';
 import 'ai_review_card.dart';
 
 /// Six-period fact workspace. A selection never consumes a response from
@@ -1169,6 +1170,11 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   }
 
   List<Widget> _timelineSlivers()=>[
+    if(_period==ReviewPeriod.today||_period==ReviewPeriod.week||_period==ReviewPeriod.month)
+      SliverToBoxAdapter(child:ReviewLetterPanel(
+        overview:_overview,
+        onMutated:widget.onRecordsChanged,
+      )),
     SliverToBoxAdapter(child:_trendPanel()),
     SliverToBoxAdapter(child:_timelineHeading()),
     // FxCard is box-based. Compose the shared surface tokens around the

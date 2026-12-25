@@ -90,6 +90,8 @@ class _StatsScreenState extends State<StatsScreen> {
     final habitChecks = data.countInDays('habit_checked', countDays);
     final focusMinutes = data.focusMinutesInDays(days);
     final observations = data.observationCountInDays(days);
+    final restMinutes = _restMinutes(data);
+    final outputsCount = _outputsCount(data);
 
     return FxRefresh(
       onRefresh: _load,
@@ -97,9 +99,19 @@ class _StatsScreenState extends State<StatsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
         children: [
+          Text(
+            _summarySentence(
+              completed: completed,
+              habitChecks: habitChecks,
+              focusMinutes: focusMinutes,
+              days: days,
+              desktop: desktop,
+            ),
+            key: const ValueKey('stats.summary.sentence'),
+            style: SlowlightTypography.editorial(context),
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
           if (!desktop) ...[
-            Text('记录概况', style: SlowlightTypography.cardTitle(context)),
-            const SizedBox(height: 10),
             FxSegmented(
               labels: const ['近 7 天', '今天'],
               selectedIndex: _periodDays == 7 ? 0 : 1,
@@ -108,7 +120,7 @@ class _StatsScreenState extends State<StatsScreen> {
               ),
               expanded: true,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: SlowlightSpacing.md),
           ],
           if (_error != null || data.unavailableSources.isNotEmpty) ...[
             FxCard(
@@ -135,21 +147,22 @@ class _StatsScreenState extends State<StatsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: SlowlightSpacing.md),
           ],
+          // 3 主大数（完成任务 / 习惯记录 / 专注时长）
           LayoutBuilder(
             builder: (context, constraints) {
               final textScale = MediaQuery.textScalerOf(context).scale(1);
               final minCellWidth =
-                  (140 + (textScale - 1) * 40).clamp(140, 180).toDouble();
-              var columns = desktop ? 4 : 2;
+                  (156 + (textScale - 1) * 40).clamp(156, 200).toDouble();
+              var columns = desktop ? 3 : 2;
               double cellWidth(int count) =>
                   (constraints.maxWidth - 12 * (count - 1)) / count;
-              if (columns == 4 && cellWidth(4) < minCellWidth) columns = 2;
+              if (columns == 3 && cellWidth(3) < minCellWidth) columns = 2;
               if (columns == 2 && cellWidth(2) < minCellWidth) columns = 1;
 
               final width = cellWidth(columns);
-              final cells = <({StatsDestination target, FxStatCell cell})>[
+              final primaryCells = <({StatsDestination target, FxStatCell cell})>[
                 (
                   target: StatsDestination.tasks,
                   cell: FxStatCell(
@@ -172,18 +185,12 @@ class _StatsScreenState extends State<StatsScreen> {
                         : days == 7 ? '近 7 天专注' : '今日专注',
                   ),
                 ),
-                (
-                  target: StatsDestination.review,
-                  cell: FxStatCell(
-                    value: observations?.toString() ?? '—',
-                    label: desktop ? '记录观察' : '观察记录',
-                  ),
-                ),
               ];
               return Wrap(
+                key: const ValueKey('stats.primary.grid'),
                 spacing: 12,
                 runSpacing: 12,
-                children: cells.map((item) {
+                children: primaryCells.map((item) {
                   final cell = widget.onNavigate == null
                       ? item.cell
                       : FxInkWell(
@@ -200,6 +207,38 @@ class _StatsScreenState extends State<StatsScreen> {
                 }).toList(growable: false),
               );
             },
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          // 1 行 3 次级轻条（休息 / 想法 / 成果）
+          FxCard(
+            key: const ValueKey('stats.secondary.strip'),
+            expanded: true,
+            padding: const EdgeInsets.symmetric(
+              horizontal: SlowlightSpacing.xxxl,
+              vertical: SlowlightSpacing.md,
+            ),
+            child: Wrap(
+              spacing: SlowlightSpacing.xl,
+              runSpacing: SlowlightSpacing.md,
+              children: [
+                _secondaryMetric(
+                  label: '休息',
+                  value: restMinutes == null ? '—' : _focusText(restMinutes),
+                ),
+                _secondaryMetric(
+                  key: const ValueKey('stats.kpi.review'),
+                  label: '想法与观察',
+                  value: observations?.toString() ?? '—',
+                  onTap: widget.onNavigate == null
+                      ? null
+                      : () => widget.onNavigate!(StatsDestination.review),
+                ),
+                _secondaryMetric(
+                  label: '阶段成果',
+                  value: outputsCount?.toString() ?? '—',
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           LayoutBuilder(
@@ -434,6 +473,7 @@ class _StatsScreenState extends State<StatsScreen> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: List.generate(values.length, (index) {
           final value = values[index];
+          final isPeak = value > 0 && value >= max;
           final label = weekdays[points[index].day.weekday - 1];
           return Expanded(
             child: Padding(
@@ -445,14 +485,19 @@ class _StatsScreenState extends State<StatsScreen> {
                     child: Align(
                       alignment: Alignment.bottomCenter,
                       child: Container(
-                        width: 20,
+                        width: 18,
                         height: value <= 0 ? 4 : 108 * value / max,
                         decoration: BoxDecoration(
-                          color: AppTheme.chartBlue.withValues(
-                            alpha: index == values.length - 2 ? .48 : .88,
-                          ),
+                          color: isPeak
+                              ? SlowlightSemanticColor.amber(
+                                  Theme.of(context).brightness,
+                                )
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant
+                                  .withValues(alpha: value <= 0 ? 0.16 : 0.36),
                           borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(SlowlightRadius.sm),
+                            top: Radius.circular(SlowlightRadius.md),
                           ),
                         ),
                       ),
@@ -497,10 +542,10 @@ class _StatsScreenState extends State<StatsScreen> {
         .map((value) => Map<String, dynamic>.from(value as Map))
         .toList(growable: false);
     final colors = [
-      AppTheme.chartPurple,
+      SlowlightSemanticColor.amber(Theme.of(context).brightness),
       AppTheme.chartBlue,
       AppTheme.chartGreen,
-      AppTheme.chartYellow,
+      AppTheme.chartPurple,
     ];
     return Column(
       children: List.generate(items.length, (index) {
@@ -544,6 +589,83 @@ class _StatsScreenState extends State<StatsScreen> {
           ),
         );
       }),
+    );
+  }
+
+  int? _restMinutes(StatsSnapshot data) {
+    if (!data.hasSource('reminder_stats')) return null;
+    final seconds = data.reminderStats['total_rest_seconds'] ??
+        data.reminderStats['rest_seconds'];
+    if (seconds is num) return seconds.toInt() ~/ 60;
+    final minutes = data.reminderStats['total_rest_minutes'];
+    if (minutes is num) return minutes.toInt();
+    return 0;
+  }
+
+  int? _outputsCount(StatsSnapshot data) {
+    if (!data.hasSource('output_stats')) return null;
+    final total = data.outputStats['total'] ?? data.outputStats['count'];
+    return total is num ? total.toInt() : 0;
+  }
+
+  String _summarySentence({
+    required int? completed,
+    required int? habitChecks,
+    required int? focusMinutes,
+    required int days,
+    required bool desktop,
+  }) {
+    final prefix = desktop ? '这周' : (days == 1 ? '今天' : '近 7 天');
+    if (completed == null && habitChecks == null && focusMinutes == null) {
+      return '$prefix的事实仍在核对中。';
+    }
+    final parts = <String>[];
+    if (completed != null) parts.add('完成了 $completed 件任务');
+    if (habitChecks != null) parts.add('$habitChecks 次习惯记录');
+    if (focusMinutes != null && focusMinutes > 0) {
+      parts.add('专注 ${_focusText(focusMinutes)}');
+    }
+    if (parts.isEmpty) return '$prefix还没有留下的记录。';
+    return '$prefix${parts.join('，')}。';
+  }
+
+  Widget _secondaryMetric({
+    Key? key,
+    required String label,
+    required String value,
+    VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: SlowlightTypography.caption(context).copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: SlowlightSpacing.md),
+        Text(
+          value,
+          style: SlowlightTypography.secondary(context).copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+    if (onTap == null) return KeyedSubtree(key: key, child: row);
+    return FxInkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(SlowlightRadius.sm),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: SlowlightSpacing.xs,
+          vertical: 2,
+        ),
+        child: Semantics(button: true, child: row),
+      ),
     );
   }
 
