@@ -53,6 +53,15 @@ void main() {
       expect(find.byKey(ValueKey('settings.category.$id')), findsOneWidget);
     }
 
+    // 桌面右侧顶部大衬线标题存在
+    expect(find.byKey(const ValueKey('settings.desktop.heading.account')), findsOneWidget);
+
+    // 切换到外观验证单层白卡与纯色圆点主色选择器
+    await tester.tap(find.byKey(const ValueKey('settings.category.appearance')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings.appearance.card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings.palette.zinc')), findsOneWidget);
+
     // 切换到通知提醒并关闭夜间安静
     await tester.tap(find.byKey(const ValueKey('settings.category.notifications')));
     await tester.pumpAndSettle();

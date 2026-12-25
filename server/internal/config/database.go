@@ -143,6 +143,8 @@ func InitDB() (*gorm.DB, error) {
 		&model.MigrationReport{},
 		&model.SeasonFocus{},
 		&model.Trial{},
+		&model.SavedQuote{},
+		&model.MilestoneRecord{},
 	); err != nil {
 		return nil, fmt.Errorf("数据库迁移失败: %w", err)
 	}

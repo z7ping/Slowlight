@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/habit.dart';
 import '../../models/habit_schedule_rule.dart';
@@ -64,6 +65,7 @@ class DashboardBody extends StatefulWidget {
   final int refreshTick;
   final Future<Map<String, dynamic>> Function()? dimensionLoader;
   final Future<Map<String, dynamic>> Function()? reviewLoader;
+  final VoidCallback? onOpenCloudSync;
 
   const DashboardBody({
     super.key,
@@ -100,6 +102,7 @@ class DashboardBody extends StatefulWidget {
     this.refreshTick = 0,
     this.dimensionLoader,
     this.reviewLoader,
+    this.onOpenCloudSync,
   });
 
   @override
@@ -125,6 +128,9 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _asideStatsOpen = true;
   bool _asideFocusOpen = false;
   bool _asideDimOpen = false;
+  bool _syncGuideDismissed = true;
+
+  static const _syncGuidePrefsKey = 'slowlight_local_sync_prompt_dismissed_v1';
   DateTime _expansionDay = DateUtils.dateOnly(DateTime.now());
   List<TodayTimelineItem> _timeline = const [];
   List<TodayTimelineItem> _recordTimeline=const [];
@@ -149,6 +155,154 @@ class _DashboardBodyState extends State<DashboardBody> {
   void initState() {
     super.initState();
     _load();
+    unawaited(_loadSyncGuidePref());
+  }
+
+  Future<void> _loadSyncGuidePref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dismissed = prefs.getBool(_syncGuidePrefsKey) ?? false;
+      if (mounted) setState(() => _syncGuideDismissed = dismissed);
+    } catch (_) {}
+  }
+
+  Future<void> _dismissSyncGuide() async {
+    setState(() => _syncGuideDismissed = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_syncGuidePrefsKey, true);
+    } catch (_) {}
+  }
+
+  bool get _isFirstUseZeroData =>
+      !widget.tasksLoading &&
+      !widget.habitsLoading &&
+      !widget.tasksError &&
+      !widget.habitsError &&
+      widget.tasks.isEmpty &&
+      widget.habits.isEmpty &&
+      _timeline.isEmpty;
+
+  Widget _firstUseWelcomeCard() {
+    final theme = Theme.of(context);
+    final amber = SlowlightSemanticColor.amber(theme.brightness);
+    return FxCard(
+      key: const ValueKey('today.first_use.welcome'),
+      expanded: true,
+      color: fxSurface(context),
+      border: Border.all(color: amber.withValues(alpha: 0.35)),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.sparkles, size: 15, color: amber),
+              const SizedBox(width: SlowlightSpacing.xs),
+              Expanded(
+                child: Text(
+                  '从第一件真实发生的事开始',
+                  style: SlowlightTypography.cardTitle(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          Text(
+            '先不用列一长串计划。记下今天已经发生的一件小事，或者打算做的一件事；留下七天，第一封信就会自动显影。',
+            style: SlowlightTypography.secondary(context).copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: SlowlightSpacing.xl),
+          Wrap(
+            spacing: SlowlightSpacing.md,
+            runSpacing: SlowlightSpacing.md,
+            children: [
+              if (widget.onQuickAdd != null)
+                FxButton(
+                  key: const ValueKey('today.first_use.quick_add'),
+                  label: '记下第一件事',
+                  icon: LucideIcons.plus,
+                  size: FxButtonSize.sm,
+                  onPressed: widget.onQuickAdd,
+                ),
+              if (widget.onWriteObservation != null)
+                FxButton(
+                  label: '随手写一句',
+                  size: FxButtonSize.sm,
+                  variant: FxButtonVariant.outline,
+                  onPressed: widget.onWriteObservation,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _gentleCloudSyncCard() {
+    if (!DataModeManager().isLocal || _syncGuideDismissed) return null;
+    final theme = Theme.of(context);
+    return FxCard(
+      key: const ValueKey('today.first_use.sync_card'),
+      expanded: true,
+      color: fxSubtleSurface(context),
+      border: Border.all(color: fxBorder(context)),
+      padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                LucideIcons.cloud,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: SlowlightSpacing.md),
+              Expanded(
+                child: Text(
+                  '当前数据仅保存在本机',
+                  style: SlowlightTypography.secondary(context).copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SlowlightSpacing.xs),
+          Text(
+            '需要跨设备同步或备份时，随时可以开启云同步。',
+            style: SlowlightTypography.caption(context).copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: SlowlightSpacing.md),
+          Wrap(
+            spacing: SlowlightSpacing.md,
+            runSpacing: SlowlightSpacing.xs,
+            children: [
+              if (widget.onOpenCloudSync != null)
+                FxButton(
+                  key: const ValueKey('today.first_use.sync_enable'),
+                  label: '开启云同步',
+                  size: FxButtonSize.sm,
+                  variant: FxButtonVariant.outline,
+                  onPressed: widget.onOpenCloudSync,
+                ),
+              FxButton(
+                key: const ValueKey('today.first_use.sync_dismiss'),
+                label: '仅本机用',
+                size: FxButtonSize.sm,
+                variant: FxButtonVariant.ghost,
+                onPressed: () => unawaited(_dismissSyncGuide()),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -578,6 +732,11 @@ class _DashboardBodyState extends State<DashboardBody> {
           capacity,
           const SizedBox(height: SlowlightSpacing.xl),
         ],
+        // 首次打开零数据零门槛引导
+        if (_isFirstUseZeroData) ...[
+          _firstUseWelcomeCard(),
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
         // 6. 核心暖纸无框时间线
         if (canFoldPast)
           Align(
@@ -690,7 +849,11 @@ class _DashboardBodyState extends State<DashboardBody> {
           const SizedBox(height: SlowlightSpacing.md),
           for (final task in loosePending) _editorialLooseTaskRow(task),
         ],
-        // 8. 底部提前收尾入口
+        // 8. 底部提前收尾入口 + 温和云同步引导卡
+        if (_gentleCloudSyncCard() case final syncCard?) ...[
+          const SizedBox(height: SlowlightSpacing.xl),
+          syncCard,
+        ],
         const SizedBox(height: SlowlightSpacing.page),
         Row(
           children: [
@@ -1584,9 +1747,14 @@ class _DashboardBodyState extends State<DashboardBody> {
   Widget _mobile() {
     final mainline = _mainlineCard(mobile: true);
     final capacity = _capacityBanner();
+    final syncCard = _gentleCloudSyncCard();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_isFirstUseZeroData) ...[
+          _firstUseWelcomeCard(),
+          const SizedBox(height: SlowlightSpacing.xl),
+        ],
         if (capacity != null) ...[
           capacity,
           const SizedBox(height: SlowlightSpacing.xl),
@@ -1610,6 +1778,10 @@ class _DashboardBodyState extends State<DashboardBody> {
         ],
         const SizedBox(height: SlowlightSpacing.xl),
         _dimensionCard(mobile: true),
+        if (syncCard != null) ...[
+          const SizedBox(height: SlowlightSpacing.xl),
+          syncCard,
+        ],
       ],
     );
   }

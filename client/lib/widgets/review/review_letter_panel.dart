@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/actual_rest.dart';
 import '../../models/plan_models.dart';
+import '../../models/review_archive_models.dart';
 import '../../models/review_overview.dart';
 import '../../repositories/plan_repository.dart';
+import '../../repositories/review_archive_repository.dart';
 import '../../services/data_service.dart';
 import '../../ui/fx.dart';
 
@@ -31,6 +31,7 @@ class _EvidenceDetail {
 class ReviewLetterPanel extends StatefulWidget {
   final ReviewOverview? overview;
   final PlanRepository? planRepository;
+  final ReviewArchiveRepository? archiveRepository;
   final Future<void> Function(String title, DateTime tomorrowAt8)?
       scheduleTomorrowHandler;
   final VoidCallback? onMutated;
@@ -39,6 +40,7 @@ class ReviewLetterPanel extends StatefulWidget {
     super.key,
     this.overview,
     this.planRepository,
+    this.archiveRepository,
     this.scheduleTomorrowHandler,
     this.onMutated,
   });
@@ -48,16 +50,16 @@ class ReviewLetterPanel extends StatefulWidget {
 }
 
 class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
-  static const _quotesPrefsKey = 'slowlight_saved_letter_quotes_v1';
-
   late final PlanRepository _planRepo =
       widget.planRepository ?? PlanRepository();
+  late final ReviewArchiveRepository _archiveRepo =
+      widget.archiveRepository ?? ReviewArchiveRepository();
 
   int _modeIndex = 0; // 0 = 本周的信, 1 = 月末长信
   String? _selectedEvidenceKey;
   List<SeasonFocus> _focuses = const [];
   List<TrialItem> _trials = const [];
-  List<String> _savedQuotes = const [];
+  List<SavedQuote> _savedQuotes = const [];
 
   String? _trialDecision; // 'accepted' | 'skipped'
   String _acceptedTrialTitle = '';
@@ -81,16 +83,12 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
 
   Future<void> _loadContext() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawQuotes = prefs.getString(_quotesPrefsKey);
-      final parsedQuotes = rawQuotes == null || rawQuotes.isEmpty
-          ? const <String>[]
-          : (jsonDecode(rawQuotes) as List).map((e) => e.toString()).toList();
+      final quotes = await _archiveRepo.listSavedQuotes();
       if (mounted) {
-        setState(() => _savedQuotes = parsedQuotes);
+        setState(() => _savedQuotes = quotes);
       }
     } catch (_) {
-      // 偏好读取失败不阻塞主信件展示
+      // 收藏读取失败不阻塞主信件展示
     }
 
     try {
@@ -111,31 +109,48 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
   Future<void> _saveQuote(String quote) async {
     final trimmed = quote.trim();
     if (trimmed.isEmpty) return;
-    if (_savedQuotes.contains(trimmed)) {
+    if (_savedQuotes.any((q) => q.quoteText == trimmed)) {
       FxNotice.showContent(context, const Text('这句话已在收藏金句中'));
       return;
     }
-    final next = [trimmed, ..._savedQuotes];
-    setState(() => _savedQuotes = next);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_quotesPrefsKey, jsonEncode(next));
-    } catch (_) {}
-    if (!mounted) return;
-    FxNotice.showContent(
-      context,
-      const Text('已摘录并收藏这句话'),
-      variant: FxNoticeVariant.success,
-    );
+      final saved = await _archiveRepo.saveQuote(
+        quoteText: trimmed,
+        sourceLabel: _modeIndex == 1 ? '月末长信' : '本周的信',
+        periodKey: widget.overview?.window.firstDay ?? '',
+      );
+      if (!mounted) return;
+      setState(() => _savedQuotes = [saved, ..._savedQuotes]);
+      FxNotice.showContent(
+        context,
+        const Text('已摘录并收藏这句话'),
+        variant: FxNoticeVariant.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        Text('收藏金句未确认：$e'),
+        variant: FxNoticeVariant.warning,
+      );
+    }
   }
 
-  Future<void> _removeQuote(String quote) async {
-    final next = _savedQuotes.where((item) => item != quote).toList();
-    setState(() => _savedQuotes = next);
+  Future<void> _removeQuote(SavedQuote quote) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_quotesPrefsKey, jsonEncode(next));
-    } catch (_) {}
+      await _archiveRepo.deleteSavedQuote(quote.id);
+      if (!mounted) return;
+      setState(
+        () => _savedQuotes = _savedQuotes.where((q) => q.id != quote.id).toList(),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        Text('移除金句未确认：$e'),
+        variant: FxNoticeVariant.warning,
+      );
+    }
   }
 
   Future<void> _acceptTrial(String title, String hypothesis) async {
@@ -320,7 +335,7 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
   Widget _evidenceCard(_EvidenceDetail detail) {
     final theme = Theme.of(context);
     final amber = SlowlightSemanticColor.amber(theme.brightness);
-    final saved = _savedQuotes.contains(detail.quoteText);
+    final saved = _savedQuotes.any((q) => q.quoteText == detail.quoteText);
     return FxCard(
       key: const ValueKey('review.letter.evidence'),
       expanded: true,
@@ -689,7 +704,7 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
                   const SizedBox(width: SlowlightSpacing.xs),
                   Expanded(
                     child: Text(
-                      quote,
+                      quote.quoteText,
                       style: SlowlightTypography.secondary(context),
                     ),
                   ),

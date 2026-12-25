@@ -9,6 +9,7 @@ import '../models/record_draft.dart';
 import '../models/reflection_entry.dart';
 import '../models/todo_list.dart';
 import '../repositories/daily_knowledge_repository.dart';
+import '../repositories/plan_repository.dart';
 import '../repositories/reflection_repository.dart';
 import '../ui/fx.dart';
 import '../widgets/reflection_composer.dart';
@@ -36,6 +37,7 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
   static final RegExp _urlPattern = RegExp(r'https?://[^\s<>()]+');
 
   final ReflectionRepository _repository = ReflectionRepository();
+  final PlanRepository _planRepository = PlanRepository();
   List<ReflectionEntry> _entries = const [];
   List<DailyKnowledgeItem> _knowledgeHistory = const [];
   bool _loading = true;
@@ -127,6 +129,33 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
     FxNotice.showContent(context, const Text('想法已保存'));
     widget.onChanged();
     await _load();
+  }
+
+  Future<void> _turnIntoTrial(ReflectionEntry entry) async {
+    final firstLine = entry.content.trim().split('\n').first.trim();
+    if (firstLine.isEmpty) return;
+    final title =
+        firstLine.length > 40 ? '${firstLine.substring(0, 40)}…' : firstLine;
+    try {
+      await _planRepository.createTrial(
+        title: title,
+        hypothesis: entry.content.trim(),
+      );
+      if (!mounted) return;
+      widget.onChanged();
+      FxNotice.showContent(
+        context,
+        const Text('已加入「计划 · 正在试的事」'),
+        variant: FxNoticeVariant.success,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        Text('转为实验未确认：$e'),
+        variant: FxNoticeVariant.warning,
+      );
+    }
   }
 
   Future<void> _turnIntoTask(ReflectionEntry entry) async {
@@ -377,6 +406,12 @@ class _IdeasStreamScreenState extends State<IdeasStreamScreen> {
                       ),
                   ],
                 ),
+              ),
+              FxButton(
+                label: '试一试',
+                size: FxButtonSize.sm,
+                variant: FxButtonVariant.ghost,
+                onPressed: () => unawaited(_turnIntoTrial(entry)),
               ),
               FxButton(
                 label: '变成任务',

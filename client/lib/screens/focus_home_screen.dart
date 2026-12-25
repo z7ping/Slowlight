@@ -1640,6 +1640,15 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         pendingHabitIds: _pendingHabitActions,
         onHabitToggle: _toggleHabit,
         onHabitLongPress: _openDetailedHabitCheckin,
+        onOpenCloudSync: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SettingsScreen(
+              initialSection: 'data',
+              onRecordsChanged: _refreshRecordSurfaces,
+            ),
+          ),
+        ).then((_) => _refreshAccount()),
         onViewAllTasks: () => _openTasksForList(null),
         onViewAllHabits: () => _openTool(HomeToolSection.habits),
         onCreateHabit: _createHabitFromToday,

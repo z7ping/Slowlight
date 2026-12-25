@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -7,9 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/plan_models.dart';
 import '../models/record_draft.dart';
+import '../models/review_archive_models.dart';
 import '../models/task.dart';
 import '../repositories/plan_repository.dart';
 import '../repositories/record_repository.dart';
+import '../repositories/review_archive_repository.dart';
 import '../services/data_service.dart';
 import '../ui/fx.dart';
 import '../widgets/record_dialogs.dart';
@@ -76,6 +77,7 @@ class MilestonesOverviewScreen extends StatefulWidget {
   final int refreshTick;
   final VoidCallback onChanged;
   final PlanRepository? planRepository;
+  final ReviewArchiveRepository? archiveRepository;
   final Future<List<Task>> Function()? tasksLoader;
 
   const MilestonesOverviewScreen({
@@ -83,6 +85,7 @@ class MilestonesOverviewScreen extends StatefulWidget {
     required this.refreshTick,
     required this.onChanged,
     this.planRepository,
+    this.archiveRepository,
     this.tasksLoader,
   });
 
@@ -92,11 +95,12 @@ class MilestonesOverviewScreen extends StatefulWidget {
 }
 
 class _MilestonesOverviewScreenState extends State<MilestonesOverviewScreen> {
-  static const _customMilestonesKey = 'slowlight_custom_milestones_v1';
   static const _dismissedProposalsKey = 'slowlight_dismissed_milestone_proposals_v1';
 
   late final PlanRepository _planRepo =
       widget.planRepository ?? PlanRepository();
+  late final ReviewArchiveRepository _archiveRepo =
+      widget.archiveRepository ?? ReviewArchiveRepository();
 
   List<_MilestoneItem> _items = const [];
   List<_MilestoneItem> _customItems = const [];
@@ -132,18 +136,28 @@ class _MilestonesOverviewScreenState extends State<MilestonesOverviewScreen> {
     try {
       final collected = <_MilestoneItem>[];
 
-      // 1. 本地手动记录的大事记
+      // 1. 正式落库（SQLite / Cloud）的大事记节点
       List<_MilestoneItem> custom = const [];
       Set<String> dismissed = const {};
       try {
+        final records = await _archiveRepo.listMilestones();
+        custom = records.map((MilestoneRecord r) {
+          final kind = MilestoneKind.values.firstWhere(
+            (k) => k.name == r.kind,
+            orElse: () => MilestoneKind.highlight,
+          );
+          return _MilestoneItem(
+            id: 'custom:${r.id}',
+            title: r.title,
+            kind: kind,
+            kindLabel: _kindDisplayName(kind),
+            dateText: r.occurredOn,
+            note: r.note,
+          );
+        }).toList();
+      } catch (_) {}
+      try {
         final prefs = await SharedPreferences.getInstance();
-        final rawCustom = prefs.getString(_customMilestonesKey);
-        if (rawCustom != null && rawCustom.isNotEmpty) {
-          custom = (jsonDecode(rawCustom) as List)
-              .whereType<Map>()
-              .map((m) => _MilestoneItem.fromJson(Map<String, dynamic>.from(m)))
-              .toList();
-        }
         final rawDismissed = prefs.getStringList(_dismissedProposalsKey);
         if (rawDismissed != null) {
           dismissed = rawDismissed.toSet();
@@ -265,14 +279,6 @@ class _MilestonesOverviewScreenState extends State<MilestonesOverviewScreen> {
   String _formatDate(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
-  Future<void> _saveCustomItems(List<_MilestoneItem> next) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _customMilestonesKey,
-      jsonEncode(next.map((e) => e.toJson()).toList()),
-    );
-  }
-
   Future<void> _dismissProposal(String key) async {
     final next = {..._dismissedProposals, key};
     setState(() => _dismissedProposals = next);
@@ -283,24 +289,31 @@ class _MilestonesOverviewScreenState extends State<MilestonesOverviewScreen> {
   }
 
   Future<void> _acceptProposal(_MilestoneItem candidate) async {
-    final created = _MilestoneItem(
-      id: 'custom:${DateTime.now().millisecondsSinceEpoch}',
-      title: candidate.title,
-      kind: MilestoneKind.highlight,
-      kindLabel: '高光',
-      dateText: candidate.dateText,
-      note: '经由正向提议记入大事记。',
-    );
-    final next = [created, ..._customItems];
-    await _saveCustomItems(next);
-    await _dismissProposal(candidate.id);
-    if (!mounted) return;
-    FxNotice.showContent(
-      context,
-      const Text('已记入大事记'),
-      variant: FxNoticeVariant.success,
-    );
-    await _load();
+    try {
+      await _archiveRepo.createMilestone(
+        kind: MilestoneKind.highlight.name,
+        title: candidate.title,
+        note: '经由正向提议记入大事记。',
+        occurredOn: candidate.dateText.isEmpty
+            ? _formatDate(DateTime.now())
+            : candidate.dateText,
+      );
+      await _dismissProposal(candidate.id);
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        const Text('已记入大事记'),
+        variant: FxNoticeVariant.success,
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        Text('记入大事记未确认：$e'),
+        variant: FxNoticeVariant.warning,
+      );
+    }
   }
 
   Future<void> _addCustomMilestone() async {
@@ -362,17 +375,23 @@ class _MilestonesOverviewScreenState extends State<MilestonesOverviewScreen> {
     noteCtrl.dispose();
 
     if (saved != true || title.isEmpty || !mounted) return;
-    final created = _MilestoneItem(
-      id: 'custom:${DateTime.now().millisecondsSinceEpoch}',
-      title: title,
-      kind: kind,
-      kindLabel: _kindDisplayName(kind),
-      dateText: _formatDate(DateTime.now()),
-      note: note,
-    );
-    await _saveCustomItems([created, ..._customItems]);
-    widget.onChanged();
-    await _load();
+    try {
+      await _archiveRepo.createMilestone(
+        kind: kind.name,
+        title: title,
+        note: note,
+        occurredOn: _formatDate(DateTime.now()),
+      );
+      widget.onChanged();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      FxNotice.showContent(
+        context,
+        Text('记入大事记未确认：$e'),
+        variant: FxNoticeVariant.warning,
+      );
+    }
   }
 
   Future<void> _createRecord(RecordKind kind) async {

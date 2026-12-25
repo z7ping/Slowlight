@@ -268,6 +268,15 @@ func main() {
 		api.PUT("/trials/:id", planHandler.UpdateTrial)
 		api.DELETE("/trials/:id", planHandler.DeleteTrial)
 
+		reviewArchiveHandler := handler.NewReviewArchiveHandler(db)
+		api.GET("/saved-quotes", reviewArchiveHandler.ListSavedQuotes)
+		api.POST("/saved-quotes", reviewArchiveHandler.CreateSavedQuote)
+		api.DELETE("/saved-quotes/:id", reviewArchiveHandler.DeleteSavedQuote)
+		api.GET("/milestones", reviewArchiveHandler.ListMilestones)
+		api.POST("/milestones", reviewArchiveHandler.CreateMilestone)
+		api.PUT("/milestones/:id", reviewArchiveHandler.UpdateMilestone)
+		api.DELETE("/milestones/:id", reviewArchiveHandler.DeleteMilestone)
+
 		r.GET("/api/inbox", integrationTokens.Authorize("mcp:inbox:read"), inboxHandler.GetInbox)
 		r.POST("/api/inbox/:id/move", integrationTokens.Authorize("mcp:inbox:write"), inboxHandler.MoveTo)
 		r.GET("/api/inbox/count", integrationTokens.Authorize("mcp:inbox:read"), inboxHandler.GetCount)

@@ -163,6 +163,13 @@
 | POST | `/api/trials` |
 | PUT | `/api/trials/:id` |
 | DELETE | `/api/trials/:id` |
+| GET | `/api/saved-quotes` |
+| POST | `/api/saved-quotes` |
+| DELETE | `/api/saved-quotes/:id` |
+| GET | `/api/milestones` |
+| POST | `/api/milestones` |
+| PUT | `/api/milestones/:id` |
+| DELETE | `/api/milestones/:id` |
 | GET | `/api/inbox` |
 | POST | `/api/inbox/:id/move` |
 | GET | `/api/inbox/count` |
@@ -200,4 +207,4 @@
 | PUT | `/api/record-sources/:id/records` |
 | POST | `/api/record-sources/:id/records/import` |
 
-共 193 条路由。
+共 200 条路由。

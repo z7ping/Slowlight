@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slowlight/models/plan_models.dart';
+import 'package:slowlight/models/review_archive_models.dart';
 import 'package:slowlight/models/task.dart';
 import 'package:slowlight/repositories/plan_repository.dart';
+import 'package:slowlight/repositories/review_archive_repository.dart';
 import 'package:slowlight/screens/milestones_overview_screen.dart';
 import 'package:slowlight/screens/stats/stats_snapshot.dart';
 import 'package:slowlight/screens/stats_screen.dart';
@@ -51,6 +53,62 @@ class _FakePlanRepository extends PlanRepository {
   }
 }
 
+class _FakeReviewArchiveRepository extends ReviewArchiveRepository {
+  final List<SavedQuote> quotes = [];
+  final List<MilestoneRecord> milestones = [];
+  int _nextId = 1;
+
+  @override
+  Future<List<SavedQuote>> listSavedQuotes() async => List.unmodifiable(quotes);
+
+  @override
+  Future<SavedQuote> saveQuote({
+    required String quoteText,
+    String sourceLabel = '',
+    String periodKey = '',
+  }) async {
+    final item = SavedQuote(
+      id: _nextId++,
+      quoteText: quoteText,
+      sourceLabel: sourceLabel,
+      periodKey: periodKey,
+      createdAt: DateTime.now(),
+    );
+    quotes.insert(0, item);
+    return item;
+  }
+
+  @override
+  Future<void> deleteSavedQuote(int id) async {
+    quotes.removeWhere((q) => q.id == id);
+  }
+
+  @override
+  Future<List<MilestoneRecord>> listMilestones({String? kind}) async =>
+      List.unmodifiable(milestones);
+
+  @override
+  Future<MilestoneRecord> createMilestone({
+    required String kind,
+    required String title,
+    String note = '',
+    required String occurredOn,
+  }) async {
+    final now = DateTime.now();
+    final item = MilestoneRecord(
+      id: _nextId++,
+      kind: kind,
+      title: title,
+      note: note,
+      occurredOn: occurredOn,
+      createdAt: now,
+      updatedAt: now,
+    );
+    milestones.insert(0, item);
+    return item;
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -80,6 +138,7 @@ void main() {
     String? scheduledTitle;
     DateTime? scheduledAt;
 
+    final archiveRepo = _FakeReviewArchiveRepository();
     await tester.pumpWidget(
       buildFxTestHost(
         home: Scaffold(
@@ -87,6 +146,7 @@ void main() {
             padding: const EdgeInsets.all(20),
             child: ReviewLetterPanel(
               planRepository: repo,
+              archiveRepository: archiveRepo,
               scheduleTomorrowHandler: (title, at) async {
                 scheduledTitle = title;
                 scheduledAt = at;
@@ -141,6 +201,7 @@ void main() {
       ],
     );
 
+    final archiveRepo = _FakeReviewArchiveRepository();
     await tester.pumpWidget(
       buildFxTestHost(
         home: Scaffold(
@@ -148,6 +209,7 @@ void main() {
             refreshTick: 0,
             onChanged: () {},
             planRepository: repo,
+            archiveRepository: archiveRepo,
             tasksLoader: () async => [
               Task(
                 id: 11,

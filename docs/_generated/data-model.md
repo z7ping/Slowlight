@@ -49,6 +49,8 @@
 | ReminderConfig | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`WorkMinutes:int`<br>`MicroRestSeconds:int`<br>`LongRestMinutes:int`<br>`MicroRestsBeforeLong:int`<br>`LockScreenMode:string`<br>`NotifyBeforeSec:int`<br>`AutoLoop:bool`<br>`AutoStartOnLaunch:bool`<br>`MicroRestStrict:bool`<br>`LongRestStrict:bool`<br>`AllowPostponeMicro:bool`<br>`AllowPostponeLong:bool`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | ReminderSession | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`StartedAt:time.Time`<br>`WorkEndedAt:*time.Time`<br>`RestEndedAt:*time.Time`<br>`WorkSeconds:int`<br>`RestSeconds:int`<br>`SkippedRest:bool`<br>`Device:string`<br>`CreatedAt:time.Time` |
 | ReminderRestFact | `server/internal/model/reminder.go` | `ID:uint`<br>`UserID:uint`<br>`ClientKey:string`<br>`DeviceID:string`<br>`StartedAt:time.Time`<br>`EndedAt:time.Time`<br>`DurationSeconds:int`<br>`CreatedAt:time.Time` |
+| SavedQuote | `server/internal/model/review_archive.go` | `ID:uint`<br>`UserID:uint`<br>`QuoteText:string`<br>`SourceLabel:string`<br>`PeriodKey:string`<br>`CreatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
+| MilestoneRecord | `server/internal/model/review_archive.go` | `ID:uint`<br>`UserID:uint`<br>`Kind:string`<br>`Title:string`<br>`Note:string`<br>`OccurredOn:string`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
 | WorkSession | `server/internal/model/session.go` | `ID:uint`<br>`UserID:uint`<br>`SessionType:string`<br>`TargetMinutes:int`<br>`NaturallyCompleted:bool`<br>`StartedAt:time.Time`<br>`EndedAt:*time.Time`<br>`DurationSec:int`<br>`PausedAt:*time.Time`<br>`PausedDurationSec:int`<br>`Revision:int`<br>`Device:string`<br>`TaskID:*uint`<br>`SystemTagID:*uint`<br>`CreatedAt:time.Time` |
 | Subtask | `server/internal/model/subtask.go` | `ID:uint`<br>`TaskID:uint`<br>`Title:string`<br>`IsCompleted:bool`<br>`SortOrder:int`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time` |
 | Tag | `server/internal/model/tag.go` | `ID:uint`<br>`Name:string`<br>`Color:string`<br>`UserID:uint`<br>`CreatedAt:time.Time`<br>`UpdatedAt:time.Time`<br>`DeletedAt:gorm.DeletedAt` |
@@ -110,6 +112,8 @@
 | MigrationReport | `server/internal/config/database.go` |
 | SeasonFocus | `server/internal/config/database.go` |
 | Trial | `server/internal/config/database.go` |
+| SavedQuote | `server/internal/config/database.go` |
+| MilestoneRecord | `server/internal/config/database.go` |
 | User | `server/internal/config/integration_token_migration_test.go` |
 | IntegrationToken | `server/internal/config/integration_token_migration_test.go` |
 | User | `server/internal/config/tag_migration_test.go` |
@@ -132,6 +136,8 @@
 | Trial | `server/internal/handler/plan_test.go` |
 | ReminderConfig | `server/internal/handler/reminder.go` |
 | ReminderSession | `server/internal/handler/reminder.go` |
+| SavedQuote | `server/internal/handler/review_archive_test.go` |
+| MilestoneRecord | `server/internal/handler/review_archive_test.go` |
 | WorkSession | `server/internal/handler/session.go` |
 | User | `server/internal/handler/test_helper.go` |
 | OAuthIdentity | `server/internal/handler/test_helper.go` |
@@ -180,4 +186,4 @@
 | MigrationReport | `server/internal/handler/test_helper.go` |
 | Webhook | `server/internal/handler/test_helper.go` |
 
-共扫描到 116 个 Model/位置组合。
+共扫描到 120 个 Model/位置组合。

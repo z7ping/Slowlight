@@ -1794,9 +1794,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // 桌面双栏中左侧分类已经承担当前页标题与导航语义。
-  // 右侧直接进入内容，避免重复标题/说明/分隔线制造空白层。
-  Widget _detailContent() => _sectionContent(_open);
+  // 桌面双栏右侧采用原型 .set-head（22px 衬线标题 + 右侧精简状态）+ 单层白卡。
+  Widget _detailContent() {
+    final theme = Theme.of(context);
+    final summary = _sectionDescription(_open);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Text(
+                _sectionTitle(_open),
+                key: ValueKey('settings.desktop.heading.$_open'),
+                style: SlowlightTypography.editorial(context),
+              ),
+            ),
+            if (summary.isNotEmpty) ...[
+              const SizedBox(width: SlowlightSpacing.md),
+              Text(
+                summary,
+                style: SlowlightTypography.caption(context).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: SlowlightSpacing.xl),
+        _sectionContent(_open),
+      ],
+    );
+  }
 
   String _dataSummary() {
     if (DataModeManager().isLocal) return '仅本地使用';
@@ -1936,6 +1967,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _appearancePanel() {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final desktop = ResponsiveLayout.isDesktopOrWider(context);
     final settings = ThemeSettings();
     final modeIndex = switch (settings.themeMode) {
       ThemeMode.light => 1,
@@ -1945,153 +1978,216 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final minScale = ThemeSettings.fontScaleOptions.keys.first;
     final maxScale = ThemeSettings.fontScaleOptions.keys.last;
     final visibleScale = settings.fontScale.clamp(minScale, maxScale).toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _label('主题模式'),
-        _segmented(const ['跟随系统', '浅色', '深色'], modeIndex, (index) async {
-          await _saveAppearance(() => settings.setThemeMode(
-            [ThemeMode.system, ThemeMode.light, ThemeMode.dark][index],
-          ));
-        }),
-        const SizedBox(height: 14),
-        _label('配色'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: allPalettes
-              .map((palette) {
-                final selected = settings.palette == palette.name;
-                return FxInkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () async {
-                    await _saveAppearance(() => settings.setPalette(palette.name));
-                  },
-                  child: SizedBox(
-                    width: 116,
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color:
-                              selected
-                                  ? palette.accent
-                                  : theme.colorScheme.outlineVariant,
-                          width: selected ? 2 : 1,
-                        ),
-                        color: theme.colorScheme.surface,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 17,
-                            height: 17,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: palette.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              palette.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.caption(
-                                context,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Opacity(
-                            opacity: selected ? 1 : 0,
-                            child: Icon(
-                              LucideIcons.check,
-                              size: 14,
-                              color: palette.accent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              })
-              .toList(growable: false),
-        ),
-        const SizedBox(height: 14),
-        Row(
+    final currentPalette = allPalettes.firstWhere(
+      (p) => p.name == settings.palette,
+      orElse: () => allPalettes.first,
+    );
+
+    Widget fieldRow({required String label, required Widget trailing}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+        child: Row(
           children: [
-            _label('应用内字号'),
-            const Spacer(),
-            Text(
-              '${(visibleScale * 100).round()}%',
-              style: SlowlightTypography.caption(
-                context,
-              ).copyWith(color: theme.colorScheme.onSurfaceVariant),
+            Expanded(
+              child: Text(
+                label,
+                style: SlowlightTypography.body(context).copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
+            const SizedBox(width: SlowlightSpacing.xxxl),
+            Flexible(child: Align(alignment: Alignment.centerRight, child: trailing)),
           ],
         ),
-        FxSlider(
-          value: visibleScale,
-          min: minScale,
-          max: maxScale,
-          divisions: ((maxScale - minScale) / .05).round(),
-          label: '${(visibleScale * 100).round()}%',
-          onChanged: (value) {
-            _saveAppearance(() => settings.setFontScale(value));
-            setState(() {});
-          },
-        ),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
+      );
+    }
+
+    return FxCard(
+      key: const ValueKey('settings.appearance.card'),
+      expanded: true,
+      color: fxSurface(context),
+      border: Border.all(color: fxBorder(context)),
+      padding: const EdgeInsets.symmetric(
+        horizontal: SlowlightSpacing.xxxl,
+        vertical: SlowlightSpacing.xs,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          fieldRow(
+            label: '主题模式',
+            trailing: FxSegmented(
+              labels: const ['跟随系统', '浅色', '深色'],
+              selectedIndex: modeIndex,
+              onChanged: (index) async {
+                await _saveAppearance(() => settings.setThemeMode(
+                  [ThemeMode.system, ThemeMode.light, ThemeMode.dark][index],
+                ));
+              },
+              backgroundColor: fxSubtleSurface(context),
+              selectedColor: fxSurface(context),
+              borderRadius: SlowlightRadius.md,
+            ),
           ),
-          child: Text(
-            '预览：所行映我帮你了解自己',
-            // 根级 MediaQuery 已应用字号倍率，预览不再重复放大。
-            style: SlowlightTypography.secondary(context),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _label('字体'),
-        FxSelect<String>(
-          value: settings.fontFamily,
-          options: ThemeSettings.fontFamilyOptions.entries
-              .map(
-                (entry) => FxSelectOption<String>(
-                  value: entry.key,
-                  label: entry.value,
+          const FxSeparator.horizontal(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+            child: Row(
+              children: [
+                Text(
+                  '主色',
+                  style: SlowlightTypography.body(context).copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              )
-              .toList(growable: false),
-          onChanged: (value) async {
-            if (value == null) return;
-            await _saveAppearance(() => settings.setFontFamily(value));
-          },
-        ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FxButton(
-            label: '恢复默认',
-            variant: FxButtonVariant.ghost,
-            size: FxButtonSize.sm,
-            onPressed: () async {
-              await _saveAppearance(settings.resetToDefaults);
-            },
+                const SizedBox(width: SlowlightSpacing.xxxl),
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: SlowlightSpacing.md,
+                    runSpacing: SlowlightSpacing.xs,
+                    children: [
+                      for (final palette in allPalettes)
+                        FxInkWell(
+                          key: ValueKey('settings.palette.${palette.name}'),
+                          borderRadius: BorderRadius.circular(SlowlightRadius.pill),
+                          onTap: () async {
+                            await _saveAppearance(
+                              () => settings.setPalette(palette.name),
+                            );
+                          },
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: settings.palette == palette.name
+                                    ? SlowlightSemanticColor.amber(theme.brightness)
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: palette.accent,
+                                border: isDark
+                                    ? Border.all(
+                                        color: theme.colorScheme.onSurface
+                                            .withValues(alpha: 0.32),
+                                        width: 1,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      Text(
+                        currentPalette.label,
+                        style: SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          const FxSeparator.horizontal(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: SlowlightSpacing.xl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '应用内字号',
+                      style: SlowlightTypography.body(context).copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${(visibleScale * 100).round()}%',
+                      style: SlowlightTypography.tabular(
+                        SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                FxSlider(
+                  value: visibleScale,
+                  min: minScale,
+                  max: maxScale,
+                  divisions: ((maxScale - minScale) / .05).round(),
+                  label: '${(visibleScale * 100).round()}%',
+                  onChanged: (value) {
+                    _saveAppearance(() => settings.setFontScale(value));
+                    setState(() {});
+                  },
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(SlowlightSpacing.xl),
+                  decoration: BoxDecoration(
+                    color: fxSubtleSurface(context),
+                    borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                    border: Border.all(color: fxBorder(context)),
+                  ),
+                  child: Text(
+                    '预览：所行映我，行为留下轨迹，时间让自我显影。',
+                    style: SlowlightTypography.secondary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (desktop) ...[
+            const FxSeparator.horizontal(height: 1),
+            fieldRow(
+              label: '正文字体',
+              trailing: SizedBox(
+                width: 220,
+                child: FxSelect<String>(
+                  value: settings.fontFamily,
+                  options: ThemeSettings.fontFamilyOptions.entries
+                      .map(
+                        (entry) => FxSelectOption<String>(
+                          value: entry.key,
+                          label: entry.value,
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    await _saveAppearance(() => settings.setFontFamily(value));
+                  },
+                ),
+              ),
+            ),
+            const FxSeparator.horizontal(height: 1),
+            fieldRow(
+              label: '恢复默认外观',
+              trailing: FxButton(
+                label: '恢复默认',
+                variant: FxButtonVariant.ghost,
+                size: FxButtonSize.sm,
+                onPressed: () async {
+                  await _saveAppearance(settings.resetToDefaults);
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -2294,37 +2390,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
-            FxListTile(
-              key: const ValueKey('settings.sync.feishu'),
-              density: FxListTileDensity.standard,
-              leading: const Icon(LucideIcons.cloud, size: 20),
-              title: '飞书多维表格',
-              trailing: const Icon(LucideIcons.chevronRight, size: 18),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const FeishuScreen()),
-              ),
-            ),
-            FxListTile(
-              key: const ValueKey('settings.sync.caldav'),
-              density: FxListTileDensity.standard,
-              leading: const Icon(LucideIcons.calendarDays, size: 20),
-              title: 'CalDAV 同步',
-              trailing: const Icon(LucideIcons.chevronRight, size: 18),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const CalDAVScreen()),
-              ),
-            ),
-            FxListTile(
-              key: const ValueKey('settings.sync.webhook'),
-              density: FxListTileDensity.standard,
-              leading: const Icon(LucideIcons.link2, size: 20),
-              title: '事件回调 Webhook',
-              trailing: const Icon(LucideIcons.chevronRight, size: 18),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const WebhookScreen()),
+            const SizedBox(height: SlowlightSpacing.xl),
+            FxCard(
+              expanded: true,
+              padding: EdgeInsets.zero,
+              color: fxSurface(context),
+              border: Border.all(color: fxBorder(context)),
+              child: Column(
+                children: [
+                  FxListTile(
+                    key: const ValueKey('settings.sync.feishu'),
+                    density: FxListTileDensity.standard,
+                    leading: const Icon(LucideIcons.cloud, size: 20),
+                    title: '飞书多维表格',
+                    subtitle: '8 表模板、分类同步与每日 TODO',
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const FeishuScreen()),
+                    ),
+                  ),
+                  const FxSeparator.horizontal(height: 1),
+                  FxListTile(
+                    key: const ValueKey('settings.sync.caldav'),
+                    density: FxListTileDensity.standard,
+                    leading: const Icon(LucideIcons.calendarDays, size: 20),
+                    title: 'CalDAV 同步',
+                    subtitle: '与系统日历双向同步日程',
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const CalDAVScreen()),
+                    ),
+                  ),
+                  const FxSeparator.horizontal(height: 1),
+                  FxListTile(
+                    key: const ValueKey('settings.sync.webhook'),
+                    density: FxListTileDensity.standard,
+                    leading: const Icon(LucideIcons.link2, size: 20),
+                    title: '事件回调 Webhook',
+                    subtitle: '按行为事件推送至外部自动化服务',
+                    trailing: const Icon(LucideIcons.chevronRight, size: 18),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const WebhookScreen()),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

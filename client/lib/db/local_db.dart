@@ -38,7 +38,7 @@ class LocalDb {
     if (debugDatabasePathOverride != null) {
       return await openDatabase(
         debugDatabasePathOverride!,
-        version: 31,
+        version: 32,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
       );
@@ -48,7 +48,7 @@ class LocalDb {
 
     return await openDatabase(
       path,
-      version: 31,
+      version: 32,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -57,6 +57,7 @@ class LocalDb {
   Future<void> _onCreate(Database db, int version) async {
     await _ensureHabitOccurrenceCancellations(db);
     await _createPlanTables(db);
+    await _createReviewArchiveTables(db);
     await db.execute('''
       CREATE TABLE lists (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -587,6 +588,37 @@ class LocalDb {
     if (oldVersion < 31) {
       await _createPlanTables(db);
     }
+    if (oldVersion < 32) {
+      await _createReviewArchiveTables(db);
+    }
+  }
+
+  Future<void> _createReviewArchiveTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS saved_quotes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quote_text TEXT NOT NULL,
+        source_label TEXT NOT NULL DEFAULT '',
+        period_key TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        deleted_at TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS milestones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL DEFAULT 'highlight',
+        title TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        occurred_on TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_milestones_kind_date ON milestones(kind, occurred_on)',
+    );
   }
 
   Future<void> _createPlanTables(Database db) async {
@@ -781,6 +813,8 @@ class LocalDb {
     await db.delete('tags');
     await db.delete('system_tags');
     await db.delete('habits');
+    await db.delete('milestones');
+    await db.delete('saved_quotes');
     await db.delete('trials');
     await db.delete('season_focuses');
     await db.delete('lists');
