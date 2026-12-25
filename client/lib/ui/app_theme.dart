@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import 'color_tokens.dart';
 import 'layout_tokens.dart';
 import 'typography_tokens.dart';
 import '../utils/platform_font.dart';
@@ -55,20 +56,22 @@ class ThemePalette {
   });
 }
 
-const _surfaceBg = Color(0xFFFAFAFA);
+const _surfaceBg = Color(0xFFFAF9F7);
 const _surfaceCard = Color(0xFFFFFFFF);
-const _surfaceText = Color(0xFF09090B);
-const _surfaceText2 = Color(0xFF27272A);
-const _surfacePlaceholder = Color(0xFF52525B);
-const _darkText = Color(0xFFFAFAFA);
+const _surfaceSelected = Color(0xFFECE9E2);
+const _surfaceText = Color(0xFF141416);
+const _surfaceText2 = Color(0xFF3B3B40);
+const _surfacePlaceholder = Color(0xFF57575F);
+const _darkText = Color(0xFFF4F4F5);
 const _darkText2 = Color(0xFFD4D4D8);
-const _darkPlaceholder = Color(0xFFA1A1AA);
-const _surfaceBorder = Color(0xFFE4E4E7);
-const _surfaceDivider = Color(0xFFF4F4F5);
-const _darkBg = Color(0xFF09090B);
-const _darkCard = Color(0xFF111113);
-const _darkBorder = Color(0xFF27272A);
-const _darkDivider = Color(0xFF1F1F23);
+const _darkPlaceholder = Color(0xFF9595A0);
+const _surfaceBorder = Color(0xFFE7E5E0);
+const _surfaceDivider = Color(0xFFF1EFEA);
+const _darkBg = Color(0xFF0C0C0E);
+const _darkCard = Color(0xFF141417);
+const _darkSelected = Color(0xFF23232A);
+const _darkBorder = Color(0xFF26262C);
+const _darkDivider = Color(0xFF1E1E24);
 
 const _palettes = <String, ThemePalette>{
   'zinc': ThemePalette(
@@ -77,22 +80,22 @@ const _palettes = <String, ThemePalette>{
     icon: '⚪',
     primary: Color(0xFF18181B),
     primaryDark: Color(0xFF27272A),
-    primaryLight: Color(0xFFF4F4F5),
+    primaryLight: Color(0xFFF5F3EF),
     bg: _surfaceBg,
     bgCard: _surfaceCard,
     textPrimary: _surfaceText,
     textSecondary: _surfaceText2,
     border: _surfaceBorder,
     divider: _surfaceDivider,
-    accent: Color(0xFF3B82F6),
+    accent: SlowlightSemanticColor.amberLight,
     primaryBtnBg: Color(0xFF18181B),
-    primaryBtnFg: Color(0xFFFAFAFA),
+    primaryBtnFg: Color(0xFFFAF9F7),
     darkBg: _darkBg,
     darkCard: _darkCard,
     darkBorder: _darkBorder,
     darkDivider: _darkDivider,
-    darkPrimaryBtnBg: Color(0xFFFAFAFA),
-    darkPrimaryBtnFg: Color(0xFF18181B),
+    darkPrimaryBtnBg: Color(0xFFF4F4F5),
+    darkPrimaryBtnFg: Color(0xFF121215),
   ),
   'slate': ThemePalette(
     name: 'slate',
@@ -165,7 +168,7 @@ const _palettes = <String, ThemePalette>{
   ),
   'orange': ThemePalette(
     name: 'orange',
-    label: '橙色',
+    label: '琥珀',
     icon: '🟠',
     primary: Color(0xFF9A3412),
     primaryDark: Color(0xFF7C2D12),
@@ -176,7 +179,7 @@ const _palettes = <String, ThemePalette>{
     textSecondary: _surfaceText2,
     border: _surfaceBorder,
     divider: _surfaceDivider,
-    accent: Color(0xFFEA580C),
+    accent: SlowlightSemanticColor.amberLight,
     primaryBtnBg: Color(0xFF9A3412),
     primaryBtnFg: Color(0xFFFFFFFF),
     darkBg: _darkBg,
@@ -188,7 +191,8 @@ const _palettes = <String, ThemePalette>{
   ),
 };
 
-ThemePalette getPalette(String name) => _palettes[name] ?? _palettes['zinc']!;
+ThemePalette getPalette(String name) =>
+    _palettes[name == 'amber' ? 'orange' : name] ?? _palettes['zinc']!;
 List<ThemePalette> get allPalettes => _palettes.values.toList();
 
 ThemePalette _active = _palettes['zinc']!;
@@ -220,9 +224,13 @@ class AppTheme {
       brightness == Brightness.dark ? _darkPlaceholder : _surfacePlaceholder;
 
   static Color navigationSelectedBackground(Brightness brightness) =>
-      brightness == Brightness.dark
-          ? const Color(0xFF27272A)
-          : const Color(0xFFE4E4E7);
+      brightness == Brightness.dark ? _darkSelected : _surfaceSelected;
+
+  static Color cardSubtle(Brightness brightness) =>
+      SlowlightSemanticColor.cardSubtle(brightness);
+
+  static Color amberAccent(Brightness brightness) =>
+      SlowlightSemanticColor.amber(brightness);
 
   static Color textColor(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark

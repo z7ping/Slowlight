@@ -59,9 +59,9 @@ void main() {
 
   final entries = [
     (
-      name: '今天 / 任务新建',
+      name: '今天 / 快速记下',
       screen: const HomeScreen(),
-      trigger: fxTooltipFinder('快速添加任务（按住可拖动）'),
+      trigger: find.byKey(const ValueKey('home.bottom-nav.add')),
     ),
     (
       name: '习惯 / 记录今天',

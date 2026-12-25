@@ -15,6 +15,30 @@ abstract final class SlowlightSemanticColor {
   static const Color restGradientEnd = Color(0xFF2C5364);
   static const Color restTimerSurface = Color(0xFF16272E);
 
+  /// 显影琥珀语义强调色（现在线、专注进度环、激活指示与证据标注）。
+  static const Color amberLight = Color(0xFFB4761C);
+  static const Color amberDark = Color(0xFFE3B04B);
+  static const Color amberSoftLight = Color(0xFFFBF3E4);
+  static const Color amberSoftDark = Color(0xFF282117);
+
+  /// 暖纸 / 暗房次级柔和表面与弱化元信息语义色。
+  static const Color cardSubtleLight = Color(0xFFF5F3EF);
+  static const Color cardSubtleDark = Color(0xFF1A1A1E);
+  static const Color mutedMetaLight = Color(0xFF76767E);
+  static const Color mutedMetaDark = Color(0xFF9595A0);
+
+  static Color amber(Brightness brightness) =>
+      brightness == Brightness.dark ? amberDark : amberLight;
+
+  static Color amberSoft(Brightness brightness) =>
+      brightness == Brightness.dark ? amberSoftDark : amberSoftLight;
+
+  static Color cardSubtle(Brightness brightness) =>
+      brightness == Brightness.dark ? cardSubtleDark : cardSubtleLight;
+
+  static Color mutedMeta(Brightness brightness) =>
+      brightness == Brightness.dark ? mutedMetaDark : mutedMetaLight;
+
   /// Dialog 与 Sheet 使用不同遮罩强度，但都由统一语义入口管理。
   static const Color dialogBarrier = Color(0x73000000);
   static const Color sheetBarrier = Color(0x75000000);

@@ -1,55 +1,58 @@
 import 'dart:async';
-import 'dart:math' as math;
-
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../brand.dart';
 import '../main.dart' show authStateNotifier;
 import '../models/habit.dart';
 import '../models/habit_log.dart';
 import '../models/record_draft.dart';
-import '../repositories/record_repository.dart';
-import '../widgets/record_dialogs.dart';
 import '../models/reflection_entry.dart';
 import '../models/task.dart';
 import '../models/todo_list.dart';
+import '../models/user.dart';
 import '../navigation/home_navigation_state.dart';
 import '../repositories/habit_repository.dart';
-import '../models/user.dart';
+import '../repositories/record_repository.dart';
+import '../services/app_error_logger.dart';
 import '../services/auth_service.dart';
 import '../services/cloud_api_service.dart';
-import '../services/local_api_service.dart';
-import '../services/app_error_logger.dart';
-import '../services/data_mode_manager.dart';
 import '../services/data_change_events.dart';
+import '../services/data_mode_manager.dart';
 import '../services/data_service.dart';
+import '../services/local_api_service.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_local.dart';
+import '../services/reminder_service.dart';
 import '../services/rest_fact_sync.dart';
+import '../services/theme_settings.dart';
 import '../services/tray_service.dart';
 import '../theme/app_theme.dart';
 import '../ui/fx.dart';
 import '../ui/widgets/slowlight_logo.dart';
+import '../widgets/command_palette_dialog.dart';
 import '../widgets/dashboard/dashboard.dart';
 import '../widgets/habit_checkin_flow.dart';
+import '../widgets/record_dialogs.dart';
 import '../widgets/reflection_composer.dart';
 import '../widgets/sync_status_badge.dart';
 import '../widgets/task_detail_sheet.dart';
+import 'about_screen.dart';
 import 'calendar_screen.dart';
 import 'habit_tool_screen.dart';
+import 'ideas_stream_screen.dart';
 import 'list_manage_screen.dart';
+import 'milestones_overview_screen.dart';
+import 'plan_overview_screen.dart';
 import 'pomodoro_screen.dart';
 import 'quadrant_screen.dart';
 import 'reminder_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
-import 'about_screen.dart';
 import 'stats_screen.dart';
 import 'system_tag_screen.dart';
 import 'task_tool_screen.dart';
@@ -84,8 +87,9 @@ Future<Map<String, String>> readCachedSidebarAccountSummary() async {
   };
 }
 
-/// Slowlight 主壳层。桌面严格使用高保真原型的 232px 左侧栏；
-/// 主内容页自己承担页面头部，不再叠加一层通用顶栏。
+/// 所行映我（SlowLight）主壳层。
+/// Windows 左侧 232px 常驻主栏（含 4+1 主线与底部护眼微胶囊、Ctrl+K 命令面板）；
+/// Android 一致顶栏 + 底部 5 位底栏（今天 · 计划 · ＋ · 回顾 · 想法）+ 左向右滑出三段抽屉。
 class FocusHomeScreen extends StatefulWidget {
   const FocusHomeScreen({super.key});
 
@@ -98,7 +102,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context) && _workspaceTransition.isAnimating) {
+    if (MediaQuery.disableAnimationsOf(context) &&
+        _workspaceTransition.isAnimating) {
       _workspaceTransition.value = 1;
     }
   }
@@ -114,25 +119,33 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       .animate(_workspaceTransition);
   List<TodoList> _lists = const [];
   List<Task> _tasks = const [];
+  List<Task> _allTasks = const [];
   List<Habit> _habits = const [];
   final Set<String> _coreLoading = {'清单', '任务', '习惯'};
   final Set<String> _coreErrors = {};
-  // Once a source has loaded, retain its rows during silent refresh.
   final Set<String> _coreLoaded = {};
   final Set<int> _pendingHabitActions = {};
   final Set<int> _pendingTaskActions = {};
   int _loadVersion = 0;
-  GlobalKey _workspaceKey = GlobalKey(debugLabel: '回顾工作区');
+  GlobalKey _workspaceKey = GlobalKey(debugLabel: '主工作区');
   GlobalKey<TaskToolScreenState> _taskToolKey = GlobalKey<TaskToolScreenState>();
-  final GlobalKey<HabitToolScreenState> _habitToolKey = GlobalKey<HabitToolScreenState>();
+  final GlobalKey<HabitToolScreenState> _habitToolKey =
+      GlobalKey<HabitToolScreenState>();
   int _habitToolFilter = 0;
+  int? _selectedTaskListId;
   final ValueNotifier<int> _listCreateRequest = ValueNotifier<int>(0);
   final ValueNotifier<int> _tagCreateRequest = ValueNotifier<int>(0);
   bool _navigating = false;
   bool _reviewOpened = false;
+  bool _planOpened = false;
+  bool _focusOpened = false;
+  bool _ideasOpened = false;
+  bool _tasksOpened = false;
   bool _quadrantOpened = false;
   bool _habitsOpened = false;
   bool _calendarOpened = false;
+  bool _milestonesOpened = false;
+  bool _statsOpened = false;
   int _quadrantActivation = 0;
   int _calendarActivation = 0;
   HomeNavigationState _mobileReturnTab = const HomeNavigationState.today();
@@ -152,10 +165,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       GlobalKey<ScaffoldState>();
   final CalendarHeaderController _calendarHeaderController =
       CalendarHeaderController();
-  // FAB 的实际布局坐标（相对于手机内容区域）；为空时停靠右下角。
-  Offset? _fabPosition;
-  bool _fabAutoHidden = false;
-  bool _quickAddOpen = false;
+  bool _quickCaptureOpen = false;
   DateTime? _lastAndroidBackAt;
   Object? _exitNoticeId;
   DateTime _knownToday = DateUtils.dateOnly(DateTime.now());
@@ -163,6 +173,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   Timer? _workspaceChangeTimer;
   StreamSubscription<DataChangeDomain>? _workspaceChanges;
   bool _workspaceChangePending = false, _workspaceChangeRunning = false;
+
+  bool get _supportsDesktopEyeCare =>
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   @override
   void initState() {
@@ -172,9 +185,13 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     _accountFuture = _loadAccountDisplay();
     authStateNotifier.addListener(_resetWorkspace);
     DataModeManager().addListener(_resetWorkspace);
+    ReminderService().addListener(_onReminderChanged);
     _workspaceChanges = DataChangeEvents().changes.listen((domain) {
-      if (domain == DataChangeDomain.workspace || domain == DataChangeDomain.sessions ||
-          domain == DataChangeDomain.records) _queueWorkspaceChange();
+      if (domain == DataChangeDomain.workspace ||
+          domain == DataChangeDomain.sessions ||
+          domain == DataChangeDomain.records) {
+        _queueWorkspaceChange();
+      }
     });
     ReminderLocal().actualRestRevision.addListener(_refreshRestFacts);
     RestFactSync().confirmedRevision.addListener(_refreshCloudRestFacts);
@@ -193,6 +210,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     authStateNotifier.removeListener(_resetWorkspace);
     DataModeManager().removeListener(_resetWorkspace);
+    ReminderService().removeListener(_onReminderChanged);
     ReminderLocal().actualRestRevision.removeListener(_refreshRestFacts);
     RestFactSync().confirmedRevision.removeListener(_refreshCloudRestFacts);
     _shortcutFocusNode.dispose();
@@ -200,6 +218,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     _listCreateRequest.dispose();
     _tagCreateRequest.dispose();
     super.dispose();
+  }
+
+  void _onReminderChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -213,8 +235,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     final today = DateUtils.dateOnly(DateTime.now());
     if (DateUtils.isSameDay(_knownToday, today)) return;
     _knownToday = today;
-    // Day-scoped tasks, habit check-ins, the Today date and timeline all
-    // need fresh facts after midnight, even without user navigation.
     _reload();
   }
 
@@ -251,12 +271,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         pressed.contains(LogicalKeyboardKey.metaLeft) ||
         pressed.contains(LogicalKeyboardKey.metaRight);
     if (!modifierPressed || !mounted) return false;
-    _openSearch();
+    unawaited(_openCommandPalette());
     return true;
   }
 
-  // Coalesce bursts from imports, concurrent devices and our own writes.
-  // Reuse online repository reads; never initiate another push/pull protocol.
   void _queueWorkspaceChange() {
     if (!mounted) return;
     _workspaceChangePending = true;
@@ -264,8 +282,12 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   void _scheduleWorkspaceChange() {
-    if (!mounted || !_workspaceChangePending || _workspaceChangeRunning ||
-        _workspaceChangeTimer?.isActive == true) return;
+    if (!mounted ||
+        !_workspaceChangePending ||
+        _workspaceChangeRunning ||
+        _workspaceChangeTimer?.isActive == true) {
+      return;
+    }
     _workspaceChangeTimer = Timer(const Duration(milliseconds: 350), () {
       _workspaceChangeTimer = null;
       unawaited(_applyWorkspaceChange());
@@ -276,8 +298,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     if (!mounted || !_workspaceChangePending || _workspaceChangeRunning) return;
     final task = _taskToolKey.currentState;
     final habit = _habitToolKey.currentState;
-    if (_pendingTaskActions.isNotEmpty || _pendingHabitActions.isNotEmpty ||
-        task?.canRefreshFromChange == false || habit?.canRefreshFromChange == false) {
+    if (_pendingTaskActions.isNotEmpty ||
+        _pendingHabitActions.isNotEmpty ||
+        task?.canRefreshFromChange == false ||
+        habit?.canRefreshFromChange == false) {
       _scheduleWorkspaceChange();
       return;
     }
@@ -291,8 +315,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         if (task != null) task.refreshFromChange(),
         if (habit != null) habit.refreshFromChange(),
       ]);
-      if (!mounted || epoch != _dashboardAccountEpoch ||
-          generation != DataModeManager().generation) return;
+      if (!mounted ||
+          epoch != _dashboardAccountEpoch ||
+          generation != DataModeManager().generation) {
+        return;
+      }
       setState(() {
         _calendarActivation++;
         _quadrantActivation++;
@@ -321,7 +348,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       });
     }
     Future<void> load<T>(
-        String name, Future<T> Function() read, void Function(T) apply) async {
+      String name,
+      Future<T> Function() read,
+      void Function(T) apply,
+    ) async {
       try {
         final value = await read();
         if (!mounted || version != _loadVersion) return;
@@ -344,9 +374,15 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       load('清单', DataService().getLists, (value) => _lists = value),
       load('任务', DataService().getTodayTasks, (value) => _tasks = value),
       load('习惯', HabitRepository().getAll, (value) => _habits = value),
+      DataService().getAllTasks().then((value) {
+        if (mounted && version == _loadVersion) {
+          setState(() => _allTasks = value);
+        }
+      }).catchError((_) {}),
     ]);
-    if (mounted && version == _loadVersion)
+    if (mounted && version == _loadVersion) {
       setState(() => _dashboardRefreshTick++);
+    }
   }
 
   Future<void> _openPendingTask() async {
@@ -377,7 +413,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     if (!mounted || _navigation.tool != null || _navigation.primary != section) {
       return;
     }
-    // A blocked transition must not discard the selected search observation.
     if (_searchFocusObservation != null) {
       setState(() => _searchFocusObservation = null);
     }
@@ -396,13 +431,19 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       if (previous.tool == HomeToolSection.tasks &&
           next.tool != HomeToolSection.tasks &&
           !await (_taskToolKey.currentState?.confirmLeaveTool() ??
-              Future<bool>.value(true))) return;
+              Future<bool>.value(true))) {
+        return;
+      }
       if (!mounted) return;
       _dismissExitPrompt();
       setState(() {
         _navigation = next;
         if (next.showsMobileBottomBar) _mobileReturnTab = next;
         if (next.isReview) _reviewOpened = true;
+        if (next.isPlan) _planOpened = true;
+        if (next.isFocus) _focusOpened = true;
+        if (next.isIdeas) _ideasOpened = true;
+        if (next.tool == HomeToolSection.tasks) _tasksOpened = true;
         if (next.tool == HomeToolSection.quadrant) {
           _quadrantOpened = true;
           _quadrantActivation++;
@@ -412,7 +453,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
           _calendarOpened = true;
           _calendarActivation++;
         }
-        if (next.isToday) _fabAutoHidden = false;
+        if (next.tool == HomeToolSection.milestones) _milestonesOpened = true;
+        if (next.tool == HomeToolSection.stats) _statsOpened = true;
         _organizeToolsExpanded =
             next.tool != null && _isOrganizeTool(next.tool!);
       });
@@ -433,21 +475,21 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         _ => false,
       };
 
-  bool get _isReviewContext =>
-      _navigation.primary == HomePrimarySection.review &&
-      (_navigation.tool == null ||
-          _navigation.tool == HomeToolSection.stats ||
-          _navigation.tool == HomeToolSection.weeklyReview ||
-          _navigation.tool == HomeToolSection.timeDistribution);
-
   Future<void> _openTool(HomeToolSection tool) =>
       _navigate(_navigation.openTool(tool));
 
-  /// KPI destinations use the existing shell navigation (and its draft guard).
+  Future<void> _openTasksForList(int? listId) async {
+    setState(() => _selectedTaskListId = listId);
+    await _openTool(HomeToolSection.tasks);
+    if (mounted && _navigation.tool == HomeToolSection.tasks) {
+      _taskToolKey.currentState?.selectList(listId);
+    }
+  }
+
   void _navigateFromStats(StatsDestination destination) {
     switch (destination) {
       case StatsDestination.tasks:
-        unawaited(_openTool(HomeToolSection.tasks));
+        unawaited(_openTasksForList(null));
         break;
       case StatsDestination.habits:
         unawaited(_openTool(HomeToolSection.habits));
@@ -465,7 +507,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Future<void> _navigateFromTimeDistribution(
-      TimeDistributionDestination destination) async {
+    TimeDistributionDestination destination,
+  ) async {
     switch (destination) {
       case TimeDistributionDestination.focus:
         await _startFocus();
@@ -478,8 +521,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
 
   Future<void> _createHabitFromToday() async {
     if (_navigating) return;
-    // A pinned HabitToolScreen may already be mounted offstage. A createOnOpen
-    // flag is only consumed by initState; call the existing editor instead.
     final alreadyMounted = _habitToolKey.currentState != null;
     setState(() => _openHabitEditorOnEnter = !alreadyMounted);
     try {
@@ -492,8 +533,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         });
       }
     } finally {
-      // Only the first build of the tool screen receives the create intent.
-      // Returning to the same tool later must not reopen the editor.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() => _openHabitEditorOnEnter = false);
       });
@@ -507,8 +546,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             : _navigation.closeTool(),
       );
 
-  void _openMobileTools() {
-    // 工具菜单改为左侧滑出抽屉（替代自下而上的全屏面板）
+  void _openMobileDrawer() {
     _mobileScaffoldKey.currentState?.openDrawer();
   }
 
@@ -517,7 +555,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     final id = _exitNoticeId;
     _exitNoticeId = null;
     if (mounted && id != null) {
-      // Do not clear business notices such as a task-completion Undo action.
       unawaited(FxNotice.dismiss(context, id));
     }
   }
@@ -530,7 +567,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       scaffold?.closeDrawer();
       return;
     }
-    if (_navigation.isTool && !_navigation.showsMobileBottomBar) {
+    if (!_navigation.showsMobileBottomBar) {
       _closeTool();
       return;
     }
@@ -543,7 +580,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       _lastAndroidBackAt = now;
       _exitNoticeId = FxNotice.showContent(
         context,
-        const Text('再按一次退出 Slowlight'),
+        const Text('再按一次退出 $kBrandEnglishName'),
         duration: const Duration(seconds: 2),
       );
       return;
@@ -583,7 +620,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         placement: wasCompleted || task.isRepeat
             ? FxNoticePlacement.top
             : FxNoticePlacement.undo,
-        // 完成重复任务可能已生成下一周期，不能用简单 toggle 伪装撤销。
         action: wasCompleted || task.isRepeat
             ? null
             : FxNoticeAction(
@@ -618,14 +654,21 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       _runHabitAction(habit, detailed: true);
 
   Future<bool> _habitActionScopeMatches({
-    required int epoch, required int generation, required int? account,
+    required int epoch,
+    required int generation,
+    required int? account,
   }) async {
-    bool current() => mounted && epoch == _dashboardAccountEpoch &&
+    bool current() =>
+        mounted &&
+        epoch == _dashboardAccountEpoch &&
         generation == DataModeManager().generation &&
-        (account == null ? DataModeManager().isLocal : DataModeManager().isCloud);
+        (account == null
+            ? DataModeManager().isLocal
+            : DataModeManager().isCloud);
     if (!current()) return false;
-    return (account == null || await AuthService.captureCloudAccountId() == account)
-        && current();
+    return (account == null ||
+            await AuthService.captureCloudAccountId() == account) &&
+        current();
   }
 
   Future<void> _runHabitAction(Habit habit, {required bool detailed}) async {
@@ -651,58 +694,77 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       Future<bool> scopeMatches() => _habitActionScopeMatches(
           epoch: epoch, generation: generation, account: account);
       if (!await scopeMatches()) return;
-      final repo = HabitRepository(dataSource: cloud
-          ? CloudApiService(habitEditorScope: (generation: generation, account: account))
-          : LocalApiService());
+      final repo = HabitRepository(
+        dataSource: cloud
+            ? CloudApiService(
+                habitEditorScope: (generation: generation, account: account),
+              )
+            : LocalApiService(),
+      );
       repository = repo;
-      if (habit.checkedToday && !habit.allowsMultipleRecordsToday &&
+      if (habit.checkedToday &&
+          !habit.allowsMultipleRecordsToday &&
           habit.canCheckIn != true) {
         if (detailed) {
           _message('今天已记录；请在习惯详情中查看');
           return;
         }
         final confirmed = await FxDialog.confirm(
-            context: context,
-            title: '取消打卡',
-            content: '确定取消今天「${habit.name}」的打卡？连续天数将重新计算。',
-            confirmText: '取消打卡');
+          context: context,
+          title: '取消打卡',
+          content: '确定取消今天「${habit.name}」的打卡？连续天数将重新计算。',
+          confirmText: '取消打卡',
+        );
         if (confirmed != true || !await scopeMatches()) return;
         await repo.uncheckIn(habit.id);
         feedback = '已取消「${habit.name}」今天的记录';
       } else {
         var alreadyChecked = false;
-        final saved = await recordHabit(context,
-            habit: habit, detailed: detailed, submit: (value) async {
-          if (!await scopeMatches()) throw StateError('账号或数据模式已变化');
-          final clientKey = value['client_key'] as String;
-          final confirmedDate = value['confirmed_off_schedule_date'] as String?;
-          final receipt = await repo.checkIn(
-            habit.id,
-            date: confirmedDate,
-            confirmedOffScheduleDate: confirmedDate,
-            occurrenceKey: habit.scheduleRule.isNotEmpty && habit.allowsMultipleRecordsToday
-                ? 'event:$clientKey'
-                : null,
-            durationMin: value['duration_min'] as int?,
-            countValue: value['count_value'] as int?,
-            occurredAt: value['occurred_at'] as String?,
-            period: value['period'] as String?,
-            note: value['note'] as String? ?? '',
-            clientKey: clientKey,
-          );
-          undoId = HabitLog.undoLogId(receipt, habitId: habit.id, clientKey: clientKey);
-          alreadyChecked = receipt['already_checked'] == true && undoId == null;
-        });
+        final saved = await recordHabit(
+          context,
+          habit: habit,
+          detailed: detailed,
+          submit: (value) async {
+            if (!await scopeMatches()) throw StateError('账号或数据模式已变化');
+            final clientKey = value['client_key'] as String;
+            final confirmedDate = value['confirmed_off_schedule_date'] as String?;
+            final receipt = await repo.checkIn(
+              habit.id,
+              date: confirmedDate,
+              confirmedOffScheduleDate: confirmedDate,
+              occurrenceKey: habit.scheduleRule.isNotEmpty &&
+                      habit.allowsMultipleRecordsToday
+                  ? 'event:$clientKey'
+                  : null,
+              durationMin: value['duration_min'] as int?,
+              countValue: value['count_value'] as int?,
+              occurredAt: value['occurred_at'] as String?,
+              period: value['period'] as String?,
+              note: value['note'] as String? ?? '',
+              clientKey: clientKey,
+            );
+            undoId = HabitLog.undoLogId(
+              receipt,
+              habitId: habit.id,
+              clientKey: clientKey,
+            );
+            alreadyChecked =
+                receipt['already_checked'] == true && undoId == null;
+          },
+        );
         if (!saved) return;
-        feedback = alreadyChecked ? '已有记录，请在习惯详情查看'
-            : undoId == null ? '记录已提交，请在习惯详情核对'
-            : '已记录「${habit.name}」';
+        feedback = alreadyChecked
+            ? '已有记录，请在习惯详情查看'
+            : undoId == null
+                ? '记录已提交，请在习惯详情核对'
+                : '已记录「${habit.name}」';
       }
       if (!await scopeMatches()) return;
       await _reload();
       if (!await scopeMatches()) return;
     } catch (_) {
-      if (mounted && epoch == _dashboardAccountEpoch &&
+      if (mounted &&
+          epoch == _dashboardAccountEpoch &&
           generation == DataModeManager().generation) {
         _message('操作结果未确认，请重新加载核对');
       }
@@ -714,9 +776,16 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
 
     final logId = undoId;
     final repo = repository;
-    if (!mounted || feedback == null || repo == null ||
+    if (!mounted ||
+        feedback == null ||
+        repo == null ||
         !await _habitActionScopeMatches(
-            epoch: epoch, generation: generation, account: account)) return;
+          epoch: epoch,
+          generation: generation,
+          account: account,
+        )) {
+      return;
+    }
     if (logId == null) {
       _message(feedback);
       return;
@@ -728,22 +797,38 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       Text(feedback),
       variant: FxNoticeVariant.success,
       placement: FxNoticePlacement.undo,
-      action: FxNoticeAction(label: '撤销', onPressed: () {
-        if (consumed || !mounted) return;
-        if (_pendingHabitActions.contains(habit.id)) {
-          _message('正在处理记录，请稍后重试撤销');
-          return;
-        }
-        consumed = true;
-        unawaited(notice.dismiss(noticeId));
-        unawaited(_undoHabitRecord(repo, habit.id, logId,
-            epoch: epoch, generation: generation, account: account));
-      }),
+      action: FxNoticeAction(
+        label: '撤销',
+        onPressed: () {
+          if (consumed || !mounted) return;
+          if (_pendingHabitActions.contains(habit.id)) {
+            _message('正在处理记录，请稍后重试撤销');
+            return;
+          }
+          consumed = true;
+          unawaited(notice.dismiss(noticeId));
+          unawaited(
+            _undoHabitRecord(
+              repo,
+              habit.id,
+              logId,
+              epoch: epoch,
+              generation: generation,
+              account: account,
+            ),
+          );
+        },
+      ),
     );
   }
 
-  Future<void> _undoHabitRecord(HabitRepository repository, int habitId, int logId, {
-    required int epoch, required int generation, required int? account,
+  Future<void> _undoHabitRecord(
+    HabitRepository repository,
+    int habitId,
+    int logId, {
+    required int epoch,
+    required int generation,
+    required int? account,
   }) async {
     if (!mounted || !_pendingHabitActions.add(habitId)) return;
     setState(() {});
@@ -754,7 +839,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         _message('账号或数据模式已变化，无法撤销旧记录');
         return;
       }
-      // Never use uncheckIn: it targets a day rather than this specific log.
       await repository.deleteLog(habitId, logId);
       if (!await scopeMatches()) return;
       await _reload();
@@ -780,8 +864,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Future<void> _quickAdd() async {
-    if (_quickAddOpen) return;
-    _quickAddOpen = true;
+    if (_quickCaptureOpen) return;
+    _quickCaptureOpen = true;
     try {
       await TaskDetailSheet.showCreate(
         context,
@@ -789,15 +873,143 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         onChanged: _reload,
       );
     } finally {
-      _quickAddOpen = false;
+      _quickCaptureOpen = false;
     }
+  }
+
+  /// 全局「＋ 记下」入口：轻量快速记下任务或想法，留在原地不打断当前页面。
+  Future<void> _openQuickCapture() async {
+    if (_quickCaptureOpen) return;
+    _quickCaptureOpen = true;
+    try {
+      final outcome = await QuickCaptureModal.show(context, lists: _lists);
+      if (!mounted || outcome == null) return;
+      if (outcome == 'task') {
+        await _reload();
+        if (!mounted) return;
+        FxNotice.showContent(
+          context,
+          const Text('已记入今天待办'),
+          variant: FxNoticeVariant.success,
+          action: FxNoticeAction(
+            label: '去看看',
+            onPressed: () => unawaited(_openTasksForList(null)),
+          ),
+        );
+      } else if (outcome == 'idea') {
+        await _reload();
+        if (!mounted) return;
+        FxNotice.showContent(
+          context,
+          const Text('已存为想法'),
+          variant: FxNoticeVariant.success,
+          action: FxNoticeAction(
+            label: '去看看',
+            onPressed: () => unawaited(_openPrimary(HomePrimarySection.ideas)),
+          ),
+        );
+      } else if (outcome == 'detail_task') {
+        await TaskDetailSheet.showCreate(
+          context,
+          lists: _lists.isEmpty ? null : _lists,
+          onChanged: _reload,
+        );
+      } else if (outcome == 'record') {
+        await _quickRecord();
+      }
+    } finally {
+      _quickCaptureOpen = false;
+    }
+  }
+
+  Future<void> _openCommandPalette() async {
+    _dismissExitPrompt();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final result = await CommandPaletteDialog.show(
+      context,
+      isDesktop: _supportsDesktopEyeCare ||
+          ResponsiveLayout.isDesktopOrWider(context),
+      isDark: isDark,
+    );
+    if (!mounted || result == null) return;
+    switch (result.action) {
+      case CommandPaletteAction.openSearch:
+        await _openSearch();
+        break;
+      case CommandPaletteAction.quickCapture:
+        await _openQuickCapture();
+        break;
+      case CommandPaletteAction.openFocus:
+        await _startFocus();
+        break;
+      case CommandPaletteAction.openEyeCare:
+        await _showEyeCareDialog();
+        break;
+      case CommandPaletteAction.toggleTheme:
+        await _toggleLightDarkTheme();
+        break;
+      case CommandPaletteAction.openSettings:
+        await _openSettings();
+        break;
+      case CommandPaletteAction.openToday:
+        await _openPrimary(HomePrimarySection.today);
+        break;
+      case CommandPaletteAction.openPlan:
+        await _openPrimary(HomePrimarySection.plan);
+        break;
+      case CommandPaletteAction.openTasks:
+        await _openTasksForList(null);
+        break;
+      case CommandPaletteAction.openHabits:
+        await _openTool(HomeToolSection.habits);
+        break;
+      case CommandPaletteAction.openCalendar:
+        await _openTool(HomeToolSection.calendar);
+        break;
+      case CommandPaletteAction.openReview:
+        await _openPrimary(HomePrimarySection.review);
+        break;
+      case CommandPaletteAction.openMilestones:
+        await _openTool(HomeToolSection.milestones);
+        break;
+      case CommandPaletteAction.openStats:
+        await _openTool(HomeToolSection.stats);
+        break;
+      case CommandPaletteAction.openIdeas:
+        await _openPrimary(HomePrimarySection.ideas);
+        break;
+    }
+  }
+
+  Future<void> _toggleLightDarkTheme() async {
+    final currentlyDark = Theme.of(context).brightness == Brightness.dark;
+    try {
+      await ThemeSettings().setThemeMode(
+        currentlyDark ? ThemeMode.light : ThemeMode.dark,
+      );
+    } catch (_) {
+      _message('主题切换保存失败，请重试');
+    }
+  }
+
+  Future<void> _openSettings({String? initialSection}) async {
+    _dismissExitPrompt();
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          initialSection: initialSection ?? 'appearance',
+          onRecordsChanged: _refreshRecordSurfaces,
+        ),
+      ),
+    );
+    if (mounted) _refreshAccount();
   }
 
   Future<void> _openSearchReflection(ReflectionEntry entry) async {
     await _navigate(_navigation.openPrimary(HomePrimarySection.review));
     if (!mounted || !_navigation.isReview) return;
     setState(() {
-      // The prototype pins observations only. Replies open the review page.
       _searchFocusObservation =
           entry.entryType == 'observation' ? entry : null;
       _searchFocusObservationRequest++;
@@ -827,18 +1039,28 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Future<void> _quickRecord() async {
-    if(!RecordRepository.available){await _writeObservation();return;}
-    final choice=await RecordDialogs.choose(context);
-    if(!mounted||choice==null)return;
-    if(choice==QuickRecordChoice.observation){await _writeObservation();return;}
-    final changed=await RecordDialogs.edit(context,
-        choice==QuickRecordChoice.output?RecordKind.output:RecordKind.summary);
-    if(mounted&&changed)await _reload();
+    if (!RecordRepository.available) {
+      await _writeObservation();
+      return;
+    }
+    final choice = await RecordDialogs.choose(context);
+    if (!mounted || choice == null) return;
+    if (choice == QuickRecordChoice.observation) {
+      await _writeObservation();
+      return;
+    }
+    final changed = await RecordDialogs.edit(
+      context,
+      choice == QuickRecordChoice.output
+          ? RecordKind.output
+          : RecordKind.summary,
+    );
+    if (mounted && changed) await _reload();
   }
 
-  Future<void> _openRecord(RecordKind kind,int id) async {
-    final changed=await RecordDialogs.detail(context,kind,id);
-    if(mounted&&changed)await _reload();
+  Future<void> _openRecord(RecordKind kind, int id) async {
+    final changed = await RecordDialogs.detail(context, kind, id);
+    if (mounted && changed) await _reload();
   }
 
   Future<void> _writeObservation() async {
@@ -855,6 +1077,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Future<void> _startFocus() async {
+    if (ResponsiveLayout.isDesktopOrWider(context)) {
+      await _openPrimary(HomePrimarySection.focus);
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const PomodoroScreen()),
@@ -862,9 +1088,29 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     if (mounted) await _reload();
   }
 
+  Future<void> _showEyeCareDialog() async {
+    final action = await EyeCareStatusDialog.show(context, ReminderService());
+    if (!mounted || action == null) return;
+    if (action == 'page') {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => const ReminderScreen()),
+      );
+    } else if (action == 'settings') {
+      await _openSettings(initialSection: 'rest');
+    }
+  }
+
   void _message(String text) {
     if (!mounted) return;
     FxNotice.showContent(context, Text(text));
+  }
+
+  int _pendingCountForList(int listId) {
+    final source = _allTasks.isNotEmpty ? _allTasks : _tasks;
+    return source
+        .where((t) => t.listId == listId && !t.isCompleted && !t.isCancelled)
+        .length;
   }
 
   @override
@@ -877,7 +1123,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         Scaffold(
           body: Row(
             children: [
-              SizedBox(width: 232, child: _navigationPanel(closeDrawer: false)),
+              SizedBox(width: 232, child: _desktopSidebar()),
               FxSeparator.vertical(
                 width: 1,
                 color: Theme.of(context).colorScheme.outlineVariant,
@@ -895,8 +1141,6 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
         Scaffold(
           key: _mobileScaffoldKey,
           drawerEnableOpenDragGesture: true,
-          // Android 全面屏返回手势会占用最外侧约 24dp；扩大应用内边缘区，
-          // 让用户可以从系统手势区内侧稳定右滑打开抽屉。
           drawerEdgeDragWidth: 72,
           onDrawerChanged: (isOpened) {
             if (isOpened) {
@@ -905,14 +1149,12 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             }
           },
           drawer: Drawer(
-            // The single Android prototype uses 78% of the viewport.
             width: MediaQuery.sizeOf(context).width * 0.78,
             shape: const RoundedRectangleBorder(),
             backgroundColor: theme.colorScheme.surface,
-            child: SafeArea(child: _navigationPanel(closeDrawer: true)),
+            child: SafeArea(child: _mobileDrawer()),
           ),
           appBar: AppBar(
-            // 主导航靠表面与正文间距分层，不绘制底线或滚动阴影。
             scrolledUnderElevation: 0,
             toolbarHeight: 48,
             titleSpacing: 8,
@@ -932,8 +1174,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                 : FxIconButton(
                     icon: LucideIcons.menu,
                     iconSize: 20,
-                    tooltip: '工具',
-                    onPressed: _openMobileTools,
+                    tooltip: '菜单',
+                    onPressed: _openMobileDrawer,
                   ),
             actions: [
               if (_navigation.tool == HomeToolSection.calendar)
@@ -958,7 +1200,8 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                   tooltip: '筛选习惯',
                   initialValue: _habitToolFilter,
                   constraints: const BoxConstraints(
-                    minWidth: 190, maxWidth: 190,
+                    minWidth: 190,
+                    maxWidth: 190,
                   ),
                   onSelected: (value) {
                     setState(() => _habitToolFilter = value);
@@ -983,31 +1226,138 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                   ],
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Icon(LucideIcons.listFilter,
-                        size: SlowlightIconSize.md,
-                        color: _habitToolFilter == 0
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.primary),
+                    child: Icon(
+                      LucideIcons.listFilter,
+                      size: SlowlightIconSize.md,
+                      color: _habitToolFilter == 0
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.primary,
+                    ),
                   ),
                 ),
-              if (_navigation.isToday &&
-                  (kIsWeb || defaultTargetPlatform != TargetPlatform.windows)) ...[
+              if (_navigation.isToday)
                 FxIconButton(
                   icon: LucideIcons.pencil,
                   iconSize: 18,
-                  tooltip: RecordRepository.available?'快速记录':'记录观察',
-                  onPressed: _quickRecord,
+                  tooltip: '记录观察',
+                  onPressed: _writeObservation,
+                ),
+              if (_navigation.tool != HomeToolSection.calendar) ...[
+                FxIconButton(
+                  key: const ValueKey('home.mobile.appbar.search'),
+                  icon: LucideIcons.search,
+                  iconSize: 18,
+                  tooltip: '搜索',
+                  onPressed: _openCommandPalette,
+                ),
+                FxIconButton(
+                  key: const ValueKey('home.mobile.appbar.settings'),
+                  icon: LucideIcons.settings,
+                  iconSize: 18,
+                  tooltip: '设置',
+                  onPressed: _openSettings,
                 ),
               ],
               const SizedBox(width: 4),
             ],
           ),
-          body: _mobileTodayBody(content),
-          bottomNavigationBar:
-              _navigation.showsMobileBottomBar ? _mobileBottomNavigation() : null,
+          body: Column(
+            children: [
+              _mobileSubNavigationBar(),
+              Expanded(child: content),
+            ],
+          ),
+          bottomNavigationBar: _navigation.showsMobileBottomBar
+              ? _mobileBottomNavigation()
+              : null,
         ),
       ),
     );
+  }
+
+  Widget _mobileSubNavigationBar() {
+    if (_navigation.isPlanFamily &&
+        _navigation.tool != HomeToolSection.quadrant) {
+      final index = switch (_navigation.tool) {
+        HomeToolSection.tasks => 1,
+        HomeToolSection.habits => 2,
+        HomeToolSection.calendar => 3,
+        _ => 0,
+      };
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SlowlightSpacing.xxxl,
+          SlowlightSpacing.xs,
+          SlowlightSpacing.xxxl,
+          SlowlightSpacing.md,
+        ),
+        child: FxSegmented(
+          key: const ValueKey('home.mobile.plan_subnav'),
+          labels: const ['重心', '任务', '习惯', '日历'],
+          selectedIndex: index,
+          backgroundColor: fxSubtleSurface(context),
+          selectedColor: fxSurface(context),
+          borderRadius: SlowlightRadius.md,
+          onChanged: (next) {
+            switch (next) {
+              case 0:
+                unawaited(_openPrimary(HomePrimarySection.plan));
+                break;
+              case 1:
+                unawaited(_openTasksForList(_selectedTaskListId));
+                break;
+              case 2:
+                unawaited(_openTool(HomeToolSection.habits));
+                break;
+              case 3:
+                unawaited(_openTool(HomeToolSection.calendar));
+                break;
+            }
+          },
+        ),
+      );
+    }
+
+    if (_navigation.isReviewFamily &&
+        _navigation.tool != HomeToolSection.weeklyReview &&
+        _navigation.tool != HomeToolSection.timeDistribution) {
+      final index = switch (_navigation.tool) {
+        HomeToolSection.milestones => 1,
+        HomeToolSection.stats => 2,
+        _ => 0,
+      };
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          SlowlightSpacing.xxxl,
+          SlowlightSpacing.xs,
+          SlowlightSpacing.xxxl,
+          SlowlightSpacing.md,
+        ),
+        child: FxSegmented(
+          key: const ValueKey('home.mobile.review_subnav'),
+          labels: const ['每周的信', '大事记', '数一数'],
+          selectedIndex: index,
+          backgroundColor: fxSubtleSurface(context),
+          selectedColor: fxSurface(context),
+          borderRadius: SlowlightRadius.md,
+          onChanged: (next) {
+            switch (next) {
+              case 0:
+                unawaited(_openPrimary(HomePrimarySection.review));
+                break;
+              case 1:
+                unawaited(_openTool(HomeToolSection.milestones));
+                break;
+              case 2:
+                unawaited(_openTool(HomeToolSection.stats));
+                break;
+            }
+          },
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
   }
 
   Widget _shortcutRegion(Widget child) {
@@ -1028,6 +1378,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       top: false,
       child: Container(
         key: const ValueKey('home.bottom-nav'),
+        height: SlowlightControlSize.mobileBottomNavigation,
         color: theme.colorScheme.surface,
         foregroundDecoration: BoxDecoration(
           border: Border(
@@ -1044,34 +1395,62 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
               onTap: () => _openPrimary(HomePrimarySection.today),
             ),
             _mobileBottomNavigationItem(
-              itemKey: const ValueKey('home.bottom-nav.quadrant'),
-              icon: LucideIcons.layoutGrid,
-              label: '四象限',
-              selected: _navigation.tool == HomeToolSection.quadrant,
-              onTap: () => _openTool(HomeToolSection.quadrant),
+              itemKey: const ValueKey('home.bottom-nav.plan'),
+              icon: LucideIcons.compass,
+              label: '计划',
+              selected: _navigation.isPlanFamily,
+              onTap: () => _openPrimary(HomePrimarySection.plan),
             ),
-            _mobileBottomNavigationItem(
-              itemKey: const ValueKey('home.bottom-nav.habits'),
-              icon: LucideIcons.repeat,
-              label: '习惯',
-              selected: _navigation.tool == HomeToolSection.habits,
-              onTap: () => _openTool(HomeToolSection.habits),
-            ),
-            _mobileBottomNavigationItem(
-              itemKey: const ValueKey('home.bottom-nav.calendar'),
-              icon: LucideIcons.calendarDays,
-              label: '日历',
-              selected: _navigation.tool == HomeToolSection.calendar,
-              onTap: () => _openTool(HomeToolSection.calendar),
-            ),
+            _mobileBottomAddSlot(),
             _mobileBottomNavigationItem(
               itemKey: const ValueKey('home.bottom-nav.review'),
               icon: LucideIcons.bookOpen,
               label: '回顾',
-              selected: _navigation.isReview,
+              selected: _navigation.isReviewFamily,
               onTap: () => _openPrimary(HomePrimarySection.review),
             ),
+            _mobileBottomNavigationItem(
+              itemKey: const ValueKey('home.bottom-nav.ideas'),
+              icon: LucideIcons.lightbulb,
+              label: '想法',
+              selected: _navigation.isIdeas,
+              onTap: () => _openPrimary(HomePrimarySection.ideas),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileBottomAddSlot() {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Semantics(
+        label: '记下',
+        button: true,
+        child: Center(
+          child: FxTooltip(
+            message: '记下',
+            child: FxInkWell(
+              key: const ValueKey('home.bottom-nav.add'),
+              borderRadius: BorderRadius.circular(SlowlightRadius.lg),
+              onTap: _openQuickCapture,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary,
+                  borderRadius: BorderRadius.circular(SlowlightRadius.lg),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  LucideIcons.plus,
+                  size: SlowlightIconSize.lg,
+                  color: theme.colorScheme.onPrimary,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1085,8 +1464,9 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
-    final color =
-        selected ? activePalette.accent : theme.colorScheme.onSurfaceVariant;
+    final color = selected
+        ? AppTheme.amberAccent(theme.brightness)
+        : theme.colorScheme.onSurfaceVariant;
     return Expanded(
       child: Semantics(
         label: label,
@@ -1097,156 +1477,25 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
           onTap: onTap,
           child: SizedBox(
             height: SlowlightControlSize.mobileBottomNavigation,
-            child: Center(
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? activePalette.accent.withValues(alpha: .12)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(SlowlightRadius.md),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 20, color: color),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 将悬浮按钮真正布局在移动后的坐标，而不是只平移其绘制位置。
-  ///
-  /// Scaffold.floatingActionButton + Transform.translate 只能改变绘制位置；
-  /// 拖动到原布局区域外后，祖先的命中测试区域仍停留在原位置，导致无法点击。
-  /// 把按钮放在 body 的 Stack 中，Positioned 同时更新绘制与命中测试位置。
-  Widget _mobileTodayBody(Widget content) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const fabSize = 48.0;
-        const edge = 16.0;
-        final maxLeft = math.max(0.0, constraints.maxWidth - fabSize);
-        final maxTop = math.max(0.0, constraints.maxHeight - fabSize);
-        final initial = _fabPosition ??
-            Offset(
-              math.max(0.0, maxLeft - edge),
-              math.max(0.0, maxTop - edge),
-            );
-        final left = initial.dx.clamp(0.0, maxLeft).toDouble();
-        final top = initial.dy.clamp(0.0, maxTop).toDouble();
-
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: NotificationListener<UserScrollNotification>(
-                onNotification: (notification) {
-                  // Floating quick-add must not cover the buttons beneath it
-                  // while the user is moving through the Today workspace.
-                  final direction = notification.direction;
-                  if (!_navigation.isToday ||
-                      direction == ScrollDirection.idle) return false;
-                  final hide = direction == ScrollDirection.reverse;
-                  if (_fabAutoHidden != hide && mounted) {
-                    setState(() => _fabAutoHidden = hide);
-                  }
-                  return false;
-                },
-                child: content,
-              ),
-            ),
-            if (_navigation.tool == HomeToolSection.habits)
-              Positioned(
-                right: 16,
-                bottom: 16,
-                child: _mobileQuickAddButton(
-                  tooltip: '添加习惯',
-                  onTap: () => _habitToolKey.currentState?.createHabit(),
-                ),
-              ),
-            if (_navigation.isToday &&
-                (kIsWeb || defaultTargetPlatform != TargetPlatform.windows))
-              Positioned(
-                left: left,
-                top: top,
-                child: IgnorePointer(
-                  key: const ValueKey('today.fab.pointer'),
-                  ignoring: _fabAutoHidden,
-                  child: AnimatedSlide(
-                    offset: _fabAutoHidden
-                        ? const Offset(0, 0.25)
-                        : Offset.zero,
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    curve: Curves.easeOutCubic,
-                    child: AnimatedOpacity(
-                      opacity: _fabAutoHidden ? 0 : 1,
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 160),
-                      child: _mobileQuickAddButton(
-                      onPanUpdate: (details) {
-                        setState(() {
-                          // A previous wider viewport can leave the stored
-                          // position outside the current layout. Clamp it
-                          // before applying the next drag delta, otherwise
-                          // the button appears stuck at the narrow edge.
-                          final stored = _fabPosition ?? Offset(left, top);
-                          final current = Offset(
-                            stored.dx.clamp(0.0, maxLeft).toDouble(),
-                            stored.dy.clamp(0.0, maxTop).toDouble(),
-                          );
-                          _fabPosition = Offset(
-                            (current.dx + details.delta.dx)
-                                .clamp(0.0, maxLeft)
-                                .toDouble(),
-                            (current.dy + details.delta.dy)
-                                .clamp(0.0, maxTop)
-                                .toDouble(),
-                          );
-                        });
-                      },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: SlowlightIconSize.lg, color: color),
+                const SizedBox(height: 2),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: SlowlightTypography.caption(context).copyWith(
+                        color: color,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _mobileQuickAddButton({
-    GestureDragUpdateCallback? onPanUpdate,
-    VoidCallback? onTap,
-    String tooltip = '快速添加任务（按住可拖动）',
-  }) {
-    return GestureDetector(
-      dragStartBehavior: DragStartBehavior.down,
-      onPanUpdate: onPanUpdate,
-      child: FxTooltip(
-        message: tooltip,
-        child: Material(
-          color: Theme.of(context).colorScheme.onSurface,
-          elevation: 4,
-          shadowColor: Colors.black.withValues(alpha: .14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(SlowlightRadius.xl),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: FxInkWell(
-            onTap: onTap ?? _quickAdd,
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Icon(
-                LucideIcons.plus,
-                color: Theme.of(context).colorScheme.surface,
-                size: SlowlightIconSize.xl,
-              ),
+              ],
             ),
           ),
         ),
@@ -1256,28 +1505,81 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
 
   Widget _buildWorkspace() {
     final tool = _navigation.tool;
-    final showingReview = tool == null &&
-        _navigation.primary == HomePrimarySection.review;
-    final quadrant = tool == HomeToolSection.quadrant;
-    final habits = tool == HomeToolSection.habits;
-    final calendar = tool == HomeToolSection.calendar;
-    final otherTool = tool != null && !quadrant && !habits && !calendar;
-    // Keep the five pinned destinations mounted while moving between tabs.
+    final int index;
+    if (tool != null) {
+      index = switch (tool) {
+        HomeToolSection.tasks => 5,
+        HomeToolSection.quadrant => 6,
+        HomeToolSection.habits => 7,
+        HomeToolSection.calendar => 8,
+        HomeToolSection.milestones => 9,
+        HomeToolSection.stats => 10,
+        _ => 11,
+      };
+    } else {
+      index = switch (_navigation.primary) {
+        HomePrimarySection.today => 0,
+        HomePrimarySection.review => 1,
+        HomePrimarySection.plan => 2,
+        HomePrimarySection.focus => 3,
+        HomePrimarySection.ideas => 4,
+      };
+    }
+
+    final otherTool = tool != null &&
+        tool != HomeToolSection.tasks &&
+        tool != HomeToolSection.quadrant &&
+        tool != HomeToolSection.habits &&
+        tool != HomeToolSection.calendar &&
+        tool != HomeToolSection.milestones &&
+        tool != HomeToolSection.stats;
+
     final workspace = IndexedStack(
       key: _workspaceKey,
-      index: quadrant ? 2 : habits ? 3 : calendar ? 4 : otherTool ? 5 : showingReview ? 1 : 0,
+      index: index,
       children: [
         _buildTodayDashboard(),
         _reviewOpened
             ? TodayReviewScreen(
                 periodWorkspace: true,
-                active: showingReview,
+                active: _navigation.isReview,
                 refreshTick: _dashboardRefreshTick,
                 onRecordsChanged: _refreshRecordSurfaces,
                 focusObservation: _searchFocusObservation,
                 focusRequestId: _searchFocusObservationRequest,
                 onStatsNavigate: _navigateFromStats,
                 onTimeDistributionNavigate: _navigateFromTimeDistribution,
+              )
+            : const SizedBox.shrink(),
+        _planOpened
+            ? PlanOverviewScreen(
+                tasks: _tasks,
+                habits: _habits,
+                loading: _coreLoading.contains('任务') ||
+                    _coreLoading.contains('习惯'),
+                hasError: _coreErrors.contains('任务') ||
+                    _coreErrors.contains('习惯'),
+                onRetry: _reload,
+                onOpenTasks: () => unawaited(_openTasksForList(null)),
+                onOpenQuadrant: () => unawaited(_openTool(HomeToolSection.quadrant)),
+                onOpenHabits: () => unawaited(_openTool(HomeToolSection.habits)),
+                onOpenCalendar: () => unawaited(_openTool(HomeToolSection.calendar)),
+                onCreateTask: () => unawaited(_quickAdd()),
+                onCreateHabit: () => unawaited(_createHabitFromToday()),
+              )
+            : const SizedBox.shrink(),
+        _focusOpened ? const PomodoroScreen() : const SizedBox.shrink(),
+        _ideasOpened
+            ? IdeasStreamScreen(
+                refreshTick: _dashboardRefreshTick,
+                lists: _lists,
+                onChanged: _reload,
+              )
+            : const SizedBox.shrink(),
+        _tasksOpened
+            ? TaskToolScreen(
+                key: _taskToolKey,
+                initialListId: _selectedTaskListId,
               )
             : const SizedBox.shrink(),
         _quadrantOpened
@@ -1287,63 +1589,78 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             ? _buildToolContent(HomeToolSection.habits)
             : const SizedBox.shrink(),
         _calendarOpened ? _calendarContent() : const SizedBox.shrink(),
+        _milestonesOpened
+            ? MilestonesOverviewScreen(
+                refreshTick: _dashboardRefreshTick,
+                onChanged: _reload,
+              )
+            : const SizedBox.shrink(),
+        _statsOpened
+            ? StatsScreen(
+                onNavigate: _navigateFromStats,
+                refreshTick: _dashboardRefreshTick,
+              )
+            : const SizedBox.shrink(),
         otherTool ? _buildToolContent(tool) : const SizedBox.shrink(),
       ],
     );
     return FadeTransition(
       key: const ValueKey('home.workspace.transition'),
       opacity: MediaQuery.disableAnimationsOf(context)
-          ? const AlwaysStoppedAnimation(1.0) : _workspaceOpacity,
+          ? const AlwaysStoppedAnimation(1.0)
+          : _workspaceOpacity,
       child: workspace,
     );
   }
 
-  // Keep the same Today element mounted across Today / Review tab changes.
-  // Recreating DashboardBody would restart its loaders and reset expansion state.
   Widget _buildTodayDashboard() => DashboardBody(
-    key:ValueKey('today.account.$_dashboardAccountEpoch'),
-    tasks: _tasks,
-    tasksLoading: _coreLoading.contains('任务'),
-    habitsLoading: _coreLoading.contains('习惯'),
-    tasksError: _coreErrors.contains('任务'),
-    habitsError: _coreErrors.contains('习惯'),
-    listsError: _coreErrors.contains('清单'),
-    habits: _habits,
-    refreshTick: _dashboardRefreshTick,
-    onTaskTap: _openTask,
-    onTaskToggle: _toggleTask,
-    onTaskSwipeComplete: _toggleTask,
-    pendingHabitIds: _pendingHabitActions,
-    onHabitToggle: _toggleHabit,
-    onHabitLongPress: _openDetailedHabitCheckin,
-    onViewAllTasks: () => _openTool(HomeToolSection.tasks),
-    onViewAllHabits: () => _openTool(HomeToolSection.habits),
-    onCreateHabit: _createHabitFromToday,
-    onViewReview: () => _openPrimary(HomePrimarySection.review),
-    onResponseSaved: _refreshRecordSurfaces,
-    onQuickAdd: _quickAdd,
-    onWriteObservation: _quickRecord,
-    recordsEnabled: RecordRepository.available,
-    knowledgeEnabled: true,
-    restFactsEnabled: RecordRepository.available,
-    onRecordTap: _openRecord,
-    onStartFocus: _startFocus,
-    onRefresh: _reload,
-  );
+        key: ValueKey('today.account.$_dashboardAccountEpoch'),
+        tasks: _tasks,
+        tasksLoading: _coreLoading.contains('任务'),
+        habitsLoading: _coreLoading.contains('习惯'),
+        tasksError: _coreErrors.contains('任务'),
+        habitsError: _coreErrors.contains('习惯'),
+        listsError: _coreErrors.contains('清单'),
+        habits: _habits,
+        refreshTick: _dashboardRefreshTick,
+        onTaskTap: _openTask,
+        onTaskToggle: _toggleTask,
+        onTaskSwipeComplete: _toggleTask,
+        pendingHabitIds: _pendingHabitActions,
+        onHabitToggle: _toggleHabit,
+        onHabitLongPress: _openDetailedHabitCheckin,
+        onViewAllTasks: () => _openTasksForList(null),
+        onViewAllHabits: () => _openTool(HomeToolSection.habits),
+        onCreateHabit: _createHabitFromToday,
+        onViewReview: () => _openPrimary(HomePrimarySection.review),
+        onResponseSaved: _refreshRecordSurfaces,
+        onQuickAdd: _quickAdd,
+        onWriteObservation: _quickRecord,
+        recordsEnabled: RecordRepository.available,
+        knowledgeEnabled: true,
+        restFactsEnabled: RecordRepository.available,
+        onRecordTap: _openRecord,
+        onStartFocus: _startFocus,
+        onRefresh: _reload,
+      );
 
   void _refreshRestFacts() {
     if (DataModeManager().isLocal) _refreshRecordSurfaces();
   }
 
   void _refreshCloudRestFacts() {
-    if (DataModeManager().isCloud && RecordRepository.available) _refreshRecordSurfaces();
+    if (DataModeManager().isCloud && RecordRepository.available) {
+      _refreshRecordSurfaces();
+    }
   }
 
   void _refreshRecordSurfaces({bool calendar = true}) {
-    if (mounted) setState(() {
-      _dashboardRefreshTick++;
-      if (calendar) _calendarActivation++;
-    });
+    if (mounted) {
+      setState(() {
+        _dashboardRefreshTick++;
+        if (calendar) _calendarActivation++;
+      });
+    }
   }
 
   Widget _calendarContent() => CalendarScreen(
@@ -1354,41 +1671,57 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       );
 
   Widget _buildToolContent(HomeToolSection tool) => switch (tool) {
-    HomeToolSection.tasks => TaskToolScreen(key: _taskToolKey),
-    HomeToolSection.habits =>
-      HabitToolScreen(
-        key: _habitToolKey,
-        initialFilter: _habitToolFilter,
-        titleProvidedByShell: true,
-        createOnOpen: _openHabitEditorOnEnter,
-        focusHabitId: _searchFocusHabitId,
-      ),
-    HomeToolSection.quadrant => const QuadrantScreen(),
-    HomeToolSection.calendar => _calendarContent(),
-    HomeToolSection.lists => ListManageScreen(
-        refreshTick: _dashboardRefreshTick,
-        createRequest: ResponsiveLayout.isDesktopOrWider(context)
-            ? null : _listCreateRequest,
-      ),
-    HomeToolSection.observationTags => SystemTagScreen(
-        refreshTick: _dashboardRefreshTick,
-        createRequest: ResponsiveLayout.isDesktopOrWider(context)
-            ? null : _tagCreateRequest,
-      ),
-    HomeToolSection.stats => StatsScreen(onNavigate: _navigateFromStats, refreshTick: _dashboardRefreshTick),
-    HomeToolSection.weeklyReview => WeeklyReviewScreen(refreshTick: _dashboardRefreshTick),
-    HomeToolSection.timeDistribution => TimeDistributionScreen(
-      refreshTick: _dashboardRefreshTick,
-      titleProvidedByShell: !ResponsiveLayout.isDesktopOrWider(context),
-      onNavigate: _navigateFromTimeDistribution,
-    ),
-  };
+        HomeToolSection.tasks => TaskToolScreen(
+            key: _taskToolKey,
+            initialListId: _selectedTaskListId,
+          ),
+        HomeToolSection.habits => HabitToolScreen(
+            key: _habitToolKey,
+            initialFilter: _habitToolFilter,
+            titleProvidedByShell: true,
+            createOnOpen: _openHabitEditorOnEnter,
+            focusHabitId: _searchFocusHabitId,
+          ),
+        HomeToolSection.quadrant => const QuadrantScreen(),
+        HomeToolSection.calendar => _calendarContent(),
+        HomeToolSection.lists => ListManageScreen(
+            refreshTick: _dashboardRefreshTick,
+            createRequest: ResponsiveLayout.isDesktopOrWider(context)
+                ? null
+                : _listCreateRequest,
+          ),
+        HomeToolSection.observationTags => SystemTagScreen(
+            refreshTick: _dashboardRefreshTick,
+            createRequest: ResponsiveLayout.isDesktopOrWider(context)
+                ? null
+                : _tagCreateRequest,
+          ),
+        HomeToolSection.stats => StatsScreen(
+            onNavigate: _navigateFromStats,
+            refreshTick: _dashboardRefreshTick,
+          ),
+        HomeToolSection.weeklyReview =>
+          WeeklyReviewScreen(refreshTick: _dashboardRefreshTick),
+        HomeToolSection.timeDistribution => TimeDistributionScreen(
+            refreshTick: _dashboardRefreshTick,
+            titleProvidedByShell: !ResponsiveLayout.isDesktopOrWider(context),
+            onNavigate: _navigateFromTimeDistribution,
+          ),
+        HomeToolSection.milestones => MilestonesOverviewScreen(
+            refreshTick: _dashboardRefreshTick,
+            onChanged: _reload,
+          ),
+      };
 
   Future<Map<String, String>> _loadAccountDisplay() =>
       readCachedSidebarAccountSummary();
 
   void _refreshAccount() {
-    if (mounted) setState(() { _accountFuture = _loadAccountDisplay(); });
+    if (mounted) {
+      setState(() {
+        _accountFuture = _loadAccountDisplay();
+      });
+    }
   }
 
   void _resetWorkspace() {
@@ -1399,12 +1732,19 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     setState(() {
       _accountFuture = _loadAccountDisplay();
       _dashboardAccountEpoch++;
-      _workspaceKey = GlobalKey(debugLabel: '回顾工作区');
+      _workspaceKey = GlobalKey(debugLabel: '主工作区');
       _taskToolKey = GlobalKey<TaskToolScreenState>();
       _reviewOpened = _navigation.isReview;
+      _planOpened = _navigation.isPlan;
+      _focusOpened = _navigation.isFocus;
+      _ideasOpened = _navigation.isIdeas;
+      _tasksOpened = _navigation.tool == HomeToolSection.tasks;
       _quadrantOpened = _navigation.tool == HomeToolSection.quadrant;
       _habitsOpened = _navigation.tool == HomeToolSection.habits;
       _calendarOpened = _navigation.tool == HomeToolSection.calendar;
+      _milestonesOpened = _navigation.tool == HomeToolSection.milestones;
+      _statsOpened = _navigation.tool == HomeToolSection.stats;
+      _selectedTaskListId = null;
       _quadrantActivation = 0;
       _calendarActivation = 0;
       _mobileReturnTab = _navigation.showsMobileBottomBar
@@ -1414,6 +1754,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       _searchFocusObservationRequest = 0;
       _lists = const [];
       _tasks = const [];
+      _allTasks = const [];
       _habits = const [];
       _coreLoaded.clear();
       _coreLoading.addAll(['清单', '任务', '习惯']);
@@ -1428,15 +1769,24 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
       future: _accountFuture,
       builder: (context, snapshot) {
         final data = snapshot.data ??
-            (snapshot.hasError ? {'name': '账号状态暂不可用', 'status': '点击查看'} : null);
+            (snapshot.hasError
+                ? {'name': '账号状态暂不可用', 'status': '点击查看'}
+                : null);
         return FxInkWell(
           key: const ValueKey('home.account_entry'),
           onTap: () {
-            unawaited(AppErrorLogger.instance.write(
-              source: 'AuthNavigation',
-              error: 'account_entry.opened',
-            ));
-            openPage(SettingsScreen(initialSection: 'account', onRecordsChanged: _refreshRecordSurfaces));
+            unawaited(
+              AppErrorLogger.instance.write(
+                source: 'AuthNavigation',
+                error: 'account_entry.opened',
+              ),
+            );
+            openPage(
+              SettingsScreen(
+                initialSection: 'account',
+                onRecordsChanged: _refreshRecordSurfaces,
+              ),
+            );
           },
           borderRadius: BorderRadius.circular(SlowlightRadius.md),
           child: ConstrainedBox(
@@ -1445,8 +1795,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Row(
                 children: [
-                  Icon(LucideIcons.userRound, size: 20,
-                      color: AppTheme.navigationText(theme.brightness)),
+                  Icon(
+                    LucideIcons.userRound,
+                    size: 20,
+                    color: AppTheme.navigationText(theme.brightness),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -1457,11 +1810,10 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                           data?['name'] ?? '读取账号中…',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: SlowlightTypography.secondary(context)
-                              .copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.navigationText(theme.brightness),
-                              ),
+                          style: SlowlightTypography.secondary(context).copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.navigationText(theme.brightness),
+                          ),
                         ),
                         Text(
                           data?['status'] ?? '',
@@ -1474,8 +1826,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
                       ],
                     ),
                   ),
-                  Icon(LucideIcons.chevronRight,
-                      size: 16, color: theme.colorScheme.onSurfaceVariant),
+                  Icon(
+                    LucideIcons.chevronRight,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),
@@ -1485,139 +1840,153 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     );
   }
 
-  Widget _navigationPanel({bool closeDrawer = true}) {
-    void selectPrimary(HomePrimarySection section) {
-      if (closeDrawer) Navigator.pop(context);
-      _openPrimary(section);
-    }
-
-    void selectTool(HomeToolSection tool) {
-      if (closeDrawer) Navigator.pop(context);
-      _openTool(tool);
-    }
-
+  Widget _desktopSidebar() {
+    final theme = Theme.of(context);
     void openPage(Widget page) {
-      if (closeDrawer) Navigator.pop(context);
       Navigator.push(context, MaterialPageRoute(builder: (_) => page))
           .then((_) => _refreshAccount());
     }
 
-    final theme = Theme.of(context);
-    final showPanelBrand = closeDrawer || kIsWeb || !Platform.isWindows;
     return SafeArea(
       child: Column(
         children: [
-          if (showPanelBrand)
-            Padding(
-              padding: EdgeInsets.fromLTRB(18, closeDrawer ? 6 : 14, 10, 6),
-              child: Row(
-                children: [
-                  const SlowlightLogo(size: 28),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      '所行映我 · Slowlight',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (closeDrawer)
-                    FxIconButton(
-                      icon: LucideIcons.x,
-                      iconSize: 20,
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                ],
-              ),
-            ),
           Padding(
-            padding: EdgeInsets.fromLTRB(10, showPanelBrand ? 0 : 10, 10, 10),
-            child: _searchEntry(
-              showShortcut: !closeDrawer,
-              onTap: () {
-                if (closeDrawer) Navigator.pop(context);
-                unawaited(_openSearch());
-              },
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+            child: Row(
+              children: [
+                const SlowlightLogo(size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        kBrandDisplayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SlowlightTypography.cardTitle(context).copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        kBrandEnglishName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+            child: FxButton(
+              key: const ValueKey('home.sidebar.quick_add'),
+              label: '记下',
+              icon: LucideIcons.plus,
+              expanded: true,
+              onPressed: _openQuickCapture,
             ),
           ),
           Expanded(
             child: ListView(
+              key: const ValueKey('home.sidebar.scroll'),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _navItem(
                   icon: LucideIcons.sun,
                   label: '今天',
                   selected: _navigation.isToday,
-                  onTap: () => selectPrimary(HomePrimarySection.today),
+                  onTap: () => unawaited(_openPrimary(HomePrimarySection.today)),
                 ),
                 _navItem(
-                  icon: LucideIcons.bookOpen,
-                  label: '回顾',
-                  selected: _isReviewContext,
-                  onTap: () => selectPrimary(HomePrimarySection.review),
+                  icon: LucideIcons.compass,
+                  label: '计划',
+                  selected: _navigation.isPlan,
+                  onTap: () => unawaited(_openPrimary(HomePrimarySection.plan)),
                 ),
-                _navSectionLabel('记录工具'),
                 _navItem(
                   icon: LucideIcons.listTodo,
                   label: '任务',
+                  indented: true,
                   selected: _navigation.tool == HomeToolSection.tasks,
-                  onTap: () => selectTool(HomeToolSection.tasks),
-                ),
-                _navItem(
-                  icon: LucideIcons.layoutGrid,
-                  label: '四象限',
-                  selected: _navigation.tool == HomeToolSection.quadrant,
-                  onTap: () => selectTool(HomeToolSection.quadrant),
+                  onTap: () => unawaited(_openTasksForList(null)),
                 ),
                 _navItem(
                   icon: LucideIcons.repeat,
                   label: '习惯',
+                  indented: true,
                   selected: _navigation.tool == HomeToolSection.habits,
-                  onTap: () => selectTool(HomeToolSection.habits),
+                  onTap: () => unawaited(_openTool(HomeToolSection.habits)),
+                ),
+                _navItem(
+                  icon: LucideIcons.calendarDays,
+                  label: '日历',
+                  indented: true,
+                  selected: _navigation.tool == HomeToolSection.calendar,
+                  onTap: () => unawaited(_openTool(HomeToolSection.calendar)),
+                ),
+                _navItem(
+                  icon: LucideIcons.layoutGrid,
+                  label: '四象限',
+                  indented: true,
+                  selected: _navigation.tool == HomeToolSection.quadrant,
+                  onTap: () => unawaited(_openTool(HomeToolSection.quadrant)),
                 ),
                 _navItem(
                   icon: LucideIcons.timer,
                   label: '专注',
-                  onTap: () => openPage(const PomodoroScreen()),
+                  selected: _navigation.isFocus,
+                  onTap: () => unawaited(_openPrimary(HomePrimarySection.focus)),
                 ),
-                if (!kIsWeb &&
-                    (Platform.isWindows ||
-                        Platform.isLinux ||
-                        Platform.isMacOS))
-                  _navItem(
-                    icon: LucideIcons.coffee,
-                    label: '休息提醒',
-                    onTap: () => openPage(const ReminderScreen()),
-                  ),
                 _navItem(
-                  icon: LucideIcons.calendarDays,
-                  label: '日历',
-                  selected: _navigation.tool == HomeToolSection.calendar,
-                  onTap: () => selectTool(HomeToolSection.calendar),
+                  icon: LucideIcons.bookOpen,
+                  label: '回顾',
+                  selected: _navigation.isReview,
+                  onTap: () => unawaited(_openPrimary(HomePrimarySection.review)),
                 ),
-                const SizedBox(height: 6),
-                if (closeDrawer)
-                  _navSectionLabel('组织工具')
-                else
-                  _organizeToolsToggle(),
-                // Android shows both entries; Windows retains its toggle.
-                if (closeDrawer || _organizeToolsExpanded) ...[
+                _navItem(
+                  icon: LucideIcons.flag,
+                  label: '大事记',
+                  indented: true,
+                  selected: _navigation.tool == HomeToolSection.milestones,
+                  onTap: () => unawaited(_openTool(HomeToolSection.milestones)),
+                ),
+                _navItem(
+                  icon: LucideIcons.chartColumn,
+                  label: '数一数',
+                  indented: true,
+                  selected: _navigation.tool == HomeToolSection.stats,
+                  onTap: () => unawaited(_openTool(HomeToolSection.stats)),
+                ),
+                _navItem(
+                  icon: LucideIcons.lightbulb,
+                  label: '想法',
+                  selected: _navigation.isIdeas,
+                  onTap: () => unawaited(_openPrimary(HomePrimarySection.ideas)),
+                ),
+                const SizedBox(height: SlowlightSpacing.xs),
+                _organizeToolsToggle(),
+                if (_organizeToolsExpanded) ...[
                   _navItem(
                     icon: LucideIcons.folder,
                     label: '清单',
+                    indented: true,
                     selected: _navigation.tool == HomeToolSection.lists,
-                    onTap: () => selectTool(HomeToolSection.lists),
+                    onTap: () => unawaited(_openTool(HomeToolSection.lists)),
                   ),
                   _navItem(
                     icon: LucideIcons.tag,
-                    label: closeDrawer ? '标签' : '观察标签',
+                    label: '观察标签',
+                    indented: true,
                     selected:
                         _navigation.tool == HomeToolSection.observationTags,
-                    onTap: () => selectTool(HomeToolSection.observationTags),
+                    onTap: () =>
+                        unawaited(_openTool(HomeToolSection.observationTags)),
                   ),
                 ],
               ],
@@ -1632,18 +2001,26 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _accountEntry(openPage),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: SyncStatusBadge(showHealthy: true, showLocal: true),
+                if (_supportsDesktopEyeCare) ...[
+                  _eyeCareCapsule(),
+                  const SizedBox(height: SlowlightSpacing.md),
+                ],
+                _searchEntry(
+                  showShortcut: true,
+                  onTap: () => unawaited(_openCommandPalette()),
                 ),
+                const SizedBox(height: SlowlightSpacing.xs),
                 Row(
                   children: [
                     Expanded(
                       child: _navItem(
                         icon: LucideIcons.settings,
                         label: '设置',
-                        onTap: () => openPage(SettingsScreen(onRecordsChanged: _refreshRecordSurfaces)),
+                        onTap: () => openPage(
+                          SettingsScreen(
+                            onRecordsChanged: _refreshRecordSurfaces,
+                          ),
+                        ),
                       ),
                     ),
                     FxIconButton(
@@ -1659,6 +2036,282 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _eyeCareCapsule() {
+    final theme = Theme.of(context);
+    final service = ReminderService();
+    return FxInkWell(
+      key: const ValueKey('home.sidebar.eye_care'),
+      borderRadius: BorderRadius.circular(SlowlightRadius.md),
+      onTap: () => unawaited(_showEyeCareDialog()),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: SlowlightSpacing.xl,
+          vertical: SlowlightSpacing.md,
+        ),
+        decoration: BoxDecoration(
+          color: AppTheme.cardSubtle(theme.brightness),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(SlowlightRadius.md),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: service.paused || service.state == 'idle'
+                    ? theme.colorScheme.onSurfaceVariant
+                    : AppTheme.amberAccent(theme.brightness),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: SlowlightSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '护眼守护',
+                    style: SlowlightTypography.caption(context).copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  Text(
+                    EyeCareStatusDialog.subtitle(service),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SlowlightTypography.tabular(
+                      SlowlightTypography.caption(context).copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              LucideIcons.chevronRight,
+              size: SlowlightIconSize.xs,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Android 左向右滑出三段实用抽屉：
+  /// 1) 品牌 + 账号与同步卡片
+  /// 2) 快捷视图（专注与节奏、四象限、日历、大事记与成果、数一数、清单/标签管理）
+  /// 3) 我的清单（实时未完成计数，直达对应清单任务）+ 底部搜索/设置/浅暗主题切换
+  Widget _mobileDrawer() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    void selectPrimary(HomePrimarySection section) {
+      Navigator.pop(context);
+      unawaited(_openPrimary(section));
+    }
+
+    void selectTool(HomeToolSection tool) {
+      Navigator.pop(context);
+      unawaited(_openTool(tool));
+    }
+
+    void openPage(Widget page) {
+      Navigator.pop(context);
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page))
+          .then((_) => _refreshAccount());
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 6),
+          child: Row(
+            children: [
+              const SlowlightLogo(size: 28),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  kBrandFullName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              FxIconButton(
+                icon: LucideIcons.x,
+                iconSize: 20,
+                tooltip: '关闭',
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _accountEntry(openPage),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: SyncStatusBadge(showHealthy: true, showLocal: true),
+              ),
+            ],
+          ),
+        ),
+        FxSeparator.horizontal(
+          height: 1,
+          color: theme.colorScheme.outlineVariant,
+        ),
+        Expanded(
+          child: ListView(
+            key: const ValueKey('home.mobile.drawer.scroll'),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            children: [
+              _navSectionLabel('快捷视图'),
+              _navItem(
+                icon: LucideIcons.timer,
+                label: '专注与节奏',
+                onTap: () => openPage(const PomodoroScreen()),
+              ),
+              _navItem(
+                icon: LucideIcons.layoutGrid,
+                label: '四象限',
+                selected: _navigation.tool == HomeToolSection.quadrant,
+                onTap: () => selectTool(HomeToolSection.quadrant),
+              ),
+              _navItem(
+                icon: LucideIcons.repeat,
+                label: '习惯',
+                selected: _navigation.tool == HomeToolSection.habits,
+                onTap: () => selectTool(HomeToolSection.habits),
+              ),
+              _navItem(
+                icon: LucideIcons.calendarDays,
+                label: '日历',
+                selected: _navigation.tool == HomeToolSection.calendar,
+                onTap: () => selectTool(HomeToolSection.calendar),
+              ),
+              _navItem(
+                icon: LucideIcons.flag,
+                label: '大事记与成果',
+                selected: _navigation.tool == HomeToolSection.milestones,
+                onTap: () => selectTool(HomeToolSection.milestones),
+              ),
+              _navItem(
+                icon: LucideIcons.chartColumn,
+                label: '数一数',
+                selected: _navigation.tool == HomeToolSection.stats,
+                onTap: () => selectTool(HomeToolSection.stats),
+              ),
+              _navSectionLabel('我的清单'),
+              if (_lists.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    _coreLoading.contains('清单') ? '读取清单中…' : '暂无自定义清单',
+                    style: SlowlightTypography.caption(context).copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                for (final list in _lists)
+                  _navItem(
+                    key: ValueKey('home.drawer.list.${list.id}'),
+                    icon: list.isInbox ? LucideIcons.inbox : LucideIcons.folder,
+                    label: list.name,
+                    trailingText: '${_pendingCountForList(list.id)}',
+                    selected: _navigation.tool == HomeToolSection.tasks &&
+                        _selectedTaskListId == list.id,
+                    onTap: () {
+                      Navigator.pop(context);
+                      unawaited(_openTasksForList(list.id));
+                    },
+                  ),
+              _navSectionLabel('整理'),
+              _navItem(
+                icon: LucideIcons.folder,
+                label: '清单管理',
+                selected: _navigation.tool == HomeToolSection.lists,
+                onTap: () => selectTool(HomeToolSection.lists),
+              ),
+              _navItem(
+                icon: LucideIcons.tag,
+                label: '标签管理',
+                selected: _navigation.tool == HomeToolSection.observationTags,
+                onTap: () => selectTool(HomeToolSection.observationTags),
+              ),
+              _navItem(
+                icon: LucideIcons.sun,
+                label: '今天',
+                selected: _navigation.isToday,
+                onTap: () => selectPrimary(HomePrimarySection.today),
+              ),
+            ],
+          ),
+        ),
+        FxSeparator.horizontal(
+          height: 1,
+          color: theme.colorScheme.outlineVariant,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _navItem(
+                icon: LucideIcons.search,
+                label: '搜索',
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(_openSearch());
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _navItem(
+                      icon: LucideIcons.settings,
+                      label: '设置',
+                      onTap: () => openPage(
+                        SettingsScreen(
+                          onRecordsChanged: _refreshRecordSurfaces,
+                        ),
+                      ),
+                    ),
+                  ),
+                  FxIconButton(
+                    key: const ValueKey('home.drawer.theme_toggle'),
+                    icon: isDark ? LucideIcons.sun : LucideIcons.moon,
+                    iconSize: 18,
+                    tooltip: isDark ? '切换浅色' : '切换深色',
+                    onPressed: _toggleLightDarkTheme,
+                  ),
+                  FxIconButton(
+                    icon: LucideIcons.circleHelp,
+                    iconSize: 18,
+                    tooltip: '关于',
+                    onPressed: () => openPage(const AboutScreen()),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1704,10 +2357,11 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     return Material(
       color: Colors.transparent,
       child: FxInkWell(
+        key: const ValueKey('home.sidebar.search'),
         borderRadius: BorderRadius.circular(SlowlightRadius.md),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerLowest,
@@ -1718,7 +2372,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             children: [
               Icon(
                 LucideIcons.search,
-                size: 17,
+                size: 16,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 9),
@@ -1769,20 +2423,27 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
   }
 
   Widget _navItem({
+    Key? key,
     required IconData icon,
     required String label,
     required VoidCallback onTap,
     bool selected = false,
+    bool indented = false,
+    String? trailingText,
   }) {
     final theme = Theme.of(context);
     final foreground = selected
         ? theme.colorScheme.onSurface
         : AppTheme.navigationText(theme.brightness);
     return FxListTile(
+      key: key,
       minTileHeight: 44,
       dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-      leading: Icon(icon, size: 18),
+      contentPadding: EdgeInsets.only(
+        left: indented ? 24 : 10,
+        right: 10,
+      ),
+      leading: Icon(icon, size: indented ? 16 : 18),
       title: Text(
         label,
         style: SlowlightTypography.secondary(context).copyWith(
@@ -1790,6 +2451,16 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
         ),
       ),
+      trailing: trailingText == null
+          ? null
+          : Text(
+              trailingText,
+              style: SlowlightTypography.tabular(
+                SlowlightTypography.caption(context).copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
       selected: selected,
       selectedColor: theme.colorScheme.onSurface,
       selectedTileColor: AppTheme.navigationSelectedBackground(theme.brightness),

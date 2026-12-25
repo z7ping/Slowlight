@@ -300,4 +300,31 @@ abstract final class SlowlightTypography {
                 fontSize: desktopEmphasizedInputSize,
                 fontWeight: FontWeight.w600,
               );
+
+  /// 衬线阅读字阶，用于今日首句、每周的信与长信等安静陈述场景。
+  static const List<String> editorialFontFamilyFallback = [
+    'Noto Serif SC',
+    'Songti SC',
+    'SimSun',
+    'Georgia',
+    'serif',
+  ];
+
+  static TextStyle editorial(
+    BuildContext context, {
+    bool large = false,
+    FontWeight fontWeight = FontWeight.w500,
+  }) {
+    final base = large ? hero(context) : pageTitle(context);
+    return base.copyWith(
+      fontFamily: 'Noto Serif SC',
+      fontFamilyFallback: editorialFontFamilyFallback,
+      fontWeight: fontWeight,
+      height: large ? 1.45 : 1.5,
+    );
+  }
+
+  /// 等宽数字样式辅助，用于倒计时、时间轴与统计数值对齐。
+  static TextStyle tabular(TextStyle style) =>
+      style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 }

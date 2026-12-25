@@ -19,6 +19,7 @@ class TaskToolScreen extends StatefulWidget {
   final Future<List<dynamic>> Function()? taskDataLoader;
   final Future<List<TodoList>> Function()? listsLoader;
   final DataService? dataService;
+  final int? initialListId;
 
   const TaskToolScreen({
     super.key,
@@ -26,6 +27,7 @@ class TaskToolScreen extends StatefulWidget {
     this.taskDataLoader,
     this.listsLoader,
     this.dataService,
+    this.initialListId,
   });
 
   @override
@@ -35,6 +37,7 @@ class TaskToolScreen extends StatefulWidget {
 class TaskToolScreenState extends State<TaskToolScreen> {
   bool _loading = true;
   int _segment = 0;
+  int? _selectedListId;
   List<Task> _today = const [];
   // The Android Today filter displays pending actions before completed facts.
   // Keep repository ordering for Windows / other layouts.
@@ -70,7 +73,19 @@ class TaskToolScreenState extends State<TaskToolScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedListId = widget.initialListId;
+    if (_selectedListId != null) _segment = 1;
     _load();
+  }
+
+  /// 从 Android 侧栏「我的清单」或其它入口切换当前清单筛选。
+  void selectList(int? listId) {
+    if (!mounted) return;
+    setState(() {
+      _selectedListId = listId;
+      if (listId != null && _segment == 0) _segment = 1;
+      _revealedTaskId = null;
+    });
   }
 
   // Compare the fields this editor can write; timestamps/versions are not
@@ -216,16 +231,57 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     await _loadLists(_loadVersion);
   }
 
+  List<Task> _filterByList(List<Task> source) {
+    final listId = _selectedListId;
+    if (listId == null) return source;
+    return source.where((task) => task.listId == listId).toList(growable: false);
+  }
+
+  String? get _selectedListName {
+    final listId = _selectedListId;
+    if (listId == null) return null;
+    for (final list in _lists) {
+      if (list.id == listId) return list.name;
+    }
+    return '已选清单';
+  }
+
+  Widget _activeListFilterBanner() {
+    final name = _selectedListName;
+    if (name == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: SlowlightSpacing.md),
+      child: Row(
+        children: [
+          FxChip(
+            key: const ValueKey('tasks.list_filter.chip'),
+            label: '清单：$name',
+            variant: FxChipVariant.secondary,
+            borderRadius: SlowlightRadius.pill,
+          ),
+          const SizedBox(width: SlowlightSpacing.md),
+          FxButton(
+            label: '查看全部清单',
+            size: FxButtonSize.sm,
+            variant: FxButtonVariant.ghost,
+            onPressed: () => selectList(null),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Task> get _cancelled => _all.where((task) => task.isCancelled).toList();
 
   List<Task> get _visible {
-    if (_segment == 3) return _cancelled;
-    if (_segment == 2) return _completed;
-    if (_segment != 1) return _today;
-    final ids = _all.map((task) => task.id).toSet();
+    if (_segment == 3) return _filterByList(_cancelled);
+    if (_segment == 2) return _filterByList(_completed);
+    if (_segment != 1) return _filterByList(_today);
+    final scopedAll = _filterByList(_all);
+    final ids = scopedAll.map((task) => task.id).toSet();
     final children = <int, List<Task>>{};
     final roots = <Task>[];
-    for (final task in _all) {
+    for (final task in scopedAll) {
       final parent = task.parentTaskId;
       if (parent != null && ids.contains(parent)) {
         children.putIfAbsent(parent, () => []).add(task);
@@ -643,6 +699,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                 return Column(
                   children: [
                     _taskActionBar(),
+                    _activeListFilterBanner(),
                     if (_loadFailed) _refreshErrorNotice(),
                     if (_listLoadFailed) _listErrorNotice(),
                     const SizedBox(height: SlowlightSpacing.xl),
@@ -693,7 +750,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
     final dateLabel = '${now.month}月${now.day}日 · 星期${weekdays[now.weekday - 1]}';
     final remaining = _all.where((task) => task.isPending).length;
-    final visible = _segment == 0 ? _mobileToday : _visible;
+    final visible = _segment == 0 ? _filterByList(_mobileToday) : _visible;
     final title = switch (_segment) {
       1 => '所有任务',
       2 => '已完成',
@@ -751,6 +808,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
                     ),
                     const SizedBox(height: SlowlightSpacing.xl),
                     _mobileFilters(),
+                    _activeListFilterBanner(),
                     if (_loadFailed) _refreshErrorNotice(),
                     if (_listLoadFailed) _listErrorNotice(),
                     const SizedBox(height: SlowlightSpacing.xl),
@@ -955,6 +1013,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
       child: Column(
         children: [
           _taskActionBar(),
+          _activeListFilterBanner(),
           if (_loadFailed) _refreshErrorNotice(),
           if (_listLoadFailed) _listErrorNotice(),
           const SizedBox(height: SlowlightSpacing.xl),

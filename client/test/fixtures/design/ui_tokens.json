@@ -1,26 +1,26 @@
 {
   "colors": {
     "light": {
-      "page": "#FAFAFA",
+      "page": "#FAF9F7",
       "card": "#FFFFFF",
-      "text": "#09090B",
-      "secondaryText": "#27272A",
-      "placeholderText": "#52525B",
-      "navigationText": "#09090B",
-      "navigationGroup": "#27272A",
-      "navigationSelectedBackground": "#E4E4E7"
+      "text": "#141416",
+      "secondaryText": "#3B3B40",
+      "placeholderText": "#57575F",
+      "navigationText": "#141416",
+      "navigationGroup": "#3B3B40",
+      "navigationSelectedBackground": "#ECE9E2"
     },
     "dark": {
-      "page": "#09090B",
-      "card": "#111113",
-      "text": "#FAFAFA",
+      "page": "#0C0C0E",
+      "card": "#141417",
+      "text": "#F4F4F5",
       "secondaryText": "#D4D4D8",
-      "placeholderText": "#A1A1AA",
-      "navigationText": "#FAFAFA",
+      "placeholderText": "#9595A0",
+      "navigationText": "#F4F4F5",
       "navigationGroup": "#D4D4D8",
-      "navigationSelectedBackground": "#27272A"
+      "navigationSelectedBackground": "#23232A"
     },
-    "defaultAccent": "#3B82F6"
+    "defaultAccent": "#B4761C"
   },
   "spacingDp": {
     "tight": 4,
