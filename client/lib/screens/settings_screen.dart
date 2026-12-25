@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -85,7 +86,7 @@ class SettingsScreen extends StatefulWidget {
 
   const SettingsScreen({
     super.key,
-    this.initialSection = 'appearance',
+    this.initialSection = 'account',
     this.onRecordsChanged,
     this.aiConfigLoader,
     this.conflictLoader,
@@ -140,6 +141,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _conflictCheckFailed = true;
   SyncStatusEnum? _observedSyncStatus;
 
+  // 通知提醒偏好（方案 A · 常规偏好）
+  bool _notifyTaskDue = true;
+  bool _notifyHabitDue = true;
+  bool _notifyEveningPrompt = true;
+  bool _notifyQuietHours = true;
+
   bool get _reminderSupported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
@@ -150,10 +157,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     final openAiDirectly = widget.initialSection == 'ai';
-    _open = openAiDirectly ? 'appearance' : widget.initialSection;
+    _open = openAiDirectly ? 'account' : widget.initialSection;
     _openedAsDeepLink = !openAiDirectly &&
+        widget.initialSection != 'account' &&
         widget.initialSection != 'appearance';
     _mobileDetail = _openedAsDeepLink;
+    unawaited(_loadNotificationPrefs());
     if (openAiDirectly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openAiSettings();
@@ -1456,28 +1465,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String _sectionTitle(String id) => switch (id) {
+    'account' => '账号与令牌',
+    'data' => '同步与搬家',
+    'sync' => '外部连接',
     'appearance' => '外观',
-    'ai' => 'AI 服务',
-    'account' => '账号',
-    'data' => '数据管理',
-    'sync' => '连接与同步',
-    'privacy' => '隐私与安全',
-    'diagnostics' => '应用诊断',
-    'rest' => '休息提醒',
-    'about' => '关于',
+    'rest' => '专注与护眼',
+    'notifications' => '通知提醒',
+    'categories' => '清单与分类',
+    'ai' => 'AI 助手',
+    'privacy' => '隐私说明',
+    'diagnostics' => '诊断日志',
+    'about' => '关于所行映我',
     _ => '设置',
   };
 
   String _sectionDescription(String id) => switch (id) {
-    'appearance' => '主题、配色、字体与显示',
-    'ai' => _aiSummary(),
     'account' => _accountSummary(),
-    'data' => DataModeManager().isLocal ? '本地数据模式' : '云端数据模式',
-    'sync' => _dataSummary(),
-    'privacy' => '存储、外部连接与本机保护',
-    'diagnostics' => '查看与导出本机错误记录',
+    'data' => DataModeManager().isLocal ? '仅本机存放' : _dataSummary(),
+    'sync' => '飞书、CalDAV 与 Webhook',
+    'appearance' => '主题、配色与字号',
     'rest' => _restSummary(),
-    'about' => '版本与应用信息',
+    'notifications' => _notifyQuietHours ? '夜间安静开' : '常规提醒',
+    'categories' => '成果、总结与来源分类',
+    'ai' => _aiSummary(),
+    'privacy' => '数据存放、连网与密钥隔离',
+    'diagnostics' => '本机脱敏错误记录',
+    'about' => '版本与项目信息',
     _ => '',
   };
 
@@ -1528,65 +1541,103 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     final selected = desktop && _open == id;
     final theme = Theme.of(context);
+    final amber = SlowlightSemanticColor.amber(theme.brightness);
+    if (desktop) {
+      // Windows 方案 A：158px 无框纯文字目录，选中态左侧 2.5px 显影琥珀竖条。
+      return FxInkWell(
+        key: ValueKey('settings.category.$id'),
+        borderRadius: BorderRadius.circular(SlowlightRadius.md),
+        onTap: () => _openSection(id),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: SlowlightSpacing.md),
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.colorScheme.primary.withValues(alpha: 0.06)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(SlowlightRadius.md),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 2.5,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: selected ? amber : Colors.transparent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: SlowlightSpacing.md),
+              Expanded(
+                child: Text(
+                  _sectionTitle(id),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: SlowlightTypography.secondary(context).copyWith(
+                    color: selected
+                        ? theme.colorScheme.onSurface
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         // 单列导航的摘要靠右；空间不足或大字体时保留二行可读性。
-        final stackSummary = !desktop &&
-            (constraints.maxWidth < 400 ||
-                MediaQuery.textScalerOf(context).scale(1) >= 1.6);
+        final stackSummary = constraints.maxWidth < 400 ||
+            MediaQuery.textScalerOf(context).scale(1) >= 1.6;
         return FxListTile(
           key: ValueKey('settings.category.$id'),
-          density: desktop
-              ? FxListTileDensity.sidebar
-              : stackSummary
-                  ? FxListTileDensity.detailed
-                  : FxListTileDensity.standard,
-          minTileHeight: desktop ? 44.0 : 58.0,
+          density: stackSummary
+              ? FxListTileDensity.detailed
+              : FxListTileDensity.standard,
+          minTileHeight: 58.0,
           title: _sectionTitle(id),
           subtitle: stackSummary ? _sectionDescription(id) : null,
           leading: Icon(icon, size: 20),
-          trailing: desktop
-              ? null
-              : stackSummary
-                  ? Icon(
-                      LucideIcons.chevronRight,
-                      key: ValueKey('settings.chevron.$id'),
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    )
-                  : ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * .5,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              _sectionDescription(id),
-                              key: ValueKey('settings.summary.$id'),
-                              textAlign: TextAlign.right,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: SlowlightTypography.caption(context)
-                                  .copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            LucideIcons.chevronRight,
-                            key: ValueKey('settings.chevron.$id'),
-                            size: 18,
+          trailing: stackSummary
+              ? Icon(
+                  LucideIcons.chevronRight,
+                  key: ValueKey('settings.chevron.$id'),
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                )
+              : ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .5,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _sectionDescription(id),
+                          key: ValueKey('settings.summary.$id'),
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SlowlightTypography.caption(context)
+                              .copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-          selected: selected,
-          selectedColor: theme.colorScheme.primary,
-          selectedTileColor: theme.colorScheme.primary.withValues(alpha: .07),
+                      const SizedBox(width: 8),
+                      Icon(
+                        LucideIcons.chevronRight,
+                        key: ValueKey('settings.chevron.$id'),
+                        size: 18,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+          selected: false,
           onTap: () => _openSection(id),
         );
       },
@@ -1596,35 +1647,152 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _navigationList({required bool desktop}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _groupLabel('个性化'),
-      _category(id: 'appearance', icon: LucideIcons.palette, desktop: desktop),
-      _category(id: 'ai', icon: LucideIcons.sparkles, desktop: desktop),
-      if (_reminderSupported)
-        _category(id: 'rest', icon: LucideIcons.bell, desktop: desktop),
-      _groupLabel('数据与服务'),
+      _groupLabel('账号与数据'),
       _category(id: 'account', icon: LucideIcons.userRound, desktop: desktop),
       _category(id: 'data', icon: LucideIcons.database, desktop: desktop),
       _category(id: 'sync', icon: LucideIcons.cloud, desktop: desktop),
+      _groupLabel('常规偏好'),
+      _category(id: 'appearance', icon: LucideIcons.palette, desktop: desktop),
+      if (_reminderSupported)
+        _category(id: 'rest', icon: LucideIcons.timer, desktop: desktop),
+      _category(id: 'notifications', icon: LucideIcons.bell, desktop: desktop),
+      _category(id: 'categories', icon: LucideIcons.tags, desktop: desktop),
+      _category(id: 'ai', icon: LucideIcons.sparkles, desktop: desktop),
+      _groupLabel('系统'),
       _category(id: 'privacy', icon: LucideIcons.shieldCheck, desktop: desktop),
-      _groupLabel('应用维护'),
       _category(id: 'diagnostics', icon: LucideIcons.bug, desktop: desktop),
       _category(id: 'about', icon: LucideIcons.info, desktop: desktop),
     ],
   );
 
   Widget _sectionContent(String id) => switch (id) {
-    'appearance' => _appearancePanel(),
-    'ai' => _aiPanel(),
     'account' => _accountPanel(),
     'data' => _dataManagementPanel(),
     'sync' => _syncPanel(),
-    'privacy' => _privacyPanel(),
+    'appearance' => _appearancePanel(),
     'rest' => _reminderSupported
         ? _restPanel()
-        : Text('休息提醒仅在桌面端配置',
+        : Text('桌面护眼守护仅在桌面端配置',
             style: SlowlightTypography.secondary(context)),
+    'notifications' => _notificationsPanel(),
+    'categories' => _categoriesPanel(),
+    'ai' => _aiPanel(),
+    'privacy' => _privacyPanel(),
     _ => const SizedBox.shrink(),
   };
+
+  Future<void> _loadNotificationPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _notifyTaskDue = prefs.getBool('notify_task_due') ?? true;
+        _notifyHabitDue = prefs.getBool('notify_habit_due') ?? true;
+        _notifyEveningPrompt = prefs.getBool('notify_evening_prompt') ?? true;
+        _notifyQuietHours = prefs.getBool('notify_quiet_hours') ?? true;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _setNotificationPref(String key, bool value) async {
+    setState(() {
+      switch (key) {
+        case 'notify_task_due':
+          _notifyTaskDue = value;
+        case 'notify_habit_due':
+          _notifyHabitDue = value;
+        case 'notify_evening_prompt':
+          _notifyEveningPrompt = value;
+        case 'notify_quiet_hours':
+          _notifyQuietHours = value;
+      }
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(key, value);
+    } catch (_) {}
+  }
+
+  Widget _notificationsPanel() {
+    return FxCard(
+      key: const ValueKey('settings.notifications.panel'),
+      expanded: true,
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          FxListTile(
+            title: '任务到点提醒',
+            subtitle: '在设定截止时间或独立提醒时间轻提示',
+            trailing: FxSwitch(
+              key: const ValueKey('settings.notify.task_due'),
+              value: _notifyTaskDue,
+              onChanged: (v) => unawaited(_setNotificationPref('notify_task_due', v)),
+            ),
+          ),
+          const FxSeparator.horizontal(height: 1),
+          FxListTile(
+            title: '习惯到点提醒',
+            subtitle: '按习惯计划时间轻声提醒打卡',
+            trailing: FxSwitch(
+              key: const ValueKey('settings.notify.habit_due'),
+              value: _notifyHabitDue,
+              onChanged: (v) => unawaited(_setNotificationPref('notify_habit_due', v)),
+            ),
+          ),
+          const FxSeparator.horizontal(height: 1),
+          FxListTile(
+            title: '晚间留一句话',
+            subtitle: '睡前轻轻提示回顾今天、收尾时间线',
+            trailing: FxSwitch(
+              key: const ValueKey('settings.notify.evening'),
+              value: _notifyEveningPrompt,
+              onChanged: (v) =>
+                  unawaited(_setNotificationPref('notify_evening_prompt', v)),
+            ),
+          ),
+          const FxSeparator.horizontal(height: 1),
+          FxListTile(
+            title: '夜间安静时段（22:30–07:30）',
+            subtitle: '安静时段内不弹出常规提醒，避免打扰休息',
+            trailing: FxSwitch(
+              key: const ValueKey('settings.notify.quiet'),
+              value: _notifyQuietHours,
+              onChanged: (v) =>
+                  unawaited(_setNotificationPref('notify_quiet_hours', v)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _categoriesPanel() {
+    return FxCard(
+      key: const ValueKey('settings.categories.panel'),
+      expanded: true,
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (final entry in const <(RecordKind?, String, String)>[
+            (RecordKind.output, '成果类型', '维护大事记与回顾中的成果分类'),
+            (RecordKind.summary, '总结类型', '维护周复盘、月复盘等阶段总结类型'),
+            (null, '数据来源', '维护本地导入与外部归集来源标识'),
+          ]) ...[
+            if (entry.$1 != RecordKind.output)
+              const FxSeparator.horizontal(height: 1),
+            FxListTile(
+              title: entry.$2,
+              subtitle: entry.$3,
+              trailing: const Icon(LucideIcons.chevronRight, size: 18),
+              onTap: _switchingMode
+                  ? null
+                  : () => RecordConfigurationDialog.show(context, entry.$1),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   // 桌面双栏中左侧分类已经承担当前页标题与导航语义。
   // 右侧直接进入内容，避免重复标题/说明/分隔线制造空白层。
@@ -1694,12 +1862,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ? Row(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      SizedBox(
-                                        width: 226,
+                                      Container(
+                                        width: 158,
+                                        padding: const EdgeInsets.only(right: 14),
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            right: BorderSide(
+                                              color: fxBorder(context),
+                                            ),
+                                          ),
+                                        ),
                                         child: _navigationList(desktop: true),
                                       ),
                                       const SizedBox(width: 24),
-                                      Expanded(child: _detailContent()),
+                                      Expanded(
+                                        child: Align(
+                                          alignment: Alignment.topCenter,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth: 720,
+                                            ),
+                                            child: _detailContent(),
+                                          ),
+                                        ),
+                                      ),
                                     ],
                                   )
                                 : detail

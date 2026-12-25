@@ -150,7 +150,7 @@ class _AboutScreenState extends State<AboutScreen> {
                               const SizedBox(height: 14),
                               Center(
                                 child: Text(
-                                  '所行映我 · Slowlight',
+                                  '所行映我 · SlowLight',
                                   style: SlowlightTypography.hero(context),
                                 ),
                               ),
