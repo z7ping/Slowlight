@@ -4,7 +4,7 @@
   #define MyAppVersion "0.0.0"
 #endif
 
-#define MyAppName "所行映我 · Slowlight"
+#define MyAppName "所行映我 · SlowLight"
 #define MyExeName "Slowlight.exe"
 #define MyAppUserModelId "z7ping.Slowlight"
 #define MyAppIconName "slowlight.ico"
@@ -34,7 +34,7 @@ WizardStyle=modern
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 
 [Files]
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: ".dart_tool,.dart_tool\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\runner\resources\app_icon.ico"; DestDir: "{app}\resources"; DestName: "{#MyAppIconName}"; Flags: ignoreversion
 Source: "..\..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion

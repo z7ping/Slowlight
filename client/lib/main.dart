@@ -266,7 +266,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
                           const SlowlightLogo(size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            '所行映我 · Slowlight',
+                            '所行映我 · SlowLight',
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),

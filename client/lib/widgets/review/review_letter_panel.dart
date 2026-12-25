@@ -540,10 +540,12 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
           const SizedBox(height: SlowlightSpacing.xl),
           FxCard(
             expanded: true,
-            padding: const EdgeInsets.all(SlowlightSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            padding: const EdgeInsets.all(SlowlightSpacing.xxxl),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                 Text(
                   '可以试试：$suggestion',
                   style: SlowlightTypography.body(context),
@@ -678,7 +680,8 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
                       ),
                     ],
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

@@ -124,6 +124,7 @@ class _DashboardBodyState extends State<DashboardBody> {
   bool _desktopAsideCollapsed = false;
   bool _dayWrappedUp = false;
   bool _pastEventsFolded = false;
+  bool _desktopKnowledgeExpanded = false;
   bool _asideHabitsOpen = true;
   bool _asideStatsOpen = true;
   bool _asideFocusOpen = false;
@@ -717,9 +718,60 @@ class _DashboardBodyState extends State<DashboardBody> {
           style: SlowlightTypography.editorial(context),
         ),
         const SizedBox(height: SlowlightSpacing.xl),
-        // 3. 折叠每日一知
+        // 3. 折叠单行每日一知（默认折叠，不抢占今天主时间线首屏）
         if (widget.knowledgeEnabled) ...[
-          _knowledge(mobile: false),
+          if (_desktopKnowledgeExpanded) ...[
+            _knowledge(mobile: false),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FxButton(
+                label: '收起每日一知',
+                size: FxButtonSize.sm,
+                variant: FxButtonVariant.ghost,
+                onPressed: () =>
+                    setState(() => _desktopKnowledgeExpanded = false),
+              ),
+            ),
+          ] else
+            FxInkWell(
+              key: const ValueKey('today.knowledge.collapsed'),
+              borderRadius: BorderRadius.circular(SlowlightRadius.md),
+              onTap: () => setState(() => _desktopKnowledgeExpanded = true),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SlowlightSpacing.xl,
+                  vertical: SlowlightSpacing.md,
+                ),
+                decoration: BoxDecoration(
+                  color: fxSubtleSurface(context),
+                  borderRadius: BorderRadius.circular(SlowlightRadius.md),
+                  border: Border.all(color: fxBorder(context)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.bookOpen,
+                      size: 14,
+                      color: amber,
+                    ),
+                    const SizedBox(width: SlowlightSpacing.md),
+                    Expanded(
+                      child: Text(
+                        '每日一知 · 点击展开今日短读',
+                        style: SlowlightTypography.caption(context).copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      LucideIcons.chevronDown,
+                      size: 14,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const SizedBox(height: SlowlightSpacing.xl),
         ],
         // 4. 今日主线（暖琥珀渐变轻卡）

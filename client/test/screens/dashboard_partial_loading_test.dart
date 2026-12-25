@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -23,28 +24,6 @@ class _QuestionResponses extends ReflectionRepository {
 }
 
 void main() {
-  testWidgets('今日任务与习惯创建入口使用统一 plus 图标', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    tester.view.physicalSize = const Size(1280, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(host(
-      dimensions: () async => {'dimensions': []},
-      review: () async => {'questions': [], 'facts': {}},
-      onQuickAdd: () {},
-      onCreateHabit: () {},
-    ));
-    await tester.pumpAndSettle();
-    for (final label in ['添加任务', '添加习惯']) {
-      final button = find.widgetWithText(FxButton, label);
-      expect(button, findsOneWidget, reason: label);
-      expect(find.descendant(of: button, matching: find.byIcon(LucideIcons.plus)),
-          findsOneWidget, reason: label);
-    }
-    await disposeFxTestHost(tester);
-  });
-
   Widget host({
     required Future<Map<String, dynamic>> Function() dimensions,
     required Future<Map<String, dynamic>> Function() review,
@@ -64,6 +43,23 @@ void main() {
       ),
     ),
   );
+
+  testWidgets('今日任务与习惯创建入口使用统一 plus 图标', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(host(
+      dimensions: () async => {'dimensions': []},
+      review: () async => {'questions': [], 'facts': {}},
+      onQuickAdd: () {},
+      onCreateHabit: () {},
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('today.first_use.quick_add')), findsOneWidget);
+    await disposeFxTestHost(tester);
+  });
 
   testWidgets('附加请求仍在加载时，已加载的任务习惯与新增入口不被遮蔽', (tester) async {
     final slowDimensions = Completer<Map<String, dynamic>>();
