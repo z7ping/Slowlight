@@ -117,8 +117,8 @@ const _palettes = <String, ThemePalette>{
     darkCard: _darkCard,
     darkBorder: _darkBorder,
     darkDivider: _darkDivider,
-    darkPrimaryBtnBg: Color(0xFF0F172A),
-    darkPrimaryBtnFg: Color(0xFFFAFAFA),
+    darkPrimaryBtnBg: Color(0xFFE2E8F0),
+    darkPrimaryBtnFg: Color(0xFF0F172A),
   ),
   'stone': ThemePalette(
     name: 'stone',
@@ -140,8 +140,8 @@ const _palettes = <String, ThemePalette>{
     darkCard: _darkCard,
     darkBorder: _darkBorder,
     darkDivider: _darkDivider,
-    darkPrimaryBtnBg: Color(0xFF1C1917),
-    darkPrimaryBtnFg: Color(0xFFFAFAFA),
+    darkPrimaryBtnBg: Color(0xFFE7E5E4),
+    darkPrimaryBtnFg: Color(0xFF1C1917),
   ),
   'rose': ThemePalette(
     name: 'rose',
@@ -163,7 +163,7 @@ const _palettes = <String, ThemePalette>{
     darkCard: _darkCard,
     darkBorder: _darkBorder,
     darkDivider: _darkDivider,
-    darkPrimaryBtnBg: Color(0xFF9F1239),
+    darkPrimaryBtnBg: Color(0xFFF43F5E),
     darkPrimaryBtnFg: Color(0xFFFFFFFF),
   ),
   'orange': ThemePalette(
@@ -186,8 +186,8 @@ const _palettes = <String, ThemePalette>{
     darkCard: _darkCard,
     darkBorder: _darkBorder,
     darkDivider: _darkDivider,
-    darkPrimaryBtnBg: Color(0xFF9A3412),
-    darkPrimaryBtnFg: Color(0xFFFFFFFF),
+    darkPrimaryBtnBg: SlowlightSemanticColor.amberDark,
+    darkPrimaryBtnFg: Color(0xFF1A140A),
   ),
 };
 
@@ -573,7 +573,7 @@ class AppTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: p.accent,
       brightness: Brightness.dark,
-      primary: p.name == 'zinc' ? foreground : p.primary,
+      primary: p.darkPrimaryBtnBg,
       onPrimary: p.darkPrimaryBtnFg,
       primaryContainer: p.darkCard,
       surface: p.darkBg,
@@ -804,7 +804,10 @@ ShadTextTheme _systemTextTheme([String? family]) {
   );
 }
 
-ShadButtonTheme _buttonTheme() {
+ShadButtonTheme _buttonTheme({
+  Color? foregroundColor,
+  Color? hoverBackgroundColor,
+}) {
   final android = SlowlightTypography.useAndroidComponentTypography;
   final regularHeight = android
       ? SlowlightControlSize.minTouchTarget
@@ -815,6 +818,10 @@ ShadButtonTheme _buttonTheme() {
   final largeHeight = android ? 48.0 : SlowlightControlSize.buttonLg;
   return ShadButtonTheme(
     height: regularHeight,
+    foregroundColor: foregroundColor,
+    hoverForegroundColor: foregroundColor,
+    pressedForegroundColor: foregroundColor,
+    hoverBackgroundColor: hoverBackgroundColor,
     sizesTheme: ShadButtonSizesTheme(
       regular: ShadButtonSizeTheme(
         height: regularHeight,
@@ -885,8 +892,14 @@ ShadThemeData shadLightTheme([String? fontFamily]) {
     textTheme: _systemTextTheme(fontFamily),
     primaryButtonTheme: _buttonTheme(),
     secondaryButtonTheme: _buttonTheme(),
-    outlineButtonTheme: _buttonTheme(),
-    ghostButtonTheme: _buttonTheme(),
+    outlineButtonTheme: _buttonTheme(
+      foregroundColor: p.textPrimary,
+      hoverBackgroundColor: p.divider,
+    ),
+    ghostButtonTheme: _buttonTheme(
+      foregroundColor: p.textPrimary,
+      hoverBackgroundColor: p.divider,
+    ),
     destructiveButtonTheme: _buttonTheme(),
     linkButtonTheme: _buttonTheme(),
     cardTheme: ShadCardTheme(
@@ -911,7 +924,7 @@ ShadThemeData shadDarkTheme([String? fontFamily]) {
       cardForeground: foreground,
       popover: p.darkCard,
       popoverForeground: foreground,
-      primary: p.name == 'zinc' ? foreground : p.primary,
+      primary: p.darkPrimaryBtnBg,
       primaryForeground: p.darkPrimaryBtnFg,
       secondary: p.darkCard,
       secondaryForeground: foreground,
@@ -928,8 +941,14 @@ ShadThemeData shadDarkTheme([String? fontFamily]) {
     textTheme: _systemTextTheme(fontFamily),
     primaryButtonTheme: _buttonTheme(),
     secondaryButtonTheme: _buttonTheme(),
-    outlineButtonTheme: _buttonTheme(),
-    ghostButtonTheme: _buttonTheme(),
+    outlineButtonTheme: _buttonTheme(
+      foregroundColor: foreground,
+      hoverBackgroundColor: p.darkDivider,
+    ),
+    ghostButtonTheme: _buttonTheme(
+      foregroundColor: foreground,
+      hoverBackgroundColor: p.darkDivider,
+    ),
     destructiveButtonTheme: _buttonTheme(),
     linkButtonTheme: _buttonTheme(),
     cardTheme: ShadCardTheme(

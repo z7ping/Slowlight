@@ -97,6 +97,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
   bool _pageLoading=false,_pageFailed=false,_dirty=false,_picking=false,_detailBusy=false;
   bool _resolvedPage=false;
   bool _desktopFactsMode=false;
+  bool _letterPeriodInitialized=false;
+
+  void _syncLetterPeriod(bool isMonthly) {
+    final target = isMonthly ? ReviewPeriod.month : ReviewPeriod.week;
+    if (_period == target) return;
+    setState(() => _period = target);
+    unawaited(_reload(reset: true));
+  }
   String? _tagMessage;
   final _scroll=ScrollController();
   final _filtersKey=GlobalKey();
@@ -1200,6 +1208,14 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
             box.maxHeight>=480+scale*100+(_period==ReviewPeriod.custom?112:0);
           if(wide){
             if(!_desktopFactsMode){
+              if(!_letterPeriodInitialized&&_period==ReviewPeriod.today){
+                _letterPeriodInitialized=true;
+                WidgetsBinding.instance.addPostFrameCallback((_){
+                  if(mounted&&!_desktopFactsMode&&_period==ReviewPeriod.today){
+                    _syncLetterPeriod(false);
+                  }
+                });
+              }
               return FxRefresh(
                 onRefresh:()=>_reload(),
                 child:SingleChildScrollView(
@@ -1214,6 +1230,7 @@ class _ReviewPeriodWorkspaceState extends State<ReviewPeriodWorkspace> {
                           ReviewLetterPanel(
                             overview:_overview,
                             onMutated:widget.onRecordsChanged,
+                            onModeChanged:_syncLetterPeriod,
                           ),
                           const SizedBox(height:SlowlightSpacing.xl),
                           Align(

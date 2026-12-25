@@ -965,7 +965,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
       if (_githubLinked == true) {
         return Text(
-          '此 GitHub 身份已关联当前 Slowlight 云端账号。',
+          '此 GitHub 身份已关联当前 SlowLight 云端账号。',
           style: captionStyle.copyWith(color: subtle),
         );
       }
@@ -1084,7 +1084,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 14),
           sectionCard(
             title: '登录方式',
-            subtitle: '使用第三方身份登录当前 Slowlight 云端账号',
+            subtitle: '使用第三方身份登录当前 SlowLight 云端账号',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2074,7 +2074,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             child: Container(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: palette.accent,
+                                color: switch (palette.name) {
+                                  'zinc' => isDark
+                                      ? const Color(0xFF71717A)
+                                      : const Color(0xFF18181B),
+                                  'orange' => SlowlightSemanticColor.amber(
+                                      theme.brightness,
+                                    ),
+                                  _ => palette.accent,
+                                },
                                 border: isDark
                                     ? Border.all(
                                         color: theme.colorScheme.onSurface

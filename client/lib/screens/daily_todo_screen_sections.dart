@@ -70,8 +70,8 @@ extension _DailyTodoSections on _DailyTodoScreenState {
   Widget _workspaceHeader() => FxActionBar(
     leading: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(_tableName, style: SlowlightTypography.componentPageTitle(context)),
-      _caption(_targetId == null ? 'Slowlight → 飞书 · 尚未保存配置' :
-        'Slowlight → 飞书 · ${_savedDraft.habits.length} 个习惯 · ${_range(_savedDraft.windowDays)}'),
+      _caption(_targetId == null ? 'SlowLight → 飞书 · 尚未保存配置' :
+        'SlowLight → 飞书 · ${_savedDraft.habits.length} 个习惯 · ${_range(_savedDraft.windowDays)}'),
     ]),
     actions: [
       if (_externalTarget != null) FxButton(label: '在飞书打开', icon: LucideIcons.externalLink,
@@ -514,7 +514,7 @@ extension _DailyTodoSections on _DailyTodoScreenState {
       itemBuilder: (context, index) {
         if (index == 0) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           FxSectionHeader(title: '同步习惯', trailing: '${_draft.habits.length} 项'),
-          _caption('Slowlight 习惯 / 飞书标题 / 同步'),
+          _caption('SlowLight 习惯 / 飞书标题 / 同步'),
           _gap(),
           if (habits.isEmpty) const Text('当前云端没有可选习惯。'),
         ]);

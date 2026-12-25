@@ -3,6 +3,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../app_theme.dart';
+import '../color_tokens.dart';
 import '../layout_tokens.dart';
 import '../typography_tokens.dart';
 import 'fx_cursor.dart';
@@ -191,10 +192,25 @@ class FxChoiceChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final scheme = theme.colorScheme;
-    final selectedColor = filledSelection
-        ? scheme.primary : selectionColor ?? activePalette.accent;
-    final selectedAlpha = theme.brightness == Brightness.dark ? .22 : .13;
+    final Color accentColor;
+    if (filledSelection) {
+      accentColor = scheme.primary;
+    } else if (selectionColor != null) {
+      accentColor = selectionColor!;
+    } else if (isDark) {
+      accentColor = switch (activePalette.name) {
+        'zinc' || 'orange' => SlowlightSemanticColor.amberDark,
+        'stone' => const Color(0xFFD6D3D1),
+        'slate' => const Color(0xFF60A5FA),
+        'rose' => const Color(0xFFFB7185),
+        _ => activePalette.accent,
+      };
+    } else {
+      accentColor = activePalette.accent;
+    }
+    final selectedAlpha = isDark ? .24 : .13;
     return Semantics(
       selected: selected,
       button: onTap != null,
@@ -203,12 +219,16 @@ class FxChoiceChip extends StatelessWidget {
       icon: icon,
       variant: FxChipVariant.outline,
       backgroundColor: selected
-          ? (filledSelection ? selectedColor : selectedColor.withValues(alpha: selectedAlpha))
+          ? (filledSelection
+              ? accentColor
+              : accentColor.withValues(alpha: selectedAlpha))
           : scheme.surfaceContainerLowest,
       foregroundColor: selected
-          ? (filledSelection ? scheme.onPrimary : selectedColor)
+          ? (filledSelection
+              ? scheme.onPrimary
+              : (isDark ? scheme.onSurface : accentColor))
           : scheme.onSurface,
-      borderColor: selected ? selectedColor : scheme.outline,
+      borderColor: selected ? accentColor : scheme.outline,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       onTap: onTap,
       ),

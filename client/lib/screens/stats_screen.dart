@@ -97,9 +97,15 @@ class _StatsScreenState extends State<StatsScreen> {
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 40),
         children: [
-          Text(
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
             _summarySentence(
               completed: completed,
               habitChecks: habitChecks,
@@ -217,27 +223,30 @@ class _StatsScreenState extends State<StatsScreen> {
               horizontal: SlowlightSpacing.xxxl,
               vertical: SlowlightSpacing.md,
             ),
-            child: Wrap(
-              spacing: SlowlightSpacing.xl,
-              runSpacing: SlowlightSpacing.md,
-              children: [
-                _secondaryMetric(
-                  label: '休息',
-                  value: restMinutes == null ? '—' : _focusText(restMinutes),
-                ),
-                _secondaryMetric(
-                  key: const ValueKey('stats.kpi.review'),
-                  label: '想法与观察',
-                  value: observations?.toString() ?? '—',
-                  onTap: widget.onNavigate == null
-                      ? null
-                      : () => widget.onNavigate!(StatsDestination.review),
-                ),
-                _secondaryMetric(
-                  label: '阶段成果',
-                  value: outputsCount?.toString() ?? '—',
-                ),
-              ],
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                spacing: SlowlightSpacing.page,
+                runSpacing: SlowlightSpacing.md,
+                children: [
+                  _secondaryMetric(
+                    label: '休息',
+                    value: restMinutes == null ? '—' : _focusText(restMinutes),
+                  ),
+                  _secondaryMetric(
+                    key: const ValueKey('stats.kpi.review'),
+                    label: '想法与观察',
+                    value: observations?.toString() ?? '—',
+                    onTap: widget.onNavigate == null
+                        ? null
+                        : () => widget.onNavigate!(StatsDestination.review),
+                  ),
+                  _secondaryMetric(
+                    label: '阶段成果',
+                    value: outputsCount?.toString() ?? '—',
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -314,6 +323,10 @@ class _StatsScreenState extends State<StatsScreen> {
                 ],
               );
             },
+          ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

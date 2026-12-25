@@ -549,7 +549,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
       final confirmed = await FxDialog.confirm(
         context: context, title: '开启自动同步？',
         content: '云端服务每 5 分钟核对滚动排期与打卡。关闭客户端后仍会同步。'
-            '请确认原飞书工作流不与 Slowlight 写入同一批行。',
+            '请确认原飞书工作流不与 SlowLight 写入同一批行。',
         confirmText: '开启',
       );
       if (confirmed != true || !mounted || _busy || _blocked) return;
@@ -657,7 +657,7 @@ class _DailyTodoScreenState extends State<DailyTodoScreen> {
             const SizedBox(height: SlowlightSpacing.md),
             FxCheckbox(value: restore, label: '若原行已取消，明确恢复',
                 onChanged: (value) => update(() => restore = value)),
-            Text('如原行已完成，选择确认表示同意按当前 Slowlight 状态同步。',
+            Text('如原行已完成，选择确认表示同意按当前 SlowLight 状态同步。',
                 style: SlowlightTypography.caption(ctx)),
           ],
           const SizedBox(height: SlowlightSpacing.xl),

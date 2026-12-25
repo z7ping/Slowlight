@@ -13,6 +13,77 @@ import '../services/reminder_service.dart';
 enum TrayEventAction { showWindow, showContextMenu, ignore }
 
 @visibleForTesting
+String formatTrayDuration(int seconds) {
+  final safe = seconds < 0 ? 0 : seconds;
+  final m = safe ~/ 60;
+  final s = safe % 60;
+  return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+}
+
+@visibleForTesting
+String trayStatusLabel({
+  required String reminderState,
+  required int remainingSeconds,
+  required bool paused,
+  String? pauseRemainingText,
+  bool focusActive = false,
+  int? focusRemainingSeconds,
+}) {
+  if (focusActive) {
+    if (focusRemainingSeconds != null && focusRemainingSeconds > 0) {
+      return '专注中 ${formatTrayDuration(focusRemainingSeconds)} · 护眼已避让';
+    }
+    return '专注中 · 护眼已避让';
+  }
+  if (reminderState == 'working') {
+    return '护眼守护 · 下一轮小憩 ${formatTrayDuration(remainingSeconds)}';
+  }
+  if (reminderState == 'micro_rest') {
+    return '小憩中 ${remainingSeconds}秒';
+  }
+  if (reminderState == 'long_rest') {
+    return '长休息中 ${formatTrayDuration(remainingSeconds)}';
+  }
+  if (paused) {
+    return '护眼已暂停（${pauseRemainingText ?? "直到手动恢复"}）';
+  }
+  return '护眼守护 · 待机中';
+}
+
+@visibleForTesting
+String trayTooltipText({
+  required String reminderState,
+  required int remainingSeconds,
+  required bool paused,
+  String? pauseRemainingText,
+  bool focusActive = false,
+  int? focusRemainingSeconds,
+}) {
+  if (focusActive) {
+    if (focusRemainingSeconds != null && focusRemainingSeconds > 0) {
+      return '$kBrandDisplayName · 专注中 ${formatTrayDuration(focusRemainingSeconds)}';
+    }
+    return '$kBrandDisplayName · 专注中';
+  }
+  if (paused) {
+    final suffix = pauseRemainingText;
+    return suffix == null || suffix.trim().isEmpty
+        ? '$kBrandDisplayName · 护眼已暂停'
+        : '$kBrandDisplayName · 护眼已暂停（$suffix）';
+  }
+  if (reminderState == 'working') {
+    return '$kBrandDisplayName · 护眼守护 ${formatTrayDuration(remainingSeconds)}';
+  }
+  if (reminderState == 'micro_rest') {
+    return '$kBrandDisplayName · 小憩中 ${remainingSeconds}秒';
+  }
+  if (reminderState == 'long_rest') {
+    return '$kBrandDisplayName · 长休息中 ${formatTrayDuration(remainingSeconds)}';
+  }
+  return kBrandFullName;
+}
+
+@visibleForTesting
 TrayEventAction trayActionForEvent(String eventName) {
   if (eventName == kSystemTrayEventClick ||
       eventName == kSystemTrayEventDoubleClick) {
@@ -42,9 +113,30 @@ class TrayService {
   DateTime _lastMenuBuildAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _poppingMenu = false;
   bool _quitting = false;
+  bool _focusActive = false;
+  int? _focusRemainingSeconds;
+  Future<void> Function()? _quickCaptureHandler;
   final _reminder = ReminderService();
   final _systemTray = SystemTray();
   final _menu = Menu();
+
+  void setQuickCaptureHandler(Future<void> Function()? handler) {
+    _quickCaptureHandler = handler;
+    if (_initialized) {
+      unawaited(_buildNativeMenu());
+    }
+  }
+
+  void updateFocusStatus({required bool active, int? remainingSeconds}) {
+    final changed = _focusActive != active;
+    _focusActive = active;
+    _focusRemainingSeconds = active ? remainingSeconds : null;
+    if (!_initialized) return;
+    unawaited(_updateTooltip());
+    if (changed && !_poppingMenu) {
+      unawaited(_buildNativeMenu());
+    }
+  }
 
   Future<bool> init() async {
     if (_initialized) return true;
@@ -125,7 +217,7 @@ class TrayService {
   }
 
   String _menuStateKey() =>
-      '${_reminder.state}|${_reminder.paused}|${_reminder.pauseRemainingText ?? ''}';
+      '$_focusActive|${_quickCaptureHandler != null}|${_reminder.state}|${_reminder.paused}|${_reminder.pauseRemainingText ?? ''}';
 
   Future<void> _onRightClick() async {
     // 菜单在初始化和状态变化时已经构建完成。右键事件里先重建菜单会阻塞
@@ -147,19 +239,14 @@ class TrayService {
   Future<bool> _buildNativeMenu() async {
     final state = _reminder.state;
     final paused = _reminder.paused;
-
-    String statusText;
-    if (state == 'working') {
-      statusText = '工作中 ${_formatTime(_reminder.remainingSeconds)}';
-    } else if (state == 'micro_rest') {
-      statusText = '小憩中 ${_reminder.remainingSeconds}秒';
-    } else if (state == 'long_rest') {
-      statusText = '休息中 ${_formatTime(_reminder.remainingSeconds)}';
-    } else if (paused) {
-      statusText = '已暂停（${_reminder.pauseRemainingText ?? "无限期"}）';
-    } else {
-      statusText = '待机中';
-    }
+    final statusText = trayStatusLabel(
+      reminderState: state,
+      remainingSeconds: _reminder.remainingSeconds,
+      paused: paused,
+      pauseRemainingText: _reminder.pauseRemainingText,
+      focusActive: _focusActive,
+      focusRemainingSeconds: _focusRemainingSeconds,
+    );
 
     // Read on menu rebuild, not in the right-click hot path. A registry
     // read failure must not stop the rest of the tray menu from working.
@@ -173,26 +260,29 @@ class TrayService {
 
     final menuCreated = await _menu.buildFrom([
       MenuItemLabel(label: '打开主窗口', onClicked: (_) => _showWindow()),
+      if (_quickCaptureHandler != null)
+        MenuItemLabel(
+          label: '快速记下',
+          onClicked: (_) => _triggerQuickCapture(),
+        ),
       MenuSeparator(),
       MenuItemLabel(label: statusText, enabled: false),
       MenuSeparator(),
-      SubMenu(label: '跳到下一次', children: [
-        MenuItemLabel(
-          label: '小憩',
-          onClicked: (_) {
-            _reminder.skipToNextRest();
-            _buildNativeMenu();
-          },
-        ),
-        MenuItemLabel(
-          label: '休息',
-          onClicked: (_) {
-            _reminder.skipToNextLongRest();
-            _buildNativeMenu();
-          },
-        ),
-      ]),
-      SubMenu(label: '暂停休息', children: [
+      MenuItemLabel(
+        label: '现在小憩',
+        onClicked: (_) {
+          _reminder.skipToNextRest();
+          _buildNativeMenu();
+        },
+      ),
+      MenuItemLabel(
+        label: '现在长休息',
+        onClicked: (_) {
+          _reminder.skipToNextLongRest();
+          _buildNativeMenu();
+        },
+      ),
+      SubMenu(label: '暂停护眼守护', children: [
         MenuItemLabel(
           label: '30 分钟',
           onClicked: (_) {
@@ -230,14 +320,14 @@ class TrayService {
           },
         ),
         MenuItemLabel(
-          label: '直至早晨',
+          label: '直至明早',
           onClicked: (_) {
             _pauseUntilMorning();
             _buildNativeMenu();
           },
         ),
         MenuItemLabel(
-          label: '无限期',
+          label: '直到手动恢复',
           onClicked: (_) {
             _reminder.pauseIndefinitely();
             _buildNativeMenu();
@@ -246,14 +336,14 @@ class TrayService {
       ]),
       if (paused)
         MenuItemLabel(
-          label: '恢复休息',
+          label: '恢复护眼守护',
           onClicked: (_) {
             _reminder.resume();
             _buildNativeMenu();
           },
         ),
       MenuItemLabel(
-        label: '重置休息',
+        label: '重新计时',
         onClicked: (_) {
           _reminder.resetReminder();
           _buildNativeMenu();
@@ -262,17 +352,17 @@ class TrayService {
       MenuSeparator(),
       if (confirmedAutoStart == null)
         MenuItemLabel(
-          label: '开机自启（状态未确认，点击重试）',
+          label: '开机时启动（状态未确认，点击重试）',
           onClicked: (_) => _buildNativeMenu(),
         )
       else
         MenuItemCheckbox(
-          label: _autoStartFailed ? '开机自启（上次操作失败）' : '开机自启',
+          label: _autoStartFailed ? '开机时启动（上次操作失败）' : '开机时启动',
           checked: confirmedAutoStart,
           onClicked: (_) => _toggleAutoStart(!confirmedAutoStart),
         ),
       MenuSeparator(),
-      MenuItemLabel(label: '退出', onClicked: (_) => _quitApp()),
+      MenuItemLabel(label: '退出$kBrandDisplayName', onClicked: (_) => _quitApp()),
     ]);
 
     if (!menuCreated) {
@@ -296,28 +386,29 @@ class TrayService {
     await _buildNativeMenu();
   }
 
-  String _formatTime(int seconds) {
-    final m = seconds ~/ 60;
-    final s = seconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-
   Future<void> _updateTooltip() async {
-    final state = _reminder.state;
-    final paused = _reminder.paused;
-    String tip = kBrandDisplayName;
-    if (paused) {
-      tip = _reminder.pauseRemainingText ?? '已暂停';
-    } else if (state == 'working') {
-      tip = '工作中 ${_formatTime(_reminder.remainingSeconds)}';
-    } else if (state == 'micro_rest') {
-      tip = '小憩中 ${_reminder.remainingSeconds}秒';
-    } else if (state == 'long_rest') {
-      tip = '休息中 ${_formatTime(_reminder.remainingSeconds)}';
-    }
+    final tip = trayTooltipText(
+      reminderState: _reminder.state,
+      remainingSeconds: _reminder.remainingSeconds,
+      paused: _reminder.paused,
+      pauseRemainingText: _reminder.pauseRemainingText,
+      focusActive: _focusActive,
+      focusRemainingSeconds: _focusRemainingSeconds,
+    );
     try {
       await _systemTray.setToolTip(tip);
     } catch (_) {}
+  }
+
+  Future<void> _triggerQuickCapture() async {
+    await _showWindow();
+    final handler = _quickCaptureHandler;
+    if (handler == null) return;
+    try {
+      await handler();
+    } catch (error, stackTrace) {
+      await _log('Tray.quickCapture', error, stackTrace);
+    }
   }
 
   Future<void> refreshMenu() async {

@@ -20,14 +20,16 @@ class ReviewArchiveRepository {
         Uri.parse('${ApiService.baseUrl}/saved-quotes'),
         headers: headers,
       ).timeout(ApiService.getTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        return (body['quotes'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => SavedQuote.fromJson(Map<String, dynamic>.from(e)))
+            .toList(growable: false);
+      }
+      if (res.statusCode != 404) {
         throw StateError('读取收藏金句失败: ${res.statusCode}');
       }
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      return (body['quotes'] as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => SavedQuote.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false);
     }
 
     await _migrateLegacyQuotesIfNeeded();
@@ -60,12 +62,14 @@ class ReviewArchiveRepository {
           'period_key': periodKey.trim(),
         }),
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return SavedQuote.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('保存金句失败: ${res.statusCode}');
       }
-      return SavedQuote.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;
@@ -102,10 +106,12 @@ class ReviewArchiveRepository {
         Uri.parse('${ApiService.baseUrl}/saved-quotes/$id'),
         headers: headers,
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return;
+      }
+      if (res.statusCode != 404) {
         throw StateError('删除金句失败: ${res.statusCode}');
       }
-      return;
     }
 
     final db = await LocalDb().database;
@@ -127,14 +133,16 @@ class ReviewArchiveRepository {
       );
       final res = await HttpUtil.get(uri, headers: headers)
           .timeout(ApiService.getTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        return (body['milestones'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => MilestoneRecord.fromJson(Map<String, dynamic>.from(e)))
+            .toList(growable: false);
+      }
+      if (res.statusCode != 404) {
         throw StateError('读取大事记失败: ${res.statusCode}');
       }
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      return (body['milestones'] as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => MilestoneRecord.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false);
     }
 
     await _migrateLegacyMilestonesIfNeeded();
@@ -174,12 +182,14 @@ class ReviewArchiveRepository {
           'occurred_on': occurredOn,
         }),
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return MilestoneRecord.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('创建大事记失败: ${res.statusCode}');
       }
-      return MilestoneRecord.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;
@@ -209,10 +219,12 @@ class ReviewArchiveRepository {
         Uri.parse('${ApiService.baseUrl}/milestones/$id'),
         headers: headers,
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return;
+      }
+      if (res.statusCode != 404) {
         throw StateError('删除大事记失败: ${res.statusCode}');
       }
-      return;
     }
 
     final db = await LocalDb().database;

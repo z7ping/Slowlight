@@ -17,14 +17,16 @@ class PlanRepository {
             .replace(queryParameters: {'season_key': key}),
         headers: headers,
       ).timeout(ApiService.getTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        return (body['focuses'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => SeasonFocus.fromJson(Map<String, dynamic>.from(e)))
+            .toList(growable: false);
+      }
+      if (res.statusCode != 404) {
         throw StateError('读取本季重心失败: ${res.statusCode}');
       }
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      return (body['focuses'] as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => SeasonFocus.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false);
     }
 
     final db = await LocalDb().database;
@@ -60,12 +62,14 @@ class PlanRepository {
       if (res.statusCode == 409) {
         throw StateError('本季最多同时保留 2 个进行中的重心');
       }
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return SeasonFocus.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('创建本季重心失败: ${res.statusCode}');
       }
-      return SeasonFocus.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;
@@ -121,12 +125,14 @@ class PlanRepository {
       if (res.statusCode == 409) {
         throw StateError('本季最多同时保留 2 个进行中的重心');
       }
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return SeasonFocus.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('更新本季重心失败: ${res.statusCode}');
       }
-      return SeasonFocus.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;
@@ -180,14 +186,16 @@ class PlanRepository {
         Uri.parse('${ApiService.baseUrl}/trials'),
         headers: headers,
       ).timeout(ApiService.getTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        return (body['trials'] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => TrialItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(growable: false);
+      }
+      if (res.statusCode != 404) {
         throw StateError('读取实验失败: ${res.statusCode}');
       }
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
-      return (body['trials'] as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => TrialItem.fromJson(Map<String, dynamic>.from(e)))
-          .toList(growable: false);
     }
 
     final db = await LocalDb().database;
@@ -220,12 +228,14 @@ class PlanRepository {
           if (focusId != null) 'focus_id': focusId,
         }),
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return TrialItem.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('创建实验失败: ${res.statusCode}');
       }
-      return TrialItem.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;
@@ -273,12 +283,14 @@ class PlanRepository {
           if (dropReason != null) 'drop_reason': dropReason.trim(),
         }),
       ).timeout(ApiService.postTimeout);
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return TrialItem.fromJson(
+          Map<String, dynamic>.from(jsonDecode(res.body) as Map),
+        );
+      }
+      if (res.statusCode != 404) {
         throw StateError('更新实验失败: ${res.statusCode}');
       }
-      return TrialItem.fromJson(
-        Map<String, dynamic>.from(jsonDecode(res.body) as Map),
-      );
     }
 
     final db = await LocalDb().database;

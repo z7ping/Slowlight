@@ -35,6 +35,7 @@ class ReviewLetterPanel extends StatefulWidget {
   final Future<void> Function(String title, DateTime tomorrowAt8)?
       scheduleTomorrowHandler;
   final VoidCallback? onMutated;
+  final ValueChanged<bool>? onModeChanged;
 
   const ReviewLetterPanel({
     super.key,
@@ -43,6 +44,7 @@ class ReviewLetterPanel extends StatefulWidget {
     this.archiveRepository,
     this.scheduleTomorrowHandler,
     this.onMutated,
+    this.onModeChanged,
   });
 
   @override
@@ -276,8 +278,11 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
       _EvidenceDetail(
         key: 'balance',
         title: '节奏与沉淀分布',
-        quoteText:
-            '「没有记录，不等于没有发生；留下的 $restLabel 休息与 ${obs ?? 0} 条观察，也是真实节奏的一部分。」',
+        quoteText: restSec == null
+            ? ((obs ?? 0) > 0
+                ? '「没有记录，不等于没有发生；这段时间还留下了 $obs 条观察记录，也是真实节奏的一部分。」'
+                : '「没有记录，不等于没有发生；留白和停顿，也是真实节奏的一部分。」')
+            : '「没有记录，不等于没有发生；留下的 $restLabel 休息与 ${obs ?? 0} 条观察，也是真实节奏的一部分。」',
         rows: [
           ('实际休息', restLabel),
           ('观察与想法', obs == null ? '待核对' : '$obs 条'),
@@ -430,7 +435,10 @@ class _ReviewLetterPanelState extends State<ReviewLetterPanel> {
               key: const ValueKey('review.letter.mode'),
               labels: const ['本周的信', '月末长信'],
               selectedIndex: _modeIndex,
-              onChanged: (i) => setState(() => _modeIndex = i),
+              onChanged: (i) {
+                setState(() => _modeIndex = i);
+                widget.onModeChanged?.call(i == 1);
+              },
             ),
             if (widget.overview != null)
               Text(

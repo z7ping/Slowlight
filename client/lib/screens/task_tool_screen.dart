@@ -357,11 +357,14 @@ class TaskToolScreenState extends State<TaskToolScreen> {
     if (_lists.length <= 1) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: SlowlightSpacing.md),
-      child: SingleChildScrollView(
-        key: const ValueKey('tasks.list_capsules'),
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SingleChildScrollView(
+          key: const ValueKey('tasks.list_capsules'),
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             FxChoiceChip(
               key: const ValueKey('tasks.list_capsule.all'),
               label: '全部清单',
@@ -379,6 +382,7 @@ class TaskToolScreenState extends State<TaskToolScreen> {
             ],
           ],
         ),
+      ),
       ),
     );
   }

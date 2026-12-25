@@ -418,7 +418,7 @@ class _RecordDetailState extends State<_RecordDetail>{
     setState(()=>_busy=true);
     try{
       final confirmed=await FxDialog.confirm(context:context,title:'删除此记录？',
-        content:'只删除 Slowlight 中的「${_row!['title']}」，不删除来源系统的数据。',
+        content:'只删除 SlowLight 中的「${_row!['title']}」，不删除来源系统的数据。',
         confirmText:'确认删除',destructive:true);
       if(!mounted||confirmed!=true)return;
       final result=await _repo!.setDeleted(widget.kind,widget.id,

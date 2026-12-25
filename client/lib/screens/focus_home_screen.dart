@@ -198,6 +198,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     _reload();
     NotificationService().checkAndScheduleReminders();
     TrayService().loadAfterLogin();
+    TrayService().setQuickCaptureHandler(_openQuickCapture);
     WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingTask());
   }
 
@@ -213,6 +214,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
     ReminderService().removeListener(_onReminderChanged);
     ReminderLocal().actualRestRevision.removeListener(_refreshRestFacts);
     RestFactSync().confirmedRevision.removeListener(_refreshCloudRestFacts);
+    TrayService().setQuickCaptureHandler(null);
     _shortcutFocusNode.dispose();
     _calendarHeaderController.dispose();
     _listCreateRequest.dispose();
@@ -1874,7 +1876,7 @@ class _FocusHomeScreenState extends State<FocusHomeScreen>
             padding: const EdgeInsets.fromLTRB(14, 16, 12, 12),
             child: Row(
               children: [
-                const SlowlightLogo(size: 24),
+                const SlowlightLogo(size: 28),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Column(

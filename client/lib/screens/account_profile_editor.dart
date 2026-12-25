@@ -443,7 +443,7 @@ class _PasswordFormState extends State<_PasswordForm> {
       busy: _saving,
       fields: [
       if (!widget.alreadySet) ...[
-        const Text('设置后可以使用 GitHub 或账号密码登录同一个 Slowlight 账号。保存前需要重新验证 GitHub 身份。'),
+        const Text('设置后可以使用 GitHub 或账号密码登录同一个 SlowLight 账号。保存前需要重新验证 GitHub 身份。'),
         const SizedBox(height: 12),
         FxInput(
           key: const ValueKey('account.password.username'),
